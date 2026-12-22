@@ -1,13 +1,13 @@
 // Contrôle de la chaîne d'approvisionnement, joué par `npm run check`. Il refuse :
 //   1. un package.json suivi par Git sans lockfile à côté ;
 //   2. un paquet npm exécuté ou installé sans version exacte (npx, npm exec, npm install, tag flottant) ;
-//   3. une image ajoutée ou changée dont le tag ou le digest n'existe pas dans son registre.
+//   3. une image ajoutée ou changée sans tag ni digest, ou dont le tag ou le digest n'existe pas dans son registre.
 // Règle 3 : hôte introuvable ou accès refusé = FAIL, sauf les dépôts privés de PRIVATE. 429, 5xx, délai ou coupure =
-// second essai, puis NOT_TESTED affiché, jamais PASS. Tag et digest qui diffèrent = avertissement. Aucun identifiant
+// second essai, puis NOT_TESTED affiché, jamais PASS : la limite d'un registre ne bloque pas une PR saine. Tag et digest qui diffèrent = avertissement. Aucun identifiant
 // n'est envoyé, aucune image ni aucun paquet n'est téléchargé.
 //
 // Usage : node scripts/check-supply-chain.mjs [racine]
-//   SUPPLY_CHAIN_BASE : commit de comparaison (défaut : merge-base avec origin/main, sinon le commit précédent).
+//   SUPPLY_CHAIN_BASE : commit de comparaison (défaut : merge-base avec origin/main ; sur main, le commit précédent).
 //   SUPPLY_CHAIN_HTTP_REGISTRY, SUPPLY_CHAIN_RETRY_MS : hôte joint en http et pause du second essai, pour le test.
 // Sortie : SUPPLY_CHAIN=PASS (0) | NOT_TESTED (0, avec un avertissement par image) | FAIL (1).
 import { execFileSync } from "node:child_process";
@@ -28,21 +28,21 @@ const notes = [];
 
 // Images privées de ce dépôt : la CI ne peut pas les lire, leur existence reste NOT_TESTED.
 const PRIVATE = new Set(["ghcr.io/smadjapaul/factory-optio-pi", "ghcr.io/smadjapaul/orilue-api"]);
-// Exceptions de la règle 2 : fichier → raison. Une exception devenue inutile est refusée.
+// Exceptions de la règle 2 : fichier → la seule commande admise et sa raison. Une exception devenue inutile est refusée.
 const EXCEPTIONS = new Map([
-  ["images/gpt-researcher-nextjs/Dockerfile", "le projet amont ne fournit pas de lockfile ; aucun manifeste n'utilise cette image"],
+  ["images/gpt-researcher-nextjs/Dockerfile", { command: "npm" + " install --legacy-peer-deps", reason: "le projet amont ne fournit pas de lockfile ; aucun manifeste n'utilise cette image" }],
 ]);
 const usedExceptions = new Set();
 
 // --- 1. lockfiles -------------------------------------------------------------
 const lockNames = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"];
-const locked = new Set(); // noms des paquets fixés par un lockfile npm du dépôt
+const locked = new Map(); // dossier d'un package-lock.json → noms des paquets qu'il fixe
 for (const file of tracked.filter((f) => /(^|\/)package\.json$/.test(f))) {
   const dir = file.slice(0, -"package.json".length);
   if (!lockNames.some((name) => tracked.includes(dir + name))) failures.push(`${file} : aucun lockfile à côté`);
 }
 for (const file of tracked.filter((f) => /(^|\/)package-lock\.json$/.test(f))) {
-  for (const path of Object.keys(JSON.parse(read(file)).packages ?? {})) locked.add(path.replace(/^.*node_modules\//, ""));
+  locked.set(file.slice(0, -"package-lock.json".length), new Set(Object.keys(JSON.parse(read(file)).packages ?? {}).map((path) => path.replace(/^.*node_modules\//, ""))));
 }
 
 // --- 2. versions flottantes ---------------------------------------------------
@@ -73,16 +73,20 @@ for (const file of tracked.filter((f) => executed.test(f) && !/\.(md|tgz|png|svg
     .replace(/^\s*- ["']?(npx|bunx)["']?[ \t]*\n((?:\s*- .*\n?)+)/gm, (_, cmd, rest) => `${cmd} ${rest.replace(/^\s*- /gm, "").replace(/\n/g, " ")}\n`)
     .replace(/["'`,[\]]/g, " ");
   const refuse = (what, why) => {
-    if (EXCEPTIONS.has(file)) return usedExceptions.add(file);
-    return failures.push(`${file} : « ${what.trim().replace(/\s+/g, " ").slice(0, 100)} » ${why}`);
+    const command = what.trim().replace(/\s+/g, " ");
+    if (EXCEPTIONS.get(file)?.command === command) return usedExceptions.add(file);
+    return failures.push(`${file} : « ${command.slice(0, 100)} » ${why}`);
   };
+  // Un lockfile ne vaut que là où la commande s'exécute : au-dessus du fichier, ou dans son `working-directory`.
+  const workdirs = [...text.matchAll(/^\s*working-directory:\s*(\S+?)\/?\s*$/gm)].map((m) => `${m[1]}/`);
+  const isLocked = (p) => !inImage.test(file) && [...locked].some(([dir, names]) => names.has(p) && (file.startsWith(dir) || workdirs.includes(dir)));
   for (const line of text.split("\n")) {
     if (floatingTag.test(line)) { refuse(line.match(floatingTag)[0], "suit un tag flottant"); continue; }
     for (const [cmd, args] of [...line.matchAll(/(?:^|[\s;&|(=:])(?:npx|bunx|pnpm dlx|yarn dlx|npm exec)\s+([^;&|)]+)/g)]) {
       const { local, named, free } = packagesOf(args);
       if (local) continue;
       const wanted = named.length ? named : free.slice(0, 1);
-      if (wanted.some((p) => !exact.test(p) && (inImage.test(file) || !locked.has(p)))) refuse(cmd, "exécute un paquet sans version exacte");
+      if (wanted.some((p) => !exact.test(p) && !isLocked(p))) refuse(cmd, "exécute un paquet sans version exacte");
     }
     for (const [cmd, args] of [...line.matchAll(/(?:^|[\s;&|(=:])npm\s+(?:install|i|add)(?=\s|$)([^;&|)]*)/g)]) {
       const { free } = packagesOf(args);
@@ -92,7 +96,7 @@ for (const file of tracked.filter((f) => executed.test(f) && !/\.(md|tgz|png|svg
   }
 }
 
-for (const [file, reason] of EXCEPTIONS) {
+for (const [file, { reason }] of EXCEPTIONS) {
   if (usedExceptions.has(file)) notes.push(`EXCEPTION ${file} : ${reason}`);
   else if (tracked.includes(file)) failures.push(`${file} : exception devenue inutile, la retirer`);
 }
@@ -101,7 +105,11 @@ for (const [file, reason] of EXCEPTIONS) {
 function imagesOf(file, text) { // null : illisible
   const refs = new Set();
   if (/(^|\/)Dockerfile(\.[\w-]+)?$/.test(file)) {
-    for (const [, ref] of text.matchAll(/^FROM\s+(?:--\S+\s+)*(\S+)/gim)) if (/[:@]/.test(ref) && !ref.includes("$")) refs.add(ref);
+    const stages = new Set(["scratch"]);
+    for (const [, ref, stage] of text.matchAll(/^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/gim)) {
+      if (!stages.has(ref.toLowerCase()) && !ref.includes("$")) refs.add(ref);
+      if (stage) stages.add(stage.toLowerCase());
+    }
     return refs;
   }
   const json = tryRun("yq", ["-o=json", "-I=0", "."], text);
@@ -124,8 +132,7 @@ function imagesOf(file, text) { // null : illisible
         else if (/image$/i.test(key)) refs.add(`?${join3("", node.tag, node.digest)}`);
       }
       for (const [k, v] of Object.entries(node)) {
-        // Sans tag ni digest, c'est un alias que la section `images` de Kustomize remplace.
-        if (/^image(Name)?$/.test(k) && typeof v === "string" && /[:@][^/]*$/.test(v) && !/[{$\s]/.test(v)) refs.add(v);
+        if (/^image(Name)?$/.test(k) && typeof v === "string" && /^[^{$\s]+$/.test(v)) refs.add(v);
         visit(v, k);
       }
     }
@@ -151,31 +158,42 @@ function parseRef(ref) {
 const accept = ["application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
   "application/vnd.docker.distribution.manifest.list.v2+json", "application/vnd.docker.distribution.manifest.v2+json"].join(", ");
 
+// Seulement du https vers un nom public, à chaque redirection aussi : un registre ne choisit pas une adresse interne.
+const testRegistry = process.env.SUPPLY_CHAIN_HTTP_REGISTRY;
+const publicName = /^(?!.*\.(?:local|localhost|internal|lan|home|arpa|svc)\.?$)[\w-]+(?:\.[\w-]+)*\.[a-z][\w-]*\.?$/i;
+async function request(url, options = {}, hops = 3) {
+  if (!(url.protocol === "https:" && publicName.test(url.hostname)) && !(url.protocol === "http:" && url.host === testRegistry)) return { status: "ADRESSE_REFUSEE" };
+  const res = await fetch(url, { ...options, redirect: "manual", signal: AbortSignal.timeout(15000) });
+  const location = res.status >= 300 && res.status < 400 && res.headers.get("location");
+  if (!location || !hops) return res;
+  const next = new URL(location, url);
+  const { authorization, ...headers } = options.headers ?? {};
+  return request(next, { ...options, headers: authorization && next.origin === url.origin ? { ...headers, authorization } : headers }, hops - 1);
+}
+
 async function manifest(host, name, reference) {
-  const scheme = host === process.env.SUPPLY_CHAIN_HTTP_REGISTRY ? "http" : "https";
-  const head = (token) => fetch(`${scheme}://${host}/v2/${name}/manifests/${reference}`, {
-    method: "HEAD", signal: AbortSignal.timeout(15000), headers: { accept, ...(token ? { authorization: `Bearer ${token}` } : {}) },
-  });
+  const url = new URL(`${host === testRegistry ? "http" : "https"}://${host}/v2/${name}/manifests/${reference}`);
+  const head = (token) => request(url, { method: "HEAD", headers: { accept, ...(token ? { authorization: `Bearer ${token}` } : {}) } });
   let res = await head();
   if (res.status === 401) {
     const challenge = Object.fromEntries([...(res.headers.get("www-authenticate") ?? "").matchAll(/(\w+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
     if (!challenge.realm) return { status: 401 };
-    const url = new URL(challenge.realm);
-    if (challenge.service) url.searchParams.set("service", challenge.service);
-    url.searchParams.set("scope", `repository:${name}:pull`);
-    const auth = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    const realm = new URL(challenge.realm);
+    if (challenge.service) realm.searchParams.set("service", challenge.service);
+    realm.searchParams.set("scope", `repository:${name}:pull`);
+    const auth = await request(realm);
     if (!auth.ok) return { status: auth.status };
     const body = await auth.json();
     res = await head(body.token ?? body.access_token);
   }
-  return { status: res.status, digest: res.headers.get("docker-content-digest") };
+  return { status: res.status, digest: res.headers?.get("docker-content-digest") };
 }
 
-const transient = (status) => status === 429 || status >= 500 || (typeof status === "string" && status !== "ENOTFOUND");
+const transient = (status) => status === 429 || status >= 500 || (typeof status === "string" && !["ENOTFOUND", "ADRESSE_REFUSEE", "ERR_INVALID_URL"].includes(status));
 async function lookup(...args) {
   for (let attempt = 1; ; attempt++) {
     let result;
-    try { result = await manifest(...args); } catch (error) { result = { status: error.cause?.code ?? error.name }; }
+    try { result = await manifest(...args); } catch (error) { result = { status: error.cause?.code ?? error.code ?? error.name }; }
     if (!transient(result.status) || attempt === 2) return result;
     await new Promise((resolve) => setTimeout(resolve, Number(process.env.SUPPLY_CHAIN_RETRY_MS ?? 5000)));
   }
@@ -183,12 +201,9 @@ async function lookup(...args) {
 
 const head = run("git", ["rev-parse", "HEAD"]).trim();
 let base = process.env.SUPPLY_CHAIN_BASE || tryRun("git", ["merge-base", "HEAD", "origin/main"])?.trim();
-if (!base || base === head) {
-  const dirty = run("git", ["status", "--porcelain"]).trim() !== "";
-  base = base && dirty ? base : tryRun("git", ["rev-parse", "HEAD^"])?.trim();
-}
+if (base === head && !run("git", ["status", "--porcelain"]).trim()) base = tryRun("git", ["rev-parse", "HEAD^"])?.trim();
 const changed = new Map(); // image -> fichier
-if (!base) untested.push("images : aucun commit de comparaison");
+if (!base) failures.push("images : aucun commit de comparaison ; lancer « git fetch origin main »");
 else {
   const candidates = [...lines(run("git", ["diff", "--name-only", "--diff-filter=d", base])), ...lines(run("git", ["ls-files", "--others", "--exclude-standard"]))]
     .filter((f) => /^(k8s|images|\.github)\//.test(f) && !/\/charts\//.test(f) && /\.ya?ml$|(^|\/)Dockerfile(\.[\w-]+)?$/.test(f));
@@ -205,6 +220,7 @@ await Promise.all([...changed].map(async ([ref, file]) => {
   if (ref.startsWith("?")) return untested.push(`${file} : ${ref.slice(1)}, dépôt d'image fixé par le chart`);
   const image = parseRef(ref);
   if (!image) return failures.push(`${file} : référence d'image illisible ${ref}`);
+  if (!image.wanted.length) return failures.push(`${file} : ${ref}, image sans tag ni digest`);
   for (const wanted of image.wanted) {
     const { status, digest } = await lookup(image.host, image.name, wanted);
     const answer = `${file} : ${ref}, ${image.host} répond ${status} pour « ${wanted} »`;
