@@ -639,9 +639,9 @@ Une nouvelle tâche `[PLT-n] titre (tranche N)` est admise quand tout est vrai :
 (`unstarted`), sans assigné ni autre `wip:*` ; toutes les PR du ticket (tâches et pièces jointes Linear) lues mergées
 sur GitHub, avec « Part of <ticket> » et une ligne « Reste : », sans `Fixes` ; toutes ses tâches terminales, sans reprise
 en attente. Plafonds : 6 tâches par ticket, et moins de 2 tâches sans PR (hors quota). Lecture impossible (dépôt privé sans
-`TRIAGE_GITHUB_READ_TOKEN`), plus de 10 lectures de PR par passage : aucune tâche. Le jeton est retiré pour
-l'essai de janvier 2027 : pour un dépôt privé, le journal dit `illisible sans TRIAGE_GITHUB_READ_TOKEN` et le ticket
-reste en « travail existant ». Le triage retire `wip:optio` d'un
+`TRIAGE_GITHUB_READ_TOKEN`), plus de 10 lectures de PR par passage : aucune tâche. Pour un dépôt privé, les secrets de pod du
+travail de dispatch doivent contenir ce nom, comme ceux du triage ; sans lui le journal dit `illisible sans
+TRIAGE_GITHUB_READ_TOKEN` et le ticket reste en « travail existant ». Le triage retire `wip:optio` d'un
 ticket qui porte déjà « Reste : preuve RUNTIME » : s'il passe avant le dispatch, remettre le label.
 
 ## Sortie

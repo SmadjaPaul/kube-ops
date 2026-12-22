@@ -98,19 +98,21 @@ out="$(run_case "" "")"
 refuse "$out" "OPENAI_API_KEY"
 expect "$out" "JANITOR_STATUS=PASS"
 
-# Acces sans mandat apres le 31/12/2026 : ni la cle MCP de lecture ni le jeton GitHub de lecture ne sont copies.
+# Acces sans mandat apres le 31/12/2026 : la cle MCP de lecture n'est plus copiee. Le jeton GitHub de
+# lecture (triage, orchestrateur sans modele) est garde.
 # La cle globale absente ou illisible ne fait plus echouer le Job : elle peut donc etre supprimee dans Optio.
 for state in present absent illisible; do
   case "$state" in
-    present) out="$(TRIAGE_GITHUB_KEY=github-read-value run_case "" "")" ;;
+    present) out="$(run_case "" "")" ;;
     absent) out="$(CASE_MCP_GLOBAL="" run_case "" "")" || fail "cle MCP globale absente : le Job doit reussir" ;;
     illisible) out="$(CASE_MCP_BROKEN=1 run_case "" "")" || fail "cle MCP globale illisible : le Job doit reussir" ;;
   esac
   refuse "$out" "OPTIO_MCP_KEY"
-  refuse "$out" "TRIAGE_GITHUB_READ_TOKEN"
   expect "$out" "JANITOR_STATUS=PASS"
 done
-if grep -q 'optio-triage-github' "$optio"/*.yaml; then fail "optio-triage-github : acces retire"; fi
+out="$(TRIAGE_GITHUB_KEY=github-read-value run_case "" "")"
+expect "$out" "STORE TRIAGE_GITHUB_READ_TOKEN"
+refuse "$out" "github-read-value"
 [ "$(yq -r '.spec.enabled' "$optio/config/connection-passerelle-lecture.yaml")" = false ] ||
   fail "passerelle-lecture doit rester coupee (enabled: false)"
 
