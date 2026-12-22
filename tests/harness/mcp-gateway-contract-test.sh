@@ -166,6 +166,14 @@ routes = [r for b in config["binds"] for l in b["listeners"] for r in l["routes"
 # Routes without an Authentik client (static key, checked below): `optio` (PLT-961) and `claude-cloud`
 # (Cloudflare MCP portal). Route -> the only key identity admitted on it.
 STATIC_KEY_ROUTES = {"optio": "optio-agents", "claude-cloud": "claude-cloud-portal"}
+EMPTY_LISTINGS = {"conditional": [{
+    "condition": 'json(request.body).method in ["prompts/list", "resources/list", "resources/templates/list"]',
+    "response": {"body": (
+        r'string(response.body).contains("\"error\":{\"code\":-32601,") '
+        r'? "event: message\ndata: " + toJson({"jsonrpc": "2.0", "id": json(request.body).id, '
+        r'"result": {{"prompts/list": "prompts", "resources/list": "resources", '
+        r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
+        r': string(response.body)')}}]}
 if {f"mcp-{r['name']}" for r in routes if r["name"] not in STATIC_KEY_ROUTES} != set(REDIRECTS):
     errors.append("profils MCP differents des clients OAuth declares")
 audiences = []
@@ -223,6 +231,9 @@ for route in routes:
                       if name == "claude-cloud" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
+    # Seule reecriture admise : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare).
+    if pol.get("transformations") != (EMPTY_LISTINGS if name == "claude-cloud" else None):
+        errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     engineering_guards = [
         "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && mcp.params.arguments.all(k, k in [\"id\", \"state\", \"priority\", \"milestone\", \"project\", \"dueDate\", \"addLabels\", \"removeLabels\", \"blocks\", \"blockedBy\", \"removeBlocks\", \"removeBlockedBy\", \"patch\"]))))",
