@@ -1,5 +1,9 @@
-# platform-baseline-emptydir-size-limit: the chart hardcodes `tmp-data` as an
-# unbounded emptyDir (scan cache scratch). Bound it on the node disk.
+# The chart hardcodes `tmp-data` as an unbounded emptyDir on the node system disk, which also
+# holds etcd. The server downloads and unpacks its vulnerability DB there at each refresh.
+# Use a per-pod Longhorn bulk (HDD) volume instead, deleted with the pod (PLT-1036).
+# Size: 2.1 to 2.3 GB peak per refresh (DB 1.96 GB + archive, 2026-12-22), removed afterwards.
+# The former 2Gi emptyDir was too small: the pod was evicted on 12-11, 12-18 and 12-20.
+# The DB cache itself stays on `longhorn-fast`. Rollback: emptyDir with a sizeLimit of 5Gi, not 2Gi.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -10,5 +14,12 @@ spec:
     spec:
       volumes:
         - name: tmp-data
-          emptyDir:
-            sizeLimit: 2Gi
+          emptyDir: null
+          ephemeral:
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                storageClassName: longhorn-bulk-scratch
+                resources:
+                  requests:
+                    storage: 5Gi

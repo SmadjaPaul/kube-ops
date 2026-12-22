@@ -82,6 +82,9 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - mandat (élargi le 17/12/2026, décision de Paul, mode autonome) : tout chemin non réservé, hors fichiers cachés, `MANDAT`, `AGENTS.md`, `CLAUDE.md` et documents qu'ils citent ;
   `pr-scope-check.sh` du commit épinglé (`--strict` : 400 lignes, 15 fichiers, sans exclusion ni justification, chemins réservés). `docs/operations/` est exclu :
   des agents admins y suivent des commandes. Élargir ce mandat demande une PR relue ;
+- garde-fou de l'improver (PLT-982) : une PR qui modifie une skill et un test ou une éval dans le même diff est
+  refusée (`skill_and_test`). Un chemin réservé l'est aussi (`out_of_scope`, `path_outside_mandate`) : son merge
+  reste à Paul ;
 - `factory-review` : dernière exécution de l'App 6102460 sur la tête exacte, `success`, titre `factory-review: pass` ;
 - les quatre checks de PLT-131 et tout check requis au vert dans **chaque** suite de la tête (une relance dans sa
   suite remplace) ; aucun check en cours ou en échec. Un run rouge ou annulé d'une autre suite : nouveau commit ;
@@ -89,6 +92,32 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - protections vues par son propre jeton : verrou `update` présent et isolé, contournable par lui en mode
   `pull_request` ; **tout autre ruleset `current_user_can_bypass: never`** ; sinon il ne merge rien ;
 - permissions de l'App inchangées. Seconde lecture complète, puis PR (base, SHA, tête) et `main` relus avant le merge.
+
+## Garde-fous de l'improver (PLT-982)
+
+Ce moteur ne merge une PR de la boucle d'amélioration (`/harness-improve`) que si elle ne touche aucun chemin
+réservé. La liste exacte est `RESERVED_PATHS` de `scripts/optio/pr-scope-check.sh` pour kube-ops et `reserved` de
+`scripts/optio/factory-merge-policy.json` pour les autres dépôts. Les branches `skillopt/` ne passent pas par ce moteur : leur préfixe n'est pas
+dans le registre.
+
+Une PR qui modifie une skill et un test ou une éval (`tests/`, `test/`, `evals/`, `agents/eval/`, `*.test.*`) dans
+le même diff est aussi refusée (`skill_and_test`).
+
+Limites :
+
+- la règle juge une PR à la fois : deux PR successives relèvent de la revue ;
+- `skill_and_test` ne reconnaît une skill que sous un dossier `skills/` ;
+- `tests/harness/optio-pr-gate-test.sh` suit la revue ordinaire (PLT-609, décision de Paul du 02/12/2026) ;
+- `metrics/` d'agent-harness n'est pas réservé : des passages automatiques y écrivent leurs mesures ;
+- la revue contradictoire ci-dessous est une règle, aucun contrôle ne la vérifie.
+
+La liste `reserved` d'agent-harness a une jumelle, `policy.yml` de ce dépôt. Tout ajout ici demande une PR jumelle
+là-bas, réservée à Paul elle aussi. Ces règles prennent effet quand `MERGE_COMMIT`
+(`k8s/optional/factory-review/merge-cronjob.yaml`) avance sur un commit qui les porte.
+
+Avant le merge de Paul d'une PR qui touche un garde-fou, une revue contradictoire est exigée : un relecteur
+autre que l'auteur relit le diff avec pour but de montrer comment il affaiblit le garde-fou, et écrit sa
+conclusion dans la PR. Sans cette revue, Paul ne merge pas.
 
 ## Registre des politiques (PLT-639)
 
@@ -155,7 +184,7 @@ la tête jugée, chemins réservés du dépôt et socle, une PR par passage, tra
 |---|---|---|---|
 | agent-harness | privé | `validate`, `gitleaks`, `semgrep`, `osv-scanner`, `harness-score`, `policy-check` | liste de `policy.yml` ; `policy-check` rouge (approbation de Paul absente) = refus |
 | website | privé | `validate` | `apps/partner/`, `apps/partner-studio/`, `design-systems/partner/`, `content/partner/` (AGENTS.md : changement visuel Partner = accord de Maureen) |
-| homelab-infra | privé | `Markdown links and hygiene` | `terraform/github/`, `scripts/verify-main-protection.py` (règles de merge = Paul) |
+| homelab-infra | privé | `Markdown links and hygiene` | `.github/`, `scripts/`, `terraform/`, `tools/`, `mise.*` (PLT-1039 : outillage, CI et IaC = Paul) |
 | mes-mots | privé | `check`, `browser`, `scan` | `CODEOWNERS` étendu aux occurrences imbriquées : `**/wrangler.jsonc`, `**/wrangler.toml`, `**/package.json`, `**/package-lock.json` |
 | ha-config | privé | `yamllint`, `shell-and-bootstrap`, `check-config (2026.11.2)`, `template-tests (2026.11.2)` | aucun (socle) ; renommer ces deux checks à chaque montée de HA |
 | terraform-provider-polyfin | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) |

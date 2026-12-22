@@ -39,7 +39,7 @@ expected='["cluster",["persistentvolumes"],["get","list","patch"]]
 [ "$writes" = "$expected" ] || fail "RBAC du drill : écritures inattendues : $writes"
 grep -q 'resources: \["\*"\]' "$DRILL/admission.yaml" || fail "restore-guard doit couvrir toutes les ressources velero.io"
 if command -v kustomize >/dev/null 2>&1; then
-  kustomize build "$DRILL" | grep -q 'name: ha-restore-drill-script' || fail "ConfigMap du script absente"
+  grep -q 'name: ha-restore-drill-script' < <(kustomize build "$DRILL") || fail "ConfigMap du script absente"
   grep -qx -- '- velero-ha-restore-drill' "$ROOT/k8s/infrastructure/controllers/kustomization.yaml" || fail "dossier non importé"
 fi
 echo "HA_RESTORE_DRILL_TEST=PASS"

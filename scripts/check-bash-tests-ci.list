@@ -4,6 +4,10 @@
 # scripts/check-bash-tests.list : controle scripts/check-bash-tests-ci-contract.sh.
 tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
+tests/harness/optio-dispatch-quota-test.sh
+tests/harness/optio-dispatch-verify-test.sh
+tests/harness/eso-generated-secrets-contract-test.sh
+tests/harness/scaffold-app-secrets-test.sh
 tests/harness/node-toolchain-contract-test.sh
 tests/harness/optio-factory-report-test.sh
 # PLT-718 : le rapport de l'entonnoir Linear sur fixtures ; la CI le joue.
@@ -227,3 +231,54 @@ tests/harness/orilue-api-dormant-contract-test.sh
 tests/harness/ci-tf-plugin-cache-test.sh
 # PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
 tests/harness/arc-runners-network-contract-test.sh
+# Audit des tests : contrats joués seulement en local jusque-là. Les deux plus longs sont en tête de liste.
+tests/agent-guard/agent-operator-view-optio-test.sh
+tests/harness/aiostreams-egress-global-exclusion-contract-test.sh
+tests/harness/aiostreams-oidc-dormant-contract-test.sh
+tests/harness/aiostreams-sqlite-restore-test.sh
+tests/harness/aiostreams-staged-contract-test.sh
+tests/harness/arc-runners-no-talos-egress-test.sh
+tests/harness/argo-health-prune-contract-test.sh
+tests/harness/argo-orphan-contract-test.sh
+tests/harness/argo-terminate-stuck-sync-test.sh
+tests/harness/argocd-notifications-contract-test.sh
+tests/harness/bookorbit-staged-contract-test.sh
+tests/harness/cluster-reality-test.sh
+tests/harness/dns-exact-resolver-contract-test.sh
+tests/harness/egress-why-test.sh
+tests/harness/fleet-mysql-frm-orphan-check-test.sh
+tests/harness/fleet-public-route-contract-test.sh
+tests/harness/freelance-database-contract-test.sh
+tests/harness/github-queued-runs-check-test.sh
+tests/harness/grafana-tctl-contract-test.sh
+tests/harness/grist-contract-test.sh
+tests/harness/ha-agent-mcp-smoke-render-test.sh
+tests/harness/ha-agent-mcp-smoke-test.sh
+tests/harness/ha-agent-music-smoke-test.sh
+tests/harness/ha-mcp-token-rotate-test.sh
+tests/harness/ha-restore-drill-test.sh
+tests/harness/hass-openid-patch-test.sh
+tests/harness/incident-sentinel-rbac-test.sh
+tests/harness/invoice-restore-isolation-test.sh
+tests/harness/kube-preflight-test.sh
+tests/harness/longhorn-workspace-storageclass-contract-test.sh
+tests/harness/ma-jellyfin-patch-test.sh
+tests/harness/ma-reconcile-test.sh
+tests/harness/mcp-gateway-contract-test.sh
+tests/harness/oke-bootstrap-test.sh
+tests/harness/optio-canceled-pagination-test.sh
+tests/harness/optio-orphan-pvc-janitor-test.sh
+tests/harness/optio-triage-watch-test.sh
+tests/harness/orilue-sql-first-contract-test.sh
+tests/harness/pg-shared-homelab-isolation-guard-test.sh
+tests/harness/plan-replay-retry-test.sh
+tests/harness/polyfin-pre-bump-backup-retirement-contract-test.sh
+tests/harness/polyfin-private-pilot-admission-test.sh
+tests/harness/preview-isolation-contract-test.sh
+tests/harness/previews-appset-descriptors-test.sh
+tests/harness/prometheus-rule-contract-test.sh
+tests/harness/run-checks-parallel-test.sh
+tests/harness/runtime-inventory-test.sh
+tests/harness/runtime-smoke-test.sh
+tests/harness/trilium-probe-test.sh
+tests/harness/v1-contract-scope-test.sh

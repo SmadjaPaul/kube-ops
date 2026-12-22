@@ -181,7 +181,7 @@ push_scope true missing-base "$push_mixed"
 push_scope true "$push_mixed" "$push_mixed"
 
 workflow="$repo_root/.github/workflows/v1-contract.yaml"
-steps_json="$(yq -o=json '.jobs.validate.steps' "$workflow")" || fail 'cannot parse v1-contract steps'
+steps_json="$(yq -o=json 'explode(.) | .jobs.contrats.steps' "$workflow")" || fail 'cannot parse v1-contract steps'
 python3 - "$steps_json" <<'PY' || fail 'workflow does not execute the conditional Polyfin contract'
 import json, sys
 
