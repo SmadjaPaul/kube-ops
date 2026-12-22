@@ -55,11 +55,17 @@ class NextTicketTest(unittest.TestCase):
     def test_only_free_tickets(self):
         blocker = {"nodes": [{"type": "blocks", "issue": {"identifier": "X", "state": {"type": "started", "name": "x"}}}]}
         child = {"nodes": [{"identifier": "Y", "state": {"type": "backlog"}}]}
-        self.assertEqual(["PLT-9"], self.names([
+        tickets = [
             ticket("PLT-1", labels=["wip:optio"]), ticket("PLT-2", labels=["wip:claude-x"]),
             ticket("PLT-3", state="started"), ticket("PLT-4", assignee={"id": "u"}),
             ticket("PLT-5", labels=["Needs-operator"]), ticket("PLT-6", inverseRelations=blocker),
-            ticket("PLT-7", children=child), ticket("PLT-8", description="sans dépôt"), ticket("PLT-9", 4)]))
+            ticket("PLT-7", children=child), ticket("PLT-8", description="sans dépôt"),
+            ticket("PLT-10", labels=["Différé"]), ticket("PLT-11", labels=["Attend:tiers"]), ticket("PLT-9", 4)]
+        self.assertEqual(["PLT-9"], self.names(tickets))
+        for position, blocked in enumerate(tickets[:-1]):  # rangé tout en haut, un ticket pris ou bloqué le reste
+            blocked["labels"]["nodes"].append({"name": "Rangé"})
+            blocked["sortOrder"] = position - 999
+        self.assertEqual(["PLT-9"], self.names(tickets))
 
     def test_order_is_the_selector_order(self):
         tickets = [ticket(f"PLT-{i}", i % 5, [["J2"], ["Rangé"], []][i % 3], day=1 + i % 7, sortOrder=-i) for i in range(1, 30)]
