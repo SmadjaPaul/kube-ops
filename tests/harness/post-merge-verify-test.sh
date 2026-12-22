@@ -169,7 +169,7 @@ policy=k8s/optional/github-actions-arc-kube-ops/egress-networkpolicy.yaml
 hosts=$(git grep -lE '^[[:space:]]*helmCharts:' -- 'k8s/**/kustomization.yaml' | xargs sed -nE 's#^[[:space:]]*(- )?repo:[[:space:]]*"?(https|oci)://([^/"]+).*#\3#p' | sort -u)
 grep -qx charts.bitnami.com <<<"$hosts" || { echo "FAIL: chart hosts not computed from the repository"; exit 1; }
 while read -r h; do
-  ! grep -qF "matchName: $h" "$policy" || { echo "FAIL: $policy opens the chart repository $h (use the charts job)"; exit 1; }
+  if grep -qF "matchName: $h" "$policy"; then echo "FAIL: $policy opens the chart repository $h (use the charts job)"; exit 1; fi
 done <<<"$hosts"
 cd "$r"
 mkdir -p k8s/applications/media/withchart/sub; printf 'resources: [sub]\n' >k8s/applications/media/withchart/kustomization.yaml
