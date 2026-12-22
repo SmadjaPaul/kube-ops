@@ -1,12 +1,19 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # yamllint disable-file
 # PLT-1022 : RETRAIT des reglages temporaires. Retirer ce fichier ne supprimerait rien : garder `state: absent`.
-# Applications et providers sont dans apps-retired.yaml.
+# Applications et providers sont dans apps-retired.yaml. Le groupe porte leurs liaisons, supprimees avec lui :
+# une application sans liaison est ouverte a tout compte. Il ne part donc qu'apres elles : « Apps - Retired »
+# est applique d'abord, et, comme un echec de ce meta-apply est silencieux, la condition garde le groupe tant
+# qu'il porte une liaison.
 ---
 version: 1
 metadata:
   name: Apps - Orilue isolation proof
 entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers: {name: Apps - Retired}
+      required: true
   - model: authentik_core.user
     state: absent
     identifiers: {username: orilue-proof-alice}
@@ -22,3 +29,5 @@ entries:
   - model: authentik_core.group
     state: absent
     identifiers: {name: orilue-proof}
+    conditions:
+      - !Condition [NOR, !Find [authentik_policies.policybinding, [group__name, orilue-proof]]]
