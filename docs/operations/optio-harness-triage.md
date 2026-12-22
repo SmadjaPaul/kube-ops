@@ -53,7 +53,7 @@ Source unique : frictions/*.jsonl du dépôt agent-harness, à jour d'origin/mai
    stock de main ne porte pas encore ses frictions traitées.
 2. Construis le registre des frictions traitées, à la racine d'agent-harness. Ne l'écris jamais à la
    main, même vide : si la commande échoue, arrête le passage.
-   d=$(mktemp -d); jq -s '(map(select(.kind == "occurrence")) | group_by(.sig) | map({key: .[0].sig, value: (map(.ts) | max)}) | from_entries) as $vue | [.[] | select(.kind != "occurrence" and (.status // "new") != "new") | select(((.status | IN("fixed", "qualified", "resolved")) and ($vue[.sig] // "") >= (.status_ts // .ts)) | not) | .sig] | unique' frictions/*.jsonl > "$d/registre.json"
+   d=$(mktemp -d); jq -s '(map(select(.kind == "occurrence")) | group_by(.sig) | map({key: .[0].sig, value: (map(.ts) | max)}) | from_entries) as $vue | [.[] | select(.kind != "occurrence" and (.status // "new") != "new")] | group_by(.sig) | [.[] | max_by(.status_ts // .ts) | select(((.status | IN("fixed", "qualified", "resolved")) and ($vue[.sig] // "") > (.status_ts // .ts)) | not) | .sig] | unique' frictions/*.jsonl > "$d/registre.json"
 3. Retiens les frictions `new` et les récidives (occurrence postérieure au correctif), sauf celles du
    registre. Regroupe les doublons : une seule entrée par cause, avec ses occurrences et ses
    sessions ; pour une récidive, ne compte que celles d'après le correctif.
@@ -86,7 +86,8 @@ un registre manquant publierait un doublon.
 
 Le registre n'est pas un fichier tenu à part : l'étape 2 le tire du champ `status` du stock. Il porte
 les `sig` dont le statut n'est pas `new`, sauf les récidives : une friction `fixed`, `qualified` ou
-`resolved` revue depuis son `status_ts` (à défaut, depuis `ts`) reste traitable. Le test joue cette
+`resolved` revue après son `status_ts` (à défaut, après `ts`) reste traitable. Si une `sig` porte plusieurs
+états, le plus récent compte. Le test joue cette
 commande telle qu'elle est écrite ici.
 
 Limites : la garde ne bloque que si l'agent la lance, elle ne sait pas si le registre a été
@@ -113,9 +114,8 @@ illisible : rien ne s'écrit. Le marquage ne suit donc jamais un refus : une fri
 
 ## Preuves
 
-- `STATIC` : `bash tests/harness/optio-harness-triage-guard-test.sh` → `PASS`
-  (`OPTIO_HARNESS_TRIAGE_GUARD=PASS`, cas hors réseau, dans `scripts/check-bash-tests.list` et la
-  liste CI).
+- `STATIC` : `bash tests/harness/optio-harness-triage-guard-test.sh`, cas hors réseau, inscrit dans
+  `scripts/check-bash-tests.list` et la liste CI. Le résultat se lit dans le check `v1-contract`.
 - `RUNTIME` `NOT_TESTED`, critère de fin de PLT-979 : deux passages réels complets, deux lundis
   d'affilée. À lire dans le journal du travail dans Optio, et à consigner ici :
   1. deux passages terminés, garde à `0`, `counts.accepted` non nul au moins une fois ;

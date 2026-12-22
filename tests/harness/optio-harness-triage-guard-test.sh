@@ -210,15 +210,20 @@ cat >"$tmp/stock.jsonl" <<'JSONL'
 {"sig":"recidive","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":"2026-12-05T00:00:00Z"}
 {"sig":"recidive","ts":"2026-12-04T00:00:00Z","kind":"occurrence"}
 {"sig":"recidive","ts":"2026-12-06T00:00:00Z","kind":"occurrence"}
+{"sig":"meme-instant","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":"2026-12-05T00:00:00Z"}
+{"sig":"meme-instant","ts":"2026-12-05T00:00:00Z","kind":"occurrence"}
+{"sig":"deux-etats","ts":"2026-12-01T00:00:00Z","status":"diagnosed","status_ts":"2026-12-02T00:00:00Z"}
+{"sig":"deux-etats","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":"2026-12-05T00:00:00Z"}
+{"sig":"deux-etats","ts":"2026-12-06T00:00:00Z","kind":"occurrence"}
 {"sig":"ticket","ts":"2026-12-01T00:00:00Z","status":"diagnosed","status_ts":"2026-12-05T00:00:00Z"}
 {"sig":"ticket","ts":"2026-12-06T00:00:00Z","kind":"occurrence"}
 {"sig":"issue","ts":"2026-12-01T00:00:00Z","status":"issue"}
 {"sig":"garde","ts":"2026-12-01T00:00:00Z","status":"garde"}
 JSONL
 jq -s "$filtre" "$tmp/stock.jsonl" >"$tmp/registre.json" || fail "reason=registry_command_failed"
-jq -e '. == ["calme", "garde", "issue", "sans-date", "ticket"]' "$tmp/registre.json" >/dev/null ||
+jq -e '. == ["calme", "garde", "issue", "meme-instant", "sans-date", "ticket"]' "$tmp/registre.json" >/dev/null ||
   fail "reason=registry_content got=$(jq -c . "$tmp/registre.json")"
-jq '.items[0].frictions = ["recidive", "neuve"]' "$tmp/clean.json" >"$tmp/recidive.json"
+jq '.items[0].frictions = ["recidive", "neuve", "deux-etats"]' "$tmp/clean.json" >"$tmp/recidive.json"
 run_guard "$tmp/recidive.json" "$tmp/registre.json"
 expect_rc 0
 jq '.items[0].frictions = ["ticket"]' "$tmp/clean.json" >"$tmp/deja.json"
