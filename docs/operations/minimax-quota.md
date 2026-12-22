@@ -22,13 +22,13 @@ Consommateur (PLT-950) : `scripts/optio/dispatch.sh` lit `status`, `end_time_ms`
 
 Une seule clé sert aux agents Optio et à la porte `factory-review`. Quota vide, la porte ne rend aucun verdict, donc aucune PR n'est fusionnée. Le dispatch arrête ses lancements avant : dès 70 % de la fenêtre de 5 h ou 85 % de la semaine. Les seuils sont les paliers `throttle.minimax` de `scripts/optio/pi-breaker-policy.json`.
 
-- **5 h : 20 % gardés.** Une tâche consomme environ 10 % (trois tâches ont vidé 31 % le 21/12). Les paliers bornent donc l'usage à 80 % une fois les tâches en vol terminées. Le besoin de la porte est borné par son budget passerelle, 10 M jetons par 24 h, moins qu'une tâche Pi mesurée (12,8 M).
+- **5 h : 20 % gardés.** Une tâche consomme environ 10 % (trois tâches ont vidé 31 % le 21/12). L'usage est donc estimé à 80 % au plus une fois les tâches en vol terminées. Le besoin de la porte est estimé par son budget passerelle, 10 M jetons par 24 h, contre 12,8 M pour une tâche Pi mesurée. La porte utilise M4 et les agents M3 : 20 % suffisent si un jeton M4 pèse au plus 2,56 jetons M3 dans le quota. Au tarif public, le rapport est de 2,67 en entrée et 2,58 en sortie : NOT_PROVEN dans le pire cas.
 - **Semaine : environ 13 % gardés.** Du 21 au 22/12, quatre fenêtres de 5 h ont été vidées sans atteindre 80 % de la semaine : une tâche y pèse donc 2 % au plus.
 - **Tâche en cours** : jamais arrêtée. Elle finit et peut entamer la réserve si elle dépasse 10 %.
 - **Mesure absente ou périmée** : une tâche au plus, comme avant. La réserve n'est alors pas garantie.
 - **Retour du quota** : les lancements reprennent au premier passage après le reset.
 
-Limites : seul le dispatch s'arrête. Hermes, LibreChat, le triage, les travaux planifiés et la reprise native d'Optio peuvent encore prendre la réserve. La passerelle ne sait pas la garantir : ses budgets sont en jetons et par clé, sans part réservée, alors que MiniMax compte en pourcentage. Un jeton M4 (la porte) peut peser plus qu'un jeton M3 (les agents) : non mesuré.
+Limites : seul le dispatch s'arrête. Hermes, LibreChat, le triage, les travaux planifiés et la reprise native d'Optio peuvent encore prendre la réserve. `hermes-engineering` a un budget passerelle de 50 M jetons par 24 h : cette clé peut vider la réserve à elle seule. La passerelle ne sait pas la garantir : ses budgets sont en jetons et par clé, sans part réservée, alors que MiniMax compte en pourcentage.
 
 Qui consomme (Prometheus du homelab, ces séries ne vont pas dans Grafana Cloud) :
 
