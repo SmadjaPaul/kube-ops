@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # PLT-1031 : les politiques d'un scale set declarent elles-memes ses acces. Ce test echoue si un scale set perd
-# son DNS ou un acces obligatoire, ou recoit un acces prive non declare : adresse IPv4 ou IPv6, entite, pod.
-# Une forme de regle inconnue est refusee. Non couvert : l'adresse que donne un nom DNS admis par toFQDNs.
-# Les namespaces viennent des Applications ARC, pas d'une liste. Lecture seule, sans cluster.
+# son DNS ou un acces obligatoire, ou recoit un acces prive non declare : adresse IPv4 ou IPv6, entite, pod, avec
+# port et protocole (TCP, et UDP pour le DNS). Une forme de regle inconnue est refusee. Non couvert : l'adresse que
+# donne un nom DNS admis par toFQDNs. Les namespaces viennent des Applications ARC. Lecture seule, sans cluster.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd); cd "$root"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/check.py" <<'PY'
 import copy, glob, ipaddress, re, sys, yaml
-
 def load(path):
     return [d for d in yaml.safe_load_all(open(path)) if d]
-
 SET = "actions.github.com/scale-set-name"
 base = load("k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml")[0]
 clusterwide = [d for f in glob.glob("k8s/infrastructure/network/policies/clusterwide/*.yaml") for d in load(f)
@@ -28,7 +26,6 @@ for d in (d for f in sorted(glob.glob("k8s/optional/github-actions-arc*/*.yaml")
     elif d["kind"] == "CiliumNetworkPolicy":
         policies.append(d)
 runner_ns = set(sets.values())
-
 # Acces prives admis, chacun lie a un scale set. Une destination nouvelle se justifie ici.
 CIDR = {("homelab-infra-ci-arc", "10.0.20.51/32", "8006"), ("homelab-infra-ci-arc", "10.0.20.1/32", "443")}
 ENTITY = {("homelab-infra-ci-arc", "host", "8123"), ("homelab-infra-ci-arc", "remote-node", "8123"),
@@ -42,21 +39,17 @@ DNS = "kube-system/kube-dns"
 PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
                                              "169.254.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10", "::1/128")]
 KINDS = {"toCIDR", "toCIDRSet", "toEntities", "toEndpoints", "toFQDNs", "toPorts"}
-# Tout acces declare ci-dessus est aussi obligatoire : sans lui, des jobs echouent.
-REQUIRED = CIDR | ENTITY | APP
-
+REQUIRED = CIDR | ENTITY | APP  # tout acces declare ci-dessus est aussi obligatoire : sans lui, des jobs echouent
 def targets(policy):
     labels = (policy["spec"].get("endpointSelector") or {}).get("matchLabels") or {}
     name = next((v for k, v in labels.items() if k.removeprefix("k8s:") == SET), None)
     return [name] if name else [s for s, ns in sets.items() if ns == policy["metadata"]["namespace"]]
-
 def is_public(cidr):
     try:
         net = ipaddress.ip_network(cidr, strict=False)
     except ValueError:  # groupe d'adresses ou valeur inconnue
         return False
     return not any(net.version == n.version and net.overlaps(n) for n in PRIVATE)
-
 def app_id(endpoint):
     """namespace/app quand le selecteur nomme exactement un namespace et une app ; sinon le selecteur, jamais admis."""
     labels = {k.removeprefix("k8s:"): v for k, v in (endpoint.get("matchLabels") or {}).items()}
@@ -64,13 +57,13 @@ def app_id(endpoint):
     if set(endpoint) == {"matchLabels"} and ns and len(labels) == 1 and set(labels) <= {"app.kubernetes.io/name", "app", "k8s-app"}:
         return f"{ns}/{next(iter(labels.values()))}"
     return f"selector {endpoint}"
-
 def errors(base, policies, clusterwide):
     out = []
-    for p in clusterwide:  # aucune autre politique globale n'ouvre la sortie a tous les pods
+    for p in clusterwide:  # aucune autre politique globale n'ajoute de sortie aux pods des runners
         sel = p["spec"].get("endpointSelector") or {}
-        # Bornee a des pods nommes (matchLabels, proxy ingress, ou In sans nos namespaces) : hors sujet.
-        if p["metadata"]["name"] == base["metadata"]["name"] or sel.get("matchLabels") or any(
+        ns = {k.removeprefix("k8s:"): v for k, v in (sel.get("matchLabels") or {}).items()}.get("io.kubernetes.pod.namespace")
+        # Bornee a d'autres pods (autre namespace, proxy ingress, ou In sans nos namespaces) : hors sujet.
+        if p["metadata"]["name"] == base["metadata"]["name"] or ns not in {None, *runner_ns} or any(
                 e["key"] == "reserved:ingress" and e["operator"] == "Exists"
                 or e["operator"] == "In" and not runner_ns & set(e["values"]) for e in sel.get("matchExpressions") or []):
             continue
@@ -81,7 +74,7 @@ def errors(base, policies, clusterwide):
             continue
         for rule in p["spec"].get("egress") or []:
             entries = [x for tp in rule.get("toPorts") or [] for x in tp.get("ports") or []]
-            ports = [str(x["port"]) for x in entries] or ["*"]
+            ports = [str(x["port"]) + ("" if x.get("protocol") == "TCP" else f"/{x.get('protocol', 'ANY')}") for x in entries] or ["*"]
             out += [f"{p['metadata']['name']}: unsupported rule {k}" for k in sorted(set(rule) - KINDS)]
             out += [f"{p['metadata']['name']}: port range {x['port']}-{x['endPort']}" for x in entries if x.get("endPort")]
             # Un motif se termine par deux noms ecrits en entier : ni "*", ni "*.com".
@@ -89,14 +82,14 @@ def errors(base, policies, clusterwide):
                     if "matchPattern" in f and not re.search(r"(^|\.)[a-z0-9-]+\.[a-z0-9-]+$", f["matchPattern"])]
             for s in targets(p):
                 if any(m.get("matchPattern") == "*" for tp in rule.get("toPorts") or []
-                       for m in (tp.get("rules") or {}).get("dns") or []) and "53" in ports:
+                       for m in (tp.get("rules") or {}).get("dns") or []) and "53/UDP" in ports:
                     dns.add(s)
                 nets = list(rule.get("toCIDR") or []) + [c.get("cidr", str(c)) for c in rule.get("toCIDRSet") or []]
                 private = [c for c in nets if not is_public(c)]
                 apps = [app_id(e) for e in rule.get("toEndpoints") or []]
                 seen |= {(s, v, port) for v in nets + (rule.get("toEntities") or []) + apps for port in ports}
                 for kind, values, allowed in (("cidr", private, CIDR), ("entity", rule.get("toEntities") or [], ENTITY),
-                                              ("app", apps, APP | {(s, DNS, "53")})):
+                                              ("app", apps, APP | {(s, DNS, "53"), (s, DNS, "53/UDP")})):
                     out += [f"{p['metadata']['name']}: undeclared {kind} {v} port {port} for {s}"
                             for v in values for port in ports if (s, v, port) not in allowed]
                 if not any(k.startswith("to") and k != "toPorts" for k in rule):
@@ -104,29 +97,29 @@ def errors(base, policies, clusterwide):
     out += [f"{s}: required access to {v} port {port} missing" for s, v, port in sorted(REQUIRED - seen)]
     out += [f"{s}: no DNS rule with the DNS proxy" for s in sorted(set(sets) - dns)]
     return out
-
 assert len(sets) >= 9 and "homelab-iac-pilot-arc" in sets, sets
-found = errors(base, policies, clusterwide)
-if found:
+if found := errors(base, policies, clusterwide):
     print("\n".join("ARC_RUNNERS_NETWORK=FAIL " + e for e in found)); sys.exit(1)
-
 # Chaque garde doit refuser son contre-exemple.
 def mutate(what):
     b, p, c = map(copy.deepcopy, (base, policies, clusterwide))
-    what(b, p, c)
-    return errors(b, p, c)
-def wide(b, p, c): p[-1]["spec"]["egress"].append({"toCIDR": ["10.0.0.0/8"]})
-def anywhere(b, p, c): p[-1]["spec"]["egress"].append({"toPorts": [{"ports": [{"port": "443"}]}]})
+    return what(b, p, c) or errors(b, p, c)
 def extra(name, rule):
     def add(b, p, c): p[-1]["spec"]["egress"].append(rule)
     add.__name__ = name
     return add
 def tcp(port, **more): return [{"ports": [{"port": port, "protocol": "TCP", **more}]}]
 def pod(**labels): return [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "authentik", **labels}}]
-def port_range(b, p, c):
-    for x in p:
-        if x["metadata"]["name"] == "arc-runners-homelab-infra-proxmox-api": x["spec"]["egress"][0]["toPorts"][0]["ports"][0]["endPort"] = 9000
-WIDER = [port_range,
+def on(what, name, edit):  # modifie la politique nommee
+    def change(b, p, c):
+        for x in p:
+            if x["metadata"]["name"] == name: edit(x["spec"])
+    change.__name__ = what
+    return change
+def first_port(**more): return lambda spec: spec["egress"][0]["toPorts"][0]["ports"][0].update(more)
+PROXMOX = "arc-runners-homelab-infra-proxmox-api"
+WIDER = [extra("wide", {"toCIDR": ["10.0.0.0/8"]}), extra("anywhere", {"toPorts": [{"ports": [{"port": "443"}]}]}),
+         extra("node", {"toEntities": ["host"]}), on("port range", PROXMOX, first_port(endPort=9000)), on("other protocol", PROXMOX, first_port(protocol="UDP")),
          extra("undeclared app", {"toEndpoints": pod(**{"k8s:app.kubernetes.io/name": "authentik"}), "toPorts": tcp("9000")}),
          extra("whole namespace", {"toEndpoints": pod(), "toPorts": tcp("9000")}),
          extra("every pod", {"toEndpoints": [{}]}),
@@ -137,25 +130,20 @@ WIDER = [port_range,
          extra("address group", {"toCIDRSet": [{"cidrGroupRef": "x"}], "toPorts": tcp("443")}),
          extra("any name", {"toFQDNs": [{"matchPattern": "*"}], "toPorts": tcp("443")}),
          extra("any .dev name", {"toFQDNs": [{"matchPattern": "*.dev"}], "toPorts": tcp("443")})]
-def node(b, p, c): p[-1]["spec"]["egress"].append({"toEntities": ["host"]})
 def no_dns(b, p, c):
     for x in p: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if "53" not in str(e.get("toPorts"))]
 def without(name, port):
-    def drop(b, p, c):
-        for x in p:
-            if x["metadata"]["name"] == name: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if f"'{port}'" not in str(e.get("toPorts"))]
-    drop.__name__ = f"without {name} {port}"
-    return drop
-LOST = [without("arc-runners-homelab-iac-pilot-home-assistant", 8123), without("arc-runners-homelab-infra-home-assistant", 8123),
-        without("arc-runners-homelab-infra-proxmox-api", 8006), without("arc-runners-homelab-infra-unifi-api", 443),
-        without("arc-runners-homelab-infra-polyfin-api", 80), without("arc-runners-homelab-iac-pilot-egress", 8096),
-        without("arc-runners-homelab-iac-pilot-egress", 3000), without("incident-sentinel-egress", 6443)]
+    return on(f"without {name} {port}", name, lambda spec: spec.update(egress=[e for e in spec["egress"] if f"'{port}'" not in str(e.get("toPorts"))]))
+LOST = [without(n if n.startswith("incident") else f"arc-runners-{n}", p) for n, p in (
+    ("homelab-iac-pilot-home-assistant", 8123), ("homelab-infra-home-assistant", 8123), ("homelab-infra-proxmox-api", 8006), ("homelab-infra-unifi-api", 443),
+    ("homelab-infra-polyfin-api", 80), ("homelab-iac-pilot-egress", 8096), ("homelab-iac-pilot-egress", 3000), ("incident-sentinel-egress", 6443))]
 def any_port(b, p, c):
-    for x in p:
-        for e in x["spec"]["egress"]:
-            if "kube-apiserver" in (e.get("toEntities") or []): e.pop("toPorts", None)
-def other_global(b, p, c): c.append({"kind": b["kind"], "metadata": {"name": "x"}, "spec": {"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}})
-MUTATIONS = [wide, anywhere, node, no_dns, any_port, other_global, *LOST, *WIDER]
+    for e in (e for x in p for e in x["spec"]["egress"] if "kube-apiserver" in (e.get("toEntities") or [])): e.pop("toPorts", None)
+def opened(what, selector):  # politique globale qui ouvre tout
+    def add(b, p, c): c.append({"kind": b["kind"], "metadata": {"name": "x"}, "spec": {"endpointSelector": selector, "egress": [{"toEntities": ["all"]}]}})
+    add.__name__ = what
+    return add
+MUTATIONS = [no_dns, any_port, opened("other global", {}), opened("global on runners", {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "arc-runners"}}), *LOST, *WIDER]
 for m in MUTATIONS:
     assert mutate(m), f"self-test: {m.__name__} accepted"
 print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations={len(MUTATIONS)}")
@@ -225,7 +213,7 @@ follow cut 1 'FLOW_SURVEY=PARTIAL'
 follow down 2 ''
 for bad in "10.0.0.1:4245 5" "127.0.0.1:4245 0" "127.0.0.1:4245 999" "127.0.0.1 5"; do
   # shellcheck disable=SC2086 # deux arguments
-  rc=0; PATH="$tmp/hbin:$PATH" bash scripts/arc-runner-flows.sh --follow $bad >/dev/null 2>&1 || rc=$?
+  PATH="$tmp/hbin:$PATH" bash scripts/arc-runner-flows.sh --follow $bad >/dev/null 2>&1 && rc=0 || rc=$?
   [[ $rc == 2 ]] || { echo "FAIL: --follow $bad accepted"; exit 1; }
 done
 echo "ARC_RUNNER_FLOWS=PASS"
