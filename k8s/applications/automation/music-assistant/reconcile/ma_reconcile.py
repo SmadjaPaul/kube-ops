@@ -58,6 +58,9 @@ EXIT_OK, EXIT_ERROR, EXIT_DRIFT = 0, 1, 2
 TOKEN_ENV = "APP_MA_RECONCILE_TOKEN"
 MAX_FLOW_STEPS = 10
 FLOW_TIMEOUT_SECONDS = 150  # MA attend jusqu'a 120 s l'etape suivante d'un flux (NEXT_STEP_TIMEOUT)
+# Duree totale de --resync-credentials, puis fermeture du flux : le tout sous activeDeadlineSeconds (300 s).
+RESYNC_BUDGET_SECONDS = 210
+FLOW_ABORT_TIMEOUT_SECONDS = 30
 SYNC_POLL_SECONDS = 5
 SYNC_TIMEOUT_SECONDS = 480
 SYNC_ACTIVE = ("idle", "pending", "running")
@@ -100,11 +103,17 @@ class Client:
         self.token = token
         self.redact = redact
         self.timeout = timeout
+        self.deadline = None  # time.monotonic() : borne la duree totale des appels
 
     def with_token(self, token):
         return Client(self.url[: -len("/api")], token, self.redact, self.timeout)
 
     def call(self, command, **args):
+        timeout = self.timeout
+        if self.deadline is not None:
+            timeout = min(timeout, self.deadline - time.monotonic())
+            if timeout <= 0:
+                raise ReconcileError(f"{command}: duree totale depassee, appel non envoye")
         req = urllib.request.Request(
             self.url,
             data=json.dumps({"command": command, "args": args}).encode(),
@@ -115,7 +124,7 @@ class Client:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 body = resp.read()
         except urllib.error.HTTPError as e:
             detail = ""
@@ -410,6 +419,7 @@ def resync_credentials(client, desired, domain, env, redact):
     if not any(is_secret(v) for v in raw.values()):
         raise ReconcileError(f"provider/{domain}: aucun secret declare, rien a renvoyer")
     values = plain(resolve(raw, env, redact))
+    client.deadline = time.monotonic() + RESYNC_BUDGET_SECONDS
     found = [c for c in client.call("config/providers", include_values=False) or [] if c.get("domain") == domain]
     if len(found) != 1:
         raise ReconcileError(f"provider/{domain}: {len(found)} instance(s), une seule attendue ; rien n'est ecrit")
@@ -422,7 +432,9 @@ def resync_credentials(client, desired, domain, env, redact):
     try:
         _, submitted = run_flow(client, domain, res, values)
     except ReconcileError:
-        try:  # un formulaire refuse laisse le flux ouvert : le fermer, sans nouvel essai de connexion
+        # Formulaire refuse ou delai depasse : le flux reste ouvert dans MA. Le fermer, sans nouvel essai de connexion.
+        client.deadline, client.timeout = None, FLOW_ABORT_TIMEOUT_SECONDS
+        try:
             client.call("config/flows/abort", flow_id=flow_id)
         except ReconcileError:
             pass  # flux deja termine par MA

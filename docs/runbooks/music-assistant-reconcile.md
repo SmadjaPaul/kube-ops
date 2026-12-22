@@ -48,20 +48,20 @@ Le CronJob suspendu `ma-reconcile-resync` lance `ma_reconcile.py --resync-creden
 Ordre, une fois le nouveau mot de passe actif dans Polyfin et écrit dans Doppler (`scripts/doppler-safe.sh set`). Identité opérateur, depuis `../homelab-infra` :
 
 ```bash
-# 1. Demander une lecture immédiate de Doppler (sinon : jusqu'à 1 h), puis attendre une lecture postérieure à la demande.
-t0="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; sleep 1
+# 1. Demander une lecture immédiate de Doppler (sinon : jusqu à 1 h). Continuer seulement quand refreshTime a changé et que Ready vaut True.
+eso() { just kubectl -n music-assistant get externalsecret ma-reconcile \
+  -o jsonpath='{.status.refreshTime} {.status.conditions[?(@.type=="Ready")].status}{"\n"}'; }
+eso; sleep 1
 just kubectl -n music-assistant annotate externalsecret ma-reconcile force-sync="$(date +%s)" --overwrite
-just kubectl -n music-assistant get externalsecret ma-reconcile \
-  -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
-echo "demande : $t0"   # continuer seulement si refreshTime >= demande ET Ready = True
-# 2. Reconnecter, puis lire le résultat.
+sleep 5; eso
+# 2. Reconnecter, puis lire le résultat (suivre les journaux évite d attendre un délai en cas d échec).
 job="ma-reconcile-resync-$(date +%s)"
 just kubectl -n music-assistant create job --from=cronjob/ma-reconcile-resync "$job"
-just kubectl -n music-assistant wait --for=condition=complete --timeout=300s "job/$job"
-just kubectl -n music-assistant logs "job/$job"
+for _ in $(seq 20); do just kubectl -n music-assistant logs -f "job/$job" && break; sleep 3; done
+just kubectl -n music-assistant get "job/$job" -o jsonpath='{.status.conditions[*].type}{"\n"}'
 ```
 
-Attendu : `provider/jellyfin: identifiants renvoyes, fournisseur recharge, instance inchangee`, sortie 0. Aucune de ces commandes n'affiche la valeur.
+Attendu : `provider/jellyfin: identifiants renvoyes, fournisseur recharge, instance inchangee`, et la condition `Complete` (pas `Failed`). Le job s'arrête seul en 4 minutes au plus et ferme le flux ouvert dans MA. Aucune de ces commandes n'affiche la valeur.
 
 En cas d'échec, ne pas relancer en boucle. Un essai raté fait deux connexions refusées : la nouvelle valeur, puis l'ancienne que MA remet. Polyfin peut bloquer pendant 15 minutes l'adresse de MA pour ce compte ; un administrateur Polyfin lève le blocage avec « Unblock ». Corriger d'abord la valeur dans Doppler, refaire l'étape 1, puis l'étape 2.
 

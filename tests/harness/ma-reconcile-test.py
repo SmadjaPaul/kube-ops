@@ -8,11 +8,14 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import base64
 import threading
+import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -157,6 +160,7 @@ class FakeMA:
                 if a["values"]:
                     raise KeyError("champ inconnu")
                 flow["step"] = "user"
+                time.sleep(s.get("flow_delay", 0))
                 return {**form, "errors": {}}
             self.logins.append(a["values"].get("password"))
             if a["values"].get("password") != s.get("polyfin_password", CANARY):  # MA garde les anciennes valeurs
@@ -376,6 +380,22 @@ class TestResyncCredentials(Base):
         self.assertEqual(self.fake.flows, {})
         self.assertEqual(self.ids(), before)
         self.no_leak(out, err)
+
+    def test_total_duration_is_bounded_and_flow_closed(self):
+        args = self.start("state-converged.json")
+        self.fake.state["flow_delay"] = 1.5
+        with mock.patch.object(ma, "RESYNC_BUDGET_SECONDS", 0.5):
+            code, out, err = run(self.CMD + args)
+        self.assertEqual(code, ma.EXIT_ERROR)
+        self.assertEqual(self.fake.calls[-1], "config/flows/abort")
+        self.assertEqual((self.fake.flows, self.fake.logins), ({}, []))
+        self.no_leak(out, err)
+
+    def test_duration_fits_in_job_deadline(self):
+        with open(os.path.join(APP, "cronjobs.yaml"), encoding="utf-8") as f:
+            job = next(d for d in f.read().split("\n---\n") if "name: ma-reconcile-resync" in d)
+        deadline = int(re.search(r"activeDeadlineSeconds: (\d+)", job).group(1))
+        self.assertLessEqual(ma.RESYNC_BUDGET_SECONDS + ma.FLOW_ABORT_TIMEOUT_SECONDS, deadline - 60)  # 60 s pour demarrer le pod
 
     def test_flow_without_password_field_is_not_a_success(self):
         args = self.start("state-converged.json")
