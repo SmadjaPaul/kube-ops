@@ -1,0 +1,4 @@
+name: postiz
+namespace: postiz
+postMerge: notify
+preview: false

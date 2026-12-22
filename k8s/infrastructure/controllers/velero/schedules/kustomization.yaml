@@ -25,6 +25,7 @@ resources:
   - daily-ntfy.yaml
   - daily-paperless.yaml
   - daily-sure.yaml
+  - daily-postiz.yaml
   - daily-stirling-pdf.yaml
   - daily-vikunja.yaml
   - daily-silverbullet.yaml

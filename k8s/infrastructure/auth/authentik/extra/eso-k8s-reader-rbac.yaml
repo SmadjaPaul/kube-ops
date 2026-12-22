@@ -23,6 +23,8 @@ rules:
       - oidc-e2e-lasuite--drive
       # PRD-151 : source T3 du client OIDC Miniflux.
       - oidc-miniflux
+      # PLT-873 : source T3 du client OIDC Postiz.
+      - oidc-postiz
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

@@ -1,0 +1,6 @@
+# PLT-873 : Postiz a un OIDC generique (Authentik) ; la racine redirige vers la page de connexion.
+auth: oidc
+auth_probe: /api/user/self
+admin: true
+exceptions:
+  observability: "Postiz n'expose pas de /metrics ; couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

@@ -94,6 +94,29 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--src}
+      # PLT-873: Postiz et son Temporal (namespace postiz).
+      - name: postiz
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-postiz}
+      - name: temporal
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        inRoles: [temporalvisibility]
+        passwordSecret: {name: pg-postiz--temporal}
+      - name: temporalvisibility
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-postiz--temporalvisibility}
       - name: freelance
         ensure: present
         login: true

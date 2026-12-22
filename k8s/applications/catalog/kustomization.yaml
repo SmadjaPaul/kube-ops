@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - mealie
   - miniflux
+  - postiz
   - vikunja
   - ntfy
   - searxng

@@ -15,6 +15,9 @@ resources:
   - dump-alerts.yaml
   - optio-database.yaml
   - miniflux-database.yaml
+  - postiz-database.yaml
+  - temporal-database.yaml
+  - temporalvisibility-database.yaml
   - orilue-database.yaml
   - metrics-connect.yaml
   - pg-freelance.yaml

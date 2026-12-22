@@ -1,0 +1,56 @@
+# Files et cache seulement : la planification vit dans Temporal (PostgreSQL).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postiz-valkey
+  namespace: postiz
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: postiz-valkey }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: postiz-valkey }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: valkey
+          image: valkey/valkey:9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
+          args: ["valkey-server", "--save", "", "--appendonly", "no", "--dir", "/data"]
+          ports: [{ name: redis, containerPort: 6379 }]
+          readinessProbe:
+            tcpSocket: { port: redis }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: redis }
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          emptyDir: { sizeLimit: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postiz-valkey, namespace: postiz }
+spec:
+  selector: { app.kubernetes.io/name: postiz-valkey }
+  ports: [{ name: redis, port: 6379, targetPort: redis }]
