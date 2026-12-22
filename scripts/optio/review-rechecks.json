@@ -64,5 +64,11 @@
     "head": "39fd97f72e2b1c1c94689d51f77256dedf245492",
     "reason": "Faux positifs de la revue de la tête 39fd97f7 : le parseur refuse les règles désarmées, et le jeton ne passe pas par les arguments.",
     "evidence": "Quatre règles désarmées (condition ajoutée, seconde ligne, commentée, seuil modifié) sont refusées par RULE_RE. Le runbook passe le patch par --patch-file=/dev/stdin. Détail : commentaire du 15/12 sur kube-ops#2682."
+  },
+  {
+    "pr": 2850,
+    "head": "9f356edc1a651d81950821a847d7badc5662889b",
+    "reason": "Faux positif du check #157234194937 : le groupe kubeApiserverBurnrate ne contient aucune alerte.",
+    "evidence": "kube-apiserver-burnrate.rules.yaml (chart 96.2.1) : 15 recording rules, 0 alerte. Rendu : 191 alertes sur 191 avec automation, 0 recording rule étiquetée sur 91 ; v1-contract (job 157226843507) joue ce contrôle au vert. Étiqueter ce groupe ferait échouer le test. Détail : commentaire du 22/12 sur kube-ops#2850."
   }
 ]
