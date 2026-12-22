@@ -29,6 +29,7 @@ BUDGET_TOKENS = 300000
 MIN_OCCURRENCES = 3
 MIN_SESSIONS = 2
 TARGETS = ("ticket", "pr")
+TIMESTAMP = "%Y-%m-%dT%H:%M:%SZ"  # format unique de friction.py : les dates se comparent alors comme du texte
 REOPENABLE = ("fixed", "qualified", "resolved")
 REPO = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 
@@ -53,6 +54,9 @@ def load_stock(paths):
                 if not isinstance(row, dict) or any(not isinstance(row.get(key), str) or not row[key].strip()
                                                     for key in ("sig", "ts")):
                     raise ValueError("%s ligne %d : objet avec sig et ts attendu" % (path, number))
+                for key in ("ts", "status_ts"):
+                    if row.get(key) and datetime.datetime.strptime(row[key], TIMESTAMP).strftime(TIMESTAMP) != row[key]:
+                        raise ValueError("%s ligne %d : %s au format AAAA-MM-JJTHH:MM:SSZ attendu" % (path, number, key))
                 lines.setdefault(row["sig"], []).append(row)
     if not lines:
         raise ValueError("aucune friction dans le stock")

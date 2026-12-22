@@ -228,7 +228,10 @@ run_guard "$tmp/clean.json" "$tmp/absent.jsonl"
 expect_rc 2
 n=0
 for bad in '' '{"sig":' '["F-7"]' '7' '{"sig":"F-101"}' '{"ts":"2026-12-01T00:00:00Z"}' '{"sig":7,"ts":"2026-12-01T00:00:00Z"}' \
-  '{"sig":"F-101","ts":"2026-12-01T00:00:00Z","correlation":"x"}'; do
+  '{"sig":"F-101","ts":"2026-12-01T00:00:00Z","correlation":"x"}' \
+  '{"sig":"F-7","ts":"2026-12-09T02:00:00+02:00","kind":"occurrence"}' '{"sig":"F-7","ts":"hier","kind":"occurrence"}' \
+  '{"sig":"F-7","ts":"2026-12-9T00:00:00Z","kind":"occurrence"}' \
+  '{"sig":"F-7","ts":"2026-12-01T00:00:00Z","status":"fixed","status_ts":"2026-12-05"}'; do
   n=$((n + 1))
   { cat "$tmp/stock.jsonl"; printf '%s\n' "$bad"; } >"$tmp/stock-bad-$n.jsonl"
   [[ -n "$bad" ]] || : >"$tmp/stock-bad-$n.jsonl"

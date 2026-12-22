@@ -33,8 +33,8 @@ Optio, propriétaire « moi ». Sa définition est tenue ici pour être relue et
 
 Le budget de 300 000 jetons par passage (1,5 fenêtre de contexte) est le plafond déjà retenu pour
 `incident-sentinel` ; il laisse la marge nécessaire à la boucle SkillOpt-Sleep dans la fenêtre
-hebdomadaire MiniMax. Le coût réel est relevé à chaque passage (`tokensUsed`) : c'est une preuve,
-pas une estimation.
+hebdomadaire MiniMax. `tokensUsed` est la valeur déclarée par l'agent : une indication, pas une
+preuve. Le coût mesuré se lit dans les métriques d'Agentgateway.
 
 ## Consigne (prompt du travail)
 
@@ -89,11 +89,11 @@ absent, vide, tronqué ou illisible arrête le passage (code 2).
 Elle tire aussi du stock les frictions déjà traitées : celles dont le statut n'est pas `new`, sauf les
 récidives. Une friction `fixed`, `qualified` ou `resolved` revue après son `status_ts` (à défaut, après
 `ts`) reste traitable, et seules ces occurrences récentes comptent. Si une `sig` porte plusieurs états,
-le plus récent compte. Une ligne sans `session_id` compte comme occurrence, pas comme session.
+le plus récent compte. Une date qui n'est pas au format `AAAA-MM-JJTHH:MM:SSZ` arrête le passage (code 2). Une ligne sans `session_id` compte comme occurrence, pas comme session.
 
 Limites : la garde ne bloque que si l'agent la lance, sur le stock qu'il lui donne, et `tokensUsed` est
-déclaré par l'agent. Elle ne juge pas si les frictions d'un même item ont bien la même cause. La borne
-qui ne dépend pas de l'agent est le plafond de la clé `optio`. À la lecture du journal, un passage sans
+déclaré par l'agent. Elle ne juge pas si les frictions d'un même item ont bien la même cause. Le
+plafond de la clé `optio` est commun à tous les travaux Optio : il ne borne pas un passage. À la lecture du journal, un passage sans
 sortie de la garde est un échec.
 
 | Constat | Ce qu'il refuse |
