@@ -144,6 +144,9 @@ RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mc
               "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"}
 RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1", {"file": "/secrets/rhdh/token"})
 REDIRECTS = {
+    "mcp-paul-agent": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
+    ],
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
@@ -174,7 +177,10 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"result": {{"prompts/list": "prompts", "resources/list": "resources", '
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
-if {f"mcp-{r['name']}" for r in routes if r["name"] not in STATIC_KEY_ROUTES} != set(REDIRECTS):
+# PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
+IDENTITIES_FIRST = ["paul-agent"]
+oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
+if {f"mcp-{n}" for n in oauth_names} != set(REDIRECTS):
     errors.append("profils MCP differents des clients OAuth declares")
 def occurrences(node, key):
     if isinstance(node, dict):
@@ -380,10 +386,8 @@ if len(audiences) != len(set(audiences)):
     errors.append("audience partagee entre profils")
 
 entries = blueprint["entries"]
-for route in routes:
-    if route["name"] in STATIC_KEY_ROUTES:
-        continue
-    client = f"mcp-{route['name']}"
+for name in oauth_names:
+    client = f"mcp-{name}"
     providers = [e for e in entries if e["model"].endswith("oauth2provider") and e["attrs"].get("client_id") == client]
     apps = [e for e in entries if e["model"] == "authentik_core.application" and e["identifiers"].get("slug") == client]
     if len(providers) != 1 or len(apps) != 1:
