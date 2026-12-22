@@ -16,10 +16,10 @@
   Family-account access, denial for users without a group, and KOReader/OPDS
   credentials remain NOT_TESTED or NOT_PROVEN. This file does not establish
   current CNPG, ESO, backup, or Kindle catalogue/download/sync/offline health.
-- **Exposure (PRD-122):** desired state uses `book.smadja.dev` for `APP_URL` and
-  `CLIENT_URL`. The approved tunnel exposure does not require Cloudflare
-  Access (D-2026-11-30-03); BookOrbit authentication is the application
-  control. Do not add a firewall rule or change exposure as part of this guide.
+- **Route:** desired state uses `book.smadja.dev` for `APP_URL` and `CLIENT_URL`,
+  served by the `internal` gateway only (LAN and NetBird). D-2026-11-30-03 also
+  admits `external`; this route does not use it. BookOrbit authentication is
+  the application control. Do not change the route as part of this guide.
 - **Safety:** keep automated searching and unapproved source egress disabled;
   do not introduce a downloader, change queue categories, or reuse secrets or
   persistent data for another reader without the required review.

@@ -223,19 +223,10 @@ metadata:
   name: bookorbit
   namespace: media
 spec:
-  # PRD-122: `external` publishes book.smadja.dev through the Cloudflare tunnel.
-  # D-2026-11-30-03 (homelab-infra): the tunnel exposure does not require
-  # Cloudflare Access; the BookOrbit authentication is the only control. Access
-  # (homelab-infra MANDAT 28) stays permitted and optional: when it is applied,
-  # an anonymous request to https://book.smadja.dev/ is redirected to
-  # smadja.cloudflareaccess.com. *.smadja.dev already points to the tunnel: the
-  # route is public as soon as it merges. If Access is applied, only the
-  # KOReader and OPDS paths of MANDAT 28 bypass it; BookOrbit authenticates
-  # them. Rollback: remove `external` first (the Access applications stay).
-  # `internal` keeps the LAN and NetBird path.
+  # Route served by the internal gateway only (LAN and NetBird).
+  # D-2026-11-30-03 (homelab-infra) also admits `external`; this route does not use it.
   parentRefs:
     - { name: internal, namespace: gateway }
-    - { name: external, namespace: gateway }
   hostnames:
     - book.smadja.dev
   rules:
