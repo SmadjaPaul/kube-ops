@@ -151,3 +151,24 @@ just backup-audit
 - **RUNTIME** : backup multipart vers R2, restauration d'un PVC de test,
   repository Kopia et BSL — `NOT_EXECUTED`.
 - **USER** : hors perimetre.
+
+## Suivi PLT-1069 : chart 12.2.6 (2026-12-23)
+
+Status: **desired state qualified (STATIC)**. Les sections ci-dessus decrivent
+l'etat au 2026-12-15, avec le chart 12.2.5.
+
+Le chart passe de 12.2.5 a 12.2.6. Le core (`v1.18.5`) et le plugin AWS
+(`v1.14.5`) ne changent pas. La regle Renovate `Velero core` reste : la ligne
+Velero reste 1.18.x.
+
+- Archives publiees `velero-12.2.5` et `velero-12.2.6` : `appVersion` 1.18.2 dans
+  les deux. `diff -r` : `version` dans `Chart.yaml` et un avis de deplacement du
+  depot en tete du `README.md`. Templates, CRD et valeurs identiques.
+- Rendu de `k8s/infrastructure/controllers/velero` avant et apres : seules les
+  etiquettes `helm.sh/chart` changent. Images et CRD identiques.
+- `tests/harness/velero-image-qualification-test.sh` admet la seule version
+  12.2.6.
+
+Effet au merge : les etiquettes des pods changent, donc `velero` et `node-agent`
+redemarrent. Preuve RUNTIME a obtenir apres la synchro : un Backup `Completed`
+avec ses PodVolumeBackup.
