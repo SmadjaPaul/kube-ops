@@ -59,7 +59,9 @@ spec:
             - { name: DISABLE_REGISTRATION, value: "true" }
             # Medias sur R2, lus par les reseaux sociaux a S3_PUBLIC_URL (homelab-infra
             # D-2026-12-23-03) : tout fichier depose est lisible par qui a son lien exact.
-            # Les anciens fichiers restent sur le PVC, servis par nginx a /uploads.
+            # Les anciens fichiers restent sur le PVC (toujours sauvegarde), servis par nginx a /uploads.
+            # Les nouveaux, sur R2, n'ont pas de copie : risque accepte par Paul (meme decision).
+            # Reseau : l'API R2 a des adresses publiques, admises par la sortie HTTPS de networkpolicy.yaml.
             - { name: STORAGE_PROVIDER, value: "s3" }
             - { name: S3_BUCKET, value: homelab-postmill-media }
             - { name: S3_REGION, value: auto }
