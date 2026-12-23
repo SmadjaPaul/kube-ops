@@ -1,6 +1,8 @@
 # PLT-1075 : sauvegarde quotidienne du namespace postmill (medias et file Inngest en Kopia vers R2).
 # Les Secrets sont exclus : ESO les recree, et ENCRYPTION_KEY ne doit pas se retrouver dans un depot
 # de sauvegarde a cote des donnees chiffrees (Doppler).
+# Restauration NON PROUVEE : l'app n'a encore aucune donnee. Essai de restauration (medias, file,
+# bases) exige avant tout contenu a conserver (PLT-1075).
 apiVersion: velero.io/v1
 kind: Schedule
 metadata:

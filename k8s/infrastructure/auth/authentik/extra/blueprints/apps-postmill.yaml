@@ -17,6 +17,7 @@ entries:
       grant_types: [authorization_code]
       client_id: postmill
       client_secret: !Env POSTMILL_OIDC_CLIENT_SECRET
+      # Callback documente par Postmill v2.0.0 (docs/operations-guide/oauth-sso.md, Redirect URI).
       redirect_uris:
         - {url: https://postmill.smadja.dev/settings, matching_mode: strict}
       sub_mode: hashed_user_id

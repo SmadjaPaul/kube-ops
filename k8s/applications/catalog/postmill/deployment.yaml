@@ -70,7 +70,10 @@ spec:
             - { name: POSTMILL_OAUTH_USERINFO_URL, value: "https://auth.smadja.dev/application/o/userinfo/" }
             - { name: POSTMILL_OAUTH_CLIENT_ID, value: "postmill" }
             # Seule adresse privee admise par le filtre SSRF : la VIP de Gateway/internal, ou repond
-            # auth.smadja.dev (echange du jeton OIDC) et postmill.smadja.dev (medias).
+            # auth.smadja.dev (echange du jeton OIDC) et postmill.smadja.dev (medias relus par URL).
+            # Un autre nom interne resout aussi vers cette VIP, mais Cilium juge la requete sur le pod
+            # servi derriere la Gateway (cilium#47617, 403 mesure le 13/12, netbird-homelab-router.md) :
+            # networkpolicy.yaml n'admet que le serveur Authentik et Postmill.
             - { name: SSRF_ALLOWED_PRIVATE_CIDRS, value: 10.0.20.192/32 }
             - { name: HOME, value: /tmp/home }
             - { name: CHECKPOINT_DISABLE, value: "1" }

@@ -39,14 +39,16 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "6379" }
-    # OIDC et medias relus par leur URL : VIP de la Gateway interne, Authentik et Postmill derriere elle.
+    # OIDC et medias relus par leur URL : VIP de la Gateway interne. Cilium juge aussi le pod servi
+    # derriere elle (cilium#47617) : seuls le serveur Authentik et Postmill sont joignables par la.
+    # N'ajouter ici un service interne que si tout utilisateur de Postmill peut l'appeler.
     - toCIDRSet:
         - cidr: 10.0.20.192/32
       toPorts:
         - ports:
             - { protocol: TCP, port: "443" }
     - toEndpoints:
-        - matchLabels: { k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik }
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik, app.kubernetes.io/component: server }
       toPorts:
         - ports:
             - { protocol: TCP, port: "9000" }
