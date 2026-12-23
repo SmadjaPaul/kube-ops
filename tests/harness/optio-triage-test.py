@@ -1469,6 +1469,40 @@ class TriageTest(unittest.TestCase):
                     self.run_pass(world)
                     self.assertEqual(waits, ("id-PLT-1", "l-Needs-operator") in self.labelled(world))
 
+    def test_interrupted_next_slice_stop_is_finished_at_the_next_pass(self):
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+        tasks = [delivered] + [dict(self.dead("PLT-1", n, "failed", error=self.TURNS),
+                                    createdAt=f"2026-11-0{n + 1}T00:00:00.000Z") for n in (2, 3)]
+        label, comment, state = "issueAddLabel", "commentCreate", "issueUpdate"
+        cases = {
+            # state, refused write, writes of the interrupted pass, writes of the next pass
+            "label refused, started": ("started", label, [comment], [label, state, "issueRemoveLabel"]),
+            "label refused, unstarted": ("unstarted", label, [], [label, comment]),
+            "state refused": ("started", state, [comment, label], []),
+        }
+        for name, (kind, refused, first, then) in cases.items():
+            with self.subTest(name):
+                ticket = issue("PLT-1", state=kind, labels=["wip:optio", "wip:claude-abc"],
+                               attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+                world = World([ticket], tasks=tasks, prs={"1": "merged"})
+                real = world.http
+
+                def http(method, url, headers, body=None, real=real, refused=refused):
+                    if body and refused + "(" in json.loads(body).get("query", ""):
+                        return 200, json.dumps({"data": {refused: {"success": False}}})
+                    return real(method, url, headers, body)
+
+                world.http = http
+                self.run_pass(world)
+                self.assertEqual((first, 1), (self.names(world), self.summary["errors"]))
+                ticket["comments"] = {"nodes": [{"body": v["input"]["body"], "createdAt": OLD}
+                                                for n, v in world.writes if n == comment]}
+                if label in first:
+                    ticket["labels"]["nodes"].append({"id": "l-Needs-operator", "name": "Needs-operator"})
+                again = World([ticket], tasks=tasks, prs={"1": "merged"})
+                self.run_pass(again)
+                self.assertEqual(then, self.names(again))
+
     def test_turn_budget_only_counts_tasks_named_after_the_ticket(self):
         # Same rule as dispatch.sh and select-actions.sh : a task that only cites the ticket neither spends its
         # turn budget nor closes its slice.

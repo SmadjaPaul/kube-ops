@@ -2731,6 +2731,38 @@ for t0 in read unread; do
   cases=$((cases + 1))
 done
 
+# Historique vide ou partiel : un arrêt sur le budget reste compté d après la tâche, une seule relance.
+for variant in "empty;0;1" "empty;1;0" "partial;0;0"; do
+  IFS=';' read -r shape retries retried <<<"$variant"
+  dir="$(todo_case "turns-history-$shape-$retries")"
+  if [ "$shape" = empty ]; then
+    printf '{"events":[]}\n' >"$dir/optio-events.json"
+  else
+    # Une reprise enregistrée sans la fin de l exécution précédente.
+    runs turns turns | jq '.events |= .[1:]' >"$dir/optio-events.json"
+  fi
+  write_tasks "$dir" "[$pi_turns_task + {retryCount: $retries}]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-history-$shape-$retries"
+  expect_counter "$dir" retried "$retried" "turns-history-$shape-$retries"
+  expect_counter "$dir" created 0 "turns-history-$shape-$retries"
+  cases=$((cases + 1))
+done
+
+# Une autre tâche du ticket est active : la tâche arrêtée une fois n est pas reprise sur place.
+for other in running queued completed; do
+  dir="$(todo_case "turns-busy-$other")"
+  printf '{"events":[]}\n' >"$dir/t2-events.json"
+  sed -i.bak 's|^GET /events |GET /api/tasks/t2/events t2-events.json\n&|' "$dir/routes.tsv"
+  runs turns >"$dir/optio-events.json"
+  write_tasks "$dir" "[$pi_turns_task,
+    task(\"t2\"; \"[PLT-900] Reprise du graphique de latence (tentative 2)\"; \"$other\")]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-busy-$other"
+  expect_counter "$dir" retried "$([ "$other" = completed ] && echo 1 || echo 0)" "turns-busy-$other"
+  cases=$((cases + 1))
+done
+
 # La vérification garde son propre compteur : les arrêts du ticket ne la bloquent pas, les siens la bloquent.
 for variant in "own-stops;turns turns infra;0" "ticket-stops;infra;1"; do
   IFS=';' read -r label causes retried <<<"$variant"

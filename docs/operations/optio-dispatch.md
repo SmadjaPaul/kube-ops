@@ -564,7 +564,7 @@ deux relances.
   **Par tranche** : une tâche qui a une PR (mergée, ouverte ou fermée) clôt la tranche (PLT-642). Le budget compte les tâches sans PR du ticket créées
   après sa dernière tâche à PR ; la tranche livrée ne compte pas. Seules comptent les tâches nommées `[PLT-n] …`, pas
   celles qui citent seulement le ticket. Deux arrêts comptés interdisent toute reprise sur place, quelle que soit la
-  cause du dernier échec. Au second arrêt de la tranche suivante, aucune
+  cause du dernier échec. Aucune reprise sur place non plus tant qu'une autre tâche du ticket occupe un agent. Au second arrêt de la tranche suivante, aucune
   relance ni tâche neuve ; quand la PR précédente est mergée, le triage pose `Needs-operator`.
   Le commentaire de plafond d'un arrêt dont la relance reste due est décidé après le sélecteur : posté seulement
   s'il écarte le ticket, différé tant qu'il ne l'écarte pas ou ne le juge pas (ticket en cours, ou retenu par la

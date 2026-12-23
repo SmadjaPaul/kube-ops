@@ -1380,6 +1380,10 @@ mark_retry_tickets() {
 # D-2026-12-17-01 : écrit histories.ndjson, l'historique de chaque tâche à reprendre et des autres tâches sans PR
 # d'un ticket encore à faire, quel que soit leur état (sauf jamais démarrée) : un budget de tours consommé par une exécution passée ne se lit que là (Optio efface
 # errorMessage à la reprise). Un historique illisible vaut null.
+# Illisible (erreur HTTP ou « events » absent) : erreur comptée ; plan_retries ne reprend aucune tâche du ticket et
+# « pending » retient toute tâche neuve ; relu au passage suivant. Vide : les arrêts se déduisent d errorMessage et
+# retryCount. Partiel : une reprise sans fin enregistrée compte comme un arrêt si la tâche est arrêtée sur le budget.
+# Cas : turns-history-empty, turns-history-partial, turns-sibling-unread, turns-unread-optio-events.json.
 read_retry_histories() {
   : >"$work_dir/histories.ndjson"
   local id
@@ -1480,6 +1484,10 @@ plan_retries() {
                            and .createdAt < ($delivered[.title // "" | ticket_id] // "")) | not)),
            stops: turn_stops(.; $h.events // [])}] as $all
     | ([$all[] | select(.unread) | .ticket]) as $blind
+    # Tâches qui occupent un agent : une reprise sur place en ferait une seconde sur le même ticket.
+    | [$tasks[0][] | select((.state // "" | ascii_downcase)
+          | IN("completed", "cancelled", "canceled", "failed", "pr_opened", "needs_attention", "waiting_on_deps") | not)
+       | (.title // "" | ticket_id) | select(. != "")] as $busy
     | map(((.repo // "") | ascii_downcase) as $r
         | . + {noretry: (.kind == "ticket" and .agentType != "pi"
                          and ($pi_admit | index($r)) != null)}
@@ -1496,10 +1504,12 @@ plan_retries() {
         | . + {ceiling: (if .limit then $limit_max elif .infra then $infra_max else $max end),
                wait: (if .limit then (.limitRetryDelay // $delay) elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
+        | . + {busy: (.kind == "ticket" and any($busy[]; . == $t))}
         | . + {skip:
             (if .ticket != null then .ticket + " : pas de reprise"
              elif .noretry then $noretry_reason
              elif .again then $turns_reason
+             elif .busy then "une autre tâche du ticket est active"
              elif .events < 0 then "historique des reprises illisible"
              elif .count >= .ceiling then
                "reprise au plafond : " + (.count | tostring) + " reprises déjà faites"

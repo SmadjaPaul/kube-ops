@@ -1114,12 +1114,24 @@ class Triage:
         if sum(stops) < 2:
             return False
         key = f"tentatives épuisées {clean(current[-1].get('id'), 40)}"
-        if self.seen(issue, key):
+        # Retours : None = historique illisible, rien n est écrit, relu au passage suivant ; True = arrêt posé ;
+        # False = la suite du passage (vérification ou reliquat) s applique. Ordre : commentaire, label, état.
+        # Une écriture refusée arrête ce ticket pour ce passage. Ticket « started » avec le commentaire mais sans le
+        # label : écriture interrompue, reprise sans second commentaire. Pas « started » : le label vient d abord,
+        # un commentaire présent sans label veut donc dire que Paul l a retiré. Label posé puis état refusé : le
+        # ticket est retenu par le label.
+        # Cas : test_interrupted_next_slice_stop_is_finished_at_the_next_pass.
+        noted = self.seen(issue, key)
+        if noted and not started:
             return False
-        self.comment(issue, f"{key} : budget de requêtes épuisé deux fois (error_max_turns) sur la tranche suivante. "
-                     "Geste attendu : lire la dernière session Optio, puis préciser le critère de fin ou découper le "
-                     "ticket, et retirer Needs-operator ; le dispatch ne crée plus de tâche pour cette tranche.", "block")
+        said = (f"{key} : budget de requêtes épuisé deux fois (error_max_turns) sur la tranche suivante. "
+                "Geste attendu : lire la dernière session Optio, puis préciser le critère de fin ou découper le "
+                "ticket, et retirer Needs-operator ; le dispatch ne crée plus de tâche pour cette tranche.")
+        if started and not noted:
+            self.comment(issue, said, "block")
         self.add_label(issue, "Needs-operator")
+        if not started and not noted:
+            self.comment(issue, said, "block")
         todo = self.state_id(issue, "unstarted", "Todo")
         if started and todo:
             self.update(issue, {"stateId": todo, "assigneeId": None})
