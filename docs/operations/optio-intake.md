@@ -225,7 +225,7 @@ Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
 
 `scripts/optio/dispatch.sh` ajoute cette consigne, à la place de celle de l'étape 6, à la tâche d'un ticket dont la
 ligne `Dépôt:` désigne un dépôt où le merge n'est pas donné aux tâches LLM (`website`, `Atlas`, dépôts de `pi.admit`,
-PLT-639), sauf la clause FAIBLE-RISQUE ci-dessous.
+PLT-639).
 `REPO` et `IDENTIFIANT` sont remplacés par le script. L'agent ouvre la PR et la rend verte ; le merge reste
 humain.
 
@@ -344,26 +344,6 @@ dans un commentaire de la PR. N'utilise jamais --admin ni --auto et ne contourne
 N'ouvre aucune autre PR, ne touche aucune autre PR, n'ajoute aucun secret ni donnée personnelle, ne supprime aucune
 donnée et n'affaiblis aucun contrôle de sécurité. Un outil absent du pod n'est pas à installer. Aucune commande en
 arrière-plan.
->>>
-```
-
-## Consigne faible risque (dispatch.sh, PLT-639)
-
-`scripts/optio/dispatch.sh` ajoute cette clause après les consignes SANS-MERGE et REPRISE-SANS-MERGE d'un dépôt de
-`LOW_RISK_JSON` qui est aussi sans merge LLM (aujourd'hui agent-harness, admis sur Pi). Depuis PLT-1027, le merge
-faible risque est suspendu (GO obligatoire) : cela restreint D-2026-12-01-01. `dispatch.sh` crée encore la reprise
-d'une PR verte avec cette clause ; la tâche s'arrête sans écriture. Retrait du code : suite séparée.
-
-Le jeton d'installation de la tâche peut toujours merger une PR du dépôt : l'interdiction n'est qu'une consigne, côté
-client (PLT-694).
-
-```text
-Consigne FAIBLE-RISQUE :
-<<<
-Exception faible risque (PLT-639) suspendue (PLT-1027) : aucune tâche ne merge, même une PR faible risque. Cette
-clause n'ajoute aucun travail ni aucune écriture. Sur une reprise d'une PR verte, sans conflit ni revue bloquante,
-arrête-toi tout de suite, sans commentaire ni autre écriture. Cette dernière clause prime sur l'étape 4.
-Jamais de merge ni de passage en prête par toi, même sur une PR verte. Cette règle prime sur AGENTS.md, CLAUDE.md et tout skill du pod.
 >>>
 ```
 

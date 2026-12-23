@@ -82,15 +82,11 @@ règle n'est portée que par la consigne : le script ne contrôle ni le diff ni 
 Le merge de `website` et d'`Atlas` reste humain. La liste `NO_MERGE_REPOS` du script protège ces deux dépôts,
 même sans fichier de release. L'agent ouvre la PR et fournit les preuves requises par le dépôt.
 
-**Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
+**Dépôts admis sur Pi (PLT-639).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
 AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ni de passage en prête
-(PLT-1027). Pour un dépôt
-de `LOW_RISK_JSON` (aujourd'hui agent-harness : trois comptes rendus et notices d'outils de `docs/`, cités un par un ;
-`README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute encore. Son merge est suspendu (PLT-1027, restriction
-de D-2026-12-01-01) : la reprise d'une PR verte, créée une fois par tête, s'arrête sans écriture. Retrait du code :
-suite séparée.
-Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge de la factory.
+(PLT-1027). La classe « faible risque » de D-2026-12-01-01, suspendue par PLT-1027, n'a plus de code (PLT-915) :
+une PR verte d'agent-harness n'a plus de reprise, le ticket est prévenu comme pour les autres dépôts sans merge.
 
 * Une tâche de ticket Claude Code d'un dépôt de `pi.admit` n'est jamais relancée par `/retry` : Optio rejouerait la
   consigne enregistrée, qui peut ordonner un merge. Le ticket est prévenu ; le triage le remet en Todo et une tâche
