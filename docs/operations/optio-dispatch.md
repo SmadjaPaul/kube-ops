@@ -278,7 +278,7 @@ Limite : un outil long qui n'écrit aucun événement pendant 3 h rend la tâche
 |---|---|
 | D1 conflit masqué | une PR de ce dépôt que l'API Optio dit `mergeable=false` est en conflit, même avec un verdict de checks « cleared » : correction (3 au plus, puis un avis), aucune revue. `mergeable` inconnu : rien |
 | D2 revues en double | aucune revue créée ni reprise tant qu'une revue ou une correction de la PR est active |
-| D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac » (casse ignorée), quand son critère exige une preuve USER (ligne « Niveau: … USER », « USER par Paul » ou « geste de Paul », PLT-951) ou qu'il porte `Needs-operator` (avis « exige une preuve USER » ou « label Needs-operator »), ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo et reçoit un avis « pas de tâche (raison) », une fois par raison. La lecture est textuelle : une autre formulation n'est pas reconnue |
+| D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac » (casse ignorée), quand son critère exige une preuve USER (ligne « Niveau: … USER », « USER par Paul » ou « geste de Paul », PLT-951) ou qu'il porte `Needs-operator` (avis « exige une preuve USER » ou « label Needs-operator »), quand le ticket contient le mot `RUNTIME` en majuscules (avis « preuve RUNTIME sans mesure fournie », PLT-956 : le pod ne lit que la PR et le dépôt), ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo et reçoit un avis « pas de tâche (raison) », une fois par raison. La lecture est textuelle : une autre formulation n'est pas reconnue |
 | D4 tâches périmées | hors dépôt principal, une tâche `needs_attention` dont la PR est mergée ou fermée est annulée (10 lectures au plus par passage). Une reprise finie sur la tête ne bloque plus un conflit apparu ensuite : nouvelle reprise après 1 h, 3 au plus, jamais sur un brouillon |
 | D5 check indicatif | un échec de `stateful-plan` seul (non requis, `continue-on-error`) ne lance aucune correction (`ADVISORY_CHECKS`). Les autres checks, requis ou non, sont corrigés. La consigne de merge ne change pas : un check rouge interdit toujours le merge |
 
@@ -648,7 +648,9 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
 * Création : une tâche `[PLT-n] vérification RUNTIME` quand la PR citée par le commentaire (`merge à vérifier
   <url>`) est mergée (état lu par l'API Optio), sans assigné ni label `Différé`, `Attend:*`, (`Needs-operator` et critère USER : avis sans tâche, PLT-951)
   `wip:*`, et sans autre tâche active du ticket. Idempotence : aucune seconde tâche tant qu'une tâche de ce nom est
-  active ou terminée depuis moins de 24 h ; 3 tâches de vérification au plus par ticket. Elle prend une place
+  active ou terminée depuis moins de 24 h ; un verdict par commentaire « Reste : preuve RUNTIME », donc par merge
+  (PLT-956), et 3 tâches au plus par ticket. Un verdict `not_proven` ou illisible laisse une seconde tentative, pas
+  de troisième ; une tâche perdue sans verdict (`failed`, `cancelled`) ne compte pas comme verdict. Elle prend une place
   d'agent, avant les tâches de code, et ne fait pas partie du plafond de 5 créations. Consigne VERIFICATION
   ([optio-intake.md](optio-intake.md)) : mesure en lecture seule, aucune PR, aucune écriture dans le cluster.
 * Verdict : la tâche n'a pas d'accès à Linear. Elle termine par une ligne `OPTIO_VERIF={"verdict":…,"comment":…}`.
@@ -657,8 +659,8 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
   fois par tâche). `proven` passe aussi le ticket à Done ; `needs_operator` pose `Needs-operator` ; `not_proven` ou
   l'absence de ligne laissent le ticket ouvert. La tâche restée en `needs_attention` est ensuite annulée.
 * Vérificateur sans accès (PLT-659) : le verdict `no_access` poste `Vérificateur sans accès …`, sans `Needs-operator`
-  ni Done. Une seconde tentative a lieu après 24 h ; deux verdicts de ce type postérieurs au dernier commentaire
-  « Reste : preuve RUNTIME » laissent le ticket à la voie locale. Une panne passagère est `not_proven`.
+  ni Done. Le ticket reste à la voie locale jusqu'à un nouveau commentaire « Reste : preuve RUNTIME ».
+  Une panne passagère est `not_proven`.
 * Dépôt (PLT-659) : quand la seule ligne `Niveau:` du ticket dit `STATIC` ou `CI` (texte sans RUNTIME) et que la PR est
   dans un autre dépôt configuré du même propriétaire, la tâche tourne dans ce dépôt. Sinon elle tourne dans kube-ops.
 * Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée
