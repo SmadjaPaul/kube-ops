@@ -6,7 +6,7 @@ metadata:
   name: postmill
   namespace: postmill
   annotations:
-    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-oidc,postmill-runtime,postmill-inngest-event,postmill-inngest-signing"
+    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-oidc,postmill-runtime,postmill-session,postmill-inngest-event,postmill-inngest-signing"
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -77,7 +77,7 @@ spec:
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: postmill-db, key: DATABASE_URL } }
             - name: JWT_SECRET
-              valueFrom: { secretKeyRef: { name: postmill-runtime, key: JWT_SECRET } }
+              valueFrom: { secretKeyRef: { name: postmill-session, key: JWT_SECRET } }
             - name: ENCRYPTION_KEY
               valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
             - name: POSTMILL_OAUTH_CLIENT_SECRET
