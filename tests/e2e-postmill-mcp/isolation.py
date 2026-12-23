@@ -162,10 +162,12 @@ def lecture(label, op, cle="marque"):
     got = op(comptes["B"], o)
     verdict("lecture  " + label, proof, got, o["marque"] in got[1] or o[cle] in got[1], modifie(a["org"], before))
 
-def ecriture(label, op, acteur="B"):
+def ecriture(label, op, acteur="B", prepare=None):
     """Temoin sur un jeu jumeau de A, puis attaque sur un autre jeu intact."""
     a, b = comptes["A"], comptes[acteur]
     twin, target = objet(a), objet(a)
+    for o in (twin, target) if prepare else ():
+        sql(prepare.format(**o))
     before = etat(a["org"])
     first = op(a, twin)
     proof = None if first[0] < 300 and modifie(a["org"], before) else first
@@ -245,7 +247,7 @@ def lectures():
 
 def ecritures_web():
     move = {"date": PLUS_TARD, "action": "update"}
-    deleted = """/posts/{group} /posts/tags/{tag} /brands/{brand} /files/{file} /files/folders/{folder}
+    deleted = """/posts/{group} /posts/tags/{tag} /brands/{brand} /files/{file} /files/folders/{folder}?force=true
         /signatures/{signature} /sets/{set} /webhooks/{webhook} /campaigns/{campaign} /user/api-keys/{apikey}"""
     for path in deleted.split():
         ecriture("web  DELETE " + path, W("DELETE", path))
@@ -300,10 +302,14 @@ def ecritures_web():
 def ecritures_cles():
     for method, path, body in (
         ("DELETE", "/posts/{post}", None), ("DELETE", "/posts/group/{group}", None),
-        ("PUT", "/posts/{post}/status", {"status": "schedule"}), ("DELETE", "/integrations/{channel}", None),
+        ("DELETE", "/integrations/{channel}", None),
         ("POST", "/posts", post_body(channel=True)),
     ):
         ecriture(f"REST {method} {path}", R(method, path, body))
+    # Un brouillon de campagne attend une approbation : on le detache avant de le planifier.
+    free = 'update "Post" set "campaignId"=null, "approvalStatus"=null where id=\'{post}\''
+    status = R("PUT", "/posts/{post}/status", {"status": "schedule"})
+    ecriture("REST PUT /posts/{post}/status", status, prepare=free)
     ecriture("REST DELETE /posts/{post} showorg=A", R("DELETE", "/posts/{post}", extra=showorg))
     for tool, args in MCP_WRITES:
         ecriture("MCP  " + tool, M(tool, args))
