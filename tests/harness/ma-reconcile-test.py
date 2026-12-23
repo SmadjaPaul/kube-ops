@@ -72,6 +72,8 @@ FORM_ENTRIES = {
 }
 
 
+OLD_PASSWORD = "ancien-mot-de-passe"
+
 class FakeMA:
     def __init__(self, state):
         self.state = state
@@ -165,6 +167,9 @@ class FakeMA:
             self.logins.append(a["values"].get("password"))
             if a["values"].get("password") != s.get("polyfin_password", CANARY):  # MA garde les anciennes valeurs
                 flow["instance"]["last_error"] = {"error_code": 10, "message": "Login failed"}
+                # MA 2.11.1 (flows.py, _finish_provider_reconfigure) restaure les anciennes valeurs et recharge :
+                # seconde connexion refusee, avec l'ancien mot de passe.
+                self.logins.append(OLD_PASSWORD)
                 return {**form, "errors": {"base": "Login failed"}}
             flow["instance"]["last_error"] = None
             del self.flows["r1"]
@@ -375,7 +380,8 @@ class TestResyncCredentials(Base):
         before = self.ids()
         code, out, err = run(self.CMD + args)
         self.assertEqual(code, ma.EXIT_ERROR)
-        self.assertEqual(len(self.fake.logins), 1)
+        # un seul essai du script ; les deux refus sont ceux d'un flux (nouvelle valeur, puis l'ancienne remise par MA)
+        self.assertEqual(self.fake.logins, [CANARY, OLD_PASSWORD])
         self.assertIn("config/flows/abort", self.fake.calls)
         self.assertEqual(self.fake.flows, {})
         self.assertEqual(self.ids(), before)
