@@ -51,6 +51,7 @@ spec:
             - {name: ha, mountPath: /secrets/ha, readOnly: true}
             - {name: sf, mountPath: /secrets/sf, readOnly: true}
             - {name: pl, mountPath: /secrets/pl, readOnly: true}
+            - {name: postmill, mountPath: /secrets/postmill, readOnly: true}
             - {name: engineering-linear, mountPath: /secrets/engineering-linear, readOnly: true}
             - {name: engineering-linear-write, mountPath: /secrets/engineering-linear-write, readOnly: true}
             - {name: engineering-argo, mountPath: /secrets/engineering-argo, readOnly: true}
@@ -68,6 +69,9 @@ spec:
           secret: {secretName: mcp-gateway-sparkyfitness, defaultMode: 0440}
         - name: pl
           secret: {secretName: mcp-gateway-paperless, defaultMode: 0440}
+        # PLT-1075. Required: Paul creates APP_POSTMILL_MCP_KEY before this change is merged.
+        - name: postmill
+          secret: {secretName: mcp-gateway-postmill, defaultMode: 0440}
         # Required volume: preflight first with `bash scripts/doppler-safe.sh has APP_MCP_GATEWAY_ENGINEERING_LINEAR_READ_KEY` and the ExternalSecret Ready, or the gateway pod does not start.
         - name: engineering-linear
           secret: {secretName: mcp-gateway-engineering-linear, defaultMode: 0440}

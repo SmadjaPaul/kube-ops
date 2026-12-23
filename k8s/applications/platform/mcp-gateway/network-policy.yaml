@@ -71,6 +71,13 @@ spec:
             app.kubernetes.io/name: paperless-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Postmill MCP (PLT-1075), pod port behind the Service port 80.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: postmill
+            app.kubernetes.io/name: postmill
+      toPorts:
+        - ports: [{port: "5000", protocol: TCP}]
     # Engineering: official Linear MCP endpoint only (single FQDN, TLS 443, no wildcard). Cilium toFQDNs is host-level by design (no TLS interception, so no path match, same as the other egress rules here); the path /mcp/readonly, the four-tool allowlist and the read-scoped key are enforced by the gateway route and the key.
     - toFQDNs:
         - matchName: mcp.linear.app
