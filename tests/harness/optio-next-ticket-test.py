@@ -5,6 +5,7 @@ import http.server
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -131,8 +132,12 @@ class NextTicketTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return f"http://127.0.0.1:{server.server_port}/"
 
+    @mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"})
     def test_redirect_never_gets_the_key(self):
-        """Transport réel : l'adresse d'origine reçoit la clé, la cible d'une redirection jamais."""
+        """Transport réel : l'adresse d'origine reçoit la clé, la cible d'une redirection jamais.
+
+        no_proxy neutralise un http_proxy de l'environnement pendant ce test seulement.
+        """
         origin, target = [], []
 
         def answer(handler):
