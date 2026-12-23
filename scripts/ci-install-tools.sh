@@ -10,7 +10,7 @@ case "$(uname -m)" in
     sha_kubectl=ebbd080e7c2e275093b55915722043257eb24004363e20acb3c4d71919f88336
     sha_jq=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
     sha_yq=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
-    sha_just=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
+    sha_just=c8f0c3c43a4ad4061857a491dce23427f2828f24cff2ebb6dd8d8024ba79a131
     sha_kustomize=029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d
     sha_helm=86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
     sha_gh=4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d ;;
@@ -18,7 +18,7 @@ case "$(uname -m)" in
     sha_kubectl=3d86f24401c41ae5a46ac50eef8865fe891d3647d324a0836f6c63757a126e62
     sha_jq=8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309
     sha_yq=69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9
-    sha_just=23871b1702bfd550fb5f901778fd4290ecf2ee034a45a889fbe96d89b188086d
+    sha_just=0f87f3faa0b6de4316e75e599543d9011476299702015191ad085870466125ca
     sha_kustomize=0953ea3e476f66d6ddfcd911d750f5167b9365aa9491b2326398e289fef2c142
     sha_helm=31c5794dd55c66a51e6b7d2e2ac7a114ae8b1de41ff1d9ba51748ac973b06a08
     sha_gh=ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63 ;;
@@ -36,7 +36,7 @@ need kubectl || { fetch https://dl.k8s.io/release/v1.36.3/bin/linux/$arch/kubect
 need jq || { fetch https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-$arch $sha_jq "$bin/jq"; chmod +x "$bin/jq"; }
 need yq || { fetch "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_${arch}" "$sha_yq" "$bin/yq"; chmod +x "$bin/yq"; }
 need just || {
-  fetch https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-$just_arch-unknown-linux-musl.tar.gz $sha_just "$tmp/just.tgz"
+  fetch "https://github.com/casey/just/releases/download/1.60.0/just-1.60.0-${just_arch}-unknown-linux-musl.tar.gz" "$sha_just" "$tmp/just.tgz"
   tar -xzf "$tmp/just.tgz" -C "$tmp" just && install -m 0755 "$tmp/just" "$bin/just"
 }
 # app-test --phase runtime reuses the static render of the app (kustomize build --enable-helm). Same

@@ -2974,13 +2974,13 @@ verify_issue() {
   printf '%s\n' "$@" | jq -R . | jq -s --argjson labels "$labels" '
     {data: {issues: {nodes: [{id: "uuid-560", identifier: "PLT-560",
       title: "KEDA : première requête à froid et RAM libérée",
-      description: "Dépôt: kube-ops\n\nCritère de fin : preuve RUNTIME.",
+      description: "Dépôt: kube-ops\n\nCritère de fin : tests verts et procédure écrite.",
       url: "https://linear.app/boule/issue/PLT-560",
       team: {states: {nodes: [{id: "st-todo", name: "Todo", type: "unstarted"},
                               {id: "st-done", name: "Done", type: "completed"}]},
              labels: {nodes: [{id: "lab-op", name: "Needs-operator"}]}},
       labels: {nodes: ($labels | map({name: .}))}, assignee: null,
-      comments: {nodes: (map({body: ., createdAt: "2026-11-29T15:00:00.000Z"}))}}]}}}' \
+      comments: {nodes: (map({body: ., createdAt: "2026-11-29T15:00:00.000Z", user: {isMe: true}}))}}]}}}' \
     >"$dir/linear-verify.json"
   printf '{"data":{"commentCreate":{"success":true},"issueUpdate":{"success":true},"issueAddLabel":{"success":true}}}\n' \
     >"$dir/linear-write.json"
@@ -3009,7 +3009,7 @@ expect_posts "$dir" "/api/tasks" 1 verify-create
 body="$(body_of "$dir" "/api/tasks")"
 jq -e '.title == "[PLT-560] vérification RUNTIME" and .autoMerge == false' <<<"$body" >/dev/null ||
   fail "reason=unexpected_verification_task body=$body"
-for kept in "Vérifie UNE chose : le critère de fin du ticket PLT-560" "Critère de fin : preuve RUNTIME." "OPTIO_VERIF=" \
+for kept in "Vérifie UNE chose : le critère de fin du ticket PLT-560" "Critère de fin : tests verts et procédure écrite." "OPTIO_VERIF=" \
   "Lecture seule" "$PR2100"; do
   grep -Fq "$kept" <<<"$body" || fail "reason=mangled_verification_prompt text=$kept"
 done
@@ -3065,6 +3065,35 @@ merged_pr "$dir" merged
 vtasks "$dir" "[v(\"v1\"; \"cancelled\"; \"$old\"), v(\"v2\"; \"cancelled\"; \"$old\"), v(\"v3\"; \"cancelled\"; \"$old\")]"
 run_dispatch "$dir" --apply
 expect_counter "$dir" verified 0 verify-three
+# PLT-956 : seul un verdict posté compte pour le merge. Une tâche perdue (failed, cancelled) est retentée après 24 h ;
+# not_proven ou verdict illisible : une seconde tentative, pas de troisième ; un nouveau reste rouvre la voie.
+said="optio-dispatch, preuve RUNTIME"
+unproven="$said verif-01 : Preuve RUNTIME non faite : délai dépassé."
+unreadable="$said verif-02 : la tâche de vérification verif-02 s est terminée sans verdict lisible (ligne OPTIO_VERIF absente de ses journaux)."
+for variant in 'lost-failed|failed|1' 'lost-cancelled|cancelled|1' "unproven|cancelled|1|$unproven" \
+  "unreadable|completed|1|$unreadable" "unproven-twice|cancelled|0|$unproven|$unreadable" \
+  "operator|cancelled|0|$said verif-03 : Preuve RUNTIME non faite, geste humain requis : x" \
+  "new-merge|cancelled|1|$unproven|$unreadable|reste" \
+  "other-author|cancelled|1|$unproven|$unreadable" "no-author|cancelled|1|$said verif-03 : Preuve RUNTIME : x"; do
+  IFS='|' read -r label state want first second third <<<"$variant"
+  dir="$(new_case "verify-merge-$label")"
+  notes=("$RESTE")
+  for note in "$first" "$second" "$third"; do
+    [ "$note" != reste ] || note="$RESTE"
+    [ -z "$note" ] || notes+=("$note")
+  done
+  verify_issue "$dir" '[]' "${notes[@]}"
+  jq '.data.issues.nodes[0].comments.nodes |= (to_entries | map(.value + {createdAt: "2026-11-29T1\(5 + .key):00:00.000Z"}))' \
+    "$dir/linear-verify.json" >"$dir/verify.tmp"
+  # Verdicts d un autre compte, ou sans auteur : ils ne comptent pas.
+  case "$label" in other-author) author='{isMe: false}' ;; no-author) author=null ;; *) author= ;; esac
+  [ -z "$author" ] || jq ".data.issues.nodes[0].comments.nodes[1:][].user = $author" "$dir/verify.tmp" >"$dir/linear-verify.json"
+  [ -n "$author" ] || mv "$dir/verify.tmp" "$dir/linear-verify.json"
+  merged_pr "$dir" merged
+  vtasks "$dir" "[v(\"v1\"; \"$state\"; \"2026-11-29T15:40:00.000Z\") + {createdAt: \"2026-11-29T15:30:00.000Z\"}]"
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" verified "$want" "verify-merge-$label"
+done
 dir="$(new_case verify-other-active)"
 verify_issue "$dir" '[]' "$RESTE"
 merged_pr "$dir" merged
@@ -3112,6 +3141,7 @@ expect_counter "$dir" notices 1 verdict-not-proven
 expect_counter "$dir" closed 0 verdict-not-proven
 expect_writes "$dir" 1 0 verdict-not-proven
 grep -Fq "Preuve RUNTIME non faite : Série absente" <<<"$(note_text "$dir")" || fail "reason=missing_not_proven_text"
+grep -Fq "Deux tentatives au plus pour ce merge" <<<"$(note_text "$dir")" || fail "reason=missing_retry_text"
 dir="$(verdict_case verdict-operator 'OPTIO_VERIF={"verdict":"needs_operator","comment":"Accès Grafana absent du pod."}')"
 run_dispatch "$dir" --apply
 expect_writes "$dir" 1 0 verdict-operator
@@ -3167,8 +3197,8 @@ expect_writes "$dir" 1 0 verdict-no-access
 [[ "$(count_bodies "$dir" 'mutation OptioFlag')" == 0 ]] || fail "reason=needs_operator_without_access"
 grep -Fq "Vérificateur sans accès, preuve ni faite ni réfutée : homelab-infra en 404" <<<"$(note_text "$dir")" ||
   fail "reason=missing_no_access_text"
-# Un seul verdict sans accès laisse une tentative ; deux depuis le dernier reste arrêtent ; un nouveau reste rouvre.
-for variant in '1|16|1' '2|16|0' '2|10|1'; do
+# PLT-956 : un verdict depuis le dernier reste arrête ; un nouveau reste rouvre.
+for variant in '1|16|0' '2|16|0' '2|10|1'; do
   IFS='|' read -r count hour want <<<"$variant"
   dir="$(new_case "verify-no-access-$count-$hour")"
   said="optio-dispatch, preuve RUNTIME verif-12 : Vérificateur sans accès, preuve ni faite ni réfutée : x"
@@ -3184,7 +3214,7 @@ done
 cases=$((cases + 1))
 
 # PLT-659 : critère STATIC ou CI, PR d'un autre dépôt configuré : la tâche tourne dans ce dépôt, même pour un
-# ticket de 300 Ko. Niveau RUNTIME, double niveau, dépôt non configuré ou autre propriétaire : kube-ops.
+# ticket de 300 Ko. Double niveau, dépôt non configuré ou autre propriétaire : kube-ops.
 foreign_verify() { # <nom> <texte du ticket> <propriétaire/dépôt de la PR> <dépôt attendu>
   local dir
   dir="$(new_case "$1")"
@@ -3203,7 +3233,6 @@ foreign_verify() { # <nom> <texte du ticket> <propriétaire/dépôt de la PR> <d
 foreign_verify verify-static-foreign $'## Fin\nNiveau: STATIC\nExécutant: factory' SmadjaPaul/agent-harness agent-harness
 foreign_verify verify-ci-foreign '**Niveau :** CI' SmadjaPaul/agent-harness agent-harness
 foreign_verify verify-nbsp-foreign $'Niveau\xc2\xa0: STATIC' SmadjaPaul/agent-harness agent-harness
-foreign_verify verify-runtime-foreign 'Niveau: RUNTIME' SmadjaPaul/agent-harness kube-ops
 foreign_verify verify-mixed-foreign $'Niveau: CI\nNiveau: STATIC' SmadjaPaul/agent-harness kube-ops
 foreign_verify verify-static-unconfigured 'Niveau: STATIC' SmadjaPaul/homelab-infra kube-ops
 foreign_verify verify-static-owner 'Niveau: STATIC' evil/agent-harness kube-ops
@@ -3598,7 +3627,8 @@ for variant in "mac|0|RUNTIME, qui exige le Mac (kubectl-ro.sh).|2026-11-29T15:0
   "user-level|0|Niveau: USER.|2026-11-29T15:00:00.000Z" \
   "user-par-paul|0|RUNTIME sur profil jetable, puis USER par Paul.|2026-11-29T15:00:00.000Z" \
   "geste-paul|0|Geste de Paul requis.|2026-11-29T15:00:00.000Z" \
-  "runtime-level|1|Niveau: RUNTIME.|2026-11-29T15:00:00.000Z" \
+  "runtime-level|0|Niveau: CI puis RUNTIME.|2026-11-29T15:00:00.000Z" \
+  "runtime-lower|1|Voir le runtime du conteneur.|2026-11-29T15:00:00.000Z" \
   "no-constraint|1|Adresse MAC vue dans le journal.|$recent"; do
   IFS='|' read -r name want text at <<<"$variant"
   dir="$(new_case "d3-$name")"
