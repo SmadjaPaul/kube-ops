@@ -1,5 +1,5 @@
 # PLT-1088 : essai temporaire de restauration de `postmill` et `postmillinngest` depuis la
-# sauvegarde R2 de pg-shared-homelab. Retrait en deux PR :
+# sauvegarde R2 de pg-shared-homelab. Retrait :
 # docs/operations/pg-shared-app-restore-drill.md, section « Essai Postmill ».
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

@@ -8,6 +8,8 @@ metadata:
   annotations:
     # Argo ne supprime pas la copie : retrait décrit dans pg-shared-app-restore-drill.md.
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # Après la politique réseau (vague 0) : sans elle, la sortie du pod serait libre.
+    argocd.argoproj.io/sync-wave: "1"
   labels:
     backup.smadja.dev/restore-drill: "true"
 spec:
