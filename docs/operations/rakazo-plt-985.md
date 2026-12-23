@@ -155,6 +155,34 @@ blueprint Authentik `apps-mcp-gateway.yaml`. Vérifier que le blueprint est appl
 
 Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La connexion de bout en bout est NOT_TESTED.
 
+## Agent plateforme
+
+L'agent de l'organisation « Platform » de Rakazo a sa propre adresse et son propre client OAuth. Un jeton de l'agent
+personnel y est refusé, et l'inverse. Même procédure d'ajout que ci-dessus, dans l'organisation « Platform » seulement :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/plateforme/rakazo/mcp` |
+| OAuth client ID | `mcp-plateforme-rakazo` (client public avec PKCE, aucun secret) |
+
+Il observe Linear, Argo CD (état, événements, manifestes, journaux des espaces de la plateforme), GitHub (code, PR,
+versions, exécutions Actions et leurs journaux), Optio et RHDH. Il crée des tickets Linear dans Platform ou Products,
+avec les deux étiquettes `Needs-operator` et `Attend:décision` : le tri et le dispatch les laissent à Paul. Il ne modifie
+aucun ticket. Linear affiche comme auteur le détenteur de la clé d'écriture, partagée avec `engineering`.
+
+Refusés par la passerelle : service personnel, manifeste de type `Secret`, vidage de toutes les ressources d'une
+application, journaux d'un espace qui n'est pas de la plateforme, écriture sur Argo CD, GitHub ou Optio.
+
+Grafana Cloud (D-2026-12-23-05), en lecture par `grafana-mcp` : métriques, journaux, règles et état des alertes,
+silences, tableaux de bord, annotations. Le serveur ajoute à chaque requête de journaux un filtre sur les espaces de la
+plateforme. La passerelle refuse un tableau fermé et le détail d'un point de contact, retire des listes les lignes de
+ce domaine fermé, et refuse la réponse entière si elle ne peut pas les retirer. Le compteur `total` d'une recherche
+peut donc dépasser le nombre de lignes rendues. Aucune écriture : ni silence, ni règle, ni tableau, ni annotation.
+Les journaux de Grafana Cloud sont une sélection (avertissements et erreurs) ; pour le reste, utiliser les journaux
+d'Argo CD. Le jeton d'entrée du serveur est dérivé du jeton Grafana existant : après une rotation, compter jusqu'à une
+heure avant que les deux côtés concordent.
+Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN` pour jouer les gardes).
+
 ## Prérequis et preuves restantes
 
 - `pg-shared-homelab` : restauration Barman prouvée (registre des opérations d'Atlas, OP-012 : D1b PASS RUNTIME le
