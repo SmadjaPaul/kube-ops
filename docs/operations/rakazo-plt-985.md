@@ -80,9 +80,9 @@ joignable par les pods de contrôle. Conditions de la phase 2 :
 - preuve de blocage depuis un pod computer (API server, LAN, métadonnées), donc RUNTIME.
 
 Mode Cilium : `k8s/infrastructure/network/policies/README.md` annonce `policyAuditMode: true`, mais
-`k8s/infrastructure/network/cilium/values.yaml` ne contient aucun réglage `policyAuditMode`. L'état réel du
-cluster n'a pas pu être lu (`KUBE_ACCESS=BLOCKED agent_token_expired`) : NOT_PROVEN. Les CiliumNetworkPolicy de
-cette PR sont écrites pour être valides en mode enforce.
+`k8s/infrastructure/network/cilium/values.yaml` ne contient aucun réglage `policyAuditMode`. État réel lu le 23/12 :
+le ConfigMap `cilium-config` a `enable-policy=default` et aucune clé `policy-audit-mode`. Les refus des
+CiliumNetworkPolicy sont donc appliqués.
 
 ## Premier déploiement
 
