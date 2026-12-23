@@ -65,7 +65,7 @@ Attendu : `provider/jellyfin: identifiants renvoyes, fournisseur recharge, insta
 
 En cas d'échec, ne pas relancer en boucle. Un essai raté fait deux connexions refusées : la nouvelle valeur, puis l'ancienne que MA remet. Polyfin peut bloquer pendant 15 minutes l'adresse de MA pour ce compte ; un administrateur Polyfin lève le blocage avec « Unblock ». Corriger d'abord la valeur dans Doppler, refaire l'étape 1, puis l'étape 2.
 
-Preuve : le repli (anciennes valeurs remises, puis reconnexion) se lit dans le code de MA 2.11.1 (`controllers/config/flows.py`, `_finish_provider_reconfigure`) et le test du dÃ©pÃ´t l'imite. L'auteur rapporte un essai dans des conteneurs jetables contre MA 2.11.1 et Polyfin 0.130.0 ; il n'est pas rejouable depuis le dÃ©pÃ´t, qui dÃ©ploie une autre version de Polyfin. Flux rÃ©el, et dÃ©lai de blocage de Polyfin : NOT_PROVEN. RUNTIME sur l'instance : NOT_TESTED.
+Preuve : le repli (anciennes valeurs remises, puis reconnexion) se lit dans le code de MA 2.11.1 (`controllers/config/flows.py`, `_finish_provider_reconfigure`) et le test du dépôt l'imite. L'auteur rapporte un essai dans des conteneurs jetables contre MA 2.11.1 et Polyfin 0.130.0 ; il n'est pas rejouable depuis le dépôt, qui déploie une autre version de Polyfin. Flux réel, et délai de blocage de Polyfin : NOT_PROVEN. RUNTIME sur l'instance : NOT_TESTED.
 
 ## Synchronisation de la bibliothèque (PRD-82)
 
