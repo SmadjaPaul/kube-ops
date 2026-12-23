@@ -20,8 +20,17 @@ Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 14 outils, seu
 Depuis le 23/12/2026, Argo CD passe de 2 à 6 outils de lecture : arbre des ressources, événements (application et
 ressource), projet. `argocdBaseUrl` est refusé, aussi sur la route `engineering` : le serveur enverrait son jeton à
 l'adresse donnée par l'appelant. Restent exclus les journaux applicatifs (limite de D-2026-12-21-03) et
-les manifestes vivants (`get_resources`, `get_application_managed_resources`). `NOT_TESTED` au moment de cette PR : appel réel des quatre nouveaux outils par le portail, refus réel
-d'`argocdBaseUrl`.
+les manifestes vivants (`get_resources`, `get_application_managed_resources`).
+
+Preuve d'exécution du 23/12/2026, agentgateway 1.8.1 (image épinglée du déploiement), configuration de cette route et de
+`engineering`, amonts factices. Écarts avec la production : clé de test, et JWT Authentik de `engineering` non simulé.
+
+- `argocdBaseUrl` (adresse, vide ou nul) : refusé sur les deux routes, aucun appel n'atteint l'amont ;
+- même appel sans la garde : il atteint l'amont, donc le test distingue les deux cas ;
+- six outils Argo CD listés, les quatre nouveaux transmis ; journaux et manifestes vivants refusés ;
+- schéma amont : les 11 outils du serveur déclarent `argocdBaseUrl` sous ce seul nom, à la racine des arguments.
+
+`NOT_TESTED` : appel réel des quatre nouveaux outils par le portail.
 
 `NOT_TESTED` : refus d'une mauvaise clé depuis un pod admis.
 
