@@ -99,9 +99,10 @@ entries:
       client_type: public
       client_id: mcp-paul-agent
       grant_types: [authorization_code, refresh_token]
-      # PLT-796: loopback test client only. The callback of the chosen agent comes with its own change.
+      # PLT-796: loopback test client. PLT-985: callback of Rakazo, the chosen agent.
       redirect_uris:
         - {url: "http://127.0.0.1:8459/callback", matching_mode: strict}
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
       sub_mode: hashed_user_id
       access_token_validity: minutes=5
       refresh_token_validity: days=30

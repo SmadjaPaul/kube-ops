@@ -119,7 +119,7 @@ ask() { # <stream> -> "<status> <model>"
   code="$(curl -sS -m 20 -o "$work/out" -w '%{http_code}' "http://127.0.0.1:$(port llm)/v1/chat/completions" \
     -H "authorization: Bearer ${client_key}-rakazo" -H 'content-type: application/json' \
     -d "{\"model\":\"personal/rakazo\",\"stream\":$1,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}")" || true
-  echo "$code $(grep -oE 'claude-haiku-5-5|MiniMax-M4' "$work/out" | head -1 || true)"
+  echo "$code $(grep -oE 'claude-sonnet-5-6|MiniMax-M4' "$work/out" | head -1 || true)"
 }
 gw=""
 start_gateway() { # <mode>
@@ -138,7 +138,7 @@ scenario() { # <mode> <stream> <expected answer> <expected upstream calls>
   else echo "FAIL $1 stream=$2: got '$got' ($calls), expected '$3' ($4)"; tail -3 "$work/gateway.log"; failures=$((failures + 1)); fi
 }
 for stream in false true; do
-  scenario ok "$stream" "200 claude-haiku-5-5" "claude"
+  scenario ok "$stream" "200 claude-sonnet-5-6" "claude"
   for mode in quota billing budget workspace-budget credit; do scenario "$mode" "$stream" "200 MiniMax-M4" "claude minimax"; done
   scenario invalid "$stream" "400" "claude claude" # replayed by the status code, never sent to MiniMax
   scenario auth "$stream" "401" "claude"

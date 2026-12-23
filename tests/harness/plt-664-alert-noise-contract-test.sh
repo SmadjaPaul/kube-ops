@@ -105,6 +105,7 @@ grep -q 'kube_ops:argocd_orphaned_resources_unique' "$argocd" ||
 cronjobs=(
   "k8s/applications/automation/music-assistant/reconcile/cronjobs.yaml|ma-reconcile-plan|86400"
   "k8s/applications/automation/music-assistant/reconcile/cronjobs.yaml|ma-reconcile-apply|86400"
+  "k8s/applications/automation/music-assistant/reconcile/cronjobs.yaml|ma-reconcile-resync|86400"
   "k8s/applications/automation/music-assistant/reconcile/cronjobs.yaml|ma-sync|86400"
   "k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml|ha-mcp-token-rotate|86400"
   "k8s/infrastructure/previews/sweeper.yaml|preview-sweeper|86400"
@@ -132,5 +133,16 @@ done
 # 5. Le receiver racine reste nul : les alertes info ne notifient personne.
 receiver="$(yq -r '.alertmanager.config.route.receiver // "absent"' "$values")"
 [ "$receiver" = null ] || fail "le receiver racine d'Alertmanager vaut '$receiver', 'null' attendu"
+
+# 6. PLT-995 : durees mesurees sur 7 jours contre les alertes Argo CD qui battent.
+duration() { # <alerte> <champ>
+  yq -r "select(.kind == \"PrometheusRule\") | .spec.groups[].rules[] | select(.alert == \"$1\") | .$2 // \"absent\"" "$argocd"
+}
+for entry in ArgoCDOrphanedResourcesGrowing:keep_firing_for:1h \
+  ArgoCDApplicationDegraded:for:15m ArgoCDApplicationOutOfSync:keep_firing_for:30m; do
+  IFS=: read -r alert field want <<<"$entry"
+  got="$(duration "$alert" "$field")"
+  [ "$got" = "$want" ] || fail "$alert : $field vaut '$got', '$want' attendu (PLT-995)"
+done
 
 echo "PLT664_ALERT_NOISE=PASS cronjobs=${#cronjobs[@]}"

@@ -21,3 +21,4 @@ resources:
   - freelance-database.yaml
   - pg-headwind-mdm.yaml
   - headwind-database.yaml
+  - rakazo-database.yaml

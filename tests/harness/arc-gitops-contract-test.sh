@@ -269,7 +269,9 @@ assert_yq_ah "$ah_agents_values | .maxRunners" '1'
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.maxRunners' '1'
 # PLT-607: the namespace quota admits exactly the sum of the maxRunners (3 + 1 + 1 pods).
 assert_yq_ah 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["requests.memory"], .["requests.ephemeral-storage"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '5,1250m,2560Mi,2560Mi,10,10Gi,20Gi'
-assert_yq_ah "$ah_values | .template.spec.containers[0] | has(\"env\")" 'false'
+# PLT-1036: exactly these three literal cache paths, on the scratch volume. Any other variable, or a
+# valueFrom (secret), fails.
+assert_yq_ah "$ah_values | .template.spec.containers[0].env | tojson(0)" '[{"name":"MISE_DATA_DIR","value":"/home/runner/_work/_cache/mise"},{"name":"UV_CACHE_DIR","value":"/home/runner/_work/_cache/uv"},{"name":"npm_config_cache","value":"/home/runner/_work/_cache/npm"}]'
 assert_yq_ah "$ah_agents_values | .template.spec.containers[0] | has(\"env\")" 'false'
 assert_yq_ah '[select(.kind == "ExternalSecret" and .metadata.name == "pr-triage-agentgateway")] | length' '0'
 # PLT-455: only the sentinel policy may reach the Kubernetes API (toEntities kube-apiserver); no CIDR anywhere.
