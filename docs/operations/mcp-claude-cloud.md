@@ -17,10 +17,10 @@ passerelle, pod `mcp-gateway-7f4c48d584-5lbsn`) :
 Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 14 outils, seule écriture admise, en brouillon.
 `NOT_TESTED` au moment de cette PR : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
 
-Depuis le 23/12/2026, Argo CD passe de 2 à 7 outils de lecture : arbre des ressources, événements (application et
-ressource), ressources gérées (manifestes déclarés et vivants), projet. `argocdBaseUrl` est refusé : le serveur enverrait
-son jeton à l'adresse donnée par l'appelant. Restent exclus les journaux applicatifs (limite de D-2026-12-21-03) et
-`get_resources`. `NOT_TESTED` au moment de cette PR : appel réel des cinq nouveaux outils par le portail, refus réel
+Depuis le 23/12/2026, Argo CD passe de 2 à 6 outils de lecture : arbre des ressources, événements (application et
+ressource), projet. `argocdBaseUrl` est refusé, aussi sur la route `engineering` : le serveur enverrait son jeton à
+l'adresse donnée par l'appelant. Restent exclus les journaux applicatifs (limite de D-2026-12-21-03) et
+les manifestes vivants (`get_resources`, `get_application_managed_resources`). `NOT_TESTED` au moment de cette PR : appel réel des quatre nouveaux outils par le portail, refus réel
 d'`argocdBaseUrl`.
 
 `NOT_TESTED` : refus d'une mauvaise clé depuis un pod admis.
@@ -30,7 +30,7 @@ d'`argocdBaseUrl`.
 | Sujet | Valeur |
 |---|---|
 | Authentification | clé statique du portail, `keyHash` SHA-256 seul dans Git, mode `strict` ; l'identité de Paul est vérifiée avant, par Access |
-| Outils | Argo CD (7), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation |
+| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation |
 | Réseau | entrée depuis les pods `cloudflared` du homelab, port 3000 ; aucun hostname public ; Service port 80 vers le même port |
 | Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH et la clé API de Postmill (`APP_POSTMILL_MCP_KEY`, compte admin) |
 | Listes vides | `prompts/list`, `resources/list` et `resources/templates/list` répondent une liste vide (voir ci-dessous) |

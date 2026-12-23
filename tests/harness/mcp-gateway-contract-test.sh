@@ -234,9 +234,9 @@ if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_adm
     errors.append("postmill: filtre d'URL de televersement trop large")
 # Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
 # Portail Cloudflare : lecture Argo CD. Jamais `get_application_workload_logs` (D-2026-12-21-03, aucun journal
-# applicatif) ni `get_resources` (manifeste entier de tout objet vivant).
+# applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
 CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_tree", "get_application_events",
-              "get_resource_events", "get_application_managed_resources", "get_appproject"}
+              "get_resource_events", "get_appproject"}
 # Le serveur Argo CD envoie son jeton a cette adresse : jamais choisie par l'appelant.
 ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
 ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
@@ -313,7 +313,7 @@ for route in routes:
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
-    expected_guards = (engineering_guards + [ARGO_NAMES_GUARD] if name == "engineering"
+    expected_guards = (engineering_guards + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
                        else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \

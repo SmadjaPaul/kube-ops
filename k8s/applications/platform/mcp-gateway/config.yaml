@@ -477,13 +477,12 @@ binds:
                     metadata: {name: claude-cloud-portal, owner: paul}
               mcpAuthorization:
                 rules:
-                  # Argo CD, read: state, events, declared and live manifests. Never listed: workload logs
-                  # (excluded by D-2026-12-21-03) and get_resources (whole manifests of any live object).
+                  # Argo CD, read: state, resource tree, events, project. Never listed: workload logs (excluded
+                  # by D-2026-12-21-03), get_resources and get_application_managed_resources (live manifests).
                   - allow: >-
                       mcp.tool.target == "argo" && mcp.tool.name in [
                       "list_applications", "get_application", "get_application_resource_tree",
-                      "get_application_events", "get_resource_events",
-                      "get_application_managed_resources", "get_appproject"]
+                      "get_application_events", "get_resource_events", "get_appproject"]
                   - allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
                   - allow: >-
@@ -541,7 +540,8 @@ binds:
                       !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))
                     reject: applicationName and projectName must be Kubernetes names
                   # The Argo CD server sends its own token to this address: only its default is admitted.
-                  - kind: expression
+                  - &argo_base_url_guard
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)
@@ -720,6 +720,7 @@ binds:
                         int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
                     reject: list_comments needs a limit between 1 and 10
                   - *argo_names_guard
+                  - *argo_base_url_guard
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
