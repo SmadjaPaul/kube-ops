@@ -5,8 +5,8 @@ upgradeCRDs: true
 deployNodeAgent: true
 snapshotsEnabled: false
 # PLT-883: core Velero 1.18.5 (CVE OpenSSL de l'image, sync BSL qui ignore les
-# PodVolumeBackup incomplets). Le chart 12.2.5 embarque 1.18.2 : l'override est
-# explicite, le chart ne change pas dans ce ticket.
+# PodVolumeBackup incomplets). Le chart 12.2.6 embarque 1.18.2 : l'override est
+# explicite.
 # Tag sans digest : la barriere d'admission du drill Home Assistant
 # (ha-restore-test-pod-guard) n'admet que docker.io/velero/velero:vX.Y.Z pour
 # l'init container restore-wait que Velero cree depuis l'image du serveur.
