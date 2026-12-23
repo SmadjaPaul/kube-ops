@@ -295,6 +295,8 @@ tests/harness/mise-args-no-shell-reinterpretation-test.sh
 tests/harness/optio-orphan-pvc-janitor-test.sh
 # PLT-997 : alerte a 80 % du cache de providers OpenTofu des jobs homelab-infra (series Longhorn, allow-list, purge).
 tests/harness/ci-tf-plugin-cache-test.sh
+# PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
+tests/harness/arc-runners-network-contract-test.sh
 tests/harness/invoice-restore-isolation-test.sh
 tests/harness/pg-shared-homelab-isolation-guard-test.sh
 tests/harness/rakazo-route-contract-test.sh

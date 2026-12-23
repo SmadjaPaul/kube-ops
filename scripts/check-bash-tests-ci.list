@@ -235,6 +235,8 @@ tests/harness/mise-args-no-shell-reinterpretation-test.sh
 tests/harness/orilue-api-dormant-contract-test.sh
 # PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
 tests/harness/ci-tf-plugin-cache-test.sh
+# PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
+tests/harness/arc-runners-network-contract-test.sh
 # Audit des tests : contrats joués seulement en local jusque-là. Les deux plus longs sont en tête de liste.
 tests/agent-guard/agent-operator-view-optio-test.sh
 tests/harness/aiostreams-egress-global-exclusion-contract-test.sh
