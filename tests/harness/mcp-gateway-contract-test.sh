@@ -237,7 +237,7 @@ if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_adm
 # applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
 CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_tree", "get_application_events",
               "get_resource_events", "get_appproject"}
-# Le serveur Argo CD envoie son jeton a cette adresse : jamais choisie par l'appelant.
+# Precaution : l'appelant ne choisit jamais l'adresse jointe par le serveur Argo CD.
 ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
 ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
   (has(mcp.params.arguments.applicationName) &&
