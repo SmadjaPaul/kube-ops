@@ -11,7 +11,16 @@
 set -euo pipefail
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd -P)
-repo=$(cd "${1:-$here/..}" && pwd -P)
+depot=""
+mode=controle
+for arg in "$@"; do
+  case "$arg" in
+    --update) mode=update ;;
+    -*) echo "SENSITIVE_MANIFESTS=FAIL unknown_option=$arg" >&2; exit 2 ;;
+    *) [ -z "$depot" ] || { echo "SENSITIVE_MANIFESTS=FAIL extra_argument=$arg" >&2; exit 2; }; depot=$arg ;;
+  esac
+done
+repo=$(cd "${depot:-$here/..}" && pwd -P)
 registry="$repo/policy/sensitive-objects.tsv"
 kinds='^((Validating|Mutating)(AdmissionPolicy|AdmissionPolicyBinding|WebhookConfiguration)|(Namespaced)?(Validating|Mutating|Generating|ImageValidating|Deleting)Policy|(Cluster)?CleanupPolicy|Policy|ClusterPolicy|PolicyException|(Cluster)?Role(Binding)?|(Cluster)?SecretStore)$'
 work=$(cd "$(mktemp -d)" && pwd -P)
@@ -125,7 +134,7 @@ awk -F'\037' -v d="$work/objects" '{ f = sprintf("%s/%06d", d, NR); print $5 >f;
 [ ! -s "$work/names" ] || (cd "$work/objects" && find . -type f | sort | xargs shasum -a 256 | cut -d' ' -f1) >"$work/sums"
 paste "$work/names" "$work/sums" | sed '/^$/d' | sort -u >"$work/current"
 
-if [ "${2:-}" = --update ]; then
+if [ "$mode" = update ]; then
   mkdir -p "$repo/policy"
   {
     echo "# racine<TAB>kind<TAB>namespace<TAB>nom<TAB>sha256 ; « exception<TAB>racine » : racine non rendue."

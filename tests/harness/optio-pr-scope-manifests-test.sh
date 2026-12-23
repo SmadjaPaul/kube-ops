@@ -101,6 +101,17 @@ cp "$repo/$app/config.yaml" "$repo/$auth/role.yaml"
 expect inscription_perimee stale_entry=
 expect commande_perimee "scripts/check-sensitive-manifests.sh --update"
 
+# La commande citée par le message d échec, sans argument de dépôt, doit fonctionner telle quelle.
+mkdir -p "$repo/scripts/lib"
+cp "$check" "$repo/scripts/"
+cp "$repo_root/scripts/lib/render-cache.sh" "$repo/scripts/lib/"
+out=$(cd "$repo" && RENDER_CACHE_DIR="$tmp/cache" bash scripts/check-sensitive-manifests.sh --update 2>&1) || true
+grep -F "$pass" <<<"$out" >/dev/null || { printf "FAIL case=commande_sans_depot obtenu=%s\n" "$out" >&2; exit 1; }
+cases=$((cases + 1))
+expect commande_sans_depot_controle "$pass"
+expect option_inconnue unknown_option=--updat --updat
+expect depot_en_trop extra_argument=autre autre
+
 new_repo
 printf '{"apiVersion": "rbac.authorization.k8s.io/v1",\n "kind":\n  "Role",\n "metadata": {"name": "x"}}\n' >"$repo/$app/extra.json"
 kust extra.json
