@@ -29,6 +29,19 @@ catalog:
       url: https://platform.claude.com/docs/en/about-claude/pricing
       retrieved: "2026-11-27"
       tier: api
+  # PLT-985: Claude target of personal/rakazo. A 5 min cache write costs 2.50 USD/M; the panels
+  # count it at the input rate, so the estimate is slightly low.
+  - model: claude-sonnet-5-6
+    aliases:
+      - personal/rakazo-claude
+    usd_per_million_tokens:
+      input: "2"
+      output: "10"
+      cache_read: "0.10"
+    source:
+      url: https://platform.claude.com/docs/en/about-claude/pricing
+      retrieved: "2026-12-22"
+      tier: api
   - model: MiniMax-M3
     aliases:
       - text/strong
@@ -76,6 +89,7 @@ catalog:
       - engineering/default
       - chat/strong
       - code/strong
+      - personal/rakazo-minimax
     usd_per_million_tokens:
       input: "0.80"
       output: "3.10"

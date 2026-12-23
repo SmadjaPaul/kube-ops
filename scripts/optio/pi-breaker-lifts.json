@@ -3,6 +3,7 @@
   "lifts": [
     {"repo": "agent-harness", "at": "2026-12-01T23:17:26Z", "by": "SmadjaPaul"},
     {"repo": "website", "at": "2026-12-13T21:47:52Z", "by": "SmadjaPaul"},
-    {"repo": "agent-harness", "at": "2026-12-17T17:32:13Z", "by": "SmadjaPaul"}
+    {"repo": "agent-harness", "at": "2026-12-17T17:32:13Z", "by": "SmadjaPaul"},
+    {"repo": "kube-ops", "at": "2026-12-22T22:08:18Z", "by": "SmadjaPaul"}
   ]
 }

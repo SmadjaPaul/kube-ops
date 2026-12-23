@@ -56,7 +56,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    Authorization égal à la variable LINEAR_API_KEY (sans préfixe Bearer). Requête de lecture seule, filtrée
    côté serveur, celle-ci mot pour mot :
    issues(filter: { labels: { name: { eq: "wip:optio" } }, state: { type: { in: ["backlog", "unstarted"] } } }, first: 50)
-   Champs demandés : identifier, title, description, priority, url, labels, assignee, et les relations qui les
+   Champs demandés : identifier, title, description, priority, sortOrder, createdAt, url, labels, assignee, et les relations qui les
    bloquent avec le statut du ticket bloquant. Toute autre requête Linear est interdite, et aucune pagination
    au-delà de 50.
 2. Écarte un ticket si : il a un assigné ; il est bloqué par un ticket non terminé ; il porte Needs-operator,
@@ -66,8 +66,9 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    pour lequel un travail dont le nom commence par "[IDENTIFIANT]" existe déjà, quel que soit son état.
 4. Compte les tâches de dépôt en file, en préparation ou en cours (pas celles dont la PR est ouverte ou qui
    attendent une intervention). Places libres = 5 moins ce nombre.
-5. Prends au plus 5 tickets par passage, sans dépasser les places libres : la priorité la plus haute d'abord
-   (1 avant 4, 0 en dernier), puis le palier (P0, J1 à J7), le nombre de tickets débloqués et le plus ancien. N'en prends pas deux qui modifient les mêmes fichiers.
+5. Prends au plus 5 tickets par passage, sans dépasser les places libres : les Urgent d'abord, puis les tickets
+   au label `Rangé` dans l'ordre manuel de Linear (`sortOrder`), puis les autres par priorité (1 avant 4, 0 en dernier),
+   palier (P0, J1 à J7), nombre de tickets débloqués et ancienneté. N'en prends pas deux qui modifient les mêmes fichiers.
 6. Pour chacun, crée une tâche avec optio_create_work :
    - name : "[IDENTIFIANT] titre du ticket" ;
    - when : manual ;
@@ -132,10 +133,9 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    (.github/, renovate.json*, .renovaterc*, k8s/bootstrap/, k8s/clusters/*/bootstrap/,
    k8s/clusters/*/argocd-root/, k8s/infrastructure/controllers/argocd/, k8s/infrastructure/auth/,
    k8s/infrastructure/controllers/external-secrets/, k8s/clusters/*/external-secrets/,
-   k8s/infrastructure/security/policies/eso-k8s-store-guard.yaml, k8s/infrastructure/kustomization.yaml,
+   k8s/infrastructure/kustomization.yaml,
    k8s/infrastructure/controllers/kustomization.yaml, k8s/infrastructure/security/kustomization.yaml,
-   k8s/infrastructure/security/policies/kustomization.yaml, k8s/applications/platform/optio/kustomization.yaml,
-   policy/static/repo-contract.yaml, scripts/optio/pr-scope-check.sh, scripts/optio/pr-gate.sh,
+   k8s/applications/platform/optio/kustomization.yaml, scripts/optio/pr-scope-check.sh, scripts/optio/pr-gate.sh,
    scripts/optio/pi-merge.sh, scripts/optio/pi-merge-policy.json, scripts/optio/pi-release.json,
    scripts/optio/pi-breaker.sh, scripts/optio/pi-breaker-policy.json, scripts/optio/pi-breaker-lifts.json,
    scripts/optio/review-runner*, scripts/optio/review-job-render.sh, scripts/optio/review-bundle-render.sh,
@@ -144,11 +144,25 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    k8s/infrastructure/security/agent-operator/, k8s/infrastructure/security/rhdh-readonly/, k8s/clusters/*/agent-operator/,
    k8s/clusters/*/agent-token-renewer/, k8s/clusters/*/guardrails/,
    k8s/applications/platform/optio/networkpolicy.yaml, k8s/applications/platform/optio/argocd-app.yaml,
-   k8s/applications/platform/optio/values.yaml, tests/harness/factory-review*, tests/harness/factory-merge*,
+   k8s/applications/platform/optio/values.yaml, k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml,
+   k8s/applications/media/immich/immich-server/serviceaccount.yaml,
+   k8s/applications/platform/agent-operator-access/cronjob-run.yaml, k8s/optional/lasuite/office-secret.yaml,
+   k8s/applications/platform/rhdh-poc/smoke.yaml,
+   tests/harness/factory-review*, tests/harness/factory-merge*,
    tests/harness/optio-review*, tests/harness/local-review*, tests/harness/review-runner*,
    tests/harness/optio-pi-merge*, tests/harness/optio-pi-breaker-test.sh, tests/harness/optio-pr-scope*,
    tests/agent-guard/, tests/policies/,
-   any rbac, role, rolebinding or secret store file).
+   policy/, k8s/infrastructure/security/policies/, k8s/infrastructure/security/kyverno/,
+   k8s/infrastructure/previews/, k8s/infrastructure/controllers/velero-ha-restore-drill/admission.yaml,
+   package.json, scripts/policy-check.sh, scripts/gitleaks-scan.sh, scripts/app-test*, scripts/plan/, scripts/check-*.sh,
+   scripts/check-*.mjs, scripts/check-bash-tests.exemptions.tsv, scripts/argo-project-namespaces.baseline.tsv,
+   scripts/backup-*contract*, scripts/backup-coverage-static.py, scripts/select-*,
+   scripts/run-checks-parallel.mjs, scripts/lib/render-cache.sh, tests/plan/, tests/harness/app-test*,
+   tests/harness/argo-app-descriptors*, tests/harness/argo-project-namespaces*, tests/harness/check-*,
+   tests/harness/gitleaks-scan*,
+   tests/harness/harness-test-registration*, tests/harness/plan-replay*, tests/harness/render-cache*,
+   tests/harness/run-checks-parallel*, tests/harness/v1-contract*,
+   any rbac, role, rolebinding, policy exception, admission policy, app-test.yaml or secret store file).
 8. N'utilise aucun autre outil d'écriture : ni merge, ni suppression, ni modification, ni contrôle, ni message.
 9. Termine par un compte rendu court en français : tickets lus, tickets écartés avec la raison, tâche créée
    avec leurs identifiants, ou "aucune". Si une étape échoue, dis laquelle et ne crée rien de plus.

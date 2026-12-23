@@ -1,0 +1,20 @@
+# Lecture des Applications Argo CD, et rien d'autre.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: factory-dora, namespace: monitoring}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: factory-dora-read, namespace: argocd}
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: factory-dora-read, namespace: argocd}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: factory-dora-read}
+subjects:
+  - {kind: ServiceAccount, name: factory-dora, namespace: monitoring}

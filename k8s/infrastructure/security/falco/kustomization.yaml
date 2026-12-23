@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: falco
 resources:
   - namespace.yaml
+  - falcosidekick-networkpolicy.yaml
 helmCharts:
   - name: falco
     namespace: falco

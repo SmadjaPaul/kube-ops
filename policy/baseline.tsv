@@ -195,7 +195,6 @@ repo-contract-cnp-per-namespace	cert-manager
 repo-contract-cnp-per-namespace	cloudflared
 repo-contract-cnp-per-namespace	cnpg-system
 repo-contract-cnp-per-namespace	csi-proxmox
-repo-contract-cnp-per-namespace	falco
 repo-contract-cnp-per-namespace	keda
 repo-contract-cnp-per-namespace	longhorn-system
 repo-contract-cnp-per-namespace	metrics-server

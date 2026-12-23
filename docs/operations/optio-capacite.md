@@ -7,7 +7,7 @@ Ce document fait foi pour le nombre d'agents Optio simultanés sur `homelab` (na
 
 | Plafond | Valeur | Où le changer |
 |---|---|---|
-| Agents simultanés, tous dépôts | `OPTIO_MAX_CONCURRENT=2` | `k8s/applications/platform/optio/kustomization.yaml` (patch du Deployment `optio-api`, conteneur `api`) |
+| Tâches de dépôt simultanées, tous dépôts | `OPTIO_MAX_CONCURRENT=2` | `k8s/applications/platform/optio/kustomization.yaml` (patch du Deployment `optio-api`, conteneur `api`) |
 | Agent par dépôt | `maxConcurrentTasks: 1` | `k8s/applications/platform/optio/config/repo-*.yaml` |
 | Reprises automatiques par tâche | `OPTIO_MAX_AUTO_RESUMES=3` | idem, même patch |
 | Agents par pod et pods du dépôt `kube-ops` | 5 agents par pod, 2 pods | réglages du dépôt dans l'interface Optio : hors Git (travail privé) |
@@ -18,7 +18,12 @@ patch les pose.
 Le worker compte les tâches `provisioning` et `running` et retient la plus petite limite du dépôt :
 `maxConcurrentTasks`, ou agents par pod × pods (`apps/api/src/workers/task-worker.ts`, v0.26.12). Une tâche en trop
 reste en file dans Optio. Optio ne distingue pas lecture et écriture : une tâche en lecture seule prend aussi la
-place de son dépôt. Les Jobs planifiés (dispatch, triage) ont leur propre limite et ne comptent pas.
+place de son dépôt. Hors de ce décompte, avec leur propre limite par défaut : les Jobs (dispatch, triage ;
+`OPTIO_MAX_WORKFLOW_CONCURRENT`, 5), les agents persistants (`OPTIO_MAX_PERSISTENT_AGENT_TURNS_RUNNING`, 5), les revues
+natives (`OPTIO_PR_REVIEW_WORKER_CONCURRENCY`, 4 ; coupées par `reviewEnabled: false`) et les sessions interactives.
+
+Le dispatch garde 3 places par défaut (`--slots`) et ne connaît pas la limite par dépôt. Trois tickets du même dépôt
+peuvent donc prendre les trois places : un seul tourne, et aucun autre dépôt n'est servi.
 
 ## Quotas du namespace `optio` (`k8s/applications/platform/optio/quota.yaml`)
 
@@ -45,8 +50,8 @@ fichier Git.
 
 `k8s/applications/platform/optio/values.yaml` ne fixe pas de ressources pour les agents : un conteneur qui
 n'en déclare pas retombe sur le LimitRange (250m / 512Mi de requête, 2 CPU / 4Gi de limite). Les réglages
-du dépôt `kube-ops` (mémoire 2 à 8 Gi, CPU 0.5 à 4) sont plus larges : 10 agents à 8 Gi = 80 Gi, tout le
-quota mémoire du namespace → le pod est refusé. À un agent par pod : 0.75 CPU et 2.3 Gi de requête.
+du dépôt `kube-ops` (mémoire 2 à 8 Gi, CPU 0.5 à 4) sont plus larges : 2 agents à 8 Gi = 16 Gi au plus,
+sous le quota mémoire du namespace (80 Gi). À un agent par pod : 0.75 CPU et 2.3 Gi de requête.
 
 ## Ce que consomme le setup du pod
 
@@ -62,7 +67,7 @@ du PVC home : elle ne change pas le nombre de pods d'agents que le quota autoris
    refuse le pod (`Forbidden: exceeded quota`) et Optio cesse de prendre du travail en silence.
 2. `OPTIO_MAX_CONCURRENT` et `OPTIO_MAX_AUTO_RESUMES` dans `k8s/applications/platform/optio/kustomization.yaml`.
 3. `maxConcurrentTasks` dans `config/repo-*.yaml` ; agents par pod et pods restent dans l'interface Optio.
-4. `mise run check` → PR → merge → Argo réconcilie ; retour arrière : revert du commit.
+4. `mise run check` → PR → merge → Argo réconcilie ; retour arrière : revert du commit, pour le plafond global seulement.
 
 Le manifeste l'emporte sur la valeur déjà en base et sur l'interface. Retirer `maxConcurrentTasks` d'un manifeste
 ne remet pas l'ancienne valeur : elle reste à 1. Pour l'augmenter, écrire la nouvelle valeur dans le manifeste.
@@ -73,6 +78,7 @@ reprend ; si elles dépassent le plafond, aucune n'est arrêtée, les suivantes 
 Essai local (image 0.26.12, base jetable, 22/12/2026) : trois dépôts à 10 en base passent à 1 dès la lecture des
 manifestes. Une deuxième tâche du même dépôt reste en file (`Repo concurrency saturated`, `max: 1`) ; une troisième
 tâche, sur un autre dépôt, aussi (`Global concurrency saturated`).
+Les tâches « en cours » étaient posées à la main dans la base : aucun agent réel n'a tourné.
 
 Les volumes d'agents sont conservés avec leur StatefulSet (PLT-661,
 `k8s/infrastructure/security/optio-agents/volume-retention.yaml`) : le travail non poussé d'une tâche
