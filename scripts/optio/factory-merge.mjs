@@ -7,7 +7,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluate, policyFor, POLICY, REGISTRY } from "./factory-merge-decide.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { evaluate, expired, policyFor, POLICY, REGISTRY } from "./factory-merge-decide.mjs";
 import { mergeTree } from "./factory-merge-git.mjs";
 
 export { POLICY };
@@ -88,16 +89,22 @@ async function snapshot(api, ctx, number, mergeTreeImpl) {
     others: await elsewhere(api, ctx, number, head),
     reviews: await pages(api, `${root}/pulls/${number}/reviews`),
     events: await pages(api, `${root}/issues/${number}/timeline`),
+    comments: await pages(api, `${root}/pulls/${number}/comments`),
     checks: await pages(api, `${root}/commits/${head}/check-runs?filter=all`, "check_runs"),
   };
 }
 
-// Dernière lecture avant d'écrire : même tête, même base, même main que l'instantané jugé.
+// Dernière lecture avant d'écrire : même tête, même base, même main que l'instantané jugé, et rien de neuf dans ce qui peut retenir la PR. Tout écart refuse : la PR est rejugée au passage suivant.
 async function unchanged(api, ctx, number, judged) {
   const { root, policy } = ctx;
-  const pull = await api(`${root}/pulls/${number}`);
-  return pull.state === "open" && pull.draft === false && pull.head.sha === judged.pull.head.sha &&
-    pull.base.ref === policy.base && pull.base.sha === judged.pull.base.sha && (await mainSha(api, ctx)) === judged.main;
+  const [pull, main, reviews, events, comments, checks] = await Promise.all([
+    api(`${root}/pulls/${number}`), mainSha(api, ctx), pages(api, `${root}/pulls/${number}/reviews`),
+    pages(api, `${root}/issues/${number}/timeline`), pages(api, `${root}/pulls/${number}/comments`),
+    pages(api, `${root}/commits/${judged.pull.head.sha}/check-runs?filter=all`, "check_runs"),
+  ]);
+  const holds = (s) => [s.pull.title, s.pull.body, s.reviews, s.events, s.comments, s.checks];
+  return isDeepStrictEqual(holds({ pull, reviews, events, comments, checks }), holds(judged)) && pull.state === "open" && pull.draft === false && pull.head.sha === judged.pull.head.sha &&
+    pull.base.ref === policy.base && pull.base.sha === judged.pull.base.sha && main === judged.main;
 }
 
 // Ligne de trace par décision : de quoi corréler ticket Linear, agent, job, PR et commit fusionné. Un champ lu chez le
@@ -118,7 +125,7 @@ async function postMerge(api, { root }, number, mergeSha) {
 }
 
 // Une App, un jeton limité au dépôt, une passe sur ses PR. Retourne { done, merged } (merged : une PR mergée, stop).
-async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) {
+async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl, clock }) {
   const ctx = { policy, root: `/repos/${policy.repo}` };
   const { root } = ctx;
   let installation;
@@ -146,12 +153,13 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
     try {
       judged = await snapshot(api, ctx, number, mergeTreeImpl);
       const sha = judged.pull.head.sha;
-      let reasons = evaluate(judged, policy);
+      let reasons = evaluate(judged, policy, clock());
       // Seconde lecture complète puis relecture de la PR juste avant d'écrire.
       if (!reasons.length && mode === "enabled") {
         judged = await snapshot(api, ctx, number, mergeTreeImpl);
-        reasons = judged.pull.head.sha === sha ? evaluate(judged, policy) : ["head_moved"];
+        reasons = judged.pull.head.sha === sha ? evaluate(judged, policy, clock()) : ["head_moved"];
         if (!reasons.length && !(await unchanged(api, ctx, number, judged))) reasons = ["changed_before_merge"];
+        if (!reasons.length && policy.workers.some((w) => w.login === judged.pull.user.login && expired(w, clock()))) reasons = ["author_expired"]; // `until` relu après la dernière lecture, juste avant le PUT
       }
       if (reasons.length || mode !== "enabled") {
         done.push(trace(policy, number, judged.pull, { decision: reasons.length ? "refuse" : "would_merge", reasons }));
@@ -179,7 +187,7 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
 
 // `repos` : dépôts demandés (sinon tous les dépôts activés). Un dépôt absent du registre ou non activé est refusé
 // sans aucun appel. Au plus une PR mergée par passage, tous dépôts confondus.
-export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl = mergeTree, registry = REGISTRY, repos }) {
+export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl = mergeTree, registry = REGISTRY, repos, clock = Date.now }) {
   if (!["dry-run", "enabled"].includes(mode)) return [{ reason: "disabled" }];
   if (appId !== registry.mergerAppId) throw new Error("merger_app_refused");
   const done = [];
@@ -199,7 +207,7 @@ export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl =
   for (const policy of targets) {
     let result;
     try {
-      result = await passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl });
+      result = await passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl, clock });
     } catch (error) {
       // Erreur fatale d'un dépôt : journalisée, les autres dépôts continuent, les lignes déjà produites sont conservées.
       done.push(trace(policy, null, null, { decision: "error", reasons: [/^[a-z0-9_]+$/.test(error.message) ? error.message : "repo_pass_failed"] }));
