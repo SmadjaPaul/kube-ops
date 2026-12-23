@@ -166,7 +166,7 @@ done
 #           sont de nouveau réservés (PLT-1064, décision de Paul du 22/12/2026).
 for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
   docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
-  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile docs/AGENTS.md scripts/check-bash-tests.list scripts/check-bash-tests-ci.list tests/harness/x-test.sh \
+  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile docs/AGENTS.md tests/harness/x-test.sh \
   CODEOWNERS policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \
   k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml; do
@@ -468,6 +468,98 @@ bash "$script" --files "$tmp/stable/files.json" >"$tmp/stable/out2" 2>/dev/null 
 cmp -s "$tmp/stable/out" "$tmp/stable/out2" || fail "reason=unstable_output case=stable"
 [[ "$first_rc" == "1" ]] || fail "reason=unexpected_rc case=stable want=1 got=$first_rc"
 cases=$((cases + 1))
+
+# 13 bis. Sans `tr`, ou avec un `tr` en échec, le script s'arrête en erreur : il ne laisse rien passer.
+mkdir -p "$tmp/bin-no-tr" "$tmp/bin-bad-tr"
+for tool in bash jq cat sed grep head; do
+  tool_path=$(command -v "$tool") || fail "reason=tool_missing tool=$tool"
+  ln -s "$tool_path" "$tmp/bin-no-tr/$tool"
+done
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin-bad-tr/tr"
+chmod +x "$tmp/bin-bad-tr/tr"
+printf '%s\n' '[{"path":"k8s/applications/x/ClusterRole.yaml","additions":1,"deletions":0}]' >"$tmp/tr.json"
+for tr_path in "$tmp/bin-no-tr" "$tmp/bin-bad-tr:$PATH"; do
+  RC=0
+  PATH="$tr_path" bash "$script" --files "$tmp/tr.json" >"$tmp/tr.out" 2>&1 || RC=$?
+  OUT=$(cat "$tmp/tr.out")
+  ERR=$OUT
+  expect_rc 2 "tr-unusable"
+  expect_out "tr indisponible" "tr-unusable"
+  cases=$((cases + 1))
+done
+
+# 13 ter. Contrôle statique du dépôt : la règle de nom ne lit pas le contenu. Tout manifeste suivi sous k8s/
+#         qui déclare un des objets ci-dessous (apiVersion et kind au même niveau) doit être réservé par son
+#         chemin ou son nom. Une référence (roleRef, secretStoreRef, subjects) ne déclare rien.
+guarded_kinds='ValidatingAdmissionPolicy|ValidatingAdmissionPolicyBinding|MutatingAdmissionPolicy|MutatingAdmissionPolicyBinding'
+guarded_kinds+='|ValidatingWebhookConfiguration|MutatingWebhookConfiguration|ValidatingPolicy|MutatingPolicy|ClusterPolicy'
+guarded_kinds+='|PolicyException|Role|ClusterRole|RoleBinding|ClusterRoleBinding|SecretStore|ClusterSecretStore'
+cat >"$tmp/declares.awk" <<'AWK'
+function reset(   k) { for (k in api) delete api[k]; for (k in seen) delete seen[k] }
+function close_from(n,   k) {
+  for (k in api) if (k + 0 >= n) delete api[k]
+  for (k in seen) if (k + 0 >= n) delete seen[k]
+}
+function hit() { print FILENAME; found = 1 }
+FNR == 1 { reset(); found = 0 }
+found { next }
+{
+  line = $0; sub(/\r$/, "", line); gsub(/["\047]/, "", line)
+  if (line ~ /^---/) { reset(); next }
+  if (line ~ /^[[:space:]]*(#|$)/) next
+  match(line, /^[[:space:]]*(-[[:space:]]+)*/); n = RLENGTH; item = (substr(line, 1, n) ~ /-/)
+  body = substr(line, n + 1)
+  close_from(item ? n : n + 1)
+  k = (body ~ ("(^|[{,][[:space:]]*)kind:[[:space:]]*(" kinds ")[[:space:]]*([,}#]|$)"))
+  a = (body ~ /(^|[{,][[:space:]]*)apiVersion:/)
+  if (body ~ /^[{[]/) { if (k && a) hit(); next }
+  if (a) api[n] = 1
+  if (k) seen[n] = 1
+  if ((n in api) && (n in seen)) hit()
+}
+AWK
+# Liste, sur la sortie, les fichiers (chemins relatifs lus sur l'entrée, séparés par NUL) non réservés.
+unreserved_declarations() {
+  local root=$1 path
+  (cd "$root" && xargs -0 awk -v kinds="$guarded_kinds" -f "$tmp/declares.awk") >"$tmp/declaring" ||
+    fail "reason=declaration_scan_failed"
+  [[ -s "$tmp/declaring" ]] || fail "reason=declaration_scan_empty"
+  jq -Rn '[inputs | {path: ., additions: 0, deletions: 0}]' <"$tmp/declaring" >"$tmp/declaring.json"
+  bash "$script" --files "$tmp/declaring.json" >"$tmp/declaring.out" 2>&1 || true
+  while IFS= read -r path; do
+    grep -E '^FAIL: (chemin|fichier) réservé ' "$tmp/declaring.out" | grep -F " : $path" >/dev/null ||
+      printf '%s\n' "$path"
+  done <"$tmp/declaring"
+}
+
+# Contre-exemples : formes à voir (indentation, guillemets, liste, flux, JSON) et références à ignorer.
+fixtures="$tmp/fixtures"
+mkdir -p "$fixtures"
+printf 'apiVersion: v1\nkind: ServiceAccount\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n' >"$fixtures/second-doc.yaml"
+printf 'kind: List\nitems:\n  - kind: "ClusterRoleBinding"\n    metadata:\n      name: x\n    apiVersion: rbac.authorization.k8s.io/v1\n' >"$fixtures/list.yaml"
+printf "  'apiVersion': admissionregistration.k8s.io/v1\n  'kind': 'ValidatingWebhookConfiguration' # x\n" >"$fixtures/indented.yaml"
+printf -- '- {apiVersion: external-secrets.io/v1, kind: ClusterSecretStore}\n' >"$fixtures/flow.yaml"
+printf '{\n  "apiVersion": "v1",\n  "kind": "PolicyException"\n}\n' >"$fixtures/object.json"
+printf 'apiVersion: external-secrets.io/v1\nkind: ExternalSecret\nspec:\n  secretStoreRef:\n    kind: ClusterSecretStore\nroleRef:\n  kind: Role\nsubjects:\n- kind: Role\n' >"$fixtures/references.yaml"
+seen_fixtures=$(printf '%s\0' second-doc.yaml list.yaml indented.yaml flow.yaml object.json references.yaml |
+  unreserved_declarations "$fixtures")
+[[ "$seen_fixtures" == $'second-doc.yaml\nlist.yaml\nindented.yaml\nflow.yaml\nobject.json' ]] ||
+  fail "reason=declaration_scan_fixtures seen=${seen_fixtures//$'\n'/,}"
+cases=$((cases + 1))
+
+open_declarations=$(git -C "$repo_root" grep -lzE "($guarded_kinds)" -- 'k8s/*.yaml' 'k8s/*.yml' 'k8s/*.json' |
+  unreserved_declarations "$repo_root")
+[[ -z "$open_declarations" ]] ||
+  fail "reason=declaration_not_reserved paths=${open_declarations//$'\n'/,}"
+cases=$((cases + 1))
+
+# 13 quater. Les listes de tests bash décident de ce que la CI joue : réservées.
+for test_list in scripts/check-bash-tests.list scripts/check-bash-tests-ci.list; do
+  run_case "list-${test_list##*/}" "[{\"path\":\"$test_list\",\"additions\":1,\"deletions\":0}]"
+  expect_rc 1 "list-${test_list##*/}"
+  expect_out "chemin réservé ($test_list)" "list-${test_list##*/}"
+  cases=$((cases + 1))
+done
 
 # 14. La liste des chemins réservés du script est celle de l'étape 7
 #     (docs/operations/optio-intake.md, étape 7). Les deux listes doivent rester
