@@ -50,7 +50,7 @@ jq -rs --arg since "${since%T*}" --arg days "$days" \
     | [$g[] | select(.ok | not)] as $red
     | select(($red | length) > 0 and any($g[]; .ok and .at > $red[0].at))
     | $red[0] as $first
-    | {workflow: $first.workflow, job: $first.job, at: $first.at, url: $first.url,
+    | {workflow: $first.workflow, job: $first.job, at: $red[-1].at, url: $red[-1].url,
        fails: ($red | unique_by([.run, .at]) | length),
        rerun: any($g[]; .ok and .run == $first.run and .at > $first.at),
        steps: [$red[].steps[]]} ] as $cases

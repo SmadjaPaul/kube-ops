@@ -47,7 +47,8 @@ job_file() { jq -s '{jobs: .}' >"$tmp/jobs-$1.json"; }
 
 { job 10 relance failure 01; job 10 relance success 02; job 10 stable success 01; } | job_file 10
 job 20 deux-runs failure 01 | job_file 20
-job 21 deux-runs success 02 | job_file 21
+# Second echec avant le succes : la colonne « Dernier echec » le designe.
+{ job 21 deux-runs failure 02; job 21 deux-runs success 03; } | job_file 21
 job 30 toujours-rouge failure 01 | job_file 30
 job 31 toujours-rouge failure 02 | job_file 31
 job 40 vert-puis-rouge success 01 | job_file 40
@@ -64,7 +65,8 @@ grep -qF 'Fenetre : 14 jours' <<<"$out" || fail "reason=window"
 grep -qF 'Runs lus : 13. Jobs listes : 2.' <<<"$out" || fail "reason=counts out=$out"
 grep -qF '| CI | relance | 1 | 1 | 1 | etape \| relance (1) | [run](https://example.invalid/10/relance) |' <<<"$out" ||
   fail "reason=rerun_row out=$out"
-grep -qF '| CI | deux-runs | 1 | 0 | 1 |' <<<"$out" || fail "reason=two_runs_row out=$out"
+grep -qF '| CI | deux-runs | 1 | 0 | 2 | etape \| deux-runs (2) | [run](https://example.invalid/21/deux-runs) |' <<<"$out" ||
+  fail "reason=two_runs_row out=$out"
 for absent in stable toujours-rouge vert-puis-rouge annule chevauche; do
   if grep -qF "$absent" <<<"$out"; then fail "reason=listed job=$absent"; fi
 done
