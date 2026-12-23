@@ -63,8 +63,8 @@ route externe serait publique dès le merge. Ordre à suivre, une PR par étape 
 
 Le fournisseur `kubernetes` n'exige ni socket Docker ni privilège hôte. Il exige en revanche : un jeton
 ServiceAccount dans l'API et le worker (create/get/delete `pods`, create/get `pods/exec` dans `rakazo-sandboxes`
-seulement), des pods en Pod Security `baseline`, une `ValidatingAdmissionPolicy` (Kubernetes 1.35+, version du
-cluster non vérifiée) qui borne image, volumes, contexte de sécurité et ServiceAccount, et un egress des computers
+seulement), des pods en Pod Security `baseline`, une `ValidatingAdmissionPolicy` (Kubernetes 1.35+ ; le
+cluster est en v1.36.3) qui borne image, volumes, contexte de sécurité et ServiceAccount, et un egress des computers
 limité à DNS plus HTTP/HTTPS publics. Raison du blocage : l'isolation n'est pas prouvée, et l'API Kubernetes devient
 joignable par les pods de contrôle. Conditions de la phase 2 :
 
@@ -94,9 +94,12 @@ synchronisation de `app-rakazo`. Aucune donnée n'est touchée avant la migratio
 
 ## Prérequis et preuves restantes
 
-- `pg-shared-homelab` : le drill D1b (restauration Barman, `docs/operations/pg-shared-app-restore-drill.md`) est
-  seulement partiel (RTO mesuré le 22/11 sur une base quasi vide, RPO non mesuré) ; le gabarit interdit de vraies données avant PASS. Rakazo stocke la mémoire de l'agent : ne pas
-  y mettre de données réelles avant ce drill, puis un drill propre à Rakazo (base + volume `rakazo-data` + clé).
+- `pg-shared-homelab` : restauration Barman prouvée (registre des opérations d'Atlas, OP-012 : D1b PASS RUNTIME le
+  26/11, base `optio`, RTO 284 s, RPO non mesuré ; `docs/operations/pg-shared-app-restore-drill.md`). Réserve du
+  registre : la preuve est à refaire pour la « première base volumineuse ou irremplaçable ». Rakazo est classé
+  `IRREPLACEABLE` : cette réserve s'applique.
+- Reste à faire : un drill propre à Rakazo (base, volume `rakazo-data` et `ENCRYPTION_KEY` ensemble), NOT_TESTED.
+  D'ici là, ne pas y mettre de données irremplaçables.
 - Capacité : `pg-shared-homelab` a 20 Gi, une instance, `max_connections` au défaut (100). Rakazo ouvre environ 24
   connexions au repos (mesure locale) : à surveiller.
 - TLS PostgreSQL : connexion chiffrée, autorité CNPG non vérifiée (`uselibpqcompat=true`). Cible : `verify-full` avec le
@@ -128,8 +131,8 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
   reste sur v0.32.0 ; il sert de modèle de structure, pas de pin.
 - Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; `SIGNUPS_ENABLED=false` est relu à
   chaque démarrage. Aucun réglage par l'interface comme source de vérité.
-- Versions : PostgreSQL 18.4 (`pg-shared-homelab`, conforme au 18 amont). Version Kubernetes et CNPG du cluster non lues
-  (jeton agent expiré) : NOT_PROVEN ; seule la phase 2 (`ValidatingAdmissionPolicy`, Kubernetes 1.35+) en dépend.
+- Versions : PostgreSQL 18.4 (`pg-shared-homelab`, conforme au 18 amont). Kubernetes v1.36.3 (lu le 23/12),
+  suffisant pour la phase 2 (`ValidatingAdmissionPolicy`, 1.35+).
 - Rôles PostgreSQL : trois rôles CNPG (`rakazo`, `rakazo_app` NOLOGIN sans BYPASSRLS, `rakazo_runtime`). Le contrôle
   de la sécurité par ligne se prouve en RUNTIME (Reste).
 - `DATA_DIR` partagé : API et worker sur un seul nœud (affinité requise réciproque, volume RWO, une réplique chacun).
