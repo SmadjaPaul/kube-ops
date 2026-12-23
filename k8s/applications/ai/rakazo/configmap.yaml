@@ -1,0 +1,43 @@
+# PLT-985 : reglages non secrets (T10). Origine unique https://ai.smadja.dev pour l'API, le web et
+# l'ecran. Inscriptions fermees ; le premier compte est cree par le Job rakazo-bootstrap.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rakazo-config
+  namespace: rakazo
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  NODE_ENV: production
+  DATA_DIR: /data
+  CONTENT_ENCRYPTION: "on"
+  SECRET_STORE: encrypted
+  WAKEUP_DRIVER: graphile
+  AGENT_RUNTIME: pi
+  # Modele par defaut : alias personal/rakazo de la passerelle Agentgateway. La cle vient du Secret rakazo-llm
+  # (API et worker). `host` : la connexion est celle de l'instance, pas une cle saisie par un utilisateur.
+  PI_DEFAULT_PROVIDER: local
+  PI_DEFAULT_MODEL: personal/rakazo
+  PI_DEFAULT_CREDENTIALS: host
+  RAKAZO_LOCAL_MODELS: personal/rakazo
+  RAKAZO_LOCAL_MODELS_URL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
+  API_HOST: 0.0.0.0
+  API_PORT: "3100"
+  API_PROXY_TARGET: http://rakazo-api:3100
+  RAKAZO_HOST: ai.smadja.dev
+  BETTER_AUTH_URL: https://ai.smadja.dev
+  WEB_ORIGIN: https://ai.smadja.dev
+  API_URL: https://ai.smadja.dev
+  AUTH_PASSWORD_ENABLED: "true"
+  SIGNUPS_ENABLED: "false"
+  SIGNUP_ALLOWLIST: paul@smadja.dev
+  OWNER_EMAIL: paul@smadja.dev
+  EMAIL_PROVIDER: none
+  # mcp.smadja.dev et auth.smadja.dev resolvent vers la Gateway interne (10.0.20.192). Reglage amont unique,
+  # valable pour toute l'instance ; les destinations internes restent bornees par networkpolicy.yaml.
+  MCP_ALLOW_PRIVATE_ENDPOINT: "true"
+  # Computers desactives dans cette PR (BLOCKED : isolation a prouver, voir le runbook).
+  SANDBOX_PROVIDER: none
+  DB_POOL_MAX: "10"
+  RUN_DRAIN_ENABLED: "true"
+  HOME: /tmp

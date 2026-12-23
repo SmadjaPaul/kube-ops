@@ -20,6 +20,8 @@ rules:
       - pg-orilue--src   # PLT-821: role source Orilue (SELECT seul)
       - pg-freelance   # PLT-835: role dedie de la base freelance (journal PRD-186)
       - pg-headwind-mdm   # PRD-196: role dedie de la base headwind (Headwind MDM)
+      - pg-rakazo   # PLT-985: proprietaire de la base rakazo (Job de migration)
+      - pg-rakazo--runtime   # PLT-985: login d'execution de Rakazo
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

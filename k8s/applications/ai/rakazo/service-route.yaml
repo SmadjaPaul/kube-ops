@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Service
+metadata: {name: rakazo-api, namespace: rakazo}
+spec:
+  selector: {app: rakazo-api}
+  ports:
+    - {name: http, port: 3100, targetPort: http}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rakazo-web, namespace: rakazo}
+spec:
+  selector: {app: rakazo-web}
+  ports:
+    - {name: http, port: 5173, targetPort: http}
+---
+# PLT-985 : premiere exposition = Gateway interne (LAN / NetBird) UNIQUEMENT. Aucune parentRef external :
+# l'exposition publique de ai.smadja.dev est le MANDAT du runbook (http-route-external.dormant.yaml,
+# non liste ici). Un wildcard *.smadja.dev pointe vers `external` : une route external serait publique
+# des le merge, Cloudflare Access d'abord.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: rakazo, namespace: rakazo}
+spec:
+  parentRefs:
+    - {name: internal, namespace: gateway}
+  hostnames: [ai.smadja.dev]
+  rules:
+    # Route publique amont, inutile ici : bloquee a la Gateway (regle sans backend, rien n'atteint
+    # l'application). Refus observe : 503, 19 octets. Le 23/12, sur cette Gateway (office.smadja.dev), une
+    # regle RegularExpression sans backend couvre le chemin complet et passe avant le PathPrefix.
+    # Garde : tests/harness/rakazo-route-contract-test.sh.
+    - matches:
+        - path: {type: PathPrefix, value: /api/v1/plugin-submissions}
+        # Formes non normalisees du meme chemin : encodage au debut du chemin, `.` et `..`, `\`, `#`, `//`.
+        - path: {type: RegularExpression, value: '/(api/(v1/)?)?[^/]*%.*'}
+        - path: {type: RegularExpression, value: '.*([\\#]|//).*|.*/(\.|%2[eE]){1,2}(/.*)?'}
+    - backendRefs:
+        - {name: rakazo-web, port: 5173}
