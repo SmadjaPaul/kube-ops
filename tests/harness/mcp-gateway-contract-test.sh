@@ -738,6 +738,9 @@ if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gat
     errors.append("calendar-mcp: egress exact de la passerelle absent")
 if {"name": "calendar", "secret": {"secretName": "calendar-mcp-bearer", "defaultMode": 288}} not in deployment["volumes"]:
     errors.append("calendar-mcp: jeton interne monte en fichier exige")
+if [(d["kind"], (d["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave"))
+        for d in cal_docs if d["metadata"]["name"] == "calendar-mcp-bearer"] != [("Password", "-1"), ("ExternalSecret", "-1")]:
+    errors.append("calendar-mcp: jeton interne genere avant la passerelle (sync-wave -1)")
 if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
     errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
 # D-2026-12-23-05 : adaptateur RomM. Image par digest, lecture seule, jeton par ExternalSecret, reseau ferme.

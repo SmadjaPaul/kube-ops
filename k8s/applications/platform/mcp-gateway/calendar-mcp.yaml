@@ -6,6 +6,8 @@ apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
   name: calendar-mcp-bearer
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   length: 48
   digits: 10
@@ -19,6 +21,7 @@ metadata:
   name: calendar-mcp-bearer
   annotations:
     kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"  # the gateway mounts this Secret as required
 spec:
   refreshPolicy: CreatedOnce
   target:

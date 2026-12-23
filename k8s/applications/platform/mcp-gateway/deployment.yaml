@@ -91,7 +91,8 @@ spec:
         # Required: the ExternalSecret mcp-gateway-rhdh (store k8s-rhdh-poc) must be Ready before rollout.
         - name: rhdh
           secret: {secretName: mcp-gateway-rhdh, defaultMode: 0440}
-        # Generated in the cluster (calendar-mcp.yaml): present without any owner step.
+        # Required. Generated in the cluster (calendar-mcp.yaml, sync wave -1), no owner step: a new pod
+        # does not start until this Secret exists.
         - name: calendar
           secret: {secretName: calendar-mcp-bearer, defaultMode: 0440}
         - name: tmp
