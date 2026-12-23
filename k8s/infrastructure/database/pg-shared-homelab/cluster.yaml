@@ -94,6 +94,21 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--src}
+      # PLT-1075: Postmill et son Inngest (namespace postmill).
+      - name: postmill
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-postmill}
+      - name: postmillinngest
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-postmill--inngest}
       - name: freelance
         ensure: present
         login: true

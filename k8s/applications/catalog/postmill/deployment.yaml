@@ -1,0 +1,166 @@
+# PLT-1075 : Postmill v2.0.0 (nginx 5000, backend 3000, frontend 4200) et Inngest auto-heberge en
+# sidecar. Pas de Temporal. L'entrypoint applique les migrations au demarrage.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postmill
+  namespace: postmill
+  annotations:
+    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-oidc,postmill-runtime,postmill-session,postmill-inngest-event,postmill-inngest-signing"
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: postmill }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: postmill }
+      annotations:
+        backup.velero.io/backup-volumes-excludes: tmp,next,inngest-tmp
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      # L'image declare l'utilisateur `app` sans uid fixe : uid numerique impose ici (runAsNonRoot).
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      # L'entrypoint reecrit NEXT_PUBLIC_BACKEND_URL dans .next et Next y ecrit son cache : .next est
+      # copie dans un emptyDir pour garder la racine en lecture seule.
+      initContainers:
+        - name: copy-next
+          image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
+          command: ["sh", "-c", "cp -R /app/apps/frontend/.next/. /next/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: next, mountPath: /next }
+      containers:
+        - name: postmill
+          image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
+          env:
+            - { name: MAIN_URL, value: "https://postmill.smadja.dev" }
+            - { name: FRONTEND_URL, value: "https://postmill.smadja.dev" }
+            - { name: NEXT_PUBLIC_BACKEND_URL, value: "https://postmill.smadja.dev/api" }
+            - { name: BACKEND_INTERNAL_URL, value: "http://localhost:3000" }
+            - { name: REDIS_URL, value: "redis://postmill-valkey:6379/0" }
+            - { name: IS_GENERAL, value: "true" }
+            - { name: DISABLE_REGISTRATION, value: "true" }
+            - { name: STORAGE_PROVIDER, value: "local" }
+            - { name: UPLOAD_DIRECTORY, value: "/uploads" }
+            - { name: USE_INNGEST, value: "true" }
+            - { name: INNGEST_BASE_URL, value: "http://127.0.0.1:8288" }
+            - { name: INNGEST_SERVE_ORIGIN, value: "http://127.0.0.1:3000" }
+            - { name: INNGEST_SERVE_PATH, value: "/api/inngest" }
+            - { name: POSTMILL_GENERIC_OAUTH, value: "true" }
+            - { name: NEXT_PUBLIC_POSTMILL_OAUTH_DISPLAY_NAME, value: "Authentik" }
+            - { name: POSTMILL_OAUTH_AUTH_URL, value: "https://auth.smadja.dev/application/o/authorize/" }
+            - { name: POSTMILL_OAUTH_TOKEN_URL, value: "https://auth.smadja.dev/application/o/token/" }
+            - { name: POSTMILL_OAUTH_USERINFO_URL, value: "https://auth.smadja.dev/application/o/userinfo/" }
+            - { name: POSTMILL_OAUTH_CLIENT_ID, value: "postmill" }
+            # Seule adresse privee admise par le filtre SSRF : la VIP de Gateway/internal, ou repond
+            # auth.smadja.dev (echange du jeton OIDC) et postmill.smadja.dev (medias relus par URL).
+            # Un autre nom interne resout aussi vers cette VIP, mais Cilium juge la requete sur le pod
+            # servi derriere la Gateway (cilium#47617, 403 mesure le 13/12, netbird-homelab-router.md) :
+            # networkpolicy.yaml n'admet que le serveur Authentik et Postmill.
+            - { name: SSRF_ALLOWED_PRIVATE_CIDRS, value: 10.0.20.192/32 }
+            - { name: HOME, value: /tmp/home }
+            - { name: CHECKPOINT_DISABLE, value: "1" }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: postmill-db, key: DATABASE_URL } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: postmill-session, key: JWT_SECRET } }
+            - name: ENCRYPTION_KEY
+              valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
+            - name: POSTMILL_OAUTH_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: postmill-oidc, key: POSTMILL_OAUTH_CLIENT_SECRET } }
+            - name: INNGEST_EVENT_KEY
+              valueFrom: { secretKeyRef: { name: postmill-inngest-event, key: KEY } }
+            - name: INNGEST_SIGNING_KEY
+              valueFrom: { secretKeyRef: { name: postmill-inngest-signing, key: KEY } }
+          ports: [{ name: http, containerPort: 5000 }]
+          startupProbe:
+            httpGet: { path: /api/health/live, port: http }
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: { path: /api/health/live, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health/live, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 1Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          volumeMounts:
+            - { name: uploads, mountPath: /uploads }
+            - { name: nginx-conf, mountPath: /app/docker/nginx.prod.conf, subPath: nginx.conf, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: next, mountPath: /app/apps/frontend/.next }
+        # Ecoute sur la boucle locale. Les ports connect (8289, 50052, 50053) ecoutent sur toutes les
+        # interfaces : la CiliumNetworkPolicy n'admet que le port 5000.
+        - name: inngest
+          image: inngest/inngest:v1.59.0@sha256:a6ea4b400866077bb8def2d59ffda37cbe3b80d5a3b1ca0548fc809fc812b9bd
+          command: ["inngest", "start"]
+          args: ["--host", "127.0.0.1", "--port", "8288", "--sdk-url", "http://127.0.0.1:3000/api/inngest", "--no-ui"]
+          workingDir: /tmp
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: INNGEST_REDIS_URI, value: "redis://postmill-valkey:6379/1" }
+            # pg-shared-homelab est partage : borne du pool (defaut du serveur : 100).
+            - { name: INNGEST_POSTGRES_MAX_OPEN_CONNS, value: "10" }
+            - { name: INNGEST_POSTGRES_MAX_IDLE_CONNS, value: "5" }
+            - name: INNGEST_POSTGRES_URI
+              valueFrom: { secretKeyRef: { name: postmill-inngest-db, key: INNGEST_POSTGRES_URI } }
+            - name: INNGEST_EVENT_KEY
+              valueFrom: { secretKeyRef: { name: postmill-inngest-event, key: KEY } }
+            - name: INNGEST_SIGNING_KEY
+              valueFrom: { secretKeyRef: { name: postmill-inngest-signing, key: KEY } }
+          startupProbe:
+            exec: { command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8288"] }
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            exec: { command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8288"] }
+            periodSeconds: 15
+          livenessProbe:
+            exec: { command: ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8288"] }
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts:
+            - { name: inngest-tmp, mountPath: /tmp }
+      volumes:
+        - name: uploads
+          persistentVolumeClaim: { claimName: postmill-uploads }
+        - name: nginx-conf
+          configMap: { name: postmill-nginx }
+        - name: tmp
+          emptyDir: { sizeLimit: 4Gi }
+        - name: next
+          emptyDir: { sizeLimit: 2Gi }
+        - name: inngest-tmp
+          emptyDir: { sizeLimit: 256Mi }
