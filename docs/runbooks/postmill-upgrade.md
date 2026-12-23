@@ -1,0 +1,63 @@
+# Monter Postmill de version
+
+PLT-1075. Statut : **procédure `NOT_TESTED`** (aucune montée ni retour arrière joués).
+Postmill applique ses migrations de base **au démarrage**, avant de servir. Prisma ne sait pas les
+défaire (`migrate deploy` va seulement en avant).
+
+## Avant la PR
+
+1. Lire le `CHANGELOG.md` et `docs/operations-guide/upgrading.md` de Postmill à la nouvelle version :
+   variables nouvelles, changements incompatibles, contrôles à faire avant.
+2. Comparer `libraries/nestjs-libraries/src/database/prisma/migrations/` entre les deux versions.
+   Noter dans la PR « aucune migration » ou la liste : le retour arrière en dépend.
+
+## La PR
+
+Renovate l'ouvre, sans fusion automatique.
+
+- Même tag et même digest sur les trois images de `k8s/applications/catalog/postmill/deployment.yaml`.
+- CI `E2E Postmill MCP` verte. Si le contrôle de `nginx.conf` échoue : recopier
+  `/app/docker/nginx.prod.conf` de l'image, puis remettre `proxy_cookie_domain` et l'en-tête.
+- Si le correctif Bluesky ne s'applique plus, ou si l'image d'origine se connecte : adapter ou
+  retirer `patch-bluesky.cjs` et ses montages.
+
+## Juste avant le merge
+
+Vérifier la dernière sauvegarde réussie (moins de 24 h) des bases `postmill` et `postmillinngest`
+(dump logique de 04:20, Europe/Paris) et des volumes (Velero, 05:20) :
+
+```bash
+bash scripts/kubectl-ro.sh get cronjob -n databases pg-shared-homelab-dump
+bash scripts/kubectl-ro.sh get backups.velero.io -n velero -l velero.io/schedule-name=velero-daily-postmill
+```
+
+Noter dans la PR l'heure du dump et le digest en service. Tout ce qui est écrit après le dump est
+perdu si l'on restaure ce dump. S'il y a des migrations, ne pas merger avec des publications prévues
+dans l'heure.
+
+## Après le merge
+
+```bash
+just verify-delivery homelab postmill
+bash scripts/kubectl-ro.sh logs -n postmill deploy/postmill -c patch-bluesky
+bash scripts/kubectl-ro.sh logs -n postmill deploy/postmill -c postmill --tail=200
+```
+
+Attendu : `PATCH_BLUESKY=applique`, `migrate-deploy-safe: migrations applied.`, et
+`probe_success{postmill_ready="true"}` à 1. Puis, à la main : connexion, liste des publications,
+un média visible, un brouillon créé.
+
+## Revenir en arrière
+
+Argo applique `main` : le retour passe par une PR `git revert` de la montée (les trois images et
+`nginx.conf` ensemble). Ne rien changer à la main dans le cluster.
+
+- **Aucune migration** : le revert suffit.
+- **Migrations appliquées** : le revert de l'image ne restaure pas le schéma, et le fonctionnement de
+  l'ancienne version sur le nouveau schéma n'est pas garanti. Préférer corriger en avant (version
+  suivante). Sinon, restaurer les dumps **des deux bases** pris avant la montée : cette opération
+  écrase des données, **demande l'accord de Paul** et n'a jamais été prouvée
+  (`docs/operations/pg-shared-app-restore-drill.md`).
+- **Migration en échec** (le pod redémarre en boucle) : lire le journal, puis suivre
+  `docs/operations-guide/schema-rollback.md` de Postmill. `migrate resolve` écrit dans la base :
+  accord de Paul requis.
