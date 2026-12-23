@@ -597,6 +597,10 @@ if {"toEndpoints": [bo_to], "toPorts": bo_to_port} not in gateway_egress:
 if "bookorbit-mcp" not in [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
                            if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
     errors.append("bookorbit-mcp herite de la sortie clusterwide 10.0.0.0/8")
+media_wide = load("k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml")[0]
+if "bookorbit-mcp" not in [v for e in media_wide["spec"]["endpointSelector"]["matchExpressions"]
+                           if e["key"] == "app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("bookorbit-mcp herite de la regle large media-access (Internet, 10.0.0.0/8, entree 8000)")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))

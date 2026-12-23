@@ -6,7 +6,7 @@ metadata:
   labels:
     policy-type: media-audit
 spec:
-  # Exclude AIOStreams, Polyfin, BookOrbit, dedicated qBittorrent, and dormant
+  # Exclude AIOStreams, Polyfin, BookOrbit and its MCP adapter, dedicated qBittorrent, and dormant
   # RDT-Client from the broad legacy policy.
   # Cilium allow policies are additive: a narrower workload-specific policy
   # cannot undo broad world:443/563 grants from this policy.
@@ -21,6 +21,8 @@ spec:
           - qbittorrent-mam
           - rdt-client
           - polyfin
+          # D-2026-12-23-03: its own policy (media/bookorbit/mcp.yaml) is its whole network.
+          - bookorbit-mcp
   description: "Allow media applications access"
   ingress:
   - fromEntities:
