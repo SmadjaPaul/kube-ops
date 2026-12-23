@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Banc d'essai jetable (PLT-1075) : vrai Postmill, vrai agentgateway, route claude-cloud du depot.
+# `run.sh isolation` : etancheite entre organisations et roles (PLT-1087), Postmill seul.
 # Aucun secret : cles creees sur place, detruites a la sortie. Exige Docker (jamais sur le Mac).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -30,12 +31,17 @@ for _ in $(seq 60); do docker exec "$net-pg" pg_isready -q -h 127.0.0.1 -d postm
 start postmill -p 127.0.0.1::5000 \
   -e MAIN_URL=$site -e FRONTEND_URL=$site -e NEXT_PUBLIC_BACKEND_URL=$site/api -e BACKEND_INTERNAL_URL=http://localhost:3000 \
   -e DATABASE_URL=postgresql://postgres:banc@pg:5432/postmill -e REDIS_URL=redis://valkey:6379/0 -e IS_GENERAL=true \
-  -e DISABLE_REGISTRATION=false -e STORAGE_PROVIDER=local -e UPLOAD_DIRECTORY=/uploads --tmpfs /uploads:mode=1777 \
+  -e DISABLE_REGISTRATION=false -e API_LIMIT=100000 -e STORAGE_PROVIDER=local -e UPLOAD_DIRECTORY=/uploads --tmpfs /uploads:mode=1777 \
   -e "JWT_SECRET=$(openssl rand -hex 32)" -e "ENCRYPTION_KEY=$(openssl rand -hex 32)" "$postmill"
 pm=$(url postmill 5000)
 for _ in $(seq 90); do curl -fsS -m 5 -o /dev/null "$pm/api/health/live" 2>/dev/null && break; sleep 4; done
 curl -fsS "$pm/api/health/live" || { docker logs --tail 60 "$net-postmill"; exit 1; }
 echo
+
+if [ "${1:-}" = isolation ]; then
+  SITE=$site PG_CONTAINER=$net-pg python3 $here/isolation.py "$pm/api"
+  exit
+fi
 
 api() { curl -sS -m 60 -H "Origin: $site" -H 'Content-Type: application/json' "$@"; }
 api -D "$work/h" -o "$work/register" "$pm/api/auth/register" \
