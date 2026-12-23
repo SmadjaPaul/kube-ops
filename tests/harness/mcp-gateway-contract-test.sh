@@ -191,6 +191,7 @@ def occurrences(node, key):
 if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
+argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
 if "paul-agent" not in [r["name"] for r in routes]:
     errors.append("paul-agent: route de l'agent personnel absente")
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
@@ -240,10 +241,10 @@ CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_
 # Precaution : l'appelant ne choisit jamais l'adresse jointe par le serveur Argo CD.
 ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
 ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
-  (has(mcp.params.arguments.applicationName) &&
-  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
-  (has(mcp.params.arguments.projectName) &&
-  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))""".split())
+  (has(mcp.params.arguments.applicationName) && (size(string(mcp.params.arguments.applicationName)) > 253 ||
+  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
+  (has(mcp.params.arguments.projectName) && (size(string(mcp.params.arguments.projectName)) > 253 ||
+  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))""".split())
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -321,16 +322,22 @@ for route in routes:
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
     if name in ("engineering", "claude-cloud"):
-        # Miroir statique : les motifs viennent de la configuration, le CEL n'est pas evalue ici.
-        patterns = [m for g in processors
-                    for m in re.findall(r'arguments\.(applicationName|projectName)\)\.matches\("(.*?)"\)',
-                                        g.get("condition", ""))]
-        if [field for field, _ in patterns] != ["applicationName", "projectName"] or any(
-                not all(re.fullmatch(p, x) for x in ("kube-prometheus-stack", "app-2.example", "default"))
-                or any(re.fullmatch(p, x) for x in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb",
-                                                    "a\\b", "a\n", "Https:a"))
-                for _, p in patterns):
-            errors.append(f"{name}: noms d'application et de projet non valides")
+        # Miroir statique : longueur et motif viennent de la configuration, le CEL n'est pas evalue ici.
+        # yaml.safe_load resout l'ancre : la garde est lue entiere sur chaque route, son absence est une erreur nommee.
+        limits = [m for g in processors for m in re.findall(
+            r'size\(string\(mcp\.params\.arguments\.(applicationName|projectName)\)\) > ([0-9]+) \|\| '
+            r'!string\(mcp\.params\.arguments\.\1\)\.matches\("(.*?)"\)', " ".join(g.get("condition", "").split()))]
+        if [field for field, _, _ in limits] != ["applicationName", "projectName"]:
+            errors.append(f"{name}: garde des noms Argo CD non lue ({limits})")
+        else:
+            argo_names_routes.append(name)
+        long = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
+        for _, size, pattern in limits:
+            admitted = lambda x: len(x) <= int(size) and re.fullmatch(pattern, x) is not None
+            if not all(map(admitted, ("kube-prometheus-stack", "app-2.example", "default", "a" * 63, long))) or any(
+                    map(admitted, ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb", "a\\b", "a\n", "Https:a",
+                                   "a" * 64, "a..b", "a.-b", long + "a"))):
+                errors.append(f"{name}: noms d'application et de projet non valides")
     if name == "engineering":
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
@@ -623,8 +630,11 @@ if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
+if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
+    errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
-print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))
+print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
+                                 f"PASS routes={len(routes)} argo_names={','.join(sorted(argo_names_routes))}"))
 sys.exit(1 if errors else 0)
 PY

@@ -528,16 +528,16 @@ binds:
                       mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
                       !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))
                     reject: give a public https url, and nothing else
-                  # Argo CD arguments: application and project names are Kubernetes names.
+                  # Argo CD arguments: application and project names have the Kubernetes form, 253 characters at most.
                   - &argo_names_guard
                     kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       has(mcp.params.arguments) && (
-                      (has(mcp.params.arguments.applicationName) &&
-                      !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
-                      (has(mcp.params.arguments.projectName) &&
-                      !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))
+                      (has(mcp.params.arguments.applicationName) && (size(string(mcp.params.arguments.applicationName)) > 253 ||
+                      !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
+                      (has(mcp.params.arguments.projectName) && (size(string(mcp.params.arguments.projectName)) > 253 ||
+                      !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))
                     reject: applicationName and projectName must be Kubernetes names
                   # The Argo CD server sends its own token to this address: only its default is admitted.
                   - &argo_base_url_guard
