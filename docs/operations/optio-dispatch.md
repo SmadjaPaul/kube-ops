@@ -119,6 +119,18 @@ protection (plan gratuit). Les règles ci-dessus sont une consigne et une sélec
 Une consigne absente des instructions (fichier de `docs/operations/optio-intake.md` trop ancien) fait échouer le
 passage : aucune tâche d'un dépôt sans merge n'est créée, l'erreur est comptée.
 
+## Origine du ticket (PLT-1027)
+
+Un ticket est ordinaire si son créateur Linear (`creator.id`) figure dans `ordinary_creators` de `pi-release.json`
+et si sa description ne porte pas de ligne « Merge réservé à Paul ». Dans tous les autres cas (autre créateur, créateur
+absent ou illisible, liste absente, ligne présente), quel que soit le dépôt, le prompt impose : PR en brouillon à la fin,
+« Refs » au lieu de « Fixes », et la ligne « Merge réservé à Paul : demande d'utilisateur » (ou celle du ticket) dans la
+description de la PR.
+
+**Condition (PLT-1056).** Une entrée ouverte à un utilisateur ou à l'agent personnel crée ses tickets avec une
+identité Linear distincte, jamais celle de la liste. Ce contrôle ne vaut que sous cette condition : il lit le compte qui a
+créé le ticket, pas la personne à l'origine de la demande.
+
 ## Admission de nouvelles tâches Pi
 
 Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
@@ -127,6 +139,7 @@ Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
 | Champ | Valeur |
 |---|---|
 | `owner`, `repos` | Export Atlas avec `name`, `entrypoint`, `factory_profile`, `factory_merge` pour chaque dépôt |
+| `ordinary_creators` | Identifiants Linear opaques des créateurs dont les tickets sont ordinaires ([origine du ticket](#origine-du-ticket-plt-1027)). Ni nom ni e-mail |
 | `pi.image` | Référence OCI de l'image de pod Optio dérivée, épinglée par `@sha256:<digest>` |
 | `pi.bundles` | Objet qui associe chaque profil admis à la référence OCI épinglée de son bundle |
 | `pi.admit` | Noms des dépôts autorisés à démarrer de nouvelles tâches d'implémentation en Pi. Comparaison insensible à la casse |
@@ -433,7 +446,8 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    (avec `IDENTIFIANT` remplacé par l'identifiant du ticket), la consigne REVUE, la consigne CORRECTION, la
    consigne AUTRE-DEPOT, la consigne REPRISE, la consigne SANS-MERGE, la consigne REPRISE-SANS-MERGE et la
    phrase de fin. La consigne dépend du dépôt : kube-ops reçoit la consigne de code ; un autre dépôt sans merge reçoit
-   SANS-MERGE (ou REPRISE-SANS-MERGE) au lieu d'AUTRE-DEPOT (ou REPRISE). Le fichier est lu quand `--instructions` le donne,
+   SANS-MERGE (ou REPRISE-SANS-MERGE) au lieu d'AUTRE-DEPOT (ou REPRISE). Un ticket kube-ops non ordinaire reçoit
+   AUTRE-DEPOT ([origine du ticket](#origine-du-ticket-plt-1027)). Le fichier est lu quand `--instructions` le donne,
    sinon téléchargé depuis `main` par `raw.githubusercontent.com` (hors quota de l'API GitHub) ; il n'est
    téléchargé que s'il y a au moins une création à faire.
 8. **Le modèle et le propriétaire** — tâche de Paul (`owner: me`) sur la passerelle. PLT-909 : une tâche de

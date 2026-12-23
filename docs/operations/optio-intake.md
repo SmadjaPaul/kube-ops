@@ -221,7 +221,8 @@ Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
 `scripts/optio/dispatch.sh` ajoute cette consigne, à la place de celle de l'étape 6, à la tâche d'un ticket dont la
 ligne `Dépôt:` désigne un dépôt où le merge n'est pas donné aux tâches LLM (`website`, `Atlas`, dépôts de `pi.admit`,
 PLT-639), sauf la clause FAIBLE-RISQUE ci-dessous. Exception : une tâche kube-ops, Pi ou Claude Code, reçoit toujours la
-consigne de l'étape 6 (PLT-1027).
+consigne de l'étape 6 (PLT-1027), sauf si le ticket n'est pas ordinaire : elle reçoit alors AUTRE-DEPOT et une clause de
+brouillon ([origine du ticket](optio-dispatch.md#origine-du-ticket-plt-1027)).
 `REPO` et `IDENTIFIANT` sont remplacés par le script. L'agent ouvre la PR et la rend verte ; le merge reste
 humain.
 

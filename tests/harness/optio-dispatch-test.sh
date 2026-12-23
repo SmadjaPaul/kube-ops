@@ -601,7 +601,7 @@ pi_harness_release() {
   jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
     --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" \
     --argjson roles "${3:-[]}" '
-    {owner: "SmadjaPaul", repos: [
+    {owner: "SmadjaPaul", ordinary_creators: ["00000000-0000-4000-8000-0000000000aa"], repos: [
       {name: "agent-harness", factory_profile: "harness", factory_merge: "policy", entrypoint: "README.md"},
       {name: "kube-ops", factory_profile: "harness", factory_merge: "policy", entrypoint: "AGENTS.md"}
     ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit], roles: $roles}}' >"$1/release.json"
@@ -706,7 +706,9 @@ cases=$((cases + 1))
 gate_case_begin "3. un ticket : une création en --apply"
 
 dir="$(setup_case one-ticket-apply linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
-run_dispatch "$dir" --apply
+pi_harness_release "$dir"
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 one-ticket-apply
 expect_output_shape "$dir" one-ticket-apply
 expect_counter "$dir" created 1 one-ticket-apply
@@ -905,7 +907,9 @@ cases=$((cases + 1))
 gate_case_begin "12. consignes téléchargées depuis la branche main"
 
 dir="$(setup_case downloaded linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
-run_dispatch "$dir" --no-instructions --apply
+pi_harness_release "$dir"
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --no-instructions --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 downloaded
 expect_counter "$dir" created 1 downloaded
 body="$(body_of "$dir" "/api/tasks")"
@@ -1091,7 +1095,9 @@ cases=$((cases + 1))
 # Un ticket d'un autre dépôt : son URL et la consigne de merge.
 dir="$(setup_case other-repo linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
 set_repo "$dir" agent-harness
-run_dispatch "$dir" --apply
+pi_harness_release "$dir" kube-ops
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 expect_rc "$dir" 0 other-repo
 expect_counter "$dir" created 1 other-repo
 body="$(body_of "$dir" "/api/tasks")"
@@ -1244,6 +1250,74 @@ for repo in kube-ops agent-harness; do
   cases=$((cases + 1))
 done
 
+# PLT-1027 : l'origine du ticket décide du brouillon, sur le prompt réellement envoyé (Pi et Claude Code).
+# <cas>|<filtre jq sur le ticket>|<liste admise : oui, non>|<ligne attendue ; vide = PR ordinaire>
+user_line="Merge réservé à Paul : demande d'utilisateur"
+copy_line="Recopie dans la description de la PR, seule sur sa ligne, la ligne « Merge réservé à Paul » du ticket."
+for case_ in 'listed|.|oui|' \
+  "other-creator|.creator.id = \"00000000-0000-4000-8000-0000000000bb\"|oui|$user_line" \
+  "no-creator|.creator = null|oui|$user_line" \
+  "bad-creator|.creator = \"x\"|oui|$user_line" \
+  "absent-creator|del(.creator)|oui|$user_line" \
+  "no-list|.|non|$user_line" \
+  "listed-with-line|.description += \"\\n**Merge réservé à Paul** : essai\"|oui|$copy_line"; do
+  IFS='|' read -r name filter list expected <<<"$case_"
+  for admit in kube-ops agent-harness; do
+    case_id="origin-$name-$admit"
+    dir="$(setup_case "$case_id" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+    jq ".data.issues.nodes[0] |= ($filter)" "$dir/linear.json" >"$dir/linear.tmp" && mv "$dir/linear.tmp" "$dir/linear.json"
+    pi_harness_release "$dir" "$admit"
+    if [ "$list" = non ]; then
+      jq 'del(.ordinary_creators)' "$dir/release.json" >"$dir/release.tmp" && mv "$dir/release.tmp" "$dir/release.json"
+    fi
+    OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+      run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+    expect_rc "$dir" 0 "$case_id"
+    expect_counter "$dir" created 1 "$case_id"
+    body="$(body_of "$dir" "/api/tasks")"
+    agent=claude-code
+    [ "$admit" = kube-ops ] && agent=pi
+    jq -e --arg agent "$agent" '.agentType == $agent and (has("creator") or has("reservedLine") | not)' <<<"$body" >/dev/null ||
+      fail "reason=unexpected_task case=$case_id body=$body"
+    # La consigne seule : le texte du ticket peut porter la ligne lui aussi.
+    prompt="$(jq -r '.prompt | split("</ticket>") | last' <<<"$body")"
+    if [ -z "$expected" ]; then
+      grep -Fq "gh pr ready <numéro>, puis arrête-toi" <<<"$prompt" || fail "reason=missing_ready_rule case=$case_id"
+      grep -Fq "Fixes PLT-900" <<<"$prompt" || fail "reason=missing_fixes case=$case_id"
+      grep -Fq "Ce ticket réserve le merge" <<<"$prompt" && fail "reason=unexpected_reserve case=$case_id"
+    else
+      for text in "$expected" "La PR reste en brouillon à la fin de la tâche, même verte : tu ne la passes pas en prête." \
+        "Jamais de merge ni de passage en prête par toi" "Refs PLT-900" ".optio-run-token"; do
+        grep -Fq -- "$text" <<<"$prompt" || fail "reason=missing_draft_rule case=$case_id text=$text"
+      done
+      for text in "gh pr ready <numéro>, puis arrête-toi" "Fixes" "IDENTIFIANT" "gh pr merge"; do
+        grep -Fq -- "$text" <<<"$prompt" && fail "reason=contradictory_rule case=$case_id text=$text"
+      done
+    fi
+    [ "$expected" != "$user_line" ] || grep -Fxq "$user_line" <<<"$prompt" || fail "reason=line_not_alone case=$case_id"
+    cases=$((cases + 1))
+  done
+done
+grep -Fq "creator { id }" "$dir"/body.* || fail "reason=creator_not_requested"
+
+# Erreur GraphQL : limitée au créateur, le passage continue en brouillon ; toute autre erreur l'arrête.
+for case_ in 'creator|["issues","nodes",0,"creator"]|1' 'title|["issues","nodes",0,"title"]|0'; do
+  IFS='|' read -r name path wanted <<<"$case_"
+  dir="$(setup_case "linear-error-$name" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq --argjson path "$path" '.errors = [{message: "x", path: $path}] | .data.issues.nodes[0].creator = null' \
+    "$dir/linear.json" >"$dir/linear.tmp" && mv "$dir/linear.tmp" "$dir/linear.json"
+  run_dispatch "$dir" --apply
+  expect_posts "$dir" "/api/tasks" "$wanted" "linear-error-$name"
+  if [ "$wanted" = 1 ]; then
+    expect_rc "$dir" 0 "linear-error-$name"
+    grep -Fq "$user_line" <<<"$(body_of "$dir" "/api/tasks")" || fail "reason=missing_draft_rule case=linear-error-$name"
+  else
+    [[ "$RC" != "0" ]] || fail "reason=unexpected_rc case=linear-error-$name"
+  fi
+  cases=$((cases + 1))
+done
+
+dir="$tmp/pi-prompt-agent-harness"
 # PLT-681 : une tâche Pi en échec d'un dépôt admis en Pi est reprise (une tâche Claude Code ne l'est pas).
 reset_creations "$dir"
 write_tasks "$dir" '[task("pi1"; "[PLT-900] reproduction"; "failed") + {agentType: "pi", repoUrl: $harness}]'
@@ -1417,7 +1491,9 @@ cases=$((cases + 1))
 
 # Le ticket kube-ops garde sa consigne, sans merge.
 dir="$(setup_case kube-consigne linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
-run_dispatch "$dir" --apply
+pi_harness_release "$dir"
+OPTIO_PI_CREDENTIAL_ID=00000000-0000-4000-8000-000000000002 \
+  run_dispatch "$dir" --apply --pi-release "$dir/release.json"
 body="$(body_of "$dir" "/api/tasks")"
 jq -e --arg repo "$KUBE" '.repoUrl == $repo' <<<"$body" >/dev/null ||
   fail "reason=unexpected_repo_url case=kube-consigne body=$body"
