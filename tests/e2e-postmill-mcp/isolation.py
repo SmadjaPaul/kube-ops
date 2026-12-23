@@ -84,10 +84,10 @@ def modifie(org, before):
 
 def session(nom, path, body):
     """Inscription ou connexion, puis cle API du compte."""
-    status, _, cookies = http("POST", path, {}, {"provider": "LOCAL", **body})
+    status, text, cookies = http("POST", path, {}, {"provider": "LOCAL", **body})
     jwt = next((c[5:].split(";")[0] for c in cookies if c.startswith("auth=")), None)
     if not jwt:
-        sys.exit(f"{path} refuse pour {nom}: HTTP {status}")
+        sys.exit(f"{path} refuse pour {nom}: HTTP {status} {text[:300]!r}")
     who = {"jwt": jwt}
     me = ok(web(who, "GET", "/user/self"), "profil")
     who["org"], who["id"] = me["orgId"], me["id"]
@@ -339,7 +339,7 @@ def roles():
 
 def main():
     for name in "AB":
-        body = {**identifiants(name), "company": name, "name": name * 3}
+        body = {**identifiants(name), "company": f"org-{name}", "name": f"compte-{name}"}
         comptes[name] = session(name, "/auth/register", body)
         comptes[name]["mien"] = objet(comptes[name])
     a, b = comptes["A"], comptes["B"]
