@@ -77,6 +77,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : l'état de la route publique et du service cible (`get httproute`, `get endpointslice`).
 - **Action** : rétablir le service cible. Ne pas désactiver la sonde pour faire passer l'alerte.
 
+### PostmillReadinessProbeFailed
+- **Signal** : `http://postmill.postmill.svc/api/health/ready` échoue depuis 10 min (backend, base ou Valkey injoignable, ou flux réseau coupé).
+- **Première vérification** : `get pods,endpointslice -n postmill`, puis `logs -n postmill deploy/postmill -c postmill --tail=100`.
+- **Action** : rétablir la dépendance en cause ; après une montée de version, voir [postmill-upgrade.md](../runbooks/postmill-upgrade.md). Ne pas désactiver la sonde.
+
 ### DnsExactResolverDown
 - **Signal** : le résolveur dns-exact-resolver n'est plus scrapé ou est indisponible depuis 5 min.
 - **Première vérification** : `get pods -n dns-exact-resolver` et `events`.
