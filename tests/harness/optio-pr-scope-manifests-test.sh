@@ -1,91 +1,169 @@
 #!/usr/bin/env bash
-# PLT-1064 : scripts/check-sensitive-manifests.sh sur le dépôt, puis sur des dépôts d'essai (une forme par cas).
-# Aucune écriture dans le dépôt ; aucun chart distant dans les essais.
+# PLT-1064 : scripts/check-sensitive-manifests.sh sur le dépôt, puis sur des dépôts d'essai (un cas par situation).
+# shellcheck disable=SC2016 # textes littéraux : « $patch » et le script de l outil d essai
+# Aucune écriture de fichier suivi ; aucun chart distant dans les essais.
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 check="$repo_root/scripts/check-sensitive-manifests.sh"
 tmp=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
+export MISE_TRUSTED_CONFIG_PATHS="$tmp" RENDER_RETRY_DELAY_SECONDS=0
 cases=0
 app=k8s/applications/web/demo
-# new_repo : dépôt d'essai propre (un ConfigMap libre et un Role sous un chemin réservé).
+auth=k8s/infrastructure/auth/demo
+
+role() { printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: %s\nrules: []\n' "${1:-demo}"; }
+kust() { printf 'resources: [%s]\n' "$1" >"$repo/$app/kustomization.yaml"; }
+# new_repo : une application qui inclut un Role, déjà inscrit au registre.
 new_repo() {
   repo="$tmp/repo$cases"
-  mkdir -p "$repo/$app" "$repo/k8s/infrastructure/auth/demo"
+  mkdir -p "$repo/$app" "$repo/$auth"
   git -C "$repo" init -q
-  printf 'resources:\n  - config.yaml\n  - ../../../infrastructure/auth/demo\n' >"$repo/$app/kustomization.yaml"
+  [ ! -f "$repo_root/mise.toml" ] || cp "$repo_root/mise.toml" "$repo/"
+  kust "../../../infrastructure/auth/demo"
   printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n' >"$repo/$app/config.yaml"
-  printf 'resources:\n  - role.yaml\n' >"$repo/k8s/infrastructure/auth/demo/kustomization.yaml"
-  role >"$repo/k8s/infrastructure/auth/demo/role.yaml"
+  printf 'resources: [role.yaml]\n' >"$repo/$auth/kustomization.yaml"
+  role >"$repo/$auth/role.yaml"
+  RENDER_CACHE_DIR="$tmp/cache" bash "$check" "$repo" --update >/dev/null
 }
-role() { printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: %s\nrules: []\n' "${1:-demo}"; }
-add_resource() { printf 'resources:\n  - config.yaml\n  - %s\n' "$1" >"$repo/$app/kustomization.yaml"; }
+# patch <yaml> : ajoute un patch à l'application.
+patch() { printf 'patches:\n%s\n' "$1" >>"$repo/$app/kustomization.yaml"; }
+application() { # <chemin déployé>
+  mkdir -p "$repo/k8s/bootstrap"
+  printf 'apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: {name: demo}\nspec:\n  source: {repoURL: https://github.com/SmadjaPaul/kube-ops.git, path: %s}\n' "$1" >"$repo/k8s/bootstrap/demo.yaml"
+}
 # expect <nom> <motif attendu> [--update] : joue le contrôle sur le dépôt d'essai.
 expect() {
   local name=$1 want=$2 out
   shift 2
-  git -C "$repo" add -A
-  out=$(bash "$check" "$repo" "$@" 2>&1) || true
+  out=$(RENDER_CACHE_DIR="$tmp/cache" bash "$check" "$repo" "$@" 2>&1) || true
   grep -F -- "$want" <<<"$out" >/dev/null || { printf 'FAIL case=%s attendu=%s obtenu=%s\n' "$name" "$want" "$out" >&2; exit 1; }
   cases=$((cases + 1))
 }
+pass=SENSITIVE_MANIFESTS=PASS
+new=not_registered=
+
 new_repo
-expect propre SENSITIVE_MANIFESTS=PASS
-new_repo
-printf '{"apiVersion": "rbac.authorization.k8s.io/v1",\n "kind":\n  "Role",\n "metadata": {"name": "x"}}\n' >"$repo/$app/extra.json"
-expect flux_coupe "not_reserved=$app/extra.json"
-new_repo
-printf '{"apiVersion": "v1", "kind": "List", "items": [{\n  "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "x"}}]}\n' >"$repo/$app/extra.json"
-expect items_coupes "not_reserved=$app/extra.json"
-for sep in '\r' '\342\200\250' '\302\205'; do
-  new_repo
-  # shellcheck disable=SC2059 # la séquence est le format
-  printf "# note$sep" >"$repo/$app/extra.yaml"
-  role >>"$repo/$app/extra.yaml"
-  expect "separateur_$cases" line_separator
-done
-new_repo
-{
-  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n    name: x\n    annotations:\n        a: "un\n deux"\n---\n'
-  role
-} >"$repo/$app/extra.yaml"
-expect chaine_moins_indentee "not_reserved=$app/extra.yaml"
-new_repo
-role | iconv -f UTF-8 -t UTF-16 >"$repo/$app/extra.yaml"
-expect utf16 not_utf8
-new_repo
-cat >>"$repo/$app/kustomization.yaml" <<'YAML'
-patches:
-  - target: {kind: ConfigMap, name: demo}
-    options: {allowKindChange: true, allowNameChange: true}
+expect propre "$pass"
+patch '  - target: {kind: Role}
     patch: |-
+      - {op: add, path: /metadata/labels, value: {chart: demo-2}}'
+expect metadonnees_volatiles "$pass"
+
+new_repo
+patch '  - target: {kind: Role}
+    patch: |-
+      - {op: add, path: /rules/-, value: {apiGroups: [""], resources: [secrets], verbs: [get]}}'
+expect regles_modifiees "$new"
+
+new_repo
+patch '  - patch: |-
       apiVersion: rbac.authorization.k8s.io/v1
       kind: Role
       metadata:
         name: demo
-YAML
-expect changement_de_type "not_reserved=$app/config.yaml"
+        annotations: {"config.kubernetes.io/\x6Frigin": "path: role.yaml"}
+      rules: [{apiGroups: [""], resources: [secrets], verbs: [get]}]'
+expect annotation_ecrite_par_patch "$new"
+
+new_repo
+mkdir "$repo/$app/child"
+role extra >"$repo/$app/child/extra.yaml"
+printf 'resources: [extra.yaml]\n' >"$repo/$app/child/kustomization.yaml"
+kust "child"
+patch '  - patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata: {name: extra}'
+application "$app/child"
+expect enfant_deploye_seul "$new$app/child/Role"
+
+new_repo
+mkdir -p "$repo/k8s/plain"
+role extra >"$repo/k8s/plain/extra.yaml"
+application k8s/plain
+expect dossier_sans_kustomization "${new}k8s/plain/Role"
+
+new_repo
+cp "$repo/$app/config.yaml" "$repo/$auth/role.yaml"
+expect inscription_perimee stale_entry=
+
+new_repo
+printf '{"apiVersion": "rbac.authorization.k8s.io/v1",\n "kind":\n  "Role",\n "metadata": {"name": "x"}}\n' >"$repo/$app/extra.json"
+kust extra.json
+expect flux_coupe "$new"
+
+new_repo
+printf '{"apiVersion": "v1", "kind": "List", "items": [{\n  "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "x"}}]}\n' >"$repo/$app/extra.json"
+kust extra.json
+expect items_coupes "$new"
+
+for sep in '\r' '\342\200\250' '\302\205'; do
+  new_repo
+  # shellcheck disable=SC2059 # la séquence est le format
+  printf "# note$sep" >"$repo/$app/extra.yaml"
+  role x >>"$repo/$app/extra.yaml"
+  expect "separateur_$cases" line_separator
+done
+
+new_repo
+{ printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n    name: x\n    annotations:\n        a: "un\n deux"\n---\n'; role x; } >"$repo/$app/extra.yaml"
+kust extra.yaml
+expect chaine_moins_indentee "$new"
+
+new_repo
+role x | iconv -f UTF-8 -t UTF-16 >"$repo/$app/extra.yaml"
+expect utf16 not_utf8
+
+new_repo
+kust config.yaml
+patch '  - target: {kind: ConfigMap, name: demo}
+    options: {allowKindChange: true}
+    patch: |-
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata: {name: demo}'
+expect changement_de_type "$new"
+
 new_repo
 role x >"$repo/$app/extra.txt"
-add_resource extra.txt
-expect extension_non_lue "unread_extension=$app/extra.txt"
+kust extra.txt
+expect autre_extension "$new"
+
 new_repo
-printf 'a: [\n' >"$repo/$app/extra.yaml"
-expect illisible unreadable_manifest
+kust absent.yaml
+expect racine_non_rendable "render_failed=$app"
+printf 'exception\t%s\n' "$app" >>"$repo/policy/sensitive-objects.tsv"
+expect exception_affichee "SENSITIVE_MANIFESTS_EXCEPTION root=$app"
+
 new_repo
-add_resource absent.yaml
-expect reference_absente render_failed
-new_repo
-mkdir -p "$repo/$app/charts/local/templates"
-printf 'apiVersion: v2\nname: local\nversion: 1.0.0\n' >"$repo/$app/charts/local/Chart.yaml"
-role chart >"$repo/$app/charts/local/templates/role.yaml"
-printf '{}\n' >"$repo/$app/charts/local/values.yaml"
+chart="$repo/$app/charts/local"
+mkdir -p "$chart/templates"
+printf 'apiVersion: v2\nname: local\nversion: 1.0.0\n' >"$chart/Chart.yaml"
+printf 'verb: get\n' >"$chart/values.yaml"
+printf '{{- /* essai */ -}}\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata: {name: chart}\nrules: [{apiGroups: [""], resources: [pods], verbs: [{{ .Values.verb }}]}]\n' >"$chart/templates/role.yaml"
 printf 'helmCharts:\n  - name: local\n    releaseName: local\n' >>"$repo/$app/kustomization.yaml"
-expect chart_non_inscrit generated_not_listed=
-expect chart_inscription SENSITIVE_MANIFESTS=PASS --update
-expect chart_inscrit SENSITIVE_MANIFESTS=PASS
-role autre >"$repo/$app/charts/local/templates/autre.yaml"
-expect chart_objet_ajoute 'generated_not_listed='"$app/kustomization.yaml Role//autre"
+expect chart_non_inscrit "$new"
+expect chart_inscription "$pass" --update
+printf '    valuesInline: {verb: delete}\n' >>"$repo/$app/kustomization.yaml"
+expect chart_valeurs_modifiees "$new"
+
+new_repo
+mkdir "$tmp/bin"
+# Outil d'essai : les deux premiers rendus répondent 503.
+printf '#!/bin/sh\n[ "$1" = version ] && exec "%s" version\nn=$(cat "%s/n" 2>/dev/null || echo 0); echo $((n+1)) >"%s/n"\n[ "$n" -ge 2 ] || { echo "503 Service Unavailable" >&2; exit 1; }\nexec "%s" "$@"\n' \
+  "$(cd "$repo" && command -v kustomize)" "$tmp" "$tmp" "$(cd "$repo" && command -v kustomize)" >"$tmp/bin/kustomize"
+chmod +x "$tmp/bin/kustomize"
+kust "../../../infrastructure/auth/demo, config.yaml"
+PATH="$tmp/bin:$PATH" expect incident_reseau_rejoue "$pass"
+
+new_repo
+rm "$repo/$app/kustomization.yaml" "$repo/$auth/kustomization.yaml"
+expect aucune_racine no_root
+rm -r "$repo/k8s"
+expect aucun_manifeste no_manifest
+
 out=$(bash "$check" "$repo_root" 2>&1) || { printf 'FAIL case=depot %s\n' "$out" >&2; exit 1; }
 echo "$out"
 echo "OPTIO_PR_SCOPE_MANIFESTS_TEST=PASS cases=$((cases + 1))"

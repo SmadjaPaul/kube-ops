@@ -215,7 +215,8 @@ tests/two-ok.sh"
 grep -q 'echecs=0/2' "$RUN_OUT" || fail "reason=unexpected_failure_count"
 
 # --- SKIP_CHECKS saute le bon element (liste bash) --------------------------------
-run_launcher node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks.list --bash-list checks.list
+sed "s,^tests,./tests," "$tmp/checks.list" >"$tmp/alias.list"
+run_launcher node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks.list --bash-list alias.list
 expect_rc 1
 grep -q 'sous-check en double : tests/one-ok.sh' "$RUN_ERR" || fail "reason=duplicate_accepted"
 
