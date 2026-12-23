@@ -15,10 +15,8 @@ from functools import partial
 from check import INIT, call
 
 BASE, SITE, PG = sys.argv[1], os.environ["SITE"], os.environ["PG_CONTAINER"]
-PNG = bytes.fromhex(
-    "89504e470d0a1a0a0000000d4948445200000001000000010806000000" "1f15c4890000000d49444154789c626001000000"
-    "ffff03000006000557bfabd40000000049454e44ae426082"
-)
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000" "1f15c4890000000d49444154"
+                    "789c626001000000ffff03000006000557bfabd40000000049454e44ae426082")
 QUAND, PLUS_TARD = "2030-01-01T10:00:00Z", "2030-01-05T10:00:00Z"
 SPAN = {"startDate": "2029-12-01T00:00:00Z", "endDate": "2030-02-01T00:00:00Z"}
 PERIODE = "startDate={startDate}&endDate={endDate}".format(**SPAN)
@@ -121,8 +119,7 @@ def objet(who):
         'insert into "Integration"(id,"internalId","organizationId",name,profile,picture,"providerIdentifier",type,token,"updatedAt")'
         f" values ('{o['channel']}','{m}','{who['org']}','{m}','{m}','https://example.com/i.png','linkedin','social','',now())"
     )
-    def cree(path, body):
-        return ok(web(who, "POST", path, body), path)
+    cree = lambda path, body: ok(web(who, "POST", path, body), path)
     o["campaign"] = cree("/campaigns", {"name": m})["id"]
     draft = brouillon(who, o["channel"], {"content": m}, campaignId=o["campaign"])
     o["post"] = cree("/posts", draft)[0]["postId"]
@@ -213,10 +210,8 @@ def tag(who, o):
     return {"campaignId": who["mien"]["campaign"], "action": "tag", "entityType": "post", "entityId": o["post"]}
 
 MCP_WRITES = (
-    ("reschedulePost", lambda w, o: {"id": o["post"], "date": PLUS_TARD}),
-    ("deletePost", lambda w, o: {"group": o["group"]}),
-    ("approveDraft", lambda w, o: {"postId": o["post"]}),
-    ("campaignUpdate", lambda w, o: {"id": o["campaign"], "name": "pirate"}),
+    ("reschedulePost", lambda w, o: {"id": o["post"], "date": PLUS_TARD}), ("deletePost", lambda w, o: {"group": o["group"]}),
+    ("approveDraft", lambda w, o: {"postId": o["post"]}), ("campaignUpdate", lambda w, o: {"id": o["campaign"], "name": "pirate"}),
     ("campaignTag", tag), ("integrationSchedulePostTool", schedule),
 )
 
@@ -256,18 +251,14 @@ def ecritures_web():
         ("PUT", "/posts/{post}/date", move), ("PUT", "/posts/group/{group}/date", move),
         ("PUT", "/posts/group/{group}/color", {"color": "#ff0000"}), ("PUT", "/posts/{post}/tags", tags),
         ("PUT", "/posts/{post}/metadata", lambda w, o: {"campaignId": w["mien"]["campaign"]}),
-        ("POST", "/posts/{post}/comments", {"comment": "pirate"}),
-        ("PUT", "/posts/tags/{tag}", {"name": "pirate", "color": "#000000"}),
+        ("POST", "/posts/{post}/comments", {"comment": "pirate"}), ("PUT", "/posts/tags/{tag}", {"name": "pirate", "color": "#000000"}),
         ("PUT", "/brands/{brand}", {"name": "pirate"}), ("POST", "/brands/{brand}/default", None),
         ("POST", "/brands/{brand}/hashtag-sets", {"name": "pirate", "hashtags": ["#pirate"]}),
         ("POST", "/files/information", lambda w, o: {"id": o["file"], "alt": "pirate"}),
-        ("PUT", "/files/folders/{folder}", {"name": "pirate"}),
-        ("PUT", "/signatures/{signature}", {"content": "pirate", "autoAdd": False}),
+        ("PUT", "/files/folders/{folder}", {"name": "pirate"}), ("PUT", "/signatures/{signature}", {"content": "pirate", "autoAdd": False}),
         ("PUT", "/sets", lambda w, o: {"id": o["set"], "name": "pirate", "content": "pirate"}),
-        ("POST", "/integrations/disable", lambda w, o: {"id": o["channel"]}),
-        ("DELETE", "/integrations", lambda w, o: {"id": o["channel"]}),
-        ("POST", "/integrations/{channel}/time", {"time": [{"time": 61}]}),
-        ("PUT", "/campaigns/{campaign}", {"name": "pirate"}),
+        ("POST", "/integrations/disable", lambda w, o: {"id": o["channel"]}), ("DELETE", "/integrations", lambda w, o: {"id": o["channel"]}),
+        ("POST", "/integrations/{channel}/time", {"time": [{"time": 61}]}), ("PUT", "/campaigns/{campaign}", {"name": "pirate"}),
     ):
         ecriture(f"web  {method} {path}", W(method, path, body))
     ecriture("web  DELETE /posts/{group} showorg=A", W("DELETE", "/posts/{group}", extra=showorg))
@@ -317,8 +308,7 @@ def ecritures_cles():
 def roles():
     a, cible = comptes["A"], comptes["cible"]
     listed = ok(web(a, "GET", "/settings/roles"), "roles")
-    listed = listed if isinstance(listed, list) else listed.get("roles", [])
-    viewer = next(r["id"] for r in listed if r.get("key") == "viewer")
+    viewer = next(r["id"] for r in (listed if isinstance(listed, list) else listed["roles"]) if r.get("key") == "viewer")
     for name in ("member", "viewer"):
         creds = identifiants(name)
         made = ok(web(a, "POST", "/settings/team/create-user", creds), name)

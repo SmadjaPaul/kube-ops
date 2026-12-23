@@ -39,9 +39,8 @@ curl -fsS "$pm/api/health/live" || { docker logs --tail 60 "$net-postmill"; exit
 echo
 
 if [ "${1:-}" = isolation ]; then
-  SITE=$site PG_CONTAINER=$net-pg python3 $here/isolation.py "$pm/api" && exit
-  { docker logs "$net-postmill" 2>&1 | grep -iE -A6 'error|exception' | cut -c1-700 | tail -60; } || true
-  exit 1
+  SITE=$site PG_CONTAINER=$net-pg python3 $here/isolation.py "$pm/api"
+  exit
 fi
 
 api() { curl -sS -m 60 -H "Origin: $site" -H 'Content-Type: application/json' "$@"; }
