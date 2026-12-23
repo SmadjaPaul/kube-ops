@@ -221,7 +221,7 @@ run_job() { # sortie dans $pm/out, message de fin du conteneur dans $pm/end
     bash -ec "$(cat "$pm/job.sh")" >"$pm/out" 2>&1
 }
 only_numbers() {
-  ! grep -Evq '^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|(FAIL|NOT_PROVEN) reason=[a-z_]+))$' "$pm/out"
+  if grep -Evq '^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|(FAIL|NOT_PROVEN) reason=[a-z_]+))$' "$pm/out"; then return 1; fi
 }
 
 run_job || fail "reason=postmill_nominal $(tail -1 "$pm/out")"

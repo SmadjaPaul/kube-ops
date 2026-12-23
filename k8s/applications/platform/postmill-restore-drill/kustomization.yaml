@@ -6,7 +6,6 @@ kind: Kustomization
 namespace: postmill-restore-drill
 resources:
   - namespace.yaml
-  - externalsecrets.yaml
   - objectstore.yaml
   - cluster.yaml
   - networkpolicy.yaml
