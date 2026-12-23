@@ -26,7 +26,7 @@ function world(author = WORKER) {
   const files = [{ filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 }];
   return {
     pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note", body: null,
-      mergeable: true, mergeable_state: "blocked", user: { login: author.login, id: author.id }, head: { sha: HEAD, ref: `${author.prefix}task-1`, repo: { full_name: REPO } },
+      mergeable: true, mergeable_state: "blocked", user: { login: author.login, id: author.id, type: author === WORKER ? "Bot" : "User" }, head: { sha: HEAD, ref: `${author.prefix}task-1`, repo: { full_name: REPO } },
       base: { ref: "main", repo: { full_name: REPO } } },
     main: MAIN,
     compare: { status: "diverged", behind_by: 3, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
@@ -93,6 +93,18 @@ test("retenue : les comptes rendus des bots et le vocabulaire courant ne retienn
   }
 });
 
+test("retenue : « aucun MANDAT » clos dans la description d'un bot ne retient pas ; tout autre MANDAT retient", () => {
+  const held = (author, body, title = "docs: note") => {
+    const w = world(author);
+    return evaluate({ ...w, pull: { ...w.pull, body, title } }).includes("owner_reserved");
+  };
+  for (const body of ["Aucun MANDAT.", "- aucun **MANDAT**\r\n- fin", "Risque : aucun MANDAT requis, docs seules", "| aucun MANDAT | PASS |", "aucun MANDAT"]) {
+    assert.deepEqual([held(WORKER, body), held(AGENT, body)], [false, true], body);
+    assert.equal(held(WORKER, `${body}\n\nMANDAT requis`), true, body);
+    assert.equal(held(WORKER, null, `docs: ${body}`), true, body);
+  }
+  for (const body of ["Aucun MANDAT accordé.", "Aucun MANDAT\nn'a été donné.", "aucun MANDAT, attendre", "Livrer seulement avec MANDAT.", "Rien sans MANDAT.", "aucun mandataire", "Aucun MANDAT. Ne pas merger."]) assert.equal(held(WORKER, body), true, body);
+});
 test("retenue : temps borné sur un long texte", () => {
   const w = world();
   w.events = [comment(`${"\n".repeat(65_000)}x`, "Bot"), comment(`${"ne ".repeat(20_000)}x`, "Bot"), comment(" ".repeat(60_000), "Bot")];
@@ -264,12 +276,18 @@ test("contrat de pr-gate.sh --strict lu par le mergeur : 0 admise, 1 refusée (R
   };
   const manifest = (patch) => JSON.stringify([{ filename: "k8s/applications/x/app.yaml", additions: 1, deletions: 0, patch }]);
   assert.equal(gate(manifest("+kind: Deployment")).status, 0);
-  for (const [patch, reason] of [["+kind: ClusterRoleBinding", /rbac par contenu\)/], [undefined, /rbac par contenu, patch absent/]]) {
+  for (const [patch, reason] of [...["Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"].flatMap((kind) => [`+kind: ${kind}`, `+{"kind": "${kind}"}`]).map((patch) => [patch, /rbac par contenu\)/]),
+    // L'API omet un patch trop gros ; git, lui, échoue au-delà de son tampon (test suivant).
+    [undefined, /rbac par contenu, patch absent/], [null, /rbac par contenu, patch absent/]]) {
     const { status, output } = gate(manifest(patch));
     assert.equal(status, 1);
     assert.match(output, reason);
   }
   assert.equal(gate("pas du JSON").status, 2);
+});
+test("patch au-delà du tampon de git : lecture refusée, jamais un manifeste tronqué", (t) => {
+  const big = `# ${"x".repeat(17 * 1024 * 1024)}\nkind: ClusterRole\n`;
+  assert.throws(() => mergeTree(repository(t, { change: ({ write }) => write("k8s/a/big.yaml", big) })), /git_failed/);
 });
 test("une note d'architecture reste dans le mandat", () => {
   assert.equal(allowedPath("docs/architecture/note.md"), true);

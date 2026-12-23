@@ -8,6 +8,8 @@ const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKe
 const HEAD = "a".repeat(40);
 const MAIN = "c".repeat(40);
 const REPO = POLICY.repo;
+// Horloge fixe, avant la fin d'admission de SmadjaPaul.
+const NOW = Date.parse("2026-12-23T00:00:00Z");
 const doc = { filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
 
 function world() {
@@ -72,7 +74,7 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     return w.merge;
   };
   // kube-ops seul : les autres dépôts activés (PLT-639) ont leurs tests dans factory-merge-all-repos.mjs.
-  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl, repos: [REPO] });
+  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl, repos: [REPO], clock: () => NOW });
   return { done, writes, grants };
 }
 
@@ -130,6 +132,12 @@ test("changement juste avant le merge : aucune écriture", async () => {
     [{ 3: (w) => { w.pull.base.sha = "d".repeat(40); } }, "changed_before_merge"],
     [{ 3: (w) => { w.pull.head.sha = "b".repeat(40); } }, "changed_before_merge"],
     [{ 3: (w) => { w.main = "d".repeat(40); } }, "changed_before_merge"],
+    // Retenue ou refus arrivé après le second instantané.
+    ...[(w) => { w.pull.title = "docs: ne pas merger"; }, (w) => { w.pull.body = "Merge réservé à Paul : x"; }, (w) => { w.pull.draft = true; },
+      (w) => { w.events = [{ event: "commented", body: "MANDAT requis", user: { type: "User" } }]; },
+      (w) => { w.comments = [{ body: "Ne pas merger.", user: { type: "User" } }]; },
+      (w) => { w.reviews = [{ id: 1, state: "CHANGES_REQUESTED", user: { login: "x" } }]; },
+      (w) => { w.checks[0].conclusion = "failure"; }].map((late) => [{ 3: late }, "changed_before_merge"]),
   ];
   for (const [at, code] of cases) {
     const { done, writes } = await pass(world(), { at });

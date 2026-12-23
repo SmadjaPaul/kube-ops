@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { evaluate, policyFor, POLICY, REGISTRY } from "./factory-merge-decide.mjs";
 import { mergeTree } from "./factory-merge-git.mjs";
 
@@ -93,12 +94,18 @@ async function snapshot(api, ctx, number, mergeTreeImpl) {
   };
 }
 
-// Dernière lecture avant d'écrire : même tête, même base, même main que l'instantané jugé.
+// Dernière lecture avant d'écrire : même tête, même base, même main que l'instantané jugé, et rien de neuf dans ce qui
+// peut retenir la PR. Tout écart refuse : la PR est rejugée au passage suivant.
 async function unchanged(api, ctx, number, judged) {
   const { root, policy } = ctx;
-  const pull = await api(`${root}/pulls/${number}`);
-  return pull.state === "open" && pull.draft === false && pull.head.sha === judged.pull.head.sha &&
-    pull.base.ref === policy.base && pull.base.sha === judged.pull.base.sha && (await mainSha(api, ctx)) === judged.main;
+  const [pull, main, reviews, events, comments, checks] = await Promise.all([
+    api(`${root}/pulls/${number}`), mainSha(api, ctx), pages(api, `${root}/pulls/${number}/reviews`),
+    pages(api, `${root}/issues/${number}/timeline`), pages(api, `${root}/pulls/${number}/comments`),
+    pages(api, `${root}/commits/${judged.pull.head.sha}/check-runs?filter=all`, "check_runs"),
+  ]);
+  const holds = (s) => [s.pull.title, s.pull.body, s.reviews, s.events, s.comments, s.checks];
+  return isDeepStrictEqual(holds({ pull, reviews, events, comments, checks }), holds(judged)) && pull.state === "open" && pull.draft === false && pull.head.sha === judged.pull.head.sha &&
+    pull.base.ref === policy.base && pull.base.sha === judged.pull.base.sha && main === judged.main;
 }
 
 // Ligne de trace par décision : de quoi corréler ticket Linear, agent, job, PR et commit fusionné. Un champ lu chez le

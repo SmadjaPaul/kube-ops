@@ -230,10 +230,15 @@ const MANDATE = /(?<!\p{L})mandat/iu;
 // après « aucun » ou « sans », et une ligne qui commence par `MANDAT`.
 const BOT_MANDATE = [/^[ \t>#*_`-]*MANDAT(?!\p{L})/mu,
   /(?<!\p{L})(?<!(?<!\p{L})(?:aucun|sans)[\s*_`]{1,9})mandat[\s*_`]{1,9}requis(?!\p{L})/iu];
+// Description d'une PR de bot : la seule négation close (« aucun MANDAT. », « aucun MANDAT requis ») ne compte pas ; tout
+// autre `MANDAT` y retient, comme dans tout titre.
+const NO_MANDATE = /(?<!\p{L})aucun[\s*_`]{1,9}mandat(?:[\s*_`]{1,9}requis(?!\p{L})|(?=[*_`]{0,3}[ \t]{0,9}(?:[.;|)]|\r?\n[ \t]{0,9}(?:\r?\n|[-*|#])|\s{0,9}$)))/giu;
 function held(pull, events, comments) {
   // Un texte illisible retient.
   const holds = (text, mandate) => typeof text !== "string" || [RESERVED, NO_MERGE, ...mandate].some((re) => re.test(text.normalize("NFC")));
-  if (holds(`${pull.title}\n${pull.body ?? ""}`, [MANDATE])) return true;
+  const body = pull.body ?? "";
+  if (holds(`${pull.title}\n${body}`, [])) return true;
+  if (holds(`${pull.title}\n${pull.user?.type === "Bot" ? body.replace(NO_MANDATE, " ") : body}`, [MANDATE])) return true;
   // `reviewed` : texte d'une revue, souvent vide. `comments` : commentaires sur le diff, absents de la chronologie.
   return !Array.isArray(comments) || [...events.filter((e) => ["commented", "reviewed"].includes(e.event)), ...comments]
     .some(({ event, body, user }) => holds(event === "reviewed" ? body ?? "" : body, user?.type === "Bot" ? BOT_MANDATE : [MANDATE]));

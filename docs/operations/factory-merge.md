@@ -63,7 +63,7 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 
 - auteur et branche, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` : `homelab-optio-factory[bot]` sur `optio/`, ou
   `SmadjaPaul` (id 42036416, agents de Paul) sur `claude/`. Mêmes conditions pour les deux. Autorisation : homelab-infra
-  `docs/decisions.md`, D-2026-12-22-06 (ACTÉE) : sur `kube-ops`, les PR prêtes de `SmadjaPaul` sur les branches `claude/` ;
+  `docs/decisions.md`, D-2026-12-22-06 (ACTÉE, amendée par D-2026-12-22-08) : sur `kube-ops`, les PR prêtes de `SmadjaPaul` sur les branches `claude/` ;
   elle confirme aussi les sept autres dépôts tels quels. Fin : 31/01/2027 à 23:59 Europe/Paris (D-2026-12-22-08), soit
   `until: 2027-01-31T22:59:00Z` dans le registre. Dès cet instant, ou si la date est illisible, le mergeur refuse ce
   compte (`author_expired`) dans les huit dépôts ; Optio n'est pas concerné. Une PR retire ensuite `SmadjaPaul` du registre. Une PR
@@ -72,7 +72,8 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
   (forme officielle, en début de ligne ; variantes acceptées, dont « Fusion réservée à Paul »), `MANDAT`, « ne pas merger », « ne pas fusionner » ou « do not merge ». Les
   autres formulations ne sont pas toutes reconnues : le brouillon reste la règle. Un texte retient, il ne libère
   jamais : le retirer lève la retenue. D'un compte humain, tout `MANDAT` retient, même « aucun MANDAT » ; d'un bot,
-  seuls « MANDAT requis » et une ligne qui commence par `MANDAT` ;
+  dans un commentaire ou une revue, seuls « MANDAT requis » et une ligne qui commence par `MANDAT` ; dans la description de sa PR,
+  tout `MANDAT` sauf la négation close (« aucun MANDAT. », « aucun MANDAT requis ») ; dans un titre, tout `MANDAT` ;
 - historique linéaire : un commit de `main..tête` à plusieurs parents = refus (un commit de merge fabriqué annule
   du contenu de `main` sans le montrer) ; « Update branch » en crée un : ouvrir une PR neuve ;
 - fichiers jugés = résultat réel du merge, calculé dans le pod : `git merge-tree --write-tree <main> <tête>` puis
@@ -104,7 +105,8 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - aucune demande de changement ; seul un humain peut en écarter une (écartée par un bot : bloque) ; base à jour si une règle l'exige (aujourd'hui : non) ;
 - protections vues par son propre jeton : verrou `update` présent et isolé, contournable par lui en mode
   `pull_request` ; **tout autre ruleset `current_user_can_bypass: never`** ; sinon il ne merge rien ;
-- permissions de l'App inchangées. Seconde lecture complète, puis PR (base, SHA, tête) et `main` relus avant le merge.
+- permissions de l'App inchangées. Seconde lecture complète, puis PR (base, SHA, tête, titre, description), revues, chronologie,
+  commentaires sur le diff, checks et `main` relus avant le merge : tout écart refuse (`changed_before_merge`).
 
 ## Garde-fous de l'improver (PLT-982)
 
