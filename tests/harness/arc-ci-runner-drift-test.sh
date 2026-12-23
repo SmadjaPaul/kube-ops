@@ -232,6 +232,47 @@ printf '[env]\nPLAYWRIGHT_VERSION = "1.57.0"\n' >"$tmp/old-image/mise.toml"
 old_playwright_missing="$(python3 -I "$script" --image-toml "$tmp/old-image/mise.toml" --repo-dir "$tmp/playwright-source")"
 [[ "$old_playwright_missing" == '[{"tool": "playwright", "version": "1.58.2"}]' ]]
 
+# Un elagage retire le bloc entier du lock, plateformes non visees par
+# `mise lock --platform` comprises ; verify-install.py installe chaque entree.
+mkdir -p "$tmp/stale-source" "$tmp/stale-image"
+printf '[tools]\nuv = "0.14.0"\n' >"$tmp/stale-source/mise.toml"
+printf '[tools]\nuv = ["0.13.5", "0.14.0"]\n' >"$tmp/stale-image/mise.toml"
+cat >"$tmp/stale-image/mise.lock" <<'EOF'
+[[tools.uv]]
+version = "0.13.5"
+
+[tools.uv."platforms.linux-x64-musl"]
+checksum = "sha256:old"
+
+[[tools.uv]]
+version = "0.14.0"
+
+[tools.uv."platforms.linux-x64-musl"]
+checksum = "sha256:new"
+EOF
+python3 -I "$script" --apply --prune --image-toml "$tmp/stale-image/mise.toml" --repo-dir "$tmp/stale-source" >/dev/null
+diff "$tmp/stale-image/mise.lock" - <<'EOF'
+[[tools.uv]]
+version = "0.14.0"
+
+[tools.uv."platforms.linux-x64-musl"]
+checksum = "sha256:new"
+EOF
+
+# Alias : mise.toml dit nodejs, le lock dit node. La version demandee reste, le
+# bloc canonique de la version retiree part du lock.
+mkdir -p "$tmp/alias-source" "$tmp/alias-image"
+printf '[tools]\nnode = "24.22.3"\n' >"$tmp/alias-source/mise.toml"
+printf '[tools]\nnodejs = ["24.22.3", "26.15.1"]\n' >"$tmp/alias-image/mise.toml"
+printf '[[tools.node]]\nversion = "24.22.3"\n\n[[tools.node]]\nversion = "26.15.1"\n' >"$tmp/alias-image/mise.lock"
+python3 -I "$script" --apply --prune --image-toml "$tmp/alias-image/mise.toml" --repo-dir "$tmp/alias-source" >/dev/null
+grep -qx 'nodejs = "24.22.3"' "$tmp/alias-image/mise.toml"
+diff "$tmp/alias-image/mise.lock" - <<'EOF'
+[[tools.node]]
+version = "24.22.3"
+
+EOF
+
 # Real execution pins from workflows/scripts are deduplicated against root locks.
 # uv's app-created Python environment is intentionally not promoted as a shared
 # image runtime; uv itself remains a shared mise-managed tool.
