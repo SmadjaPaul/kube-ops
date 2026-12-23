@@ -287,7 +287,12 @@ PLATFORM_GUARDS = [" ".join(g.split()) for g in (
 # du meme domaine : un jeton de l'agent personnel est refuse sur la route plateforme, et l'inverse.
 RAKAZO = {
     "paul-agent": ("paul-agent", "mcp-paul-agent", {
-        "ha": (" ".join(sorted(PAUL_AGENT_HA)), "http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token")}),
+        "ha": (" ".join(sorted(PAUL_AGENT_HA)), "http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token"),
+        # Donnees personnelles de Paul (D-2026-12-23-05) : memes outils et memes gardes que paul-claude-code.
+        "sf": (" ".join(sorted(READ["sf"] | WRITE["sf"])),
+               "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp", "/secrets/sf/api-key"),
+        "pl": (" ".join(sorted(READ["pl"] | WRITE["pl"])),
+               "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", "/secrets/pl/token")}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
 }
 PERSONAL_TARGETS = {t for name, (_, _, targets) in RAKAZO.items() if name != "plateforme-rakazo" for t in targets} | {"ha", "sf", "pl"}
@@ -766,7 +771,28 @@ LONG = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
 LIMITED = ("argo_list_applications", "linear_list_comments")
 KINDS_REFUSED = ("", "K" * 64, "1Pod", "v1/Pod", "Secret ", "SECRET", ["Pod"], 1, True, None)
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
+light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
 CASES = {
+    "paul-agent": ([
+        ("ha_homeassistant__GetLiveContext", {}), ("ha_calendar__get_events", {}), ("ha_intent__HassTurnOn", light),
+        ("pl_search_documents", {"query": "x"}), ("pl_get_document_content", {"id": 1}),
+        ("pl_update_document", {"id": 1, "title": "t"}), ("pl_create_tag", {"name": "t"}),
+        ("sf_sparky_get_daily_report", {}), ("sf_sparky_manage_food", {"action": "log_food"}),
+    ], [
+        # Serrures, volets, scripts et alarme : jamais, meme par une action generique.
+        ("ha_intent__HassTurnOn", {"name": "Porte"}), ("ha_intent__HassTurnOff", {"domain": ["lock"]}),
+        ("ha_lock__HassUnlock", {}), ("ha_alarm_control_panel__HassAlarmDisarm", {}),
+        # Paperless : ni suppression, ni partage, ni envoi, ni changement de proprietaire ou de regle.
+        ("pl_delete_document", {"id": 1}), ("pl_bulk_edit_documents", {}), ("pl_create_share_link", {}),
+        ("pl_email_document", {}), ("pl_update_document", {"id": 1, "owner": 2}),
+        ("pl_create_tag", {"name": "t", "match": "x"}),
+        # SparkyFitness : ni suppression, ni partage public, ni action absente de la liste.
+        (food, {"action": "delete_entry"}), (food, {"action": "delete_food"}), (food, {}),
+        ("sf_sparky_manage_exercise", {"action": "log_exercise", "is_public": True}),
+        # Aucun outil de plateforme (separation voulue par Paul).
+        ("linear_list_issues", {}), (save, ticket), ("argo_list_applications", {"limit": 5}),
+        ("github_get_file_contents", {}), ("optio_optio_list_runs", {}), ("rhdh_search.query", {}),
+    ]),
     "plateforme-rakazo": ([
         (save, ticket), (save, {**ticket, "team": "PRD", "priority": 2}),
         ("linear_list_issues", {}), ("github_get_commit", {}), ("ghactions_get_job_logs", {}),

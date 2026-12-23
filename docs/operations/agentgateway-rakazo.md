@@ -6,11 +6,11 @@ Part of PLT-985. The personal agent Rakazo calls one Agentgateway alias, `person
 Configuration: `k8s/applications/platform/agentgateway/resources.yaml` (key `rakazo`, models
 `personal/rakazo-claude` and `personal/rakazo-minimax`, virtual model `personal/rakazo`, policy `rakazo-retry`).
 
-## Rule: no mail, no finances, no health
+## Rule: personal services, no platform tool
 
-While a MiniMax fallback exists, the MCP identity of this agent (`mcp-paul-agent`, route `paul-agent`) must not
-receive mail, finance or health services. Paperless is refused too, because it can hold such documents.
-`tests/harness/agentgateway-rakazo-route-test.sh` admits Home Assistant only on that route.
+The personal agent (`mcp-paul-agent`, route `paul-agent`) may receive the personal services of its owner, and no
+platform tool (D-2026-12-23-05). This replaces the earlier rule, which admitted Home Assistant only.
+`tests/harness/agentgateway-rakazo-route-test.sh` lists the upstreams of each route: add a new one there first.
 
 The platform agent (`mcp-plateforme-rakazo`, route `plateforme-rakazo`) is a separate identity. It receives the
 observation of the platform and no personal service. The same test refuses an upstream of one domain on the other.

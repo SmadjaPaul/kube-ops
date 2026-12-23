@@ -33,7 +33,9 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
   # Routes of Rakazo: OAuth client and admitted upstreams. An upstream belongs to one domain only.
   | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
-  | {"paul-agent": {client: "mcp-paul-agent", targets: [$ha]},
+  | {"paul-agent": {client: "mcp-paul-agent", targets: [$ha,
+       ["sf", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"],
+       ["pl", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"]]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
