@@ -117,9 +117,9 @@ def objet(who):
     """Un jeu complet d'objets ; `marque` est le secret qui ne doit jamais sortir de l'organisation."""
     m = "SECRET" + secrets.token_hex(5)
     o = {"marque": m, "tag_name": m, "org": who["org"], "channel": "c" + secrets.token_hex(12)}
-    sql(  # Aucun reseau social reel : canal insere directement, jeton vide (un jeton en clair est refuse).
-        'insert into "Integration"(id,"internalId","organizationId",name,"providerIdentifier",type,token,"updatedAt")'
-        f" values ('{o['channel']}','{m}','{who['org']}','{m}','linkedin','social','',now())"
+    sql(  # Aucun reseau social reel : canal insere directement, jeton vide (un jeton en clair est refuse). Sans image, getPost en MCP echoue.
+        'insert into "Integration"(id,"internalId","organizationId",name,picture,"providerIdentifier",type,token,"updatedAt")'
+        f" values ('{o['channel']}','{m}','{who['org']}','{m}','https://example.com/i.png','linkedin','social','',now())"
     )
     def cree(path, body):
         return ok(web(who, "POST", path, body), path)
