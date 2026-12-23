@@ -135,6 +135,11 @@ Agenda (D-2026-12-22-09) : la route ouvre en plus `ha_calendar__get_events`, lec
 semaine. Aucun autre profil ne l'a, aucune écriture d'agenda n'est ouverte. Home Assistant n'offre l'outil que si un
 calendrier y est ajouté (Paramètres > Appareils et services) et exposé à Assist : ce consentement appartient à Paul.
 
+Livres (D-2026-12-22-09) : `k8s/applications/media/bookorbit/mcp.yaml` déploie un adaptateur en lecture seule, que
+seule la passerelle joint. La route ne l'ouvre pas encore. Avant la fusion, Paul crée dans BookOrbit une clé `read`,
+sans permission ni accès administrateur, et la dépose dans Doppler `cluster/prd` sous
+`APP_MCP_GATEWAY_PAUL_BOOKORBIT_API_KEY`. Retour arrière : annuler le commit, puis révoquer la clé.
+
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
 | Champ | Valeur |
