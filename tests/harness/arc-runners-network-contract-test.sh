@@ -213,6 +213,8 @@ if [[ $2 == status ]]; then echo "Current/Max Flows: 4,095/4,095 (100.00%)"; ech
 f='{"flow":{"uuid":"%s","verdict":"FORWARDED","IP":{"destination":"10.0.20.51"},"l4":{"TCP":{"destination_port":8006}},"source":{"namespace":"arc-runners","labels":["k8s:actions.github.com/scale-set-name=homelab-infra-ci-arc"]},"destination":{"labels":["reserved:world"]},"egress_allowed_by":[{"name":"clusterwide-dns-kubeapi"}]}}\n'
 [[ -z ${FX_ICMP:-} ]] || f=${f/'"TCP":{"destination_port":8006}'/'"ICMPv4":{"type":3,"code":3}'}
 printf "$f" a; printf "$f" a; printf "$f" b
+[[ -z ${FX_LOST:-} ]] || echo '{"lost_events":{"source":"HUBBLE_RING_BUFFER","num_events_lost":"7"}}'
+[[ -z ${FX_NODE:-} ]] || echo '{"node_status":{"state_change":"NODE_UNAVAILABLE","node_names":["n1"]}}'
 SH
 chmod +x "$tmp/ro"; export KUBECTL_RO_SCRIPT="$tmp/ro"
 out=$(bash scripts/arc-runner-flows.sh 0 1 2>/dev/null)
@@ -222,6 +224,10 @@ grep -qxF "$(printf '2\tarc-runners\thomelab-infra-ci-arc\t10.0.20.51 reserved:w
 grep -q '^FLOW_SURVEY=COMPLETE reads=1 .*min_buffer_s=390$' <<<"$out" || { echo "FAIL: coverage"; echo "$out"; exit 1; }
 rc=0; out=$(FX_FAIL=1 bash scripts/arc-runner-flows.sh 0 1 2>/dev/null) || rc=$?
 [[ $rc == 1 && $out == *FLOW_SURVEY=PARTIAL* ]] || { echo "FAIL: a failed read must be PARTIAL"; exit 1; }
+for fx in FX_LOST FX_NODE; do # la lecture en boucle ne doit pas jeter les pertes avec les lignes sans flux
+  rc=0; out=$(env "$fx=1" bash scripts/arc-runner-flows.sh 0 1 2>/dev/null) || rc=$?
+  [[ $rc == 1 && $out == *'FLOW_SURVEY=PARTIAL reads=1 incidents=1 '* ]] || { echo "FAIL: $fx read must be PARTIAL"; echo "$out"; exit 1; }
+done
 # Lecture continue : meme tableau, duree bornee, PARTIAL si evenements perdus, flux coupe ou noeud indisponible.
 mkdir -p "$tmp/hbin"; cat >"$tmp/hbin/hubble" <<SH
 #!/usr/bin/env bash

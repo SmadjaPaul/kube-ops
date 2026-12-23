@@ -17,7 +17,8 @@
 # Droits du premier mode : identite agent-operator de scripts/kubectl-ro.sh. Ouvre un port-forward vers hubble-relay ;
 # aucun exec, aucun objet cree ou modifie dans le cluster.
 # Sortie : COVERAGE par lecture sur stderr ; tableau TSV et FLOW_SURVEY=... sur stdout.
-# PARTIAL : une lecture a echoue, a atteint 1000 lignes, ou le tampon est plus court que l'intervalle :
+# PARTIAL : une lecture a echoue, a atteint 1000 lignes, a signale des evenements perdus ou un noeud indisponible,
+# ou le tampon est plus court que l'intervalle :
 # l'absence d'un flux n'est alors pas une preuve. Codes : 0 COMPLETE, 1 PARTIAL, 2 usage.
 set -euo pipefail
 filters=(--type policy-verdict --traffic-direction egress --to-ip 10.0.0.0/8 --output jsonpb)
@@ -51,6 +52,9 @@ table() { # flux JSON (un par ligne) dans $tmp/all
       by: ([.egress_allowed_by[]?, .egress_denied_by[]? | .name] | unique | join(",") | if . == "" then "-" else . end)})
     | group_by(.)[] | [length, .[0].ns, .[0].set, .[0].dst, .[0].port, .[0].verdict, .[0].by] | @tsv' "$tmp/all" | sort -rn
 }
+# Les pertes arrivent en lignes sans `.flow` : les compter dans les deux modes.
+lost_in() { jq -s '[.[] | .lost_events // empty | (.num_events_lost // 1 | tonumber)] | add // 0' "$1"; }
+nodes_in() { jq -s '[.[] | .node_status // empty | select((.state_change // "") | test("UNAVAILABLE|GONE|ERROR"))] | length' "$1"; }
 if [[ -n $follow ]]; then
   # Une seule connexion, sans environnement ni fichier de configuration : rien ne change le serveur ou les filtres.
   hub() { env -i PATH="$PATH" HOME="$tmp" hubble --server "$follow" "$@"; }
@@ -76,8 +80,8 @@ if [[ -n $follow ]]; then
   hub status >/dev/null 2>&1 || cuts=$((cuts + 1)) # tunnel mort sans que le flux le dise
   jq -cR 'fromjson? // empty' "$tmp/raw" >"$tmp/ok"
   jq -c 'select(.flow != null) | .flow' "$tmp/ok" >"$tmp/all"
-  lost=$(jq -s '[.[] | .lost_events // empty | (.num_events_lost // 1 | tonumber)] | add // 0' "$tmp/ok")
-  nodes=$(jq -s '[.[] | .node_status // empty | select((.state_change // "") | test("UNAVAILABLE|GONE|ERROR"))] | length' "$tmp/ok")
+  lost=$(lost_in "$tmp/ok")
+  nodes=$(nodes_in "$tmp/ok")
   table
   state=COMPLETE; ((cuts == 0 && stalls == 0 && lost == 0 && nodes == 0)) || state=PARTIAL
   echo "FLOW_SURVEY=$state mode=follow flows=$(wc -l <"$tmp/all" | tr -d ' ') cuts=$cuts stalls=$stalls lost_events=$lost node_errors=$nodes duration_s=$(($(date +%s) - start))"
@@ -97,6 +101,8 @@ while :; do
     bad=$((bad + 1)); echo "READ=FAIL n=$reads $(tail -1 "$tmp/err" | cut -c1-160)" >&2
   elif (( $(wc -l <"$tmp/one") >= 1000 )); then bad=$((bad + 1)); echo "READ=TRUNCATED n=$reads" >&2; fi
   jq -c 'select(.flow != null) | .flow' "$tmp/one" >>"$tmp/all" 2>/dev/null || bad=$((bad + 1))
+  lost=$(lost_in "$tmp/one" 2>/dev/null) || lost=unknown; nodes=$(nodes_in "$tmp/one" 2>/dev/null) || nodes=unknown
+  [[ $lost == 0 && $nodes == 0 ]] || { bad=$((bad + 1)); echo "READ=LOST n=$reads lost_events=$lost node_errors=$nodes" >&2; }
   if [[ -z $cover ]]; then bad=$((bad + 1))
   else
     [[ -n $min_cover && $min_cover -le $cover ]] || min_cover=$cover
