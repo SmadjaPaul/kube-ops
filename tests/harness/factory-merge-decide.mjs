@@ -12,14 +12,12 @@ import { publish } from "../../scripts/optio/factory-review-publish.mjs";
 const HEAD = "a".repeat(40);
 const MAIN = "c".repeat(40);
 const REPO = POLICY.repo;
-// Horloge fixe, avant la fin d'admission de SmadjaPaul : ces tests ne dépendent pas de la date du jour.
-const NOW = Date.parse("2026-12-23T00:00:00Z");
+const NOW = Date.parse("2026-12-23T00:00:00Z"); // horloge fixe, avant la fin d'admission de SmadjaPaul : ces tests ne dépendent pas de la date du jour
 const evaluate = (w, policy = POLICY, now = NOW) => judge(w, policy, now);
 const check = (name, app, extra = {}) => ({ id: 10, name, head_sha: HEAD, app: { id: app }, check_suite: { id: app }, status: "completed",
   conclusion: "success", output: { title: `${name}: pass` }, ...extra });
 
-// Auteurs admis sur kube-ops : worker Optio (optio/) et agents, compte SmadjaPaul (claude/).
-const [WORKER, AGENT] = POLICY.workers;
+const [WORKER, AGENT] = POLICY.workers; // admis sur kube-ops : worker Optio (optio/) et agents, compte SmadjaPaul (claude/)
 // Un monde mergeable ; chaque cas en casse une seule chose.
 function world(author = WORKER) {
   const required = Object.entries(POLICY.checks).map(([context, id]) => ({ context, integration_id: id }));
@@ -376,6 +374,8 @@ test("RBAC jugé sur le fichier entier du merge réel : ligne éloignée, ajout,
   assert.equal(reserved(({ git }) => git("rm", "-q", "k8s/a/app.yaml")), true);
   assert.equal(reserved(({ git }) => git("mv", "k8s/a/app.yaml", "k8s/a/app.txt")), true);
   assert.equal(reserved(({ write }) => write("k8s/a/web.yaml", `kind: Deployment\n${pad}replicas: 2\n`)), false);
+  const long = (n) => `kind: Role\nrules:\n${"#\n".repeat(1_000_001)}replicas: ${n}\n`; // objet RBAC à plus d'un million de lignes du changement : réservé
+  assert.equal(evaluate({ ...world(AGENT), merge: mergeTree(repository(t, { seed: { "k8s/a/long.yaml": long(1) }, change: ({ write }) => write("k8s/a/long.yaml", long(2)) })) }).includes("out_of_scope"), true);
 });
 test("au-delà de 15 fichiers : refus, contenu des manifestes non lu ; à 15 il est lu", (t) => {
   for (const count of [15, 16]) {

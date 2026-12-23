@@ -8,8 +8,7 @@ const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKe
 const HEAD = "a".repeat(40);
 const MAIN = "c".repeat(40);
 const REPO = POLICY.repo;
-// Horloge fixe, avant la fin d'admission de SmadjaPaul.
-const NOW = Date.parse("2026-12-23T00:00:00Z");
+const NOW = Date.parse("2026-12-23T00:00:00Z"); // horloge fixe, avant la fin d'admission de SmadjaPaul
 const doc = { filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
 
 function world() {
@@ -74,7 +73,7 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     return w.merge;
   };
   // kube-ops seul : les autres dépôts activés (PLT-639) ont leurs tests dans factory-merge-all-repos.mjs.
-  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl, repos: [REPO], clock: () => NOW });
+  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl, repos: [REPO], clock: () => w.now ?? NOW });
   return { done, writes, grants };
 }
 
@@ -155,14 +154,13 @@ test("refus écarté par un bot (événements lus) et liste de checks tronquée 
     assert.deepEqual([done[0].reasons, writes.length], [[code], 0]);
   }
 });
-// PR d'un agent : compte SmadjaPaul, branche claude/.
-const agent = (w) => { w.pull.user = { login: "SmadjaPaul", id: 42036416 }; w.pull.head.ref = "claude/x"; return w; };
+const agent = (w) => { w.pull.user = { login: "SmadjaPaul", id: 42036416 }; w.pull.head.ref = "claude/x"; return w; }; // PR d'un agent : compte SmadjaPaul, branche claude/
 test("PR d'un agent sur claude/ : mergée aux mêmes conditions, refusée si la tête change", async () => {
   const { done, writes } = await pass(agent(world()));
   assert.equal(done[0].decision, "merged", JSON.stringify(done));
   assert.match(writes[0].body.commit_message, /^Worker: SmadjaPaul$/m);
-  for (const [read, code] of [[2, "head_moved"], [3, "changed_before_merge"]]) {
-    const moved = await pass(agent(world()), { at: { [read]: (w) => { w.pull.head.sha = "b".repeat(40); } } });
+  for (const [read, code, now] of [[2, "head_moved"], [3, "changed_before_merge"], [3, "author_expired", Date.parse("2027-01-31T22:59:00Z")]]) { // dernier cas : `until` franchi après le jugement, avant le PUT
+    const moved = await pass(agent(world()), { at: { [read]: (w) => { if (now) w.now = now; else w.pull.head.sha = "b".repeat(40); } } });
     assert.deepEqual([moved.done[0].reasons, moved.writes.length], [[code], 0]);
   }
 });

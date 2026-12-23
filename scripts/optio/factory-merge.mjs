@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { evaluate, policyFor, POLICY, REGISTRY } from "./factory-merge-decide.mjs";
+import { evaluate, expired, policyFor, POLICY, REGISTRY } from "./factory-merge-decide.mjs";
 import { mergeTree } from "./factory-merge-git.mjs";
 
 export { POLICY };
@@ -94,8 +94,7 @@ async function snapshot(api, ctx, number, mergeTreeImpl) {
   };
 }
 
-// Dernière lecture avant d'écrire : même tête, même base, même main que l'instantané jugé, et rien de neuf dans ce qui
-// peut retenir la PR. Tout écart refuse : la PR est rejugée au passage suivant.
+// Dernière lecture avant d'écrire : même tête, même base, même main que l'instantané jugé, et rien de neuf dans ce qui peut retenir la PR. Tout écart refuse : la PR est rejugée au passage suivant.
 async function unchanged(api, ctx, number, judged) {
   const { root, policy } = ctx;
   const [pull, main, reviews, events, comments, checks] = await Promise.all([
@@ -160,6 +159,7 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl, cl
         judged = await snapshot(api, ctx, number, mergeTreeImpl);
         reasons = judged.pull.head.sha === sha ? evaluate(judged, policy, clock()) : ["head_moved"];
         if (!reasons.length && !(await unchanged(api, ctx, number, judged))) reasons = ["changed_before_merge"];
+        if (!reasons.length && policy.workers.some((w) => w.login === judged.pull.user.login && expired(w, clock()))) reasons = ["author_expired"]; // `until` relu après la dernière lecture, juste avant le PUT
       }
       if (reasons.length || mode !== "enabled") {
         done.push(trace(policy, number, judged.pull, { decision: reasons.length ? "refuse" : "would_merge", reasons }));

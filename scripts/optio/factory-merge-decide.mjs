@@ -139,7 +139,7 @@ export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
 }
 
 // Auteur sans `until` : admis sans limite. Avec `until` : admis strictement avant cet instant ; une date illisible refuse cet auteur, sans arrêter les autres. La relecture en ISO écarte les formes sans fuseau et les jours inexistants.
-function expired(worker, now) {
+export function expired(worker, now) {
   if (!("until" in worker)) return false;
   const end = typeof worker.until === "string" ? Date.parse(worker.until) : NaN;
   return Number.isNaN(end) || new Date(end).toISOString().replace(".000Z", "Z") !== worker.until || !(now < end);
