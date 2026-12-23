@@ -852,6 +852,16 @@ def worth_reading: trusted
   or ((.author // "") | lc) == ($bot | lc | sub("\\[bot\\]$"; ""));
 '
 
+# panel_has_notice <url> : le panneau montre un commentaire, ou une revue en commentaire, d'un
+# auteur à lire. Il n'en rend pas le texte : la tâche de reprise le lit et décide.
+panel_has_notice() {
+  load_inbox
+  jq -e --arg url "$1" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" "$JQ_INBOX"'
+    facts($url) as $f
+    | any(($f.comments // [])[], (($f.reviews // [])[] | select(.state == "commented")); worth_reading)' \
+    "$work_dir/inbox.json" >/dev/null
+}
+
 is_public_repo() {
   local name=$1 public
   for public in "${repo_url##*/}" "${PUBLIC_REPOS[@]}"; do
@@ -1180,6 +1190,12 @@ plan_resumes() {
                 fi
               fi
               [ "$verdict" != blocked ] || verdict=""
+              # PLT-915 : agent-harness est privé et un relecteur au compte de l'auteur n'y
+              # refuse qu'en commentaire. Un avis au panneau garde la reprise d'une PR verte.
+              if [ "$repo" = agent-harness ] && [ "$(jq -r '.reserved' <<<"$entry")" != true ] &&
+                panel_has_notice "$url"; then
+                verdict=""
+              fi
             fi
             if [ -n "$verdict" ]; then
               jq -c --arg state "$state" --arg verdict "$verdict" \

@@ -86,7 +86,9 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
 AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ni de passage en prête
 (PLT-1027). La classe « faible risque » de D-2026-12-01-01, suspendue par PLT-1027, n'a plus de code (PLT-915) :
-une PR verte d'agent-harness n'a plus de reprise, le ticket est prévenu comme pour les autres dépôts sans merge.
+une PR verte d'agent-harness n'a de reprise que si le panneau des PR montre un commentaire ou une revue en
+commentaire de Paul ou de la factory, où un refus « **[CHANGES REQUESTED]** » peut se trouver. Sinon, le ticket
+est prévenu comme pour les autres dépôts sans merge.
 
 * Une tâche de ticket Claude Code d'un dépôt de `pi.admit` n'est jamais relancée par `/retry` : Optio rejouerait la
   consigne enregistrée, qui peut ordonner un merge. Le ticket est prévenu ; le triage le remet en Todo et une tâche

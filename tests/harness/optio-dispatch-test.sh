@@ -1998,6 +1998,24 @@ run_dispatch "$dir" --pi-release "$dir/release.json"
 jq -e '.resumes == []' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=pi_reserved_resumed actions=$(actions_of "$dir")"
 cases=$((cases + 1))
+# Un avis de confiance au panneau (refus possible en commentaire) garde la reprise d'une PR
+# verte ; l'avis d'un tiers ne dicte rien.
+for notice in "homelab-optio-factory|1" "SmadjaPaul|1" "un-tiers|0"; do
+  dir="$(new_case "resume-pi-green-notice-${notice%|*}")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open passing
+  pi_harness_release "$dir"
+  jq -n --arg author "${notice%|*}" '{items: [{facts: {
+    url: "https://github.com/SmadjaPaul/agent-harness/pull/98", lastPushAt: "2026-01-01T01:20:00Z",
+    reviews: [], comments: [{author: $author}]}}]}' >"$dir/inbox.json"
+  add_route "$dir" "/api/pr-inbox" inbox.json
+  run_dispatch "$dir" --pi-release "$dir/release.json"
+  expect_rc "$dir" 0 "resume-pi-green-notice-${notice%|*}"
+  jq -e --argjson n "${notice#*|}" '(.resumes | length) == $n' <<<"$(actions_of "$dir")" >/dev/null ||
+    fail "reason=pi_green_notice author=${notice%|*} actions=$(actions_of "$dir")"
+  cases=$((cases + 1))
+done
 dir="$(new_case resume-pi-red)"
 harness_tasks "$dir" "$pr98"
 open_pr "$dir" 98 "feat: travail (PLT-552)" false
