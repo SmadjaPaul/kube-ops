@@ -862,6 +862,7 @@ CASES = {
         # Aucun outil de plateforme (separation voulue par Paul).
         ("linear_list_issues", {}), (save, ticket), ("argo_list_applications", {"limit": 5}),
         ("github_get_file_contents", {}), ("optio_optio_list_runs", {}), ("rhdh_search.query", {}),
+        ("graf_query_prometheus", {"datasourceUid": "p", "expr": "up", "endTime": "now"}), ("ghactions_get_job_logs", {}),
     ]),
     "plateforme-rakazo": ([
         (save, ticket), (save, {**ticket, "team": "PRD", "priority": 2}),
