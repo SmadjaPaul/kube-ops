@@ -134,4 +134,15 @@ done
 receiver="$(yq -r '.alertmanager.config.route.receiver // "absent"' "$values")"
 [ "$receiver" = null ] || fail "le receiver racine d'Alertmanager vaut '$receiver', 'null' attendu"
 
+# 6. PLT-995 : durees mesurees sur 7 jours contre les alertes Argo CD qui battent.
+duration() { # <alerte> <champ>
+  yq -r "select(.kind == \"PrometheusRule\") | .spec.groups[].rules[] | select(.alert == \"$1\") | .$2 // \"absent\"" "$argocd"
+}
+for entry in ArgoCDOrphanedResourcesGrowing:keep_firing_for:1h \
+  ArgoCDApplicationDegraded:for:15m ArgoCDApplicationOutOfSync:keep_firing_for:30m; do
+  IFS=: read -r alert field want <<<"$entry"
+  got="$(duration "$alert" "$field")"
+  [ "$got" = "$want" ] || fail "$alert : $field vaut '$got', '$want' attendu (PLT-995)"
+done
+
 echo "PLT664_ALERT_NOISE=PASS cronjobs=${#cronjobs[@]}"
