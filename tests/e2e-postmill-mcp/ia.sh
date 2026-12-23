@@ -2,6 +2,8 @@
 # PLT-1084 : rejoue l'initContainer register-ai du Deployment (meme image, commande, utilisateur, racine en
 # lecture seule) sur la base du banc, puis fait relire la configuration par Postmill. Aucun appel de modele.
 
+docker pull -q "$postmill" >/dev/null # sinon le telechargement se melange a la sortie verifiee
+
 ia() { # <numero de cle> <code attendu> : une cle par numero, creee sur place comme le generateur ESO
   local out
   grep -qF 'command: ["node", "/patch/register-ai.cjs"]' k8s/applications/catalog/postmill/deployment.yaml ||

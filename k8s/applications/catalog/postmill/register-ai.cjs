@@ -6,6 +6,15 @@
 const crypto = require('node:crypto');
 const { createRequire } = require('node:module');
 
+const done = (code) => { console.log(`POSTMILL_IA=${code}`); process.exit(0); };
+// Image montee de version, module introuvable : meme la, Postmill doit demarrer.
+process.on('uncaughtException', () => done('ECHEC_IMAGE'));
+
+const DIST = '/app/apps/backend/dist';
+const { PrismaClient } = createRequire(`${DIST}/apps/backend/src/main.js`)('@prisma/client');
+const { AuthService } = require(`${DIST}/libraries/helpers/src/auth/auth.service.js`);
+const PRISMA_CODE = /^P\d{4}$/;
+
 const IDENTIFIER = 'openai-compatible';
 const BASE_URL = 'https://llm.smadja.dev/v1';
 const MODELS = { 'low-reasoning': 'text/fast', 'high-reasoning': 'text/strong', workflow: 'text/fast' };
@@ -13,9 +22,6 @@ const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const json = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
 
 async function register(apiKey) {
-  const dist = '/app/apps/backend/dist';
-  const { PrismaClient } = createRequire(`${dist}/apps/backend/src/main.js`)('@prisma/client');
-  const { AuthService } = require(`${dist}/libraries/helpers/src/auth/auth.service.js`);
   const prisma = new PrismaClient();
   const credentials = () => AuthService.fixedEncryption(JSON.stringify({ apiKey, baseURL: BASE_URL }));
   // Empreinte de la cle posee par ce script : c'est ce qui autorise sa mise a jour.
@@ -63,12 +69,11 @@ async function register(apiKey) {
   }
 }
 
-const done = (code) => { console.log(`POSTMILL_IA=${code}`); process.exit(0); };
 // Une base muette ne doit pas retenir le demarrage.
 setTimeout(() => done('DELAI_DEPASSE'), 60000).unref();
 if (!process.env.LLM_API_KEY) done('CLE_ABSENTE');
 register(process.env.LLM_API_KEY).then(done, (error) => {
   // P2021/P2022 : table ou colonne absente, la migration n'a pas encore tourne.
   const code = String(error?.code || error?.errorCode || '');
-  done(['P2021', 'P2022'].includes(code) ? 'BASE_NON_MIGREE' : `ECHEC_${/^P\d{4}$/.test(code) ? code : 'INCONNU'}`);
+  done(['P2021', 'P2022'].includes(code) ? 'BASE_NON_MIGREE' : `ECHEC_${PRISMA_CODE.test(code) ? code : 'INCONNU'}`);
 });
