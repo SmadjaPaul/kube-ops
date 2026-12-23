@@ -238,9 +238,15 @@ def drop_lock_entries(lock_path, dropped):
         return
     blocks = re.split(r"(?m)^(?=\[\[)", open(lock_path, encoding="utf-8").read())
 
+    # mise verrouille un alias sous son nom canonique (nodejs -> node).
+    def canon(key):
+        return ALIASES.get(key.strip('"'), key.strip('"'))
+
+    gone = {(canon(key), version) for key, version in dropped}
+
     def stale(block):
         head = re.match(r'\[\[tools\.(.+)\]\]\nversion = "([^"]+)"', block)
-        return bool(head) and (head.group(1), head.group(2)) in dropped
+        return bool(head) and (canon(head.group(1)), head.group(2)) in gone
 
     open(lock_path, "w", encoding="utf-8").write("".join(b for b in blocks if not stale(b)))
 
@@ -282,7 +288,8 @@ def apply(toml_path, miss, prune_unused=None):
             m = re.match(r'^("?[\w:.-]+"?)\s*=\s*\[(.*)\](\s*#.*)?$', l)
             if not m:
                 continue
-            tool = m.group(1).strip('"').split(":")[-1]
+            name = m.group(1).strip('"').split(":")[-1]
+            tool = ALIASES.get(name, name)  # les demandes et RANGES sont canoniques
             cur = re.findall(r'"([^"]+)"', m.group(2))
             keep = [c for c in cur if (tool, c) in prune_unused or any(tool == t and (c == p[:-1] or c.startswith(p)) for t, p in RANGES)] or cur[-1:]
             if keep == cur:
