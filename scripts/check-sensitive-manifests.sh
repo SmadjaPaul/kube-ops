@@ -13,7 +13,7 @@ export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd -P)
 repo=$(cd "${1:-$here/..}" && pwd -P)
 registry="$repo/policy/sensitive-objects.tsv"
-kinds='^((Validating|Mutating)(AdmissionPolicy|AdmissionPolicyBinding|WebhookConfiguration)|(Namespaced)?(Validating|Mutating|Generating|ImageValidating)Policy|Policy|ClusterPolicy|PolicyException|(Cluster)?Role(Binding)?|(Cluster)?SecretStore)$'
+kinds='^((Validating|Mutating)(AdmissionPolicy|AdmissionPolicyBinding|WebhookConfiguration)|(Namespaced)?(Validating|Mutating|Generating|ImageValidating|Deleting)Policy|(Cluster)?CleanupPolicy|Policy|ClusterPolicy|PolicyException|(Cluster)?Role(Binding)?|(Cluster)?SecretStore)$'
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 die() { printf 'SENSITIVE_MANIFESTS=FAIL %s\n' "$*" >&2; exit 1; }

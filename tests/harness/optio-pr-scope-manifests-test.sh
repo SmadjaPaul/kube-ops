@@ -151,7 +151,7 @@ mkdir "$repo/k8s/raw"
 mv "$repo/k8s/list.yaml" "$repo/k8s/raw/list.yaml"
 expect liste_typee "${new}k8s/raw/Role/-/x"
 
-for kind in Policy GeneratingPolicy ImageValidatingPolicy NamespacedGeneratingPolicy NamespacedImageValidatingPolicy NamespacedValidatingPolicy NamespacedMutatingPolicy; do
+for kind in Policy GeneratingPolicy ImageValidatingPolicy NamespacedGeneratingPolicy NamespacedImageValidatingPolicy NamespacedValidatingPolicy NamespacedMutatingPolicy DeletingPolicy NamespacedDeletingPolicy CleanupPolicy ClusterCleanupPolicy; do
   new_repo
   printf 'apiVersion: policies.kyverno.io/v1\nkind: %s\nmetadata: {name: x}\n' "$kind" >"$repo/$app/extra.yaml"
   kust extra.yaml
