@@ -7,8 +7,8 @@
 # puis supprime son pod. Dernière ligne : `SCAN=CLEAN` ou `SCAN=BLOCKED reason=<raison>`.
 #
 # Bloque (échec fermé) si le dépôt principal /ws/repo/.git manque, si une commande git ou
-# `kubectl exec` échoue, si un worktree a des fichiers modifiés ou non suivis (hors `.optio-run-token`,
-# jeton d'exécution jamais lu), si un commit n'est atteint par aucune référence distante, ou si le
+# `kubectl exec` échoue, si un `git stash` existe, si un worktree a des fichiers modifiés ou non suivis
+# (hors `.optio-run-token`, jeton d'exécution jamais lu), si un commit n'est atteint par aucune référence distante, ou si le
 # volume est illisible. Les références distantes sont celles du volume : un dépôt non rafraîchi bloque
 # plutôt que de laisser passer.
 # Variables : OPTIO_NS (optio), KUBECTL (kubectl), SCAN_IMAGE (image des pods d'agents), SCAN_TIMEOUT (180s).
@@ -66,6 +66,10 @@ elif ! l=$(git --git-dir="$main" -c safe.directory='*' log --branches --not --re
   bad="$bad git_failed=main"
 elif [ -n "$l" ]; then
   bad="$bad main_unpushed=$(printf '%s\n' "$l" | wc -l | tr -d ' ')"
+elif ! s=$(git --git-dir="$main" -c safe.directory='*' for-each-ref refs/stash); then
+  bad="$bad git_failed=main"
+elif [ -n "$s" ]; then
+  bad="$bad main_stash"
 fi
 for t in /ws/tasks/*; do
   [ -e "$t/.git" ] || continue
