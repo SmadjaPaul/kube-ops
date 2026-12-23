@@ -23,7 +23,7 @@ script n'écrit aucun fichier.
 | Élément | Origine | Rôle |
 |---|---|---|
 | `OPTIO_API_TOKEN` | secret privé | en-tête `Authorization: Bearer` de l'API Optio |
-| `OPTIO_API_URL` | variable du travail | base de l'API Optio (défaut `http://optio-api.optio.svc.cluster.local:4000`) ; seuls ce service, sa forme courte `http://optio-api:4000` et `http://127.0.0.1:<port>` (ou `localhost`) sont admis, sinon code 2 avant tout appel |
+| `OPTIO_API_URL` | variable du travail | base de l'API Optio (défaut `http://optio-api.optio.svc.cluster.local:4000`) ; seuls ce service et `http://127.0.0.1:<port>` (ou `localhost`) sont admis, sinon code 2 avant tout appel ; avec `--input`, seul un `--api-url` non admis est refusé |
 | `OPTIO_WORKSPACE_ID` | variable du travail | en-tête `x-workspace-id` (facultatif) |
 
 Options : `--hours N` (période couverte, 24 par défaut), `--input FILE` (liste de tâches JSON locale, deux

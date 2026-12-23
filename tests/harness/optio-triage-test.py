@@ -994,7 +994,7 @@ class TriageTest(unittest.TestCase):
 
     def test_optio_url_is_the_service_or_a_local_port_forward(self):
         take = [{"id": "PLT-1", "verdict": "take", "repo": "kube-ops"}]
-        for url in (None, "", "http://optio-api:4000", "http://127.0.0.1:4000/", "http://localhost:14000"):
+        for url in (None, "", "http://127.0.0.1:4000/", "http://localhost:14000"):
             self.env.pop("OPTIO_API_URL", None)
             if url is not None:  # the scheduled job sets no address
                 self.env["OPTIO_API_URL"] = url
@@ -1003,7 +1003,7 @@ class TriageTest(unittest.TestCase):
             self.assertEqual(1, self.summary["taken"], url)
             base = (url or triage.DEFAULT_API_URL).rstrip("/")
             self.assertTrue(any(called.startswith(base + "/api/tasks") for _, called in world.calls), url)
-        for url in ("https://api.example.com", "http://optio-api:4000@example.com", "http://optio-api:4000\n",
+        for url in ("https://api.example.com", "http://optio-api:4000", "http://optio-api.optio.svc.cluster.local:4000\n",
                     "http://127.0.0.1.example.com:4000", "http://optio-api.optio.svc.cluster.local:4000.example.com"):
             world, err = World([issue("PLT-1")]), io.StringIO()
             with contextlib.redirect_stderr(err):

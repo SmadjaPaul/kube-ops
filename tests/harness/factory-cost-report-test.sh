@@ -30,14 +30,14 @@ OPTIO_REPORT_TOKEN=x PATH="$fb:$PATH" bash "$script" --hours 1000000 --dump "$fb
 cmp -s "$fb/d.json" "$fixture" || fail "reason=dump_content"
 # Hôte de l'API : sans adresse (travail planifié), le service du cluster ; ni ~/.curlrc ni proxy.
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/calls"\nout=""; while [ "$#" -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done; cp "%s" "$out"; printf 200\n' "$fb" "$fixture" >"$fb/curl"
-for url in "" http://optio-api:4000 http://127.0.0.1:4000 http://localhost:14000; do
+for url in "" http://127.0.0.1:4000 http://localhost:14000; do
   : >"$fb/calls"
   OPTIO_API_URL="$url" OPTIO_REPORT_TOKEN=x PATH="$fb:$PATH" bash "$script" --hours 1000000 >/dev/null || fail "reason=api_host url=$url"
   grep -Fq "${url:-http://optio-api.optio.svc.cluster.local:4000}/api/tasks" "$fb/calls" || fail "reason=api_url url=$url"
   if grep -Ev '^-q --noproxy \* ' "$fb/calls"; then fail "reason=proxy_not_disabled"; fi
 done
 : >"$fb/calls"
-for url in https://api.example.com http://optio-api:4000@example.com http://127.0.0.1.example.com:4000; do
+for url in https://api.example.com http://optio-api:4000 http://127.0.0.1.example.com:4000; do
   rc=0; OPTIO_REPORT_TOKEN=x PATH="$fb:$PATH" bash "$script" --api-url "$url" >/dev/null 2>&1 || rc=$?
   [[ "$rc" == 2 && ! -s "$fb/calls" ]] || fail "reason=host_not_refused url=$url rc=$rc"
 done

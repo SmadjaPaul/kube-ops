@@ -31,9 +31,8 @@ import urllib.request
 
 LINEAR_URL = "https://api.linear.app/graphql"
 DEFAULT_API_URL = "http://optio-api.optio.svc.cluster.local:4000"
-# The Optio token goes to the in-cluster service only (full name, or short name in the optio namespace),
-# or to a local port-forward.
-API_URL_ALLOWED = re.compile(r"http://(?:optio-api(?:\.optio\.svc\.cluster\.local)?:4000|(?:127\.0\.0\.1|localhost):[0-9]{1,5})/?")
+# The Optio token goes to the in-cluster service only (full name), or to a local port-forward.
+API_URL_ALLOWED = re.compile(r"http://(?:optio-api\.optio\.svc\.cluster\.local:4000|(?:127\.0\.0\.1|localhost):[0-9]{1,5})/?")
 RAW_BASE = "https://raw.githubusercontent.com/smadjapaul/kube-ops/main"
 SELECTOR_PATH = "scripts/optio/select-actions.sh"
 QUOTA_MODULE_PATH = "scripts/optio/quota.jq"  # PLT-750 : le sélecteur le lit à côté de lui

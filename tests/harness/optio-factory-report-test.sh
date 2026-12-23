@@ -431,7 +431,7 @@ cases=$((cases + 1))
 # --- 8 bis. hôte de l'API ------------------------------------------------------
 
 # Même appel que le travail planifié : aucune adresse donnée ; puis les autres adresses admises.
-for url in "" http://optio-api:4000 http://127.0.0.1:4000 http://localhost:14000; do
+for url in "" http://127.0.0.1:4000 http://localhost:14000; do
   : >"$api_dir/calls.log"
   RC=0
   PATH="$api_dir/bin:$PATH" OPTIO_REPORT_FAKE_DIR="$api_dir" OPTIO_API_TOKEN="fake-optio-token" OPTIO_API_URL="$url" \
@@ -442,19 +442,32 @@ for url in "" http://optio-api:4000 http://127.0.0.1:4000 http://localhost:14000
   # Ni ~/.curlrc ni proxy.
   if grep -Ev '^-q --noproxy \* ' "$api_dir/argv.log"; then fail "reason=proxy_not_disabled case=api-host"; fi
 done
-# Tout autre hôte : code 2, avant le premier appel, aussi avec une liste locale (bilan hebdomadaire).
-printf '[]\n' >"$tmp/empty-tasks.json"
-for args in "" "--weekly --input $tmp/empty-tasks.json"; do
-  for url in https://api.example.com http://optio-api:4000@example.com http://127.0.0.1.example.com:4000; do
-    : >"$api_dir/calls.log"
-    RC=0
-    # shellcheck disable=SC2086
-    PATH="$api_dir/bin:$PATH" OPTIO_REPORT_FAKE_DIR="$api_dir" OPTIO_API_TOKEN="fake-optio-token" OPTIO_API_URL="$url" \
-      bash "$script" $args >"$tmp/out" 2>"$tmp/err" || RC=$?
-    [[ "$RC" == "2" ]] || fail "reason=unexpected_rc case=api-refused url=$url got=$RC"
-    [[ ! -s "$api_dir/calls.log" ]] || fail "reason=call_before_refusal case=api-refused url=$url"
-  done
+# Tout autre hôte : code 2, avant le premier appel.
+for url in https://api.example.com http://optio-api:4000 http://127.0.0.1.example.com:4000; do
+  : >"$api_dir/calls.log"
+  RC=0
+  PATH="$api_dir/bin:$PATH" OPTIO_REPORT_FAKE_DIR="$api_dir" OPTIO_API_TOKEN="fake-optio-token" OPTIO_API_URL="$url" \
+    bash "$script" >"$tmp/out" 2>"$tmp/err" || RC=$?
+  [[ "$RC" == "2" ]] || fail "reason=unexpected_rc case=api-refused url=$url got=$RC"
+  [[ ! -s "$api_dir/calls.log" ]] || fail "reason=call_before_refusal case=api-refused url=$url"
 done
+# --input : hors réseau, OPTIO_API_URL ne fait pas échouer ; le bilan hebdomadaire ne l'appelle pas.
+printf '[]\n' >"$tmp/empty-tasks.json"
+for weekly in "" --weekly; do
+  : >"$api_dir/calls.log"
+  RC=0
+  # shellcheck disable=SC2086
+  PATH="$api_dir/bin:$PATH" OPTIO_REPORT_FAKE_DIR="$api_dir" OPTIO_API_TOKEN="fake-optio-token" \
+    OPTIO_API_URL="https://api.example.com" \
+    bash "$script" $weekly --input "$tmp/empty-tasks.json" >"$tmp/out" 2>"$tmp/err" || RC=$?
+  [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=input-offline weekly=$weekly got=$RC"
+  if grep -Fq "api.example.com" "$api_dir/calls.log"; then fail "reason=call_to_refused_host case=input-offline"; fi
+done
+grep -Fq "adresse de l'API Optio non admise" "$tmp/out" || fail "reason=missing_notice case=input-offline"
+# Un --api-url explicite non admis reste refusé, même avec --input.
+RC=0
+bash "$script" --input "$tmp/empty-tasks.json" --api-url https://api.example.com >"$tmp/out" 2>"$tmp/err" || RC=$?
+[[ "$RC" == "2" ]] || fail "reason=unexpected_rc case=input-api-url got=$RC"
 cases=$((cases + 1))
 
 # --- 9. erreur d'API ---------------------------------------------------------

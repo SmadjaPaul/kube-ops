@@ -941,7 +941,7 @@ if grep -F "http://optio-api" "$dir/argv.log" | grep -Ev '^-q --noproxy \* '; th
   fail "reason=proxy_not_disabled case=api-default"
 fi
 
-for url in http://optio-api:4000 http://127.0.0.1:4000 http://localhost:14000; do
+for url in http://127.0.0.1:4000 http://localhost:14000; do
   dir="$(setup_case "api-ok-${url//[^a-z0-9]/-}" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
   run_dispatch "$dir" --api-url "$url" --apply
   expect_rc "$dir" 0 "api-ok $url"
@@ -950,8 +950,9 @@ done
 
 # Tout autre hôte : code 2, avant le premier appel (Optio, Linear ou GitHub).
 dir="$(setup_case api-refused linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
-for url in https://api.example.com http://optio-api.example.com:4000 http://optio-api:4000@example.com \
-  http://127.0.0.1.example.com:4000 http://optio-api.optio.svc.cluster.local:4000.example.com $'http://optio-api:4000\nx'; do
+for url in https://api.example.com http://optio-api.example.com:4000 http://optio-api:4000 \
+  http://optio-api.optio.svc.cluster.local:4000@example.com \
+  http://127.0.0.1.example.com:4000 http://optio-api.optio.svc.cluster.local:4000.example.com $'http://optio-api.optio.svc.cluster.local:4000\nx'; do
   run_dispatch "$dir" --api-url "$url" --apply
   expect_rc "$dir" 2 "api-refused $url"
   [ ! -s "$dir/calls.log" ] || fail "reason=call_before_refusal case=api-refused url=$url"

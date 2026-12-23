@@ -75,9 +75,8 @@
 set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
-# Le jeton Optio ne part que vers le service du cluster (nom complet, ou nom court dans le namespace optio)
-# ou vers un port-forward local.
-readonly API_URL_ALLOWED='^http://(optio-api(\.optio\.svc\.cluster\.local)?:4000|(127\.0\.0\.1|localhost):[0-9]{1,5})$'
+# Le jeton Optio ne part que vers le service du cluster (nom complet) ou vers un port-forward local.
+readonly API_URL_ALLOWED='^http://(optio-api\.optio\.svc\.cluster\.local:4000|(127\.0\.0\.1|localhost):[0-9]{1,5})$'
 readonly DEFAULT_REPO_URL="https://github.com/smadjapaul/kube-ops"
 readonly LINEAR_GRAPHQL_URL="https://api.linear.app/graphql"
 readonly GITHUB_REPO_API="https://api.github.com/repos/smadjapaul/kube-ops"

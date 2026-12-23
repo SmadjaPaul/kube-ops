@@ -71,9 +71,8 @@
 set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
-# Le jeton Optio ne part que vers le service du cluster (nom complet, ou nom court dans le namespace optio)
-# ou vers un port-forward local.
-readonly API_URL_ALLOWED='^http://(optio-api(\.optio\.svc\.cluster\.local)?:4000|(127\.0\.0\.1|localhost):[0-9]{1,5})$'
+# Le jeton Optio ne part que vers le service du cluster (nom complet) ou vers un port-forward local.
+readonly API_URL_ALLOWED='^http://(optio-api\.optio\.svc\.cluster\.local:4000|(127\.0\.0\.1|localhost):[0-9]{1,5})$'
 readonly DEFAULT_HOURS=24
 readonly WEEKLY_HOURS=168
 readonly TASK_LIMIT=200
@@ -185,6 +184,11 @@ parse_args() {
     die_usage "--weekly cannot be combined with --by-ticket or --requests"
   fi
   api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
+  # OPTIO_API_URL n'est contrôlée qu'avant un appel : --input se lit hors réseau.
+  [ -z "$api_url_override" ] || check_api_url
+}
+
+check_api_url() {
   [[ "$api_url" =~ $API_URL_ALLOWED ]] ||
     die_usage "the API URL must be the in-cluster Optio service or http://127.0.0.1:<port>"
 }
@@ -195,6 +199,7 @@ check_api_environment() {
   optio_token="${OPTIO_API_TOKEN:-}"
   [ -n "$optio_token" ] || die_usage "OPTIO_API_TOKEN is required"
   workspace_id="${OPTIO_WORKSPACE_ID:-}"
+  check_api_url
 }
 
 # --- lecture -----------------------------------------------------------------
@@ -788,6 +793,10 @@ render_observation() {
   optio_token="${OPTIO_REPORT_TOKEN:-${OPTIO_API_TOKEN:-}}"
   if [ -z "$optio_token" ]; then
     echo "- Non lu : aucun jeton de l'API Optio."
+    return 0
+  fi
+  if ! [[ "$api_url" =~ $API_URL_ALLOWED ]]; then
+    echo "- Non lu : adresse de l'API Optio non admise."
     return 0
   fi
   workspace_id="${OPTIO_WORKSPACE_ID:-}"
