@@ -24,7 +24,7 @@ yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kuber
 # PLT-645: agent application namespaces must not reach the administration LAN through this baseline.
 for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux \
   open-connector librechat agentgateway hindsight-personal agent-observers \
-  rakazo rakazo-sandboxes; do
+  rakazo rakazo-sandboxes postmill-restore-drill; do
   if excluded "$tmp/neg.yaml" "$namespace"; then
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
   fi
@@ -32,6 +32,12 @@ for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux \
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL namespace $namespace is not excluded from clusterwide-dns-kubeapi ($policy)"; exit 1
   fi
 done
+# PLT-1088: the drill copy is not monitored (same rule as the other restore drills).
+regex=$(yq '.spec.podMetricsEndpoints[0].relabelings[] | select(.action == "drop") | .regex' \
+  "$root/k8s/infrastructure/monitoring/scrape-targets/cnpg-podmonitor.yaml")
+if ! grep -qxE "$regex" <<<postmill-restore-drill; then
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL postmill-restore-drill is scraped by cnpg-instances"; exit 1
+fi
 drill_policy="$root/k8s/applications/platform/pg-shared-restore-drill/networkpolicy.yaml"
 if ! yq -e '.spec.egress[].toPorts[]? | select(.rules.dns[]?.matchPattern == "*")' "$drill_policy" >/dev/null; then
   echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL restore drill lacks DNS proxy for FQDN rules"; exit 1
