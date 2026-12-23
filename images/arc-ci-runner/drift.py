@@ -236,13 +236,13 @@ def drop_lock_entries(lock_path, dropped):
     ferait echouer la construction de l'image (verify-install.py)."""
     if not dropped or not os.path.isfile(lock_path):
         return
-    blocks = re.split(r"(?m)^(?=\[\[)", open(lock_path).read())
+    blocks = re.split(r"(?m)^(?=\[\[)", open(lock_path, encoding="utf-8").read())
 
     def stale(block):
         head = re.match(r'\[\[tools\.(.+)\]\]\nversion = "([^"]+)"', block)
         return bool(head) and (head.group(1), head.group(2)) in dropped
 
-    open(lock_path, "w").write("".join(b for b in blocks if not stale(b)))
+    open(lock_path, "w", encoding="utf-8").write("".join(b for b in blocks if not stale(b)))
 
 def apply(toml_path, miss, prune_unused=None):
     """Ajoute les versions manquantes a mise.toml (liste si l'outil a deja une version).
