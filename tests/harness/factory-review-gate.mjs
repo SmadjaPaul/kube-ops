@@ -1,11 +1,13 @@
 // PLT-768 : canal de confiance, hors réseau (faux GitHub, reviewer simulé).
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { gate } from "../../scripts/optio/factory-review-gate.mjs";
+import { fileURLToPath } from "node:url";
+import { gate, passes, passFailed } from "../../scripts/optio/factory-review-gate.mjs";
 import { failureDetail, tokens } from "../../scripts/optio/factory-review-run.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-gate-test-"));
@@ -22,11 +24,13 @@ const required = (...contexts) => [{ type: "deletion" }, { type: "required_statu
 
 // `runs`, `rules` et `now` (état de la PR relu avant la dépense) : une fonction reçoit l'URL ou le numéro ; null = HTTP 403.
 async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pulls = [pull], git = () => {}, max, revision, rechecks, arrivals = {},
-  rules = required("v1-contract", "factory-review"), runs = [ci("v1-contract")], now, overlapping = () => false }) {
+  rules = required("v1-contract", "factory-review"), runs = [ci("v1-contract")], now, floor, budget, overlapping = () => false }) {
   const writes = [];
+  const requests = [];
   let reviews = 0;
   const reply = (body) => new Response(JSON.stringify(body));
   const fetchImpl = async (url, options) => {
+    requests.push({ url, body: options.body && JSON.parse(options.body) });
     if (url.endsWith("/installation")) return reply({ id: 1 });
     if (url.endsWith("/access_tokens")) return reply({ token: "test-token" });
     if (options.method !== "GET") {
@@ -45,6 +49,7 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
       return list ? reply({ total_count: list.length, check_runs: list }) : new Response("{}", { status: 403 });
     }
     if (url.endsWith("/contents/scripts/optio/review-rechecks.json")) {
+      if (rechecks === null) return new Response("{}", { status: 403 });
       return reply({ content: Buffer.from(JSON.stringify(rechecks ?? [])).toString("base64") });
     }
     if (url.includes("/check-suites?")) {
@@ -57,10 +62,10 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
     return reply(pull);
   };
   const review = () => { reviews += 1; return { out: reviewed }; };
-  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, fetchImpl, git, review, localKeys: [], overlapping });
+  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, floor, budget, fetchImpl, git, review, localKeys: [], overlapping });
   // Les marques d'essai : leur création (name) et leur mise à jour (titre).
   const verdicts = writes.filter((write) => write.name !== "factory-review-attempt" && !write.output?.title?.startsWith("factory-review-attempt"));
-  return { done, writes: verdicts, marks: writes.filter((write) => write.name === "factory-review-attempt").length, reviews, all: writes };
+  return { done, writes: verdicts, marks: writes.filter((write) => write.name === "factory-review-attempt").length, reviews, all: writes, requests };
 }
 
 test("App interdite (Actions, Factory) : aucun appel", async () => {
@@ -303,4 +308,149 @@ test("git bloqué : le fetch est interrompu par son délai", async () => {
   } finally {
     process.env.PATH = before;
   }
+});
+
+// PLT-1027 : plusieurs dépôts, un seul moteur.
+const FLOOR = { validate: 15368, gitleaks: 15368 };
+test("dépôt sans règle serveur : le plancher du registre décide, jamais une revue avant qu'il soit vert", async () => {
+  const green = [ci("validate"), ci("gitleaks")];
+  assert.equal((await pass({ floor: FLOOR, rules: null, runs: green, reviewed: silent })).reviews, 1);
+  for (const [runs, reason] of [[[ci("validate")], "checks_missing"], [[ci("validate"), ci("gitleaks", "failure")], "checks_failed"],
+    [[ci("validate"), ci("gitleaks", "success", { app: { id: 1 } })], "checks_missing"]]) {
+    const result = await pass({ floor: FLOOR, rules: null, runs, reviewed: approve });
+    quiet(result);
+    assert.deepEqual([result.done[0].reason, result.done[0].checks], [reason, ["gitleaks"]]);
+  }
+  // Plancher vide, ou réduit au check de la porte : fermé.
+  for (const floor of [{}, { "factory-review": 4242 }]) {
+    const result = await pass({ floor, rules: null, reviewed: approve });
+    quiet(result);
+    assert.equal(result.done[0].error, "no_required_checks");
+  }
+});
+test("jeton passé à git pour un dépôt privé seulement", async () => {
+  for (const [value, expected] of [[true, "test-token"], [false, undefined], [undefined, undefined]]) {
+    const seen = [];
+    const at = { ...pull, base: { ...pull.base, repo: { ...pull.base.repo, private: value } } };
+    await pass({ pulls: [at], reviewed: silent, git: (...args) => seen.push(args[4]) });
+    assert.deepEqual(seen, [expected]);
+  }
+});
+test("fetchGit : le jeton va dans l'environnement de git, jamais dans ses arguments", async () => {
+  const { fetchGit } = await import("../../scripts/optio/factory-review-gate.mjs");
+  const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
+  const log = path.join(bin, "log");
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "args $* env $GIT_CONFIG_VALUE_0" >> "${log}"\n`, { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    fetchGit(path.join(tmp, "private.git"), "o/r", [HEAD], 5_000, "fixture-token");
+    fetchGit(path.join(tmp, "public.git"), "o/r", [HEAD], 5_000);
+  } finally {
+    process.env.PATH = before;
+  }
+  const encoded = Buffer.from("x-access-token:fixture-token").toString("base64");
+  const lines = fs.readFileSync(log, "utf8").trim().split("\n").filter((line) => line.includes("fetch"));
+  assert.equal(lines.length, 2);
+  const [args, environment] = lines[0].split(" env ");
+  assert.ok(!args.includes("fixture-token") && !args.includes(encoded) && environment.includes(encoded));
+  assert.ok(lines[1].endsWith(" env"));
+});
+const registry = { entries: new Map([["o/a", { enabled: true, protection: "rulesets" }], ["o/b", { enabled: true, protection: "none", checks: FLOOR }],
+  ["o/c", { enabled: true, protection: "none" }], ["o/off", { enabled: false, protection: "none", checks: FLOOR }]]) };
+const visit = (options) => passes({ registry, start: 0, tmp: fs.mkdtempSync(path.join(tmp, "passes-")), ...options });
+test("plusieurs dépôts : règles serveur ou plancher selon le registre, dossiers séparés, budget commun, dépôt sur chaque ligne", async () => {
+  const seen = [];
+  const run = async (options) => { seen.push(options); options.budget.left -= 1; return [{ pr: 1, reason: "pass" }]; };
+  const done = await visit({ repos: ["o/a", "O/B", "o/c"], run });
+  assert.deepEqual(done.map((line) => line.repo), ["o/a", "O/B", "o/c"]);
+  assert.deepEqual(seen.map((o) => [o.floor, o.localKeys]), [[undefined, undefined], [FLOOR, []], [{}, []]]);
+  assert.equal(new Set(seen.map((o) => o.tmp)).size, 3);
+  assert.ok(seen.every((o) => o.budget === seen[0].budget) && seen[0].budget.left === 0);
+  assert.equal(passFailed(done), false);
+});
+test("budget commun épuisé ou fournisseur indisponible : aucune revue dans le dépôt suivant", async () => {
+  for (const [cause, max, count] of [["model_timeout", 1, 1], ["quota_exhausted", 3, 1], ["model_timeout", 3, 2]]) {
+    let reviews = 0;
+    const run = async ({ budget }) => {
+      const result = await pass({ budget, reviewed: { ...silent, cause } });
+      reviews += result.reviews;
+      return result.done;
+    };
+    await visit({ repos: ["o/a", "o/b"], max, run });
+    assert.equal(reviews, count);
+  }
+});
+test("dépôt hors registre ou non activé : aucun appel ; dépôt en panne : les suivants passent ; les deux rendent le passage en erreur", async () => {
+  const calls = [];
+  const run = async ({ repo }) => {
+    calls.push(repo);
+    if (repo === "o/a") throw new Error("http_404");
+    if (repo === "o/b") throw new Error("texte libre à ne pas recopier");
+    return [];
+  };
+  const done = await visit({ repos: ["x/y", "O/off", "o/a", "o/b", "o/c"], run });
+  assert.deepEqual(calls, ["o/a", "o/b", "o/c"]);
+  assert.deepEqual(done, [{ repo: "x/y", reason: "repo_not_qualified" }, { repo: "O/off", reason: "repo_not_qualified" }, { repo: "o/a", reason: "repo_failed", error: "http_404" },
+    { repo: "o/b", reason: "repo_failed", error: "gate_failed" }]);
+  for (const line of done) assert.equal(passFailed([line]), true);
+});
+// Trois têtes toujours prêtes dans chaque dépôt : le budget va en entier au premier servi.
+const busy = async ({ budget }) => (await pass({ budget, pulls: [pull, { ...pull, number: 8 }, { ...pull, number: 9 }], reviewed: silent })).done;
+test("équité entre dépôts : aucun dépôt n'est affamé par un autre toujours prêt, plafond de trois inchangé", async () => {
+  const served = new Set();
+  // Départ par défaut : 60 passages, une chance sur 2^59 de ne jamais servir l'un des deux.
+  for (let i = 0; i < 60; i += 1) {
+    const done = await visit({ repos: ["o/a", "o/b"], start: undefined, run: busy });
+    const reviewed = done.filter((line) => line.reason === "reviewer_failed");
+    assert.equal(reviewed.length, 3);
+    served.add(reviewed[0].repo);
+  }
+  assert.deepEqual([...served].sort(), ["o/a", "o/b"]);
+});
+test("départ tournant : chaque dépôt une fois ; le dépôt non servi a sa ligne de log, sans mettre le passage en erreur", async () => {
+  const order = [];
+  await visit({ repos: ["o/a", "o/b", "o/c"], start: 1, run: async ({ repo }) => { order.push(repo); return []; } });
+  assert.deepEqual(order, ["o/b", "o/c", "o/a"]);
+  const done = await visit({ repos: ["o/a", "o/b"], start: 1, run: busy });
+  assert.deepEqual(done.at(-1), { repo: "o/a", conclusion: null, reason: "repo_not_served", waiting: 3 });
+  assert.equal(passFailed(done), false);
+  // Aucune tête en attente : aucune ligne.
+  assert.deepEqual((await pass({ budget: { left: 0 }, pulls: [] })).done, []);
+});
+test("un seul dépôt : règles serveur, voie locale par défaut, trois revues, aucune ligne de plus", async () => {
+  const seen = [];
+  const pulls = [7, 8, 9, 10].map((number) => ({ ...pull, number }));
+  const run = async (options) => { seen.push({ ...options, budget: { ...options.budget } }); return (await pass({ budget: options.budget, pulls, reviewed: silent })).done; };
+  const done = await passes({ repos: ["SmadjaPaul/kube-ops"], tmp: fs.mkdtempSync(path.join(tmp, "passes-")), run });
+  assert.deepEqual([seen.length, seen[0].budget.left, "floor" in seen[0], "localKeys" in seen[0]], [1, 3, false, false]);
+  assert.deepEqual(done.map((line) => [line.pr, line.reason]), [7, 8, 9].map((number) => [number, "reviewer_failed"]));
+});
+test("jeton limité au dépôt relu ; faux positifs lus dans le seul dépôt de référence ; illisibles : le log nomme le dépôt", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  const { requests } = await pass({ rechecks: "illisible", reviewed: silent });
+  assert.deepEqual(requests.find(({ url }) => url.endsWith("/access_tokens")).body,
+    { repositories: ["r"], permissions: { checks: "write", contents: "read", pull_requests: "read" } });
+  assert.deepEqual(requests.map(({ url }) => url).filter((url) => url.includes("/contents/")),
+    ["https://api.github.com/repos/SmadjaPaul/kube-ops/contents/scripts/optio/review-rechecks.json"]);
+  assert.deepEqual(log.mock.calls.map((call) => JSON.parse(call.arguments[0])), [{ repo: "o/r", reason: "rechecks_unreadable" }]);
+});
+test("déclarations refusées au jeton (403) : log, aucun refus relu même avec une nouvelle révision ; une première revue passe", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  for (const revision of [undefined, "r2"]) quiet(await pass({ rechecks: null, revision, existing: [refusal("")], reviewed: approve }));
+  assert.equal((await pass({ rechecks: null, reviewed: silent })).reviews, 1);
+  assert.deepEqual(log.mock.calls.map((call) => JSON.parse(call.arguments[0])), Array(3).fill({ repo: "o/r", reason: "rechecks_unreadable" }));
+});
+test("FACTORY_REVIEW_REPO : liste à virgules, espaces, vides et doublons retirés (dépôts hors registre : aucun réseau)", () => {
+  const dir = fs.mkdtempSync(path.join(tmp, "app-"));
+  fs.writeFileSync(path.join(dir, "app-id"), "4242\n");
+  fs.writeFileSync(path.join(dir, "private-key.pem"), pem);
+  const script = fileURLToPath(new URL("../../scripts/optio/factory-review-gate.mjs", import.meta.url));
+  const cli = (value) => spawnSync(process.execPath, [script], { encoding: "utf8", timeout: 30_000, env: { PATH: process.env.PATH, FACTORY_REVIEW_PUBLISH: "enabled",
+    FACTORY_REVIEW_REPO: value, FACTORY_REVIEW_APP_DIR: dir, AGENTGATEWAY_URL: "http://127.0.0.1:9", AGENTGATEWAY_API_KEY: "fixture" } });
+  const { status, stdout } = cli(" x/y, x/z ,,x/y,");
+  assert.deepEqual([status, stdout.trim().split("\n").map((line) => JSON.parse(line)).sort((a, b) => a.repo.localeCompare(b.repo))],
+    [1, [{ repo: "x/y", reason: "repo_not_qualified" }, { repo: "x/z", reason: "repo_not_qualified" }]]);
+  const empty = cli(" , ");
+  assert.deepEqual([empty.status, JSON.parse(empty.stderr)], [1, { error: "configuration_missing" }]);
 });

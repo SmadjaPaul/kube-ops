@@ -5,6 +5,20 @@ driver:
     leastPrivileged: true
 falcosidekick:
   enabled: true
+  # PLT-1030: critical events and above go to the existing Alertmanager, which
+  # already owns the phone receiver (no extra secret here). The dedicated route
+  # `alertname = FalcoCritical` lives in monitoring/prometheus-stack/values.yaml.
+  # Each event becomes a distinct alert (the event time is a label), so the
+  # route groups them, not falcosidekick. expireafter (2 h) stays above the
+  # route group_interval (1 h). API v1 no longer exists in Alertmanager.
+  config:
+    alertmanager:
+      hostport: http://kube-prometheus-stack-alertmanager.monitoring.svc.cluster.local:9093
+      endpoint: /api/v2/alerts
+      minimumpriority: critical
+      expireafter: "7200"
+      extralabels: "alertname:FalcoCritical,automation:human"
+      extraannotations: "runbook_url:https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#falcocritical"
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 65534
@@ -39,3 +53,114 @@ serviceMonitor:
   selector:
     matchLabels:
       app.kubernetes.io/name: falco
+# PLT-1030: local rules, mounted by the chart in /etc/falco/rules.d and loaded
+# after falco_rules.yaml. Validated with the Falco binary of the deployed chart
+# (tests/harness/falco-alerting-contract-test.sh).
+customRules:
+  homelab_rules.yaml: |-
+    # The CI and Optio runners install tools at run time (measured, PLT-212,
+    # PLT-1030). For them this upstream rule does not fire: the NOTICE rule at the
+    # end of this file keeps the same events in Loki. Only these two rules use
+    # this macro.
+    - macro: known_drop_and_execute_activities
+      condition: (k8s.ns.name startswith "arc-runners" or k8s.ns.name = "optio")
+      override:
+        condition: replace
+
+    # Falco stops at the first rule that matches an event (rule_matching: first),
+    # and upstream rules load first. So the upstream reverse shell rule gets the
+    # critical priority; a second local rule would never run.
+    - rule: Redirect STDOUT/STDIN to Network Connection in Container
+      priority: CRITICAL
+      override:
+        priority: replace
+
+    # Known container activity that also puts a socket on a standard stream,
+    # measured over 7 days (PLT-1030). Each case is limited to its container,
+    # process, parent and destination. It is not dropped: the NOTICE rule below
+    # keeps it in Loki. Anything else in the same container stays critical.
+    #
+    # Home Assistant ping: busybox puts its ICMP socket on stdin. That socket has
+    # no peer address, unlike a connected TCP socket.
+    - macro: known_stream_home_assistant_ping
+      condition: >
+        (k8s.ns.name = "home-assistant" and container.name = "home-assistant"
+         and proc.name = "ping" and proc.exepath = "/bin/busybox" and proc.pname = "python3"
+         and not fd.sip exists)
+
+    # Longhorn data path between instance managers. Process names are cut to 15
+    # characters by the kernel. 10.244.0.0/16 is the pod network.
+    - macro: known_stream_longhorn
+      condition: >
+        (k8s.ns.name = "longhorn-system" and container.name in ("instance-manager", "longhorn-manager")
+         and (proc.name = "longhorn" or proc.name startswith "longhorn-instan" or proc.name startswith "longhorn-manage")
+         and (proc.pname = "longhorn" or proc.pname startswith "longhorn-instan" or proc.pname startswith "longhorn-manage")
+         and fd.snet in ("10.244.0.0/16")
+         and (fd.sport in (6060, 8500, 8501, 8502, 8503) or (fd.sport >= 10000 and fd.sport <= 30000)))
+
+    # RomM start script waits for its own two ports: same address on both sides.
+    - macro: known_stream_romm_self
+      condition: >
+        (k8s.ns.name = "romm" and container.name = "romm"
+         and proc.name = "bash" and proc.pname = "bash"
+         and fd.sip = val(fd.cip) and fd.sport in (5000, 6379))
+
+    # RHDH init container waits for PostgreSQL, on the pod or Service network.
+    - macro: known_stream_rhdh_wait_for_db
+      condition: >
+        (k8s.ns.name = "rhdh-poc" and container.name = "wait-for-db"
+         and proc.name = "bash" and proc.pname = "timeout"
+         and fd.snet in ("10.244.0.0/16", "10.96.0.0/12") and fd.sport = 5432)
+
+    - macro: user_known_stand_streams_redirect_activities
+      condition: >
+        (known_stream_home_assistant_ping or known_stream_longhorn
+         or known_stream_romm_self or known_stream_rhdh_wait_for_db)
+      override:
+        condition: replace
+
+    - rule: Known container stream on network socket
+      desc: Measured container activity that the critical rule on standard streams leaves out. Kept for investigation, without notification.
+      condition: >
+        evt.type in (dup, dup2, dup3) and container
+        and evt.rawres in (0, 1, 2) and fd.type in (ipv4, ipv6)
+        and user_known_stand_streams_redirect_activities
+      output: Known container stream on network socket | connection=%fd.name process=%proc.name proc_exepath=%proc.exepath parent=%proc.pname command=%proc.cmdline
+      priority: NOTICE
+      tags: [homelab, container, network]
+
+    - rule: Service account token read by command line tool
+      desc: A command line tool reads the Kubernetes service account token of its container. Applications read it through their client library.
+      condition: >
+        open_read and container
+        and (fd.name startswith /var/run/secrets/kubernetes.io/serviceaccount
+             or fd.name startswith /run/secrets/kubernetes.io/serviceaccount)
+        and fd.name endswith /token
+        and proc.name in (cat, head, tail, grep, sed, awk, base64, xxd, od, strings, cp, dd, tar, curl, wget, nc, ncat, socat)
+      output: Service account token read by command line tool | file=%fd.name user=%user.name process=%proc.name parent=%proc.pname command=%proc.cmdline
+      priority: CRITICAL
+      tags: [homelab, container, k8s, mitre_credential_access, T1528]
+
+    - rule: Cryptocurrency miner in container
+      desc: A container starts a known miner, or a process whose arguments use the Stratum mining protocol.
+      condition: >
+        spawned_process and container
+        and (proc.name in (xmrig, xmr-stak, minerd, cpuminer, ethminer, nbminer, lolMiner)
+             or ((proc.cmdline contains "stratum+tcp:" or proc.cmdline contains "stratum+ssl:"
+                  or proc.cmdline contains "stratum2+tcp:" or proc.cmdline contains "stratum2+ssl:")
+                 and not proc.name in (shell_binaries, grep, rg, sed, awk, git)))
+      output: Cryptocurrency miner in container | user=%user.name process=%proc.name parent=%proc.pname command=%proc.cmdline
+      priority: CRITICAL
+      tags: [homelab, container, process, mitre_impact, T1496]
+
+    # Keep this rule last: with rule_matching first, every CRITICAL rule on the
+    # same event must load before it.
+    - rule: Drop and execute new binary in runner container
+      desc: Same event as the upstream drop and execute rule, in the CI and Optio runners. Kept for investigation, without notification.
+      condition: >
+        spawned_process and container
+        and proc.is_exe_upper_layer=true
+        and known_drop_and_execute_activities
+      output: Executing binary not part of base image in runner | proc_exe=%proc.exe proc_sname=%proc.sname gparent=%proc.aname[2] proc_cwd=%proc.cwd user=%user.name process=%proc.name proc_exepath=%proc.exepath parent=%proc.pname command=%proc.cmdline
+      priority: NOTICE
+      tags: [homelab, container, process]

@@ -112,8 +112,10 @@ assert_yq "$homelab_cache_pvc | [.metadata.namespace, .spec.storageClassName, .s
 assert_yq "$homelab_runner_values | [.template.spec.volumes[] | select(has(\"persistentVolumeClaim\")) | .persistentVolumeClaim.claimName] | join(\",\")" 'homelab-infra-ci-tf-plugin-cache'
 assert_yq "$homelab_runner_values | [.template.spec.containers[0].volumeMounts[] | select(.name == \"tf-plugin-cache\") | .mountPath] | join(\",\")" '/opt/tf-plugin-cache'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
+# PLT-935 : image qualifiée avant promotion. Runs, digests, écart des SBOM et commandes de contrôle :
+# docs/operations/ci-writes.md, « Qualification de l'image tools1-27b431c ». Retour arrière : l'ancien digest.
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
-  'ghcr.io/smadjapaul/arc-ci-runner:tools1-8c92d83@sha256:cae8e21a222d67682c5d3d18e50adcc53d6bf84941244073cdf5e4241ca91c5f'
+  'ghcr.io/smadjapaul/arc-ci-runner:tools1-27b431c@sha256:e02f688fafc04e69158811f071d07d07dbfbf3dd4bc55bc2f7c30eeffe564d4d'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.seccompProfile.type" 'RuntimeDefault'
 
@@ -228,7 +230,7 @@ grep -F -- 'path: k8s/optional/github-actions-arc-website' \
   exit 1
 }
 
-# agent-harness scale sets: own namespace, repository scope, ephemeral (min 0; CI max 5 TEMPORARY, agents and
+# agent-harness scale sets: own namespace, repository scope, ephemeral (min 0; CI max 3, agents and
 # sentinel max 1, PLT-607), no secret in the CI runner nor in the agents runner (PLT-499).
 agent_harness_rendered="$(mktemp)"
 kubectl kustomize "$repo_root/k8s/optional/github-actions-arc-agent-harness" >"$agent_harness_rendered"
@@ -248,7 +250,7 @@ assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agen
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-agents") | .spec.destination.namespace' 'arc-runners-agent-harness'
 assert_yq_ah "$ah_values | .githubConfigUrl" 'https://github.com/SmadjaPaul/agent-harness'
 assert_yq_ah "$ah_values | .minRunners" '0'
-assert_yq_ah "$ah_values | .maxRunners" '5'
+assert_yq_ah "$ah_values | .maxRunners" '3'
 assert_yq_ah "$ah_values | .template.spec.automountServiceAccountToken" 'false'
 # PLT-490 / PLT-499: neither the common CI scale set (pull_request jobs run PR code) nor the agents
 # scale set carries a secret; the pr-triage Agentgateway key is retired and its copy is not rendered.
@@ -265,8 +267,8 @@ assert_yq_ah "$ah_values | [.template.spec.volumes[] | .name + \"=\" + .ephemera
 assert_yq_ah "$ah_values | [.template.spec.containers[0].volumeMounts[] | .name + \":\" + .subPath + \"=\" + .mountPath] | join(\",\")" 'work:work=/home/runner/_work,work:tmp=/tmp'
 assert_yq_ah "$ah_agents_values | .maxRunners" '1'
 assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.maxRunners' '1'
-# PLT-607: the namespace quota admits exactly the sum of the maxRunners (5 + 1 + 1 pods; TEMPORARY PLT-637, was 3 + 1 + 1).
-assert_yq_ah 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["requests.memory"], .["requests.ephemeral-storage"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '7,1750m,4Gi,4Gi,14,14Gi,28Gi'
+# PLT-607: the namespace quota admits exactly the sum of the maxRunners (3 + 1 + 1 pods).
+assert_yq_ah 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["requests.memory"], .["requests.ephemeral-storage"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '5,1250m,2560Mi,2560Mi,10,10Gi,20Gi'
 assert_yq_ah "$ah_values | .template.spec.containers[0] | has(\"env\")" 'false'
 assert_yq_ah "$ah_agents_values | .template.spec.containers[0] | has(\"env\")" 'false'
 assert_yq_ah '[select(.kind == "ExternalSecret" and .metadata.name == "pr-triage-agentgateway")] | length' '0'

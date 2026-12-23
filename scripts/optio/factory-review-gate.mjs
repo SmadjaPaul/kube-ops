@@ -23,8 +23,13 @@
 // essai : le passage ne lance plus d'autre revue et la tête attend 30 minutes. Délai du modèle, sortie tronquée
 // ou invalide : vrais essais.
 // Les PR de forks ne sont pas relues.
+// Plusieurs dépôts (PLT-1027) : un seul moteur, un jeton limité à chaque dépôt, trois revues par passage en tout. Chaque
+// dépôt doit être activé au registre factory-merge-policy.json. Le premier servi est tiré au sort à chaque passage : aucun
+// dépôt n'épuise toujours le budget avant les autres. `protection: none` (aucune règle serveur à lire) : les checks
+// attendus sont ceux du registre, et la voie locale est fermée. Une panne d'un dépôt n'arrête pas les suivants.
 //
-// Environnement : FACTORY_REVIEW_PUBLISH=enabled, FACTORY_REVIEW_REPO, AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
+// Environnement : FACTORY_REVIEW_PUBLISH=enabled, FACTORY_REVIEW_REPO (un dépôt, ou plusieurs séparés par des virgules,
+// ordre indifférent), AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
 // Secret monté : app-id et private-key.pem (FACTORY_REVIEW_APP_DIR).
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -32,6 +37,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { policyFor, REGISTRY } from "./factory-merge-decide.mjs";
+import { gitEnv } from "./factory-merge-git.mjs";
 import { main as runReview } from "./factory-review-run.mjs";
 import { GATE_CHECK, publish } from "./factory-review-publish.mjs";
 import { LOCAL_REVIEW_KEYS, localReview, STATUS_CONTEXT } from "./local-review.mjs";
@@ -56,7 +63,9 @@ const PROVIDER_DOWN = ["quota_exhausted", "rate_limited", "model_server_error", 
 const PROVIDER_WAIT_MS = 30 * 60_000;
 const providerDown = (mark) => PROVIDER_DOWN.includes(mark.output?.title?.split(" ").at(-1));
 // [{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}] : chaque entrée ouvre une seule nouvelle revue.
-const RECHECKS = "scripts/optio/review-rechecks.json";
+// Une seule source pour tous les dépôts relus : le dépôt de référence du registre.
+// Pas de champ dépôt : le SHA d'un commit est propre à son historique, une entrée ne vaut donc que pour le dépôt visé.
+const RECHECKS = `/repos/${REGISTRY.reference}/contents/scripts/optio/review-rechecks.json`;
 const ATTEMPT_WINDOW_MS = 6 * 3600_000;
 const b64u = (value) => Buffer.from(value).toString("base64url");
 
@@ -68,15 +77,17 @@ function appJwt(appId, pem) {
   return `${data}.${b64u(crypto.sign("sha256", Buffer.from(data), pem))}`;
 }
 
-export function fetchGit(dir, repo, shas, timeout = 120_000) {
-  const env = { PATH: process.env.PATH, HOME: os.tmpdir(), GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+// `token` : dépôt privé seulement (gitEnv : passé par l'environnement de git, jamais en argument).
+export function fetchGit(dir, repo, shas, timeout = 120_000, token = undefined) {
+  const env = gitEnv(os.tmpdir(), token);
   if (!fs.existsSync(path.join(dir, "HEAD"))) execFileSync("git", ["init", "-q", "--bare", dir], { env, timeout });
-  // Dépôt public : aucun jeton dans Git.
   execFileSync("git", ["-C", dir, "fetch", "-q", "--no-tags", `https://github.com/${repo}.git`, ...shas], { env, stdio: "ignore", timeout });
 }
 
-export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fetch, review = runReview, git = fetchGit,
-  localKeys = LOCAL_REVIEW_KEYS }) {
+// `floor` : checks attendus ({ nom: App }) d'un dépôt sans règle serveur ; absent, les règles de la branche font foi.
+// `budget` : revues restantes du passage, partagé entre les dépôts.
+export async function gate({ repo, appId, pem, env, tmp, max = 3, budget = { left: max }, floor, fetchImpl = fetch, review = runReview,
+  git = fetchGit, localKeys = LOCAL_REVIEW_KEYS }) {
   if (!Number.isSafeInteger(appId) || appId < 1 || FORBIDDEN_APPS.includes(appId)) throw new Error("reviewer_app_refused");
   const api = async (url, token, body, method = body ? "POST" : "GET") => {
     const response = await fetchImpl(`https://api.github.com${url}`, {
@@ -97,10 +108,10 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   const output = (head, reason) => ({ title: `${ATTEMPT_CHECK}: ${reason}`, summary: `head ${head}: ${reason}` });
   const done = [];
   // Lu sur la branche par défaut (jamais sur une PR). Illisible : aucune tête déjà jugée n'est relue.
-  const rechecks = await api(`/repos/${repo}/contents/${RECHECKS}`, token)
+  const rechecks = await api(RECHECKS, token)
     .then((file) => JSON.parse(Buffer.from(file.content, "base64").toString("utf8")))
     .then((list) => list.filter((entry) => entry?.reason && entry.evidence)).catch(() => null);
-  if (!rechecks) console.error(JSON.stringify({ reason: "rechecks_unreadable" }));
+  if (!rechecks) console.error(JSON.stringify({ repo, reason: "rechecks_unreadable" }));
   const skipped = (pull, reason, detail) => done.push({ pr: pull.number, head: pull.head.sha, conclusion: null, reason, ...detail });
   // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
   const errorCode = (error) => [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
@@ -108,12 +119,14 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   // Règles effectives de la branche de base : configuration du serveur, hors de portée d'une PR, lisible sans
   // permission de plus (Metadata). Tous les candidats visent la branche par défaut : une lecture par passage.
   let rules;
-  const requiredChecks = async (branch) => {
+  const serverChecks = async (branch) => {
     rules ??= api(`/repos/${repo}/rules/branches/${encodeURIComponent(branch)}?per_page=100`, token);
     const list = await rules;
     if (list.length >= 100) throw new Error("rules_incomplete");
-    const wanted = list.filter((rule) => rule.type === "required_status_checks")
-      .flatMap((rule) => rule.parameters.required_status_checks)
+    return list.filter((rule) => rule.type === "required_status_checks").flatMap((rule) => rule.parameters.required_status_checks);
+  };
+  const requiredChecks = async (branch) => {
+    const wanted = (floor ? Object.entries(floor).map(([context, app]) => ({ context, integration_id: app })) : await serverChecks(branch))
       .filter((check) => !check.context.startsWith(GATE_CHECK) && check.context !== STATUS_CONTEXT);
     if (!wanted.length) throw new Error("no_required_checks");
     return wanted;
@@ -154,7 +167,8 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   const ready = (pull) => !pull.draft && pull.base.ref === pull.base.repo.default_branch;
   const fetched = (...refs) => {
     const dir = path.join(tmp, "repo.git");
-    git(dir, repo, refs);
+    // Dépôt public (selon l'API) : aucun jeton dans Git.
+    git(dir, repo, refs, undefined, pulls.some((pull) => pull.base.repo.private === true) ? token : undefined);
     return dir;
   };
   // `subjectOnly` : seul un contrôle terminé en échec compte. localReview rend ses codes de CI avant la signature :
@@ -283,9 +297,10 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
     }
   }
   queue.sort((a, b) => a.since - b.since || a.pull.number - b.pull.number);
-  let spent = 0;
+  // Budget pris par les dépôts précédents : jamais le cas avec un seul dépôt.
+  if (budget.left <= 0 && queue.length) done.push({ conclusion: null, reason: "repo_not_served", waiting: queue.length });
   for (const { pull, head, key } of queue) {
-    if (spent >= max) break;
+    if (budget.left <= 0) break;
     try {
       // Relu juste avant la dépense : la revue précédente peut avoir duré neuf minutes.
       const current = await api(`/repos/${repo}/pulls/${pull.number}`, token);
@@ -294,13 +309,12 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
         continue;
       }
       if (!(await ciAdmits(pull))) continue;
-      spent += 1;
+      budget.left -= 1;
       const mark = await api(`/repos/${repo}/check-runs`, token, { name: ATTEMPT_CHECK, head_sha: head, external_id: key,
         status: "completed", conclusion: "neutral", output: output(head, "attempt") });
       const started = Date.now();
       const out = path.join(tmp, `record-${pull.number}.json`);
-      const dir = path.join(tmp, "repo.git");
-      git(dir, repo, [head, pull.base.sha, `+refs/heads/${pull.base.ref}:refs/gate/base`]);
+      const dir = fetched(head, pull.base.sha, `+refs/heads/${pull.base.ref}:refs/gate/base`);
       const reviewed = (await review(["--git", dir, "--repo", repo, "--pr", String(pull.number), "--head", head, "--base", pull.base.sha,
         "--job", env.FACTORY_REVIEW_JOB || "/opt/harness/pi/review-job.mjs",
         "--bundles", env.FACTORY_BUNDLES_ROOT || "/opt/factory-bundles", "--out", out], env)).out;
@@ -316,8 +330,8 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
           { output: output(head, [reviewed.reason, reviewed.cause].filter(Boolean).join(" ")) }, "PATCH").catch(() => {});
       }
       done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage });
-      // Fournisseur indisponible : les revues suivantes de ce passage échoueraient aussi.
-      if (PROVIDER_DOWN.includes(result.cause)) break;
+      // Fournisseur indisponible : les revues suivantes de ce passage échoueraient aussi, dans tous les dépôts.
+      if (PROVIDER_DOWN.includes(result.cause)) budget.left = 0;
     } catch (error) {
       failed(pull, error);
     }
@@ -325,16 +339,43 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, fetchImpl = fe
   return done;
 }
 
+// Un passage sur chaque dépôt. Un dépôt absent du registre ou non activé n'est jamais appelé.
+// `start` : premier dépôt servi. Au sort plutôt que selon l'heure : la durée des revues espace les passages, et un
+// départ calculé sur l'heure pourrait retomber toujours sur le même dépôt.
+export async function passes({ repos, registry = REGISTRY, max = 3, tmp, run = gate, start = crypto.randomInt(repos.length), ...rest }) {
+  const budget = { left: max };
+  const done = [];
+  for (const [index, repo] of [...repos.slice(start), ...repos.slice(0, start)].entries()) {
+    const policy = policyFor(repo, registry);
+    if (!policy) {
+      done.push({ repo, reason: "repo_not_qualified" });
+      continue;
+    }
+    // Un dossier par dépôt : ni objet Git ni fichier de verdict partagé.
+    const dir = path.join(tmp, String(index));
+    fs.mkdirSync(dir);
+    try {
+      // Voie locale : elle juge la portée avec les scripts du dépôt relu, présents dans kube-ops seulement.
+      const own = policy.protection === "none" ? { floor: policy.checks ?? {}, localKeys: [] } : {};
+      done.push(...(await run({ ...rest, repo, tmp: dir, budget, ...own })).map((line) => ({ repo, ...line })));
+    } catch (error) {
+      done.push({ repo, reason: "repo_failed", error: /^[a-z0-9_]+$/.test(error.message) ? error.message : "gate_failed" });
+    }
+  }
+  return done;
+}
+
 // Passage en erreur visible (code de sortie non nul), après toutes les PR.
-export const passFailed = (lines) => lines.some((line) => ["pull_failed", "checks_unreadable", "local_review_unreadable"].includes(line.reason));
+export const passFailed = (lines) => lines.some((line) => ["repo_not_qualified", "repo_failed", "pull_failed", "checks_unreadable", "local_review_unreadable"].includes(line.reason));
 
 async function main(env) {
   if (env.FACTORY_REVIEW_PUBLISH !== "enabled") return [{ reason: "disabled" }];
-  if (!env.AGENTGATEWAY_URL || !env.AGENTGATEWAY_API_KEY || !env.FACTORY_REVIEW_REPO) throw new Error("configuration_missing");
+  const repos = [...new Set((env.FACTORY_REVIEW_REPO ?? "").split(",").map((name) => name.trim()).filter(Boolean))];
+  if (!env.AGENTGATEWAY_URL || !env.AGENTGATEWAY_API_KEY || !repos.length) throw new Error("configuration_missing");
   const dir = env.FACTORY_REVIEW_APP_DIR || "/var/run/secrets/factory-review/github-app";
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-gate-"));
   try {
-    return await gate({ repo: env.FACTORY_REVIEW_REPO, appId: Number(fs.readFileSync(path.join(dir, "app-id"), "utf8").trim()),
+    return await passes({ repos, appId: Number(fs.readFileSync(path.join(dir, "app-id"), "utf8").trim()),
       pem: fs.readFileSync(path.join(dir, "private-key.pem"), "utf8"), env, tmp });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

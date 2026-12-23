@@ -10,6 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 # check`). On l'isole dans le bac a sable du test, sinon la CI ecrit 136 lignes
 # decision=/reason=/stateful=/sha= dans la sortie du step, ce que le local ne fait jamais.
 export GITHUB_OUTPUT="$tmp/github-output"
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
 r="$tmp/repo"; mkdir -p "$r/scripts/lib" "$tmp/bin"
 cp "$repo_root"/scripts/post-merge-*.sh "$r/scripts/"; cp "$repo_root/scripts/lib/post-merge-decision.sh" "$r/scripts/lib/"
 cd "$r"
@@ -53,7 +54,19 @@ echo "$*" >>"${FX_VREV_LOG:-/dev/null}"
 if [[ ${FX_REV:-ok} == degraded ]]; then echo "ARGO=Synced/Degraded"; echo "HEALTH=Degraded"; echo "REVISION=PROVEN"; echo "VERIFY_REVISION=PASS"
 elif [[ ${FX_REV:-ok} == ok ]]; then echo "ARGO=Synced/Healthy"; echo "REVISION=PROVEN"; echo "VERIFY_REVISION=PASS"; else echo "REVISION=NOT_PROVEN"; echo "LAST_ERROR=timeout"; exit 1; fi
 SH
+# kubectl-ro: the API answers, unless FX_API=down (never) or FX_API=late (from the third try on).
+cat >"$tmp/bin/kro" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"${FX_API_LOG:-/dev/null}"
+case ${FX_API:-up} in
+  down) echo '{"clientVersion":{}}'; echo "dial tcp: i/o timeout" >&2; exit 1 ;;
+  client-only) echo '{"clientVersion":{}}'; exit 0 ;;
+  late) [[ $(wc -l <"$FX_API_LOG") -ge 3 ]] || exit 1 ;;
+esac
+echo '{"clientVersion":{},"serverVersion":{"gitVersion":"v1"}}'
+SH
 chmod +x "$tmp/bin"/*
+export KUBECTL_RO_SCRIPT="$tmp/bin/kro" PM_API_RETRY_DELAY=0
 run() { # want_exit args...
   local want=$1; shift; set +e
   out=$(JUST_BIN="$tmp/bin/just" GH_BIN="$tmp/bin/gh" VERIFY_REVISION_BIN="$tmp/bin/vrev" PM_MAIN_REF=HEAD bash scripts/post-merge-verify.sh "$@" 2>&1); got=$?
@@ -120,6 +133,28 @@ FX_REV=degraded FX_APPTEST=PASS run 0 --dry-run "$pass_sha"; expect "DECISION=NO
 echo w >>k8s/applications/tools/it-tools/d.yaml; commit "fix(tools): newer" >/dev/null
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$pass_sha";  expect "newer_commit_touches_same_app"; expect "DECISION=ESCALATE"; refute "DRY_RUN git switch"
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 0 --dry-run "$s3";        expect "no_app_touched"   # platform-only commit: not an app, nothing to revert
+# API unreachable: NOT_TESTED, never a green and never a revert, with or without an app of that cluster.
+# `SECONDS` compte en secondes entières : 1 peut expirer pendant le premier essai, 2 laisse toujours plus d'une seconde.
+export PM_API_MAX_WAIT=2 PM_API_RETRY_DELAY=0.3
+for api in down client-only; do for args in "$pass_sha" "--only-cluster homelab $pass_sha" "--only-cluster oracle-a1 $pass_sha" "--only-cluster oracle-a1 $s3"; do
+  : >"$GITHUB_OUTPUT"; : >"$tmp/api.log"
+  # shellcheck disable=SC2086
+  FX_API=$api FX_API_LOG="$tmp/api.log" GITHUB_ACTIONS=true FX_DEPLOY=FAIL FX_APPTEST=FAIL run 2 $args
+  expect "DECISION=NOT_TESTED"; expect "REASON=cluster_api_unreachable"; expect "POST_MERGE=NOT_TESTED"; expect "::error title=Post-merge NOT_TESTED"
+  refute "POST_MERGE=PASS"; refute "DECISION=REVERT"; refute "DRY_RUN git switch"; refute "CHECK app-test"
+  # The workflow fails the job on a missing decision; `revert` needs decision == REVERT.
+  if grep -q '^decision=' "$GITHUB_OUTPUT"; then echo "FAIL: NOT_TESTED wrote a decision output (the job would stay green)"; exit 1; fi
+  [[ $(wc -l <"$tmp/api.log") -ge 2 ]] || { echo "FAIL: the API must be retried"; exit 1; }
+done; done
+export PM_API_MAX_WAIT=30 PM_API_RETRY_DELAY=0
+# Without --only-cluster and without an app, no cluster is concerned: the API is not probed.
+: >"$tmp/api.log"; FX_API=down FX_API_LOG="$tmp/api.log" run 0 --dry-run "$s3"; expect "no_app_touched"; [[ ! -s $tmp/api.log ]] || { echo "FAIL: API probed without a cluster"; exit 1; }
+: >"$tmp/api.log"; FX_API=late FX_API_LOG="$tmp/api.log" run 0 --dry-run --only-cluster oracle-a1 "$s3"; expect "CHECK api cluster=oracle-a1 API=PASS"; expect "DECISION=NONE"
+grep -q -- '--cluster oracle-a1 version' "$tmp/api.log" || { echo "FAIL: the API of oracle-a1 was not probed"; exit 1; }
+# The workflow keeps both halves of that contract.
+wf="$repo_root/.github/workflows/post-merge-verify.yaml"
+[[ $(grep -c "grep -q '^decision=.' \"\$GITHUB_OUTPUT\" || .*exit 1" "$wf") -eq 2 ]] || { echo "FAIL: verify and verify-oke must fail without a decision"; exit 1; }
+[[ $(grep -c "needs.verify.outputs.decision == 'REVERT'" "$wf") -ge 1 ]] || { echo "FAIL: the revert job must require decision == REVERT"; exit 1; }
 # revert of a revert: refused
 echo q >>k8s/applications/media/prowlarr/app.yaml; rv=$(commit "revert: feat(media): two apps (post-merge abcdef123456)")
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$rv";        expect "revert_of_revert_refused"; refute "DRY_RUN git switch"
@@ -161,6 +196,67 @@ for tool in gh kubectl jq yq kustomize helm; do
   grep -q "^need $tool " "$repo_root/scripts/ci-install-tools.sh" || { echo "FAIL: ci-install-tools.sh does not install $tool"; exit 1; }
 done
 
+# --- charts prepares hors du cluster (PLT-935)
+cd "$repo_root"
+# Le runner du cluster porte une identite de lecture : aucun depot de charts du repo dans sa sortie reseau.
+policy=k8s/optional/github-actions-arc-kube-ops/egress-networkpolicy.yaml
+hosts=$(git grep -lE '^[[:space:]]*helmCharts:' -- 'k8s/**/kustomization.yaml' | xargs sed -nE 's#^[[:space:]]*(- )?repo:[[:space:]]*"?(https|oci)://([^/"]+).*#\3#p' | sort -u)
+grep -qx charts.bitnami.com <<<"$hosts" || { echo "FAIL: chart hosts not computed from the repository"; exit 1; }
+while read -r h; do
+  if grep -qF "matchName: $h" "$policy"; then echo "FAIL: $policy opens the chart repository $h (use the charts job)"; exit 1; fi
+done <<<"$hosts"
+cd "$r"
+mkdir -p k8s/applications/media/withchart/sub; printf 'resources: [sub]\n' >k8s/applications/media/withchart/kustomization.yaml
+printf 'helmCharts:\n- name: x\n' >k8s/applications/media/withchart/sub/kustomization.yaml; wc_sha=$(commit "feat(media): app with a nested chart")
+[[ $(bash scripts/post-merge-charts.sh roots "$wc_sha") == k8s/applications/media/withchart ]] || { echo "FAIL: nested chart root not found"; exit 1; }
+echo z >>k8s/applications/tools/it-tools/d.yaml; nc_sha=$(commit "feat(tools): app without chart")
+out=$(bash scripts/post-merge-charts.sh pack "$tmp/none.tgz" "$nc_sha"); expect "CHARTS=none"; grep -qx present=false "$GITHUB_OUTPUT"
+a="$tmp/arch"; mkdir -p "$a/k8s/applications/media/withchart/sub/charts/x-1/x" "$a/scripts"
+echo ok >"$a/k8s/applications/media/withchart/sub/charts/x-1/x/Chart.yaml"; echo evil >"$a/scripts/app-test.sh"
+tar -czf "$tmp/good.tgz" -C "$a" k8s/applications/media/withchart/sub/charts
+bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null; [[ -f k8s/applications/media/withchart/sub/charts/x-1/x/Chart.yaml ]] || { echo "FAIL: charts not unpacked"; exit 1; }
+rm -rf k8s/applications/media/withchart/sub/charts
+tar -czf "$tmp/bad.tgz" -C "$a" k8s/applications/media/withchart/sub/charts scripts/app-test.sh
+ln -s /etc/passwd "$a/k8s/applications/media/withchart/sub/charts/x-1/x/link"; tar -czf "$tmp/link.tgz" -C "$a" k8s/applications/media/withchart/sub/charts
+# `..` : le chemin commence sous charts/ puis en sort ; -P et --transform gardent le nom tel quel.
+rm "$a/k8s/applications/media/withchart/sub/charts/x-1/x/link"
+tar -P -czf "$tmp/dotdot.tgz" --transform 's#^scripts/#k8s/applications/media/withchart/sub/charts/../../../../../../scripts/#' -C "$a" scripts/app-test.sh
+grep -qF 'charts/../../' <<<"$(tar -tPzf "$tmp/dotdot.tgz")" || { echo "FAIL: dotdot fixture lost its path"; exit 1; }
+# Plafonds : la bonne archive est refusee des qu'elle depasse la taille ou le nombre d'entrees.
+if CHARTS_MAX_BYTES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: size cap ignored"; exit 1; fi
+if CHARTS_MAX_ENTRIES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: entry cap ignored"; exit 1; fi
+for bad in bad:chemin link:lien dotdot:chemin; do
+  why=${bad#*:}; bad=${bad%%:*}
+  if out=$(bash scripts/post-merge-charts.sh unpack "$tmp/$bad.tgz" 2>&1); then echo "FAIL: archive $bad accepted"; exit 1; fi
+  expect "ERROR: $why" # notre garde, pas seulement celle de tar
+  [[ ! -e k8s/applications/media/withchart/sub/charts && ! -e scripts/app-test.sh ]] || { echo "FAIL: archive $bad extracted"; exit 1; }
+done
+# Un resultat non prouve laisse un avis sur le run ; un PASS n'en laisse pas.
+export GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$tmp/summary"; : >"$GITHUB_STEP_SUMMARY"
+FX_APPTEST=PASS run 0 --dry-run "$nc_sha"; refute "::warning"; [[ ! -s $GITHUB_STEP_SUMMARY ]]
+FX_APPTEST=BLOCKED run 0 --dry-run "$nc_sha"; expect "::warning title=Post-merge NON PROUVE::"; expect "POST_MERGE=BLOCKED"; grep -q 'app_test_BLOCKED_no_revert' "$GITHUB_STEP_SUMMARY"
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
+# Un arret sans decision fait echouer le job (sinon `alert` ne previent pas) ; un FAIL decide le laisse vert.
+python3 -I - "$repo_root/.github/workflows/post-merge-verify.yaml" "$tmp" <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+for job in ("verify", "verify-oke"):
+    steps = [s["run"] for s in jobs[job]["steps"] if "post-merge-verify.sh" in s.get("run", "")]
+    assert len(steps) == 1, job
+    open(f"{sys.argv[2]}/step-{job}.sh", "w").write(steps[0])
+PY
+w="$tmp/wf"; mkdir -p "$w/scripts"
+for s in ci-install-tools kubectl-ro; do echo 'exit 0' >"$w/scripts/$s.sh"; done
+for job in verify verify-oke; do
+  for case in crash:1 decided:0; do
+    if [[ $case == crash:1 ]]; then echo 'exit 2' >"$w/scripts/post-merge-verify.sh"
+    else echo 'echo decision=ESCALATE >>"$GITHUB_OUTPUT"; exit 1' >"$w/scripts/post-merge-verify.sh"; fi
+    : >"$tmp/wf-output"; rc=0
+    out=$(cd "$w" && GITHUB_OUTPUT="$tmp/wf-output" GITHUB_EVENT_NAME=push GITHUB_SHA=x EVENT_BEFORE=y RUNNER_TEMP="$tmp" bash -e "$tmp/step-$job.sh" 2>&1) || rc=$?
+    [[ $rc == "${case#*:}" ]] || { echo "FAIL: $job $case rc=$rc"; echo "$out"; exit 1; }
+  done
+done
+
 # --- OKE (PLT-407): argocd-app.oracle-a1.yaml -> app-<name>, cluster=oracle-a1, checked on oracle-a1, never reverted
 echo o1 >>k8s/applications/tools/okeapp/d.yaml; oke=$(commit "feat(tools): okeapp")
 out=$(bash scripts/post-merge-affected.sh "$oke"); expect "AFFECTED_APP name=okeapp namespace=okeapp argo=app-okeapp stateful=no cluster=oracle-a1"; refute "apps-tools"
@@ -189,4 +285,26 @@ jobs_with() { awk -v want="$1" '/^jobs:/ {in_jobs=1; next} in_jobs && /^  [a-z-]
   "$repo_root/.github/workflows/post-merge-verify.yaml" | tr -d ':' | tr '\n' ' '; }
 [[ $(jobs_with 'secrets.REVERT_BOT_PRIVATE_KEY') == "revert merge-revert " && $(jobs_with 'environment: post-merge-revert') == "revert merge-revert " ]] \
   || { echo "FAIL: revert bot key outside the environment: key=[$(jobs_with 'secrets.REVERT_BOT_PRIVATE_KEY')] env=[$(jobs_with 'environment: post-merge-revert')]"; exit 1; }
+# ntfy URL during an API outage: the read is retried and bounded, a refusal is final, the URL is never printed.
+mkdir -p "$tmp/nbin" "$tmp/sa"; echo t >"$tmp/sa/token"; echo c >"$tmp/sa/ca.crt"
+cat >"$tmp/nbin/kubectl" <<'SH'
+#!/usr/bin/env bash
+echo x >>"$FX_READS"
+(( $(wc -l <"$FX_READS") > ${FX_READ_FAILS:-0} )) || { echo "${FX_READ_ERR:-dial tcp: i/o timeout}" >&2; exit 1; }
+printf 'https://ntfy.example/secret-topic' | base64
+SH
+printf '#!/usr/bin/env bash\ncat >/dev/null; printf 200\n' >"$tmp/nbin/curl"; chmod +x "$tmp/nbin"/*
+notify() { # want_exit want_reads
+  : >"$tmp/reads"; set +e
+  out=$(PATH="$tmp/nbin:$PATH" FX_READS="$tmp/reads" KUBECTL_RO_IN_CLUSTER=1 KUBECTL_RO_SA_DIR="$tmp/sa" bash "$repo_root/scripts/post-merge-notify.sh" t high m 2>&1); got=$?
+  set -e; reads=$(wc -l <"$tmp/reads")
+  [[ $got -eq $1 ]] || { echo "FAIL: notify exit $got, want $1"; echo "$out"; exit 1; }
+  (( reads >= $2 )) || { echo "FAIL: $reads reads of the ntfy URL, want $2"; exit 1; }
+  refute "secret-topic"
+}
+export PM_NTFY_RETRY_DELAY=0.3
+FX_READ_FAILS=2 notify 0 3; expect "NOTIFY=SENT"
+PM_NTFY_MAX_WAIT=1 FX_READ_FAILS=999 notify 2 2; expect "ntfy_secret_unreadable"
+FX_READ_FAILS=999 FX_READ_ERR='Error from server (Forbidden)' notify 2 1
+[[ $reads -eq 1 ]] || { echo "FAIL: a refused read was retried"; exit 1; }
 echo "post-merge verify test: PASS"

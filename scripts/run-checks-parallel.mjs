@@ -6,6 +6,7 @@
 // Memes scripts, memes commandes : aucun controle retire. Chaque sous-check ecrit son journal dans
 // un dossier temporaire ; les journaux sont affiches groupes par sous-check, dans l'ordre d'origine,
 // puis un resume trie par duree decroissante. Echec (code 1) si l'un echoue.
+// CHECK_SHARD=i/n : ne joue que la part i de n (un element sur n, dans l'ordre de lancement) ; l'union des n parts est la liste entiere.
 // SKIP_CHECKS (virgules) : sous-checks sautes par le workflow quand leur perimetre n'est pas touche.
 // Les sous-checks bash doivent etre independants (mktemp, pas d'ecriture dans le depot, pas de port fixe) ;
 // les rendus kustomize --enable-helm passent par scripts/lib/render-cache.sh (verrou par racine).
@@ -41,7 +42,23 @@ if (todo.length === 0) {
 }
 const rank = (it) => { const k = first.indexOf(it.name); return k < 0 ? first.length : k; };
 const order = new Map(todo.map((it, i) => [it.name, i]));
-const queue = [...todo].sort((a, b) => rank(a) - rank(b) || order.get(a.name) - order.get(b.name));
+let queue = [...todo].sort((a, b) => rank(a) - rank(b) || order.get(a.name) - order.get(b.name));
+const shard = process.env.CHECK_SHARD;
+if (shard) {
+  const [, i, n] = (shard.match(/^([1-9]\d*)\/([1-9]\d*)$/) ?? []).map(Number);
+  if (!(i <= n)) {
+    console.error(`run-checks-parallel: CHECK_SHARD invalide : ${shard}`);
+    process.exit(1);
+  }
+  queue = queue.filter((_, k) => k % n === i - 1);
+  const mine = new Set(queue);
+  todo = todo.filter((it) => mine.has(it));
+  if (todo.length === 0) {
+    console.error(`run-checks-parallel: part ${shard} vide`);
+    process.exit(1);
+  }
+  console.log(`CHECK_SHARD ${shard} : ${todo.length} sous-checks`);
+}
 
 const dir = mkdtempSync(join(tmpdir(), "npm-check-"));
 const started = Date.now();
@@ -50,7 +67,7 @@ const runOne = (it) => {
   const log = join(dir, `${it.name.replace(/[^A-Za-z0-9_.-]/g, "_")}.log`);
   const fd = openSync(log, "w");
   const t0 = Date.now();
-  const child = spawn(it.cmd, it.args, { cwd: root, stdio: ["ignore", fd, fd], env: process.env });
+  const child = spawn(it.cmd, it.args, { cwd: root, stdio: ["ignore", fd, fd], env: { ...process.env, CHECK_SHARD: undefined } });
   return new Promise((resolve) => {
     const done = (code) => {
       closeSync(fd);
@@ -135,16 +152,18 @@ const slowestCases = checks
 if (slowestCases.length) console.log(`GATE_SLOWEST_CASES ${slowestCases.map((s) => `${s.name}=${(s.duration_ms / 1000).toFixed(1)}s`).join(" ")}`);
 for (const c of inconsistent) console.log(`GATE_CASES_INCONSISTENT check=${c.name} cases=${c.cases ?? "absent"} case_timings=${c.case_timings.length}`);
 const manifestPath = process.env.GATE_MANIFEST;
+let manifestFailed = false;
 if (manifestPath) {
   try {
     mkdirSync(dirname(resolve(manifestPath)), { recursive: true });
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   } catch (err) {
     console.error(`GATE_MANIFEST=FAIL reason=write_failed path=${manifestPath}`);
-    process.exit(1);
+    manifestFailed = true;
   }
 }
 console.log("\n::group::GATE_MANIFEST");
 console.log(JSON.stringify(manifest, null, 2));
 console.log("::endgroup::");
-process.exit(failed || inconsistent.length ? 1 : 0);
+// Jamais process.exit() ici : il couperait la sortie encore en attente dans un tube (journal de CI).
+process.exitCode = failed || inconsistent.length || manifestFailed ? 1 : 0;

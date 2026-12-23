@@ -162,9 +162,8 @@ FAKE_PLAN_MODE=asset FAKE_PLAN_NETWORK_FAILURES=2 PLAN_PYTHON_REAL=python3 PLAN_
 # Un incident durable : le wrapper rend son rc 2 (rendu impossible), sans boucle infinie.
 FAKE_PLAN_MODE=asset-persistent PLAN_PYTHON_REAL=python3 PLAN_RETRY_SLEEP=0 bash "$repo_root/tests/plan/plan-retry.sh" "$tmp/repo/scripts/plan/plan_diff.py" pr --md "$tmp/plan2.md" --head-ref 35326c66 >"$tmp/wrapper2.log" 2>&1 || wrapper_rc=$?
 [[ "$wrapper_rc" -eq 2 && "$(cat "$tmp/plan2.md.count")" == "6" ]] || { cat "$tmp/wrapper2.log" >&2; echo "expected the plan wrapper to stop on a durable render failure" >&2; exit 1; }
-: >"$tmp/github-env"
-GITHUB_ENV="$tmp/github-env" run_replay transient
-grep -q '^PLAN_PYTHON=.*plan-retry\.sh$' "$tmp/github-env" || { echo "expected the replay to install the plan wrapper for the next step" >&2; exit 1; }
-echo "plan wrapper retry: PASS (incident transitoire rejoue, wrapper installe pour l'etape suivante)"
+# Le wrapper sert meme quand le rejeu des commits reels est saute.
+grep -qF 'PLAN_PYTHON_REAL="$PLAN_PYTHON" bash tests/plan/plan-retry.sh scripts/plan/plan_diff.py pr' "$repo_root/.github/workflows/stateful-plan.yaml" || { echo "expected the plan step to run through the retry wrapper" >&2; exit 1; }
+echo "plan wrapper retry: PASS (incident transitoire rejoue, wrapper utilise par l'etape du plan)"
 
 echo "plan replay retry: PASS (echec de rendu transitoire rejoue, incident reseau patient, asset de release GitHub patient, rendu impossible durable toujours en echec)"
