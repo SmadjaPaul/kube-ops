@@ -7,7 +7,8 @@
 # de celles ecrites ici ; une sortie reseau heritee ; une audience partagee entre profils ;
 # un profil sans client Authentik lie au seul groupe de son proprietaire ; une route
 # publique ; une image sans digest ; un secret litteral.
-# Statique : aucun reseau, aucune ecriture, aucun port.
+# Statique : aucun reseau, aucune ecriture, aucun port. Seule exception, en fin de fichier : avec
+# AGENTGATEWAY_BIN, un essai local de la passerelle (ports 127.0.0.1, fichiers temporaires).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 python3 - <<'PY'
@@ -616,4 +617,170 @@ for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))
 sys.exit(1 if errors else 0)
+PY
+
+# PLT-1056 : la garde de creation de ticket, jouee par la vraie passerelle epinglee. Configuration de la route
+# paul-agent telle que dans config.yaml, sauf l'authentification OAuth (retiree), les amonts (factices, en local)
+# et les fichiers de cle (factices). Aucun appel a Linear. Sans le binaire a cette version : NOT_TESTED.
+#   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/mcp-gateway-contract-test.sh
+python3 - <<'PY'
+import json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, yaml
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LABEL = "PAUL_AGENT_GATEWAY_GUARD"
+app = "k8s/applications/platform/mcp-gateway"
+pinned = re.search(r"image: cr\.agentgateway\.dev/agentgateway:v([0-9.]+)@", open(f"{app}/deployment.yaml").read()).group(1)
+binary = os.environ.get("AGENTGATEWAY_BIN", "")
+
+
+def not_tested(reason):
+    print(f"{LABEL}=NOT_TESTED reason={reason} (agentgateway v{pinned} attendu dans AGENTGATEWAY_BIN)")
+    sys.exit(0)
+
+
+if not (binary and os.access(binary, os.X_OK)):
+    not_tested("binaire_absent")
+try:
+    version = json.loads(subprocess.check_output([binary, "--version"], timeout=30))["version"]
+except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+    not_tested("version_illisible")
+if version != pinned:
+    not_tested(f"version_{version}_differente")
+
+TOOLS = ["list_issues", "get_issue", "list_comments", "save_issue", "save_comment", "delete_issue",
+         "create_issue_label"]
+RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
+
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if "id" not in message:
+            self.send_response(202)
+            self.end_headers()
+            return
+        method, result = message["method"], {}
+        if method == "initialize":
+            result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "fake", "version": "1"}}
+        elif method == "tools/list":
+            result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in TOOLS]}
+        elif method == "tools/call":
+            RECEIVED.append((self.path[1:], message["params"]["name"], message["params"].get("arguments")))
+            result = {"content": [{"type": "text", "text": "ok"}]}
+        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=fake.serve_forever, daemon=True).start()
+work = tempfile.TemporaryDirectory()
+key = os.path.join(work.name, "fake-key")
+with open(key, "w") as f:
+    f.write("fake")
+
+config = yaml.safe_load(open(f"{app}/config.yaml"))
+route = next(r for b in config["binds"] for l in b["listeners"] for r in l["routes"] if r["name"] == "paul-agent")
+route = json.loads(json.dumps(route))  # copie sans les objets partages par les ancres YAML
+del route["matches"], route["policies"]["mcpAuthentication"]
+for target in route["backends"][0]["mcp"]["targets"]:
+    target["mcp"]["host"] = f"http://127.0.0.1:{fake.server_address[1]}/{target['name']}"
+    if "backendAuth" in target.get("policies", {}):
+        target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
+port = free_port()
+local = {"config": {f"{n}Addr": f"127.0.0.1:{free_port()}" for n in ("admin", "stats", "readiness")},
+         "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}
+path = os.path.join(work.name, "config.json")
+with open(path, "w") as f:
+    json.dump(local, f)
+
+
+def rpc(method, params):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/mcp", method="POST",
+        data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
+        headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                 "MCP-Protocol-Version": "2025-06-18"})
+    try:
+        raw = urllib.request.urlopen(request, timeout=10).read().decode()
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode()
+    raw = next((line[5:] for line in raw.splitlines() if line.startswith("data:")), raw)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return {"error": raw}
+
+
+held = {"team": "Platform", "title": "t", "description": "d", "labels": ["Needs-operator", "Attend:décision"]}
+accepted = [held, {**held, "team": "PRD", "priority": 2}]
+save = "linearwrite_save_issue"
+refused = [(save, {k: v for k, v in held.items() if k != "labels"}),
+           (save, {**held, "labels": []}),
+           (save, {**held, "labels": ["Needs-operator"]}),
+           (save, {**held, "labels": ["Attend:décision"]}),
+           (save, {**held, "labels": held["labels"] + ["wip:optio"]}),
+           (save, {**held, "labels": ["Needs-operator", "wip:optio"]}),
+           (save, {**held, "labels": ["Needs-operator", "Needs-operator"]}),
+           (save, {**held, "id": "PLT-1"}),
+           (save, {"id": "PLT-1", "state": "Done"}),
+           (save, {"id": "PLT-1", "removeLabels": ["Needs-operator"]}),
+           ("linearwrite_save_comment", {"issueId": "PLT-1", "body": "x"}),
+           ("linearwrite_delete_issue", {"id": "PLT-1"}),
+           ("linearwrite_create_issue_label", {"name": "x"}),
+           ("linear_save_issue", held)]
+errors = []
+log = open(os.path.join(work.name, "gateway.log"), "w+")
+gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT)
+try:
+    for _ in range(100):
+        time.sleep(0.2)
+        try:
+            listing = rpc("tools/list", {})
+            break
+        except OSError:
+            listing = {}
+    names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+    if {n for n in names if n.startswith("linearwrite_")} != {save}:
+        errors.append(f"outils d'ecriture listes: {sorted(names)}")
+    else:
+        for arguments in accepted:
+            before = len(RECEIVED)
+            rpc("tools/call", {"name": save, "arguments": arguments})
+            if RECEIVED[before:] != [("linearwrite", "save_issue", arguments)]:
+                errors.append(f"creation marquee non transmise: {arguments}")
+        for tool, arguments in refused:
+            before = len(RECEIVED)
+            answer = rpc("tools/call", {"name": tool, "arguments": arguments})
+            rejected = "error" in answer or answer.get("result", {}).get("isError") is True  # garde : isError
+            if len(RECEIVED) != before or not rejected:
+                errors.append(f"appel non refuse: {tool} {arguments}")
+        if len(RECEIVED) != len(accepted):
+            errors.append(f"l'amont factice a recu {len(RECEIVED)} appels pour {len(accepted)} admis")
+finally:
+    gateway.terminate()
+    gateway.wait(timeout=30)
+    fake.shutdown()
+if errors:
+    log.seek(0)
+    print(log.read()[-2000:], file=sys.stderr)
+    for error in errors:
+        print(f"FAIL {error}", file=sys.stderr)
+    print(f"{LABEL}=FAIL")
+    sys.exit(1)
+print(f"{LABEL}=PASS agentgateway=v{version} admis={len(accepted)} refuses={len(refused)} "
+      "appels_refuses_recus_par_l_amont=0 (amont factice, sans OAuth)")
 PY

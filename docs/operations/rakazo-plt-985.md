@@ -132,6 +132,11 @@ ticket qui porte ces marques. Paul le libère dans Linear : retirer les deux mar
 Le créateur affiché par Linear est le porteur de la clé, pas le demandeur. Le journal d'accès de la passerelle garde
 l'identité de connexion (`owner`, `agent`), l'outil et les champs.
 
+Essai de la garde sur la passerelle, PASS le 23/12/2026, agentgateway v1.8.1 (version épinglée, binaire macOS arm64),
+amont Linear factice, sans OAuth : 2 créations avec les deux marques transmises ; 14 appels refusés (sans marque, une
+seule, en plus ou autres, ticket existant, autre outil d’écriture), aucun reçu par l’amont. À rejouer :
+`AGENTGATEWAY_BIN=<binaire> bash tests/harness/mcp-gateway-contract-test.sh`. La CI n’a pas le binaire : NOT_TESTED.
+
 Premier essai, NOT_TESTED : lire un ticket, créer un ticket d'essai, vérifier les deux marques et la ligne de journal,
 puis l'annuler dans Linear.
 

@@ -280,6 +280,7 @@ binds:
                     reject: automatic matching rules are not admitted
                   # Linear, paul-agent only (D-2026-12-22-09, PLT-1056): create a ticket, nothing else.
                   # The two labels keep it for Paul: the triage and the dispatcher take no such ticket.
+                  # Run on the pinned gateway: tests/harness/mcp-gateway-contract-test.sh (result in rakazo-plt-985.md).
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
