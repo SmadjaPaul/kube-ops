@@ -419,13 +419,15 @@ binds:
                       mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
               mcpGuardrails:
                 processors:
-                  - kind: expression
+                  # The gateway reads a JSON integer that is not negative as a CEL uint.
+                  - &list_comments_guard
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("list_comments") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_comments needs a limit between 1 and 10
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint &&
+                        mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)
+                    reject: list_comments needs an integer limit between 1 and 10
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -504,13 +506,14 @@ binds:
                       "integrationSchedulePostTool"]
               mcpGuardrails:
                 processors:
-                  - kind: expression
+                  - &list_applications_guard
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("list_applications") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_applications needs a limit between 1 and 10
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint &&
+                        mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)
+                    reject: list_applications needs an integer limit between 1 and 10
                   # Draft only. A draft starts no publishing workflow (posts.service.ts, v2.0.0).
                   # To allow direct publication, Paul widens this list of types, in review.
                   - kind: expression
@@ -532,16 +535,16 @@ binds:
                       mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
                       !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))
                     reject: give a public https url, and nothing else
-                  # Argo CD arguments: application and project names are Kubernetes names.
+                  # Argo CD arguments: application and project names have the Kubernetes form, 253 characters at most.
                   - &argo_names_guard
                     kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       has(mcp.params.arguments) && (
-                      (has(mcp.params.arguments.applicationName) &&
-                      !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
-                      (has(mcp.params.arguments.projectName) &&
-                      !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))
+                      (has(mcp.params.arguments.applicationName) && (type(mcp.params.arguments.applicationName) != string || size(string(mcp.params.arguments.applicationName)) > 253 ||
+                      !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
+                      (has(mcp.params.arguments.projectName) && (type(mcp.params.arguments.projectName) != string || size(string(mcp.params.arguments.projectName)) > 253 ||
+                      !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))
                     reject: applicationName and projectName must be Kubernetes names
                   # The Argo CD server sends its own token to this address: only its default is admitted.
                   - &argo_base_url_guard
@@ -713,23 +716,9 @@ binds:
                       mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|[\\&<\[])")
                     reject: factory markers belong to triage and the dispatcher
                   # PLT-607: an unbounded list is about 260 KB and cost 0.86 M input tokens in one turn.
-                  - &list_applications_guard
-                    kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("list_applications") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_applications needs a limit between 1 and 10
+                  - *list_applications_guard
                   # PLT-746: evidence and blocker reasons live in comments; a long thread is large.
-                  - &list_comments_guard
-                    kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("list_comments") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_comments needs a limit between 1 and 10
+                  - *list_comments_guard
                   - *argo_names_guard
                   - *argo_base_url_guard
               localRateLimit: *limits
@@ -864,12 +853,16 @@ binds:
                         mcp.params.arguments.all(k, k in ["team", "title", "description", "priority", "labels"]) &&
                         has(mcp.params.arguments.team) &&
                         mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
-                        has(mcp.params.arguments.title) && has(mcp.params.arguments.description) &&
+                        has(mcp.params.arguments.title) && type(mcp.params.arguments.title) == string &&
+                        size(mcp.params.arguments.title) <= 255 && mcp.params.arguments.title.matches(r"\S") &&
+                        has(mcp.params.arguments.description) && type(mcp.params.arguments.description) == string &&
+                        size(mcp.params.arguments.description) <= 10000 && mcp.params.arguments.description.matches(r"\S") &&
+                        (!has(mcp.params.arguments.priority) || (type(mcp.params.arguments.priority) == uint && mcp.params.arguments.priority <= 4u)) &&
                         has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list &&
                         size(mcp.params.arguments.labels) == 2 &&
                         "Needs-operator" in mcp.params.arguments.labels &&
                         "Attend:décision" in mcp.params.arguments.labels)
-                    reject: 'create only, with team, title, description, optional priority and labels exactly ["Needs-operator", "Attend:décision"]'
+                    reject: 'create only, with team, title, description, optional priority 0 to 4 and labels exactly ["Needs-operator", "Attend:décision"]'
                   - *list_applications_guard
                   - *list_comments_guard
                   - *argo_names_guard
@@ -882,14 +875,14 @@ binds:
                       !(has(mcp.params.arguments) && has(mcp.params.arguments.resourceRefs) &&
                         type(mcp.params.arguments.resourceRefs) == list &&
                         size(mcp.params.arguments.resourceRefs) >= 1 && size(mcp.params.arguments.resourceRefs) <= 10 &&
-                        mcp.params.arguments.resourceRefs.all(r, has(r.kind) &&
+                        mcp.params.arguments.resourceRefs.all(r, has(r.kind) && type(r.kind) == string &&
                           string(r.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") && !string(r.kind).matches("(?i)^secret$")))
                     reject: get_resources needs 1 to 10 resourceRefs, each with a valid kind other than Secret
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("get_application_managed_resources") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.kind) &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.kind) && type(mcp.params.arguments.kind) == string &&
                         string(mcp.params.arguments.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") &&
                         !string(mcp.params.arguments.kind).matches("(?i)^secret$"))
                     reject: get_application_managed_resources needs a valid kind, other than Secret

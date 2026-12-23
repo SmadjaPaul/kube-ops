@@ -227,13 +227,13 @@ if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_adm
 # applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
 CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_tree", "get_application_events",
               "get_resource_events", "get_appproject"}
-# Le serveur Argo CD envoie son jeton a cette adresse : jamais choisie par l'appelant.
+# Precaution : l'appelant ne choisit jamais l'adresse jointe par le serveur Argo CD.
 ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
 ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
-  (has(mcp.params.arguments.applicationName) &&
-  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
-  (has(mcp.params.arguments.projectName) &&
-  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))""".split())
+  (has(mcp.params.arguments.applicationName) && (type(mcp.params.arguments.applicationName) != string || size(string(mcp.params.arguments.applicationName)) > 253 ||
+  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
+  (has(mcp.params.arguments.projectName) && (type(mcp.params.arguments.projectName) != string || size(string(mcp.params.arguments.projectName)) > 253 ||
+  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))""".split())
 # D-2026-12-23-05 : l'agent plateforme de Rakazo observe la plateforme et cree des tickets
 # retenus pour Paul. PLATFORM = cible -> (outils, hote amont, fichier de cle).
 LINEAR_READ = "list_issues get_issue list_projects get_project list_comments list_milestones get_milestone"
@@ -259,10 +259,14 @@ LOG_NAMESPACES = ("agent-observers agentgateway arc-systems argocd cert-manager 
                   "external-secrets falco keda kube-system kyverno longhorn-system mcp-gateway metrics-server monitoring "
                   "optio reloader rhdh-poc trivy-system velero vertical-pod-autoscaler")
 PLATFORM_GUARDS = [" ".join(g.split()) for g in (
-    """mcp.params.name.endsWith("save_issue") && !(has(mcp.params.arguments) &&
+    r"""mcp.params.name.endsWith("save_issue") && !(has(mcp.params.arguments) &&
       mcp.params.arguments.all(k, k in ["team", "title", "description", "priority", "labels"]) &&
       has(mcp.params.arguments.team) && mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
-      has(mcp.params.arguments.title) && has(mcp.params.arguments.description) &&
+      has(mcp.params.arguments.title) && type(mcp.params.arguments.title) == string &&
+      size(mcp.params.arguments.title) <= 255 && mcp.params.arguments.title.matches(r"\S") &&
+      has(mcp.params.arguments.description) && type(mcp.params.arguments.description) == string &&
+      size(mcp.params.arguments.description) <= 10000 && mcp.params.arguments.description.matches(r"\S") &&
+      (!has(mcp.params.arguments.priority) || (type(mcp.params.arguments.priority) == uint && mcp.params.arguments.priority <= 4u)) &&
       has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list &&
       size(mcp.params.arguments.labels) == 2 && "Needs-operator" in mcp.params.arguments.labels &&
       "Attend:décision" in mcp.params.arguments.labels)""",
@@ -271,10 +275,10 @@ PLATFORM_GUARDS = [" ".join(g.split()) for g in (
     """mcp.params.name.endsWith("get_resources") && !(has(mcp.params.arguments) &&
       has(mcp.params.arguments.resourceRefs) && type(mcp.params.arguments.resourceRefs) == list &&
       size(mcp.params.arguments.resourceRefs) >= 1 && size(mcp.params.arguments.resourceRefs) <= 10 &&
-      mcp.params.arguments.resourceRefs.all(r, has(r.kind) &&
+      mcp.params.arguments.resourceRefs.all(r, has(r.kind) && type(r.kind) == string &&
       string(r.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") && !string(r.kind).matches("(?i)^secret$")))""",
     """mcp.params.name.endsWith("get_application_managed_resources") && !(has(mcp.params.arguments) &&
-      has(mcp.params.arguments.kind) && string(mcp.params.arguments.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") &&
+      has(mcp.params.arguments.kind) && type(mcp.params.arguments.kind) == string && string(mcp.params.arguments.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") &&
       !string(mcp.params.arguments.kind).matches("(?i)^secret$"))""",
     f"""mcp.params.name.endsWith("get_application_workload_logs") && !(has(mcp.params.arguments) &&
       has(mcp.params.arguments.resourceRef) && has(mcp.params.arguments.resourceRef.namespace) &&
@@ -301,6 +305,7 @@ def occurrences(node, key):
 if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
+argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
 if "paul-agent" not in [r["name"] for r in routes]:
     errors.append("paul-agent: route de l'agent personnel absente")
 for route in routes:
@@ -370,8 +375,8 @@ for route in routes:
         "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.patch) && !mcp.params.arguments.patch.all(p, p.op == \"append\")",
         "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
         "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|[\\\\&<\\[])\")",
-        "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
-        "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
+        "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)",
+        "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)",
     ]
     expected_guards = (engineering_guards + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
                        else [{"LIST_APPLICATIONS": engineering_guards[-2], "LIST_COMMENTS": engineering_guards[-1]}.get(g, g)
@@ -383,16 +388,22 @@ for route in routes:
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
     if name in ("engineering", "claude-cloud"):
-        # Miroir statique : les motifs viennent de la configuration, le CEL n'est pas evalue ici.
-        patterns = [m for g in processors
-                    for m in re.findall(r'arguments\.(applicationName|projectName)\)\.matches\("(.*?)"\)',
-                                        g.get("condition", ""))]
-        if [field for field, _ in patterns] != ["applicationName", "projectName"] or any(
-                not all(re.fullmatch(p, x) for x in ("kube-prometheus-stack", "app-2.example", "default"))
-                or any(re.fullmatch(p, x) for x in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb",
-                                                    "a\\b", "a\n", "Https:a"))
-                for _, p in patterns):
-            errors.append(f"{name}: noms d'application et de projet non valides")
+        # Miroir statique : longueur et motif viennent de la configuration, le CEL n'est pas evalue ici.
+        # yaml.safe_load resout l'ancre : la garde est lue entiere sur chaque route, son absence est une erreur nommee.
+        limits = [m for g in processors for m in re.findall(
+            r'size\(string\(mcp\.params\.arguments\.(applicationName|projectName)\)\) > ([0-9]+) \|\| '
+            r'!string\(mcp\.params\.arguments\.\1\)\.matches\("(.*?)"\)', " ".join(g.get("condition", "").split()))]
+        if [field for field, _, _ in limits] != ["applicationName", "projectName"]:
+            errors.append(f"{name}: garde des noms Argo CD non lue ({limits})")
+        else:
+            argo_names_routes.append(name)
+        long = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
+        for _, size, pattern in limits:
+            admitted = lambda x: len(x) <= int(size) and re.fullmatch(pattern, x) is not None
+            if not all(map(admitted, ("kube-prometheus-stack", "app-2.example", "default", "a" * 63, long))) or any(
+                    map(admitted, ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb", "a\\b", "a\n", "Https:a",
+                                   "a" * 64, "a..b", "a.-b", long + "a"))):
+                errors.append(f"{name}: noms d'application et de projet non valides")
     if name == "engineering":
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
@@ -467,8 +478,8 @@ for route in routes:
             errors.append("engineering: un commentaire ne doit pas porter un marqueur de la factory")
 
         def list_rejects(args):
-            return not ("limit" in args and 1 <= int(args["limit"]) <= 10)
-        if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
+            return not (type(args.get("limit")) is int and 1 <= args["limit"] <= 10)
+        if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 11}, {"limit": "5"}, {"limit": 10.9}]):
             errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     if name in RAKAZO:
@@ -687,9 +698,12 @@ if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
+if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
+    errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
-print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))
+print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
+                                 f"PASS routes={len(routes)} argo_names={','.join(sorted(argo_names_routes))}"))
 sys.exit(1 if errors else 0)
 PY
 
@@ -748,17 +762,22 @@ ARGO_NAMES = [
     ("argo_get_resources", "applicationName", {"resourceRefs": [pod]}),
     ("argo_get_appproject", "projectName", {}),
 ]
-KINDS_REFUSED = ("", "K" * 64, "1Pod", "v1/Pod", "Secret ", "SECRET", ["Pod"], 1)
+LONG = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
+LIMITED = ("argo_list_applications", "linear_list_comments")
+KINDS_REFUSED = ("", "K" * 64, "1Pod", "v1/Pod", "Secret ", "SECRET", ["Pod"], 1, True, None)
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
 CASES = {
     "plateforme-rakazo": ([
         (save, ticket), (save, {**ticket, "team": "PRD", "priority": 2}),
         ("linear_list_issues", {}), ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
         ("optio_optio_get_run_logs", {}), ("rhdh_search.query", {}),
-        ("argo_list_applications", {"limit": 5}),
+        *[(save, {**ticket, "priority": n}) for n in (0, 4)],
+        (save, {**ticket, "title": "t" * 255, "description": "d" * 10000}),
+        *[(tool, {"limit": n}) for tool in LIMITED for n in (1, 10)],
         ("argo_get_application", {"applicationName": "kube-prometheus-stack"}),
         ("argo_get_application_events", {"applicationName": "app-2.example"}),
         ("argo_get_appproject", {"projectName": "default"}),
+        ("argo_get_appproject", {"projectName": LONG}), ("argo_get_application", {"applicationName": LONG}),
         ("argo_get_resources", {"applicationName": "a", "resourceRefs": [pod]}),
         ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "Deployment"}),
         ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "CiliumL2AnnouncementPolicy"}),
@@ -773,6 +792,11 @@ CASES = {
         (save, {**ticket, "labels": ["Needs-operator", "Needs-operator"]}),
         (save, {**ticket, "id": "PLT-1"}),
         (save, {"id": "PLT-1", "state": "Done"}),
+        # Champs du ticket : texte non vide et borne, priorite entiere de 0 a 4.
+        *[(save, {**ticket, field: value}) for field in ("title", "description")
+          for value in ("", " \n", None, 1, ["t"])],
+        (save, {**ticket, "title": "t" * 256}), (save, {**ticket, "description": "d" * 10001}),
+        *[(save, {**ticket, "priority": n}) for n in (-1, 5, 99, 1.5, "1", True, None)],
         ("linearwrite_save_comment", {"issueId": "PLT-1", "body": "x"}),
         ("linearwrite_delete_issue", {"id": "PLT-1"}),
         ("linear_save_issue", ticket),
@@ -791,10 +815,12 @@ CASES = {
         *[(tool, {field: "a", **more, "argocdBaseUrl": "https://example.com"}) for tool, field, more in ARGO_NAMES],
         ("argo_list_applications", {"limit": 5, "argocdBaseUrl": "https://example.com"}),
         ("argo_list_clusters", {"argocdBaseUrl": "https://example.com"}),
-        ("argo_list_applications", {}),
+        # Listes : limite entiere de 1 a 10.
+        *[(tool, more) for tool in LIMITED
+          for more in ({}, *({"limit": n} for n in (0, -1, 11, 10.9, "5", True, None)))],
         # Noms d'application et de projet : noms Kubernetes seulement.
         *[(tool, {field: value, **more}) for tool, field, more in ARGO_NAMES
-          for value in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb", "a\\b", "a\n", "Https:a", ["a/b"])],
+          for value in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb", "a\\b", "a\n", "Https:a", ["a/b"], 1, True, "a" * 64, "a..b", "a.-b", LONG + "a")],
         # Journaux : espaces de la plateforme seulement.
         ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": {**pod, "namespace": "media"}}),
         ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": {"name": "x"}}),

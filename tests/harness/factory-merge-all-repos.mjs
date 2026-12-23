@@ -31,7 +31,9 @@ function world(repo, { author = OPTIO, ref = "optio/PLT-639-task", priv = true, 
       status: "completed", conclusion: "success", output: { title: null } })) };
 }
 
-async function pass(worlds, { repos, missing = [] } = {}) {
+// Horloge fixe, avant la fin d'admission de SmadjaPaul.
+const NOW = Date.parse("2026-12-23T00:00:00Z");
+async function pass(worlds, { repos, missing = [], now = NOW } = {}) {
   const calls = [];
   const trees = [];
   const reply = (body) => new Response(JSON.stringify(body));
@@ -46,7 +48,7 @@ async function pass(worlds, { repos, missing = [] } = {}) {
     if (pathname.endsWith("/pulls")) return reply([w.pull]);
     if (pathname.endsWith("/pulls/7")) return reply(w.merged ? { ...w.pull, merged: true, merge_commit_sha: MERGE } : w.pull);
     if (pathname.includes("/git/ref/heads/")) return reply({ object: { sha: MAIN } });
-    if (pathname.includes("/reviews") || pathname.endsWith("/timeline")) return reply([]);
+    if (pathname.includes("/reviews") || pathname.endsWith("/timeline") || /\/pulls\/\d+\/comments$/.test(pathname)) return reply([]);
     if (pathname.includes("/rules/") || pathname.includes("/rulesets/")) return new Response("{}", { status: 403 });
     if (pathname.includes("/check-runs")) return reply({ total_count: w.checks.length, check_runs: w.checks });
     if (pathname.includes("/compare/")) return reply({ status: "ahead", behind_by: 0, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] });
@@ -54,7 +56,7 @@ async function pass(worlds, { repos, missing = [] } = {}) {
     throw new Error(`unexpected ${pathname}`);
   };
   const mergeTreeImpl = (args) => { trees.push(args); return { files: worlds.find((x) => args.remote.includes(x.policy.repo)).files, overlap: false }; };
-  const done = await run({ mode: "enabled", appId: 6107916, pem, fetchImpl, mergeTreeImpl, repos });
+  const done = await run({ mode: "enabled", appId: 6107916, pem, fetchImpl, mergeTreeImpl, repos, clock: () => now });
   return { done, calls, trees, writes: calls.filter((c) => c.method === "PUT") };
 }
 
@@ -67,9 +69,10 @@ test("registre : tous les dépôts activés sauf Atlas (aucun check), sans porte
     assert.deepEqual([e.protection, e.review, "factory-review" in e.checks], ["none", "none", false], e.repo);
     assert.deepEqual(e.workers.map((w) => [w.login, w.prefix]), [[OPTIO.login, "optio/"], [CLAUDE.login, "claude/"]], e.repo);
   }
-  // kube-ops inchangé : porte, rulesets, worker Optio seul.
+  // kube-ops : porte et rulesets ; mêmes auteurs que les autres dépôts (22/12/2026).
   const k = policyFor("SmadjaPaul/kube-ops");
-  assert.deepEqual([k.protection, k.checks["factory-review"], k.workers.length], ["rulesets", 6102460, 1]);
+  assert.deepEqual([k.protection, k.checks["factory-review"], k.workers.map((w) => [w.login, w.prefix])],
+    ["rulesets", 6102460, [[OPTIO.login, "optio/"], [CLAUDE.login, "claude/"]]]);
 });
 
 test("dépôt privé : merge-tree lu avec le jeton d'installation ; dépôt public : sans jeton ; trace et trailers", async () => {
@@ -191,11 +194,14 @@ test("jokers sans RegExp construite : `*` reste dans un segment, `**` traverse, 
 test("workers : Claude Code admis sur claude/, refusé sur optio/ ; Optio refusé sur claude/ ; inconnu écarté", async () => {
   const ok = await pass([world("SmadjaPaul/mes-mots", { author: CLAUDE, ref: "claude/prd-1-x" })], { repos: ["SmadjaPaul/mes-mots"] });
   assert.equal(ok.done[0].decision, "merged");
+  const late = await pass([world("SmadjaPaul/mes-mots", { author: CLAUDE, ref: "claude/prd-1-x" })],
+    { repos: ["SmadjaPaul/mes-mots"], now: Date.parse("2027-01-31T22:59:00Z") });
+  assert.deepEqual([late.done[0].decision, late.done[0].reasons, late.writes.length], ["refuse", ["author_expired"], 0]);
   const policy = policyFor("SmadjaPaul/mes-mots");
   const judge = (author, ref) => {
     const w = world("SmadjaPaul/mes-mots", { author, ref });
     return evaluate({ pull: w.pull, main: MAIN, compare: { status: "ahead", behind_by: 0, total_commits: 1, commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }] },
-      merge: { files: [doc] }, reviews: [], events: [], others: [], checks: w.checks, rules: [], rulesets: {} }, policy);
+      merge: { files: [doc] }, reviews: [], events: [], comments: [], others: [], checks: w.checks, rules: [], rulesets: {} }, policy, NOW);
   };
   assert.deepEqual(judge(CLAUDE, "optio/x"), ["not_factory_branch"]);
   assert.deepEqual(judge(OPTIO, "claude/x"), ["not_factory_branch"]);

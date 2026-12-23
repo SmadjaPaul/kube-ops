@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 const positive = (n) => Number.isInteger(n) && n > 0;
 // PLT-639 (18/12/2026, décision de Paul) : extension aux autres dépôts. Champs propres à une entrée :
 // - `workers` : auteurs admis, chacun avec son préfixe de branche ; à défaut `worker` + `prefix` (forme historique) ;
+//   `until` (facultatif) : fin d'admission de cet auteur, instant UTC `AAAA-MM-JJTHH:MM:SSZ` (voir `expired`) ;
 // - `protection` : `rulesets` (défaut, verrou `update` et rulesets lus) ou `none` (dépôt privé d'un compte gratuit ou
 //   public sans ruleset : rien n'est lu, seul le plancher `checks` compte ; perte du verrou atomique, voir la doc) ;
 // - `review` : `factory-review` (défaut, check de la porte exigé) ou `none` (la porte ne juge pas ce dépôt).
@@ -52,7 +53,7 @@ export const policyFor = (repo, registry = REGISTRY) => {
 // Politique de référence, exportée sous ce nom pour les tests historiques.
 export const POLICY = policyFor(REGISTRY.reference);
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const SCOPE = path.join(ROOT, "scripts/optio/pr-scope-check.sh");
+const GATE = path.join(ROOT, "scripts/optio/pr-gate.sh");
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 // Documents que les agents suivent comme des consignes : tout docs/…md cité par les points d'entrée et .agents/.
@@ -72,10 +73,10 @@ const TEST_FILE = /(^|\/)(tests?|evals|agents\/eval)\/|\.test\.[^/]+$/;
 const touches = (files, kind) => files.some((f) => kind.test(f.filename.toLowerCase()));
 
 // Mandat élargi (décision de Paul du 17/12/2026, mode autonome) : tout chemin non réservé. Les chemins réservés sont
-// refusés par pr-scope-check.sh --strict (inScope) ; restent exclus ici : chemins non ASCII, fichiers cachés, MANDAT,
-// consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent).
+// refusés par pr-gate.sh --strict (inScope) ; restent exclus ici : chemins non ASCII, fichiers cachés, MANDAT,
+// consignes d'agents (AGENTS.md, CLAUDE.md et documents qu'ils citent), docs/operations/.
 // `paths` : jugement des chemins de la politique du dépôt. kube-ops-scope : règles de ce dépôt (consignes d'agents,
-// pr-scope-check.sh). reserved-list : tout chemin hors liste de chemins réservés (préfixe si « / » final, sinon nom exact).
+// pr-gate.sh). reserved-list : tout chemin hors liste de chemins réservés (préfixe si « / » final, sinon nom exact).
 // Socle réservé de tout mode reserved-list, non retirable par le registre : propriété du code, consignes d'agents,
 // décisions, workflows et le mergeur lui-même.
 function baseReserved(p) {
@@ -132,19 +133,34 @@ export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
   // existantes, ex. policy.yml d'agent-harness) : reservedBy.
   if (paths.mode === "reserved-list") return !baseReserved(p) && !paths.reserved.some((r) => reservedBy(r.toLowerCase(), p));
   if (paths.mode !== "kube-ops-scope") return false;
-  if (INSTRUCTIONS.has(p)) return false;
+  // docs/operations/ : procédures que des agents admins exécutent.
+  if (INSTRUCTIONS.has(p) || p.startsWith("docs/operations/")) return false;
   return true;
+}
+
+// Auteur sans `until` : admis sans limite. Avec `until` : admis strictement avant cet instant ; une date illisible refuse cet auteur, sans arrêter les autres. La relecture en ISO écarte les formes sans fuseau et les jours inexistants.
+export function expired(worker, now) {
+  if (!("until" in worker)) return false;
+  const end = typeof worker.until === "string" ? Date.parse(worker.until) : NaN;
+  return Number.isNaN(end) || new Date(end).toISOString().replace(".000Z", "Z") !== worker.until || !(now < end);
 }
 
 function inScope(files, paths) {
   if (paths.mode === "reserved-list") {
     return files.length <= paths.maxFiles && files.reduce((n, f) => n + f.additions + f.deletions, 0) <= paths.maxLines;
   }
+  // Porte pr-gate.sh, donc pr-scope-check.sh --strict puis RBAC par contenu. Auteur et branche fixés : tout auteur du
+  // registre est jugé comme une PR factory, sans revue transmise, donc sans dérogation. Le `patch` vient du merge réel ;
+  // absent sur un manifeste, la porte tient le fichier pour réservé.
+  // Codes de pr-gate.sh : 0 admise, 1 refusée, 2 entrée invalide. Seul 0 admet ; un arrêt par signal (null) refuse aussi.
+  // RBAC : `judge_scope` de pr-gate.sh cherche `rbac_re` dans le `patch` de chaque .yaml, .yml ou .json : `kind` Role, ClusterRole, RoleBinding ou ClusterRoleBinding = 1.
+  // Contrat vérifié sur la vraie porte, RBAC compris : test « contrat de pr-gate.sh --strict » ; détail : docs/operations/factory-merge.md.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-merge-"));
   try {
-    const list = files.map((f) => ({ path: f.filename, additions: f.additions, deletions: f.deletions }));
-    fs.writeFileSync(path.join(dir, "files.json"), JSON.stringify(list));
-    return spawnSync("bash", [SCOPE, "--strict", "--files", path.join(dir, "files.json")], { stdio: "ignore" }).status === 0;
+    const [pull, list] = ["pull.json", "files.json"].map((name) => path.join(dir, name));
+    fs.writeFileSync(pull, JSON.stringify({ user: { login: "factory-merge" }, head: { ref: "optio/factory-merge" } }));
+    fs.writeFileSync(list, JSON.stringify(files.map(({ filename, additions, deletions, patch }) => ({ filename, additions, deletions, patch }))));
+    return spawnSync("bash", [GATE, "--strict", "--pull", pull, "--files", list], { stdio: "ignore" }).status === 0;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -200,8 +216,31 @@ function history({ compare }) {
   return reasons;
 }
 
-export function evaluate(snapshot, policy = POLICY) {
-  const { pull, main, compare, merge, reviews, events, others, checks, rules, rulesets } = snapshot;
+// PR retenue pour Paul par son titre, sa description, un commentaire ou une revue. Un texte ne peut que retenir, jamais libérer. Le brouillon reste la règle principale : ces motifs couvrent les consignes usuelles, pas toute formulation.
+// `RESERVED` : ligne officielle (docs/operations/optio-intake.md), avec ou sans « : », en début de ligne, après une puce, une case, un numéro, un guillemet ou un symbole ; citée dans une phrase, elle ne compte pas. Variantes acceptées : « Fusion réservée », « est », sans accent, Markdown, tiret ou « : » entre les mots.
+const RESERVED = /^[^\p{L}\n]{0,20}(?:\[x\][^\p{L}\n]{0,20})?(?:(?:l[ea][\s*_`]{1,9})?(?:merge|fusion)[\s*_`]{1,9}est|merge|fusion)[\s*_`:–—-]{1,9}r[ée]serv[ée]e?[\s*_`:–—-]{1,9}[àa][\s*_`:–—-]{1,9}Paul(?!\p{L})/imu;
+const NO_MERGE = /(?<!\p{L})(?:ne[\s*_]{1,9}pas[\s*_]{1,9}(?:\p{L}+[\s*_]{1,9})?(?:merger|fusionner)|(?:do[\s*_-]{1,9}not|don['’]t)[\s*_-]{1,9}(?:\p{L}+[\s*_-]{1,9})?merge)(?!\p{L})/iu;
+// Début de mot seulement : « recommandation » ne réserve rien.
+const MANDATE = /(?<!\p{L})mandat/iu;
+// Les bots citent `MANDAT` dans leurs comptes rendus (« aucun MANDAT ») : chez eux comptent « MANDAT requis », sauf après « aucun » ou « sans », et une ligne qui commence par `MANDAT`.
+const BOT_MANDATE = [/^[ \t>#*_`-]*MANDAT(?!\p{L})/mu,
+  /(?<!\p{L})(?<!(?<!\p{L})(?:aucun|sans)[ \t*_`]{1,9})mandat[\s*_`]{1,9}requis(?!\p{L})/iu];
+// Description d'une PR de bot : une ligne ou une cellule qui dit seulement « aucun MANDAT » ou « aucun MANDAT requis » ne compte pas ; tout autre `MANDAT` y retient, comme dans tout titre.
+const NO_MANDATE = /(?<=^|\|)[ \t>*_`-]{0,9}aucun[ \t*_`]{1,9}mandat(?:[ \t*_`]{1,9}requis)?[ \t*_`]{0,9}(?:\.[ \t*_`]{0,9}(?=$|\|)|(?=\||\r?\n[ \t]{0,9}(?:\r?\n|[-*] )|\s{0,9}(?![^])))/gimu;
+function held(pull, reviews, events, comments) {
+  // Un texte illisible retient.
+  const holds = (text, mandate) => typeof text !== "string" || [RESERVED, NO_MERGE, ...mandate].some((re) => re.test(text.normalize("NFC")));
+  const body = pull.body ?? "";
+  if (holds(`${pull.title}\n${body}`, [])) return true;
+  if (holds(`${pull.title}\n${pull.user?.type === "Bot" ? body.replace(NO_MANDATE, " ") : body}`, [MANDATE])) return true;
+  // Revues : lues dans `reviews`, quel que soit leur état, et dans la chronologie (`reviewed`) ; texte souvent vide. `comments` : commentaires sur le diff, absents de la chronologie.
+  return !Array.isArray(comments) || [...events.filter((e) => ["commented", "reviewed"].includes(e.event)), ...reviews.map((r) => ({ ...r, event: "reviewed" })), ...comments]
+    .some(({ event, body, user }) => holds(event === "reviewed" ? body ?? "" : body, user?.type === "Bot" ? BOT_MANDATE : [MANDATE]));
+}
+
+// `now` : instant du jugement en millisecondes UTC, comparé à `until`.
+export function evaluate(snapshot, policy = POLICY, now = Date.now()) {
+  const { pull, main, compare, merge, reviews, events, comments, others, checks, rules, rulesets } = snapshot;
   const { reasons, required } = protections(rules, rulesets, policy);
   const no = (code) => reasons.push(code);
   if (pull.state !== "open" || pull.merged !== false) no("not_open");
@@ -211,8 +250,8 @@ export function evaluate(snapshot, policy = POLICY) {
   // Auteur admis (login et id) et branche au préfixe de CET auteur : un humain sur `optio/` n'est pas un worker.
   if (!policy.workers.some((w) => w.login === pull.user?.login && pull.head?.ref?.startsWith(w.prefix))) no("not_factory_branch");
   if (!policy.workers.some((w) => w.login === pull.user?.login && w.id === pull.user?.id)) no("not_factory_author");
-  // Début de mot seulement : « recommandation » ne réserve rien.
-  if (/(?<!\p{L})mandat/iu.test(`${pull.title}\n${pull.body ?? ""}`)) no("owner_reserved");
+  if (policy.workers.some((w) => w.login === pull.user?.login && expired(w, now))) no("author_expired");
+  if (held(pull, reviews, events, comments)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
   if (pull.mergeable !== true || !["clean", "blocked"].includes(pull.mergeable_state)) no("not_mergeable");
   const strict = (rules ?? []).some((r) => r.parameters?.strict_required_status_checks_policy === true);
