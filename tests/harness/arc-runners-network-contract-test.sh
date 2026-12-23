@@ -3,7 +3,8 @@
 # son DNS ou un acces obligatoire, ou recoit un acces prive non declare : adresse IPv4 ou IPv6, entite, pod, avec
 # port et protocole (TCP, et UDP pour le DNS). Les selecteurs des politiques rendues sont evalues contre les labels
 # des pods runner. Une forme de regle ou une cle de selecteur inconnue est refusee. Non couvert : l'adresse que
-# donne un nom DNS admis par toFQDNs. Les namespaces viennent des Applications ARC. Lecture seule, sans cluster.
+# donne un nom DNS admis par toFQDNs. La politique globale clusterwide-dns-kubeapi s'ajoute a celles des scale
+# sets : ses sorties sont heritees, figees dans INHERITED, et non jugees scale set par scale set. Les namespaces viennent des Applications ARC. Lecture seule, sans cluster.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd); cd "$root"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -46,6 +47,11 @@ APP = {("homelab-infra-ci-arc", "media/polyfin", "80"), ("homelab-iac-pilot-arc"
        ("agent-harness-sentinel-arc", "ntfy/ntfy", "8080")}
 APP |= {(s, "agentgateway/agentgateway", "4000") for s, ns in sets.items() if ns == "arc-runners-agent-harness"}
 DNS = "kube-system/kube-dns"
+INHERITED = [  # sorties de clusterwide-dns-kubeapi, communes a tous les scale sets : aucune autre, aucune plus large
+    {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}],
+     "toPorts": [{"ports": [{"port": "53", "protocol": "UDP"}, {"port": "53", "protocol": "TCP"}],
+                  "rules": {"dns": [{"matchPattern": "*"}]}}]},
+    {"toEntities": ["kube-apiserver"]}, {"toCIDR": ["10.0.0.0/8"]}]
 PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
                                              "169.254.0.0/16", "127.0.0.0/8", "fc00::/7", "fe80::/10", "::1/128")]
 KINDS = {"toCIDR", "toCIDRSet", "toEntities", "toEndpoints", "toFQDNs", "toPorts"}
@@ -95,7 +101,9 @@ def errors(base, policies, clusterwide):
             out.append(f"{name}: egressDeny may cut a required access")
         return found
     out_of_base = [p for p in clusterwide if p["metadata"]["name"] != base["metadata"]["name"]]
-    judged(base, sets)  # son acces herite reste admis ici ; un refus ou une forme illisible ne l'est pas
+    judged(base, sets)  # un refus ou une forme illisible n'est pas admis
+    out += [f"{base['metadata']['name']}: egress rule outside INHERITED: {r}"
+            for r in base["spec"].get("egress") or [] if r not in INHERITED]
     for p in out_of_base:  # aucune autre politique globale n'ajoute de sortie aux pods des runners
         if judged(p, sets):
             out += [f"{p['metadata']['name']} opens egress from a runner" for r in p["spec"].get("egress") or [] if r]
@@ -182,6 +190,12 @@ def opened(what, selector):  # politique globale qui ouvre tout
     return add
 def reselect(what, **selector):  # change les pods vises par une politique requise
     return on(what, PROXMOX, lambda spec: spec["endpointSelector"].update(selector))
+def inherited(what, edit):  # elargit la politique globale heritee
+    def change(b, p, c): edit(b["spec"]["egress"])
+    change.__name__ = what
+    return change
+BASE = [inherited("inherited new rule", lambda egress: egress.append({"toEntities": ["world"]})),
+        inherited("inherited wider rule", lambda egress: egress[-1]["toCIDR"].append("192.168.0.0/16"))]
 def globally(what, **spec):
     def add(b, p, c): c.append({"kind": b["kind"], "metadata": {"name": "x"}, **spec})
     add.__name__ = what
@@ -197,7 +211,7 @@ EVASIONS = [
     globally("global deny", spec={"endpointSelector": {}, "egressDeny": DENY}),
     globally("global specs", specs=[{"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}]),
     extra("carve out", {"toCIDRSet": [{"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8"]}], "toPorts": tcp("443")})]
-MUTATIONS = [*EVASIONS, no_dns, any_port, opened("other global", {}), opened("global on runners", {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "arc-runners"}}), *LOST, *WIDER, *EMPTY]
+MUTATIONS = [*BASE, *EVASIONS, no_dns, any_port, opened("other global", {}), opened("global on runners", {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "arc-runners"}}), *LOST, *WIDER, *EMPTY]
 for m in MUTATIONS:
     assert mutate(m), f"self-test: {m.__name__} accepted"
 print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations={len(MUTATIONS)}")

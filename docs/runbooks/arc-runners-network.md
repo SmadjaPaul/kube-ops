@@ -1,6 +1,6 @@
 # Réseau des runners CI
 
-Les politiques d'un scale set (`k8s/optional/github-actions-arc*/`) décrivent sa sortie réseau, DNS compris. Le test `tests/harness/arc-runners-network-contract-test.sh` liste les accès privés admis (adresse, entité, pod), avec leur port, et exige leur présence ; il ne contrôle pas l'adresse que donne un nom DNS admis ; un nouvel accès s'ajoute dans la politique du scale set et dans ce test.
+Les politiques d'un scale set (`k8s/optional/github-actions-arc*/`) décrivent sa sortie réseau, DNS compris. Le test `tests/harness/arc-runners-network-contract-test.sh` liste les accès privés admis (adresse, entité, pod), avec leur port, et exige leur présence ; il ne contrôle pas l'adresse que donne un nom DNS admis ; un nouvel accès s'ajoute dans la politique du scale set et dans ce test. La politique globale `clusterwide-dns-kubeapi` s'ajoute aux politiques des scale sets : le test fige ses sorties et ne les juge pas scale set par scale set.
 
 ## Relevé des flux (lecture seule)
 
