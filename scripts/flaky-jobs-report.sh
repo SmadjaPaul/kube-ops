@@ -37,14 +37,14 @@ while IFS=$'\t' read -r id sha workflow; do
   jq -c --arg sha "$sha" --arg workflow "$workflow" '.jobs[]
     | select(.conclusion | IN("success", "failure", "timed_out"))
     | {sha: $sha, workflow: $workflow, job: .name, run: .run_id, ok: (.conclusion == "success"),
-       at: .started_at, url: .html_url,
+       at: .completed_at, url: .html_url,
        steps: [.steps[]? | select(.conclusion == "failure") | .name]}' "$tmp/jobs.json" >>"$tmp/jobs.jsonl"
 done <"$tmp/candidates.tsv"
 
 jq -rs --arg since "${since%T*}" --arg days "$days" \
   --argjson total "$(jq -s 'unique_by(.id) | length' "$tmp/runs.jsonl")" '
   def cell: gsub("\\|"; "\\|");
-  # Un cas = un (workflow, job, SHA) avec un echec suivi d un succes.
+  # Un cas = un (workflow, job, SHA) avec un echec suivi d un succes, dans l ordre des fins (les runs peuvent se chevaucher).
   [ group_by([.workflow, .job, .sha])[]
     | sort_by(.at) as $g
     | [$g[] | select(.ok | not)] as $red

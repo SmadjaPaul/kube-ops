@@ -30,9 +30,9 @@ run() { # <id> <sha> <conclusion> [attempt] [jours d'age]
     '{id: $id, workflow_id: 1, name: "CI", head_sha: $sha, conclusion: $c, run_attempt: $a,
       created_at: ((now - $age * 86400) | todate)}'
 }
-job() { # <run> <nom> <conclusion> <heure>
-  jq -n --argjson run "$1" --arg n "$2" --arg c "$3" --arg h "$4" \
-    '{run_id: $run, name: $n, conclusion: $c, started_at: "2026-01-01T\($h):00:00Z",
+job() { # <run> <nom> <conclusion> <heure de debut> [heure de fin]
+  jq -n --argjson run "$1" --arg n "$2" --arg c "$3" --arg h "$4" --arg e "${5:-$4}" \
+    '{run_id: $run, name: $n, conclusion: $c, started_at: "2026-01-01T\($h):00:00Z", completed_at: "2026-01-01T\($e):30:00Z",
       html_url: "https://example.invalid/\($run)/\($n)",
       steps: (if $c == "failure" then [{name: "etape | \($n)", conclusion: "failure"}] else [] end)}'
 }
@@ -41,7 +41,8 @@ job_file() { jq -s '{jobs: .}' >"$tmp/jobs-$1.json"; }
 { run 10 aaa success 2; run 20 bbb failure; run 21 bbb success; run 30 ccc failure; run 31 ccc failure; } |
   jq -s '{workflow_runs: .}' >"$tmp/runs-1.json"
 { run 40 ddd success; run 41 ddd failure; run 50 eee failure; run 51 fff success
-  run 60 ggg cancelled; run 61 ggg success; run 70 hhh success 2 30; } |
+  run 60 ggg cancelled; run 61 ggg success; run 80 iii failure; run 81 iii success
+  run 70 hhh success 2 30; } |
   jq -s '{workflow_runs: .}' >"$tmp/runs-2.json"
 
 { job 10 relance failure 01; job 10 relance success 02; job 10 stable success 01; } | job_file 10
@@ -53,15 +54,18 @@ job 40 vert-puis-rouge success 01 | job_file 40
 job 41 vert-puis-rouge failure 02 | job_file 41
 job 60 annule cancelled 01 | job_file 60
 job 61 annule success 02 | job_file 61
+# Deux runs qui se chevauchent : le succes finit avant l echec, ce n est pas un passage rouge vers vert.
+job 80 chevauche failure 01 05 | job_file 80
+job 81 chevauche success 02 03 | job_file 81
 
 out="$(FIX="$tmp" PATH="$tmp/bin:$PATH" bash "$script" 2>"$tmp/err")" || fail "reason=script_failed $(cat "$tmp/err")"
 
 grep -qF 'Fenetre : 14 jours' <<<"$out" || fail "reason=window"
-grep -qF 'Runs lus : 11. Jobs listes : 2.' <<<"$out" || fail "reason=counts out=$out"
+grep -qF 'Runs lus : 13. Jobs listes : 2.' <<<"$out" || fail "reason=counts out=$out"
 grep -qF '| CI | relance | 1 | 1 | 1 | etape \| relance (1) | [run](https://example.invalid/10/relance) |' <<<"$out" ||
   fail "reason=rerun_row out=$out"
 grep -qF '| CI | deux-runs | 1 | 0 | 1 |' <<<"$out" || fail "reason=two_runs_row out=$out"
-for absent in stable toujours-rouge vert-puis-rouge annule; do
+for absent in stable toujours-rouge vert-puis-rouge annule chevauche; do
   if grep -qF "$absent" <<<"$out"; then fail "reason=listed job=$absent"; fi
 done
 grep -q 'page=2$' "$tmp/calls" || fail "reason=no_pagination"
