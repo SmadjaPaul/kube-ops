@@ -1455,8 +1455,8 @@ plan_retries() {
 }
 
 # PLT-603 : l'agent ouvre sa PR en brouillon dès le premier commit. Une PR de kube-ops
-# encore en brouillon quand plus aucun travail du ticket n'est actif est inachevée, sans CI
-# verte ou réservée à Paul (une PR ordinaire finie et verte passe en prête, PLT-1027) : le
+# encore en brouillon quand plus aucun travail du ticket n'est actif est inachevée, à CI
+# rouge ou réservée à Paul (une PR ordinaire et finie passe en prête, PLT-1027) : le
 # ticket reçoit un commentaire, une fois. Une PR remise en brouillon par une revue a déjà
 # son motif en commentaire : elle est ignorée. Les autres dépôts passent par les reprises.
 add_draft_blocks() {
@@ -1472,7 +1472,7 @@ add_draft_blocks() {
         | ((.prNumber // 0) | tostring) as $n
         | select(any($pulls[0][]; (.number | tostring) == $n and .draft == true))
         | {identifier: $id, key: ($id + " brouillon #" + $n), prUrl: (.prUrl // ""),
-           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire »), CI rouge ou en attente, ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR et le journal du check pr-scope-check)"}]
+           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire »), CI rouge ou illisible, ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR et le journal du check pr-scope-check)"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
@@ -2731,8 +2731,8 @@ JQ
 }
 
 # Les prompts sont ajoutés après le plan : les consignes ne sont téléchargées
-# que lorsqu'il y a une création à faire. Un dépôt sans merge reçoit la
-# consigne qui interdit le merge, pour la tâche de ticket comme pour la reprise.
+# que lorsqu'il y a une création à faire. Un dépôt sans merge, sauf le dépôt principal, reçoit
+# la consigne SANS-MERGE, pour la tâche de ticket comme pour la reprise.
 build_prompts() {
   jq --arg code "$code_instruction" \
     --arg other "$other_consigne" \
@@ -2782,7 +2782,8 @@ build_prompts() {
       # PLT-607 : un ticket agent:claude ou agent:opus reste sur Claude Code (abonnement).
       | (if $t.model == "text/strong" then ($pi_admissions[($t.repo | ascii_downcase)] // null)
          else null end) as $pi
-      | ($pi != null or ($no_merge | index(($t.repo | ascii_downcase))) != null) as $pr_only
+      # PLT-1027 : le dépôt principal (kube-ops) garde la consigne de code, sur Pi comme sur Claude Code.
+      | (($t.main | not) and ($pi != null or ($no_merge | index(($t.repo | ascii_downcase))) != null)) as $pr_only
       | (if $pr_only then $nomerge
          elif $t.main then $code
          else $other end) as $consigne
@@ -2796,11 +2797,8 @@ build_prompts() {
       | del(.strong)
       | .prompt = ($t.identifier + "\n" + ($t.url // "") + "\n\n<ticket>\n"
                    + ($t.description // "") + "\n</ticket>\n\n"
-                   + (if $t.main and ($pr_only | not)
-                      then ($consigne | split("(IDENTIFIANT)") | join("(" + $t.identifier + ")"))
-                      else ($consigne | split("IDENTIFIANT") | join($t.identifier)
-                            | split("REPO") | join($t.repo))
-                      end)
+                   + ($consigne | split("IDENTIFIANT") | join($t.identifier)
+                      | split("REPO") | join($t.repo))
                    + (if $pr_only then low_clause($t.repo; "<numéro de ta PR>") else "" end)))
   ' "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
