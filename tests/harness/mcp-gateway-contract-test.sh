@@ -206,12 +206,6 @@ PAUL_AGENT_HA = set((
     "script__maison_musique_volume").split())
 # D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
 PAUL_AGENT_HA.add("calendar__get_events")
-# Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
-ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
-  (has(mcp.params.arguments.applicationName) &&
-  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")) ||
-  (has(mcp.params.arguments.projectName) &&
-  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")))""".split())
 # PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
@@ -239,6 +233,18 @@ if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_adm
         "https://user@auth.smadja.dev/x", "https://auth.smadja.dev./x", "https://auth.smadja.dev:443/x",
         "https://auth%2esmadja.dev/x")):
     errors.append("postmill: filtre d'URL de televersement trop large")
+# Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
+# Portail Cloudflare : lecture Argo CD. Jamais `get_application_workload_logs` (D-2026-12-21-03, aucun journal
+# applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
+CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_tree", "get_application_events",
+              "get_resource_events", "get_appproject"}
+# Le serveur Argo CD envoie son jeton a cette adresse : jamais choisie par l'appelant.
+ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
+ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
+  (has(mcp.params.arguments.applicationName) && (size(string(mcp.params.arguments.applicationName)) > 253 ||
+  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
+  (has(mcp.params.arguments.projectName) && (size(string(mcp.params.arguments.projectName)) > 253 ||
+  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))""".split())
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -287,7 +293,7 @@ for route in routes:
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
                        "rhdh": RHDH_TOOLS}
                       if name == "optio" else
-                      {"argo": {"list_applications", "get_application"},
+                      {"argo": CLOUD_ARGO,
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
@@ -308,28 +314,30 @@ for route in routes:
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
-    expected_guards = (engineering_guards + [ARGO_NAMES_GUARD] if name == "engineering"
+    expected_guards = (engineering_guards + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2], ARGO_NAMES_GUARD] + POSTMILL_GUARDS if name == "claude-cloud" else GUARDRAILS)
+                       else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
     if name in ("engineering", "claude-cloud"):
-        # Miroir statique : les motifs viennent de la configuration, le CEL n'est pas evalue ici. yaml.safe_load
-        # resout l'ancre : la garde est lue entiere sur chaque route, et son absence est une erreur nommee.
-        patterns = [m for g in processors
-                    for m in re.findall(r'arguments\.(applicationName|projectName)\)\.matches\("(.*?)"\)',
-                                        g.get("condition", ""))]
-        if [field for field, _ in patterns] != ["applicationName", "projectName"]:
-            errors.append(f"{name}: garde des noms Argo CD non lue ({patterns})")
+        # Miroir statique : longueur et motif viennent de la configuration, le CEL n'est pas evalue ici.
+        # yaml.safe_load resout l'ancre : la garde est lue entiere sur chaque route, son absence est une erreur nommee.
+        limits = [m for g in processors for m in re.findall(
+            r'size\(string\(mcp\.params\.arguments\.(applicationName|projectName)\)\) > ([0-9]+) \|\| '
+            r'!string\(mcp\.params\.arguments\.\1\)\.matches\("(.*?)"\)', " ".join(g.get("condition", "").split()))]
+        if [field for field, _, _ in limits] != ["applicationName", "projectName"]:
+            errors.append(f"{name}: garde des noms Argo CD non lue ({limits})")
         else:
             argo_names_routes.append(name)
-        if any(not all(re.fullmatch(p, x) for x in ("kube-prometheus-stack", "app-2.example", "default", "a" * 253))
-               or any(re.fullmatch(p, x) for x in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb",
-                                                   "a\\b", "a\n", "Https:a", "a" * 254))
-               for _, p in patterns):
-            errors.append(f"{name}: noms d'application et de projet non valides")
+        long = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
+        for _, size, pattern in limits:
+            admitted = lambda x: len(x) <= int(size) and re.fullmatch(pattern, x) is not None
+            if not all(map(admitted, ("kube-prometheus-stack", "app-2.example", "default", "a" * 63, long))) or any(
+                    map(admitted, ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb", "a\\b", "a\n", "Https:a",
+                                   "a" * 64, "a..b", "a.-b", long + "a"))):
+                errors.append(f"{name}: noms d'application et de projet non valides")
     if name == "engineering":
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
