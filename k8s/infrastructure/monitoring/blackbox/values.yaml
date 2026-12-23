@@ -131,6 +131,17 @@ serviceMonitor:
         release: kube-prometheus-stack
         qa_level: l2
         recovery_probe: "true"
+    # PLT-1075 : sonde interne (Service, sans Gateway ni authentification). /health/ready repond
+    # 503 si la base ou Valkey est injoignable ; ne prouve ni la route publique ni les publications.
+    - name: postmill-ready
+      url: http://postmill.postmill.svc/api/health/ready
+      module: http_ui
+      additionalMetricsRelabels:
+        postmill_ready: "true"
+      labels:
+        release: kube-prometheus-stack
+        qa_level: l2
+        postmill_ready: "true"
     - name: authentik-argocd-discovery
       url: https://auth.smadja.dev/application/o/argocd/.well-known/openid-configuration
       module: http_oidc
@@ -207,3 +218,14 @@ prometheusRule:
         runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#aiostreamsrouteprobefailed
         summary: "AIOStreams route probe is failing"
         description: "AIOStreams DNS/TLS/HTTP route has failed for 10 minutes; correlate with the internal health and application signals."
+    - alert: PostmillReadinessProbeFailed
+      expr: probe_success{postmill_ready="true"} == 0
+      for: 10m
+      labels:
+        severity: warning
+        automation: investigate
+        service: postmill
+      annotations:
+        runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#postmillreadinessprobefailed
+        summary: "Postmill n'est pas prêt depuis 10 min"
+        description: "/api/health/ready échoue : backend, base ou Valkey injoignable."

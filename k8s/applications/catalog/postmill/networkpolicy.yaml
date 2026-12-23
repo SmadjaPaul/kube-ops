@@ -13,6 +13,14 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "5000" }
+    # Sonde de disponibilite (/api/health/ready).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus-blackbox-exporter
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5000" }
     # MCP (/api/mcp) depuis la passerelle MCP des agents, route claude-cloud.
     - fromEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway }
