@@ -398,7 +398,7 @@ data:
           visibility: internal
           provider: anthropic
           params:
-            model: claude-haiku-5-5
+            model: claude-sonnet-5-6
             apiKey: "${ANTHROPIC_UPSTREAM_API_KEY:-}"
           health:
             unhealthyExpression: |
@@ -406,7 +406,7 @@ data:
               (response.code == 400 && string(response.body).matches("You have reached your specified (workspace )?API usage limits|credit balance is too low"))
             eviction:
               duration: 60s
-          # Haiku 5.5 refuses the `enabled` thinking that the gateway derives from `reasoning_effort`.
+          # Sonnet 5.6 refuses the `enabled` thinking that the gateway derives from `reasoning_effort`.
           finalTransformation:
             thinking: "{\"type\": \"adaptive\"}"
           promptCaching: {}
@@ -461,7 +461,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-haiku-v2
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v3
     spec:
       automountServiceAccountToken: false
       securityContext:

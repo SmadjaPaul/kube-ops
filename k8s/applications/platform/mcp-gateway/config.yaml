@@ -369,7 +369,13 @@ binds:
                   scopesSupported: [openid, offline_access]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
-                rules: [*ha_read, *ha_write]
+                rules:
+                  - *ha_read
+                  - *ha_write
+                  # Calendar, read (D-2026-12-22-09). This agent only. Home Assistant offers the
+                  # tool only when a calendar is exposed to Assist.
+                  - allow: >-
+                      mcp.tool.target == "ha" && mcp.tool.name in ["calendar__get_events"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers

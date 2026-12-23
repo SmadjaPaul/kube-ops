@@ -85,8 +85,10 @@ spec:
               value: /appdata
             - name: BOOK_DOCK_PATH
               value: /data/book-dock
+            # PRD-124: one level above the books so that sibling library folders
+            # (books, audiobooks, comics) can be chosen. Libraries cannot nest.
             - name: LIBRARY_BROWSE_ROOT
-              value: /data/media/books
+              value: /data/media
             - name: POSTGRES_HOST
               valueFrom:
                 secretKeyRef:

@@ -131,6 +131,10 @@ Rakazo lit Home Assistant par la passerelle MCP, route `paul-agent` (Home Assist
 de Paul. Aucun jeton Home Assistant n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
 interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
 
+Agenda (D-2026-12-22-09) : la route ouvre en plus `ha_calendar__get_events`, lecture des événements du jour ou de la
+semaine. Aucun autre profil ne l'a, aucune écriture d'agenda n'est ouverte. Home Assistant n'offre l'outil que si un
+calendrier y est ajouté (Paramètres > Appareils et services) et exposé à Assist : ce consentement appartient à Paul.
+
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
 | Champ | Valeur |
