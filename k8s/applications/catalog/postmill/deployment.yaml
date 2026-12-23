@@ -6,7 +6,7 @@ metadata:
   name: postmill
   namespace: postmill
   annotations:
-    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-oidc,postmill-runtime,postmill-session,postmill-inngest-event,postmill-inngest-signing"
+    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-media-s3,postmill-oidc,postmill-runtime,postmill-session,postmill-inngest-event,postmill-inngest-signing"
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -57,7 +57,14 @@ spec:
             - { name: REDIS_URL, value: "redis://postmill-valkey:6379/0" }
             - { name: IS_GENERAL, value: "true" }
             - { name: DISABLE_REGISTRATION, value: "true" }
-            - { name: STORAGE_PROVIDER, value: "local" }
+            # Medias sur R2, lus par les reseaux sociaux a S3_PUBLIC_URL (homelab-infra
+            # D-2026-12-23-03) : tout fichier depose est lisible par qui a son lien exact.
+            # Les anciens fichiers restent sur le PVC, servis par nginx a /uploads.
+            - { name: STORAGE_PROVIDER, value: "s3" }
+            - { name: S3_BUCKET, value: homelab-postmill-media }
+            - { name: S3_REGION, value: auto }
+            - { name: S3_ENDPOINT, value: "https://a98efb1065ad3ae6b7259dce75f2a980.eu.r2.cloudflarestorage.com" }
+            - { name: S3_PUBLIC_URL, value: "https://postmill-media.smadja.dev" }
             - { name: UPLOAD_DIRECTORY, value: "/uploads" }
             - { name: USE_INNGEST, value: "true" }
             - { name: INNGEST_BASE_URL, value: "http://127.0.0.1:8288" }
@@ -83,6 +90,10 @@ spec:
               valueFrom: { secretKeyRef: { name: postmill-session, key: JWT_SECRET } }
             - name: ENCRYPTION_KEY
               valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
+            - name: S3_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: postmill-media-s3, key: S3_ACCESS_KEY_ID } }
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: postmill-media-s3, key: S3_SECRET_ACCESS_KEY } }
             - name: POSTMILL_OAUTH_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: postmill-oidc, key: POSTMILL_OAUTH_CLIENT_SECRET } }
             - name: INNGEST_EVENT_KEY
