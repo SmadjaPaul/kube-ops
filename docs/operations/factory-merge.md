@@ -61,19 +61,12 @@ Consigner dans la PR le SHA, les cinq checks et, le cas échéant, l'accord de P
 
 Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par passage, tous dépôts confondus ; squash avec `sha` = tête jugée et message fixé (jamais celui du worker). Conditions de kube-ops ci-dessous ; les autres dépôts en diffèrent comme indiqué dans « Extension aux autres dépôts ». Toutes les conditions, sinon refus :
 
-- auteur et branche, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` : `homelab-optio-factory[bot]` sur `optio/`, ou
-  `SmadjaPaul` (id 42036416, agents de Paul) sur `claude/`. Mêmes conditions pour les deux. Autorisation : homelab-infra
-  `docs/decisions.md`, D-2026-12-22-06 (ACTÉE, amendée par D-2026-12-22-08) : sur `kube-ops`, les PR prêtes de `SmadjaPaul` sur les branches `claude/` ;
-  elle confirme aussi les sept autres dépôts tels quels. Fin : 31/01/2027 à 23:59 Europe/Paris (D-2026-12-22-08), soit
-  `until: 2027-01-31T22:59:00Z` dans le registre. Dès cet instant, ou si la date est illisible, le mergeur refuse ce
-  compte (`author_expired`) dans les huit dépôts ; Optio n'est pas concerné. Une PR retire ensuite `SmadjaPaul` du registre. Une PR
-  d'agent prête est donc candidate au merge : la garder en brouillon jusqu'au GO de sa relecture, ou réserver le merge à
-  Paul dans son titre, sa description, un commentaire (sur le diff aussi) ou une revue : ligne « Merge réservé à Paul : <raison> »
-  (forme officielle, en début de ligne ; variantes acceptées, dont « Fusion réservée à Paul »), `MANDAT`, « ne pas merger », « ne pas fusionner » ou « do not merge ». Les
-  autres formulations ne sont pas toutes reconnues : le brouillon reste la règle. Un texte retient, il ne libère
-  jamais : le retirer lève la retenue. D'un compte humain, tout `MANDAT` retient, même « aucun MANDAT » ; d'un bot,
-  dans un commentaire ou une revue, seuls « MANDAT requis » et une ligne qui commence par `MANDAT` ; dans la description de sa PR,
-  tout `MANDAT` sauf une ligne ou une cellule qui dit seulement « aucun MANDAT » ou « aucun MANDAT requis » ; dans un titre, tout `MANDAT` ;
+- auteur et branche, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` : `homelab-optio-factory[bot]` sur `optio/`, ou `SmadjaPaul` (id 42036416, agents de Paul) sur `claude/`. Autorisation de ce second auteur : homelab-infra `docs/decisions.md`, D-2026-12-22-06 (ACTÉE), dont la fin est fixée par D-2026-12-22-08 :
+  - portée : sur `kube-ops`, ses PR prêtes sur les branches `claude/`, en plus de celles de la factory ; les sept autres dépôts du registre sont confirmés tels quels, sans élargissement ;
+  - conditions sur `kube-ops`, les mêmes pour les deux auteurs : `factory-review` pass (App 6102460) et les quatre checks PLT-131 verts sur la tête exacte, sans conflit, 400 lignes et 15 fichiers au plus. Restent à Paul : chemins réservés, manifestes qui contiennent un objet RBAC, `docs/operations/`, fichiers cachés, consignes d'agents, `MANDAT` ou ligne « Merge réservé à Paul », règles de merge ;
+  - fin : 31/01/2027 à 23:59 Europe/Paris, soit `until: 2027-01-31T22:59:00Z` dans le registre. Dès cet instant, ou si la date est illisible, le mergeur refuse ce compte (`author_expired`) dans les huit dépôts ; Optio n'est pas concerné ;
+  - retrait : une PR `kube-ops` retire ensuite `SmadjaPaul` du registre, pour les huit dépôts (PLT-1078). Effet et retour arrière sur `kube-ops` : par `MERGE_COMMIT`, dans une PR séparée ;
+- retenue : une PR d'agent prête est candidate au merge. La garder en brouillon jusqu'au GO de sa relecture, ou réserver le merge à Paul dans son titre, sa description, un commentaire (sur le diff aussi) ou une revue : ligne « Merge réservé à Paul : <raison> » (forme officielle, en début de ligne ; variantes acceptées, dont « Fusion réservée à Paul »), `MANDAT`, « ne pas merger », « ne pas fusionner » ou « do not merge ». Les autres formulations ne sont pas toutes reconnues : le brouillon reste la règle. Un texte retient, il ne libère jamais : le retirer lève la retenue. D'un compte humain, tout `MANDAT` retient, même « aucun MANDAT » ; d'un bot, dans un commentaire ou une revue, seuls « MANDAT requis » et une ligne qui commence par `MANDAT` ; dans la description de sa PR, tout `MANDAT` sauf une ligne ou une cellule qui dit seulement « aucun MANDAT » ou « aucun MANDAT requis » ; dans un titre, tout `MANDAT` ;
 - historique linéaire : un commit de `main..tête` à plusieurs parents = refus (un commit de merge fabriqué annule
   du contenu de `main` sans le montrer) ; « Update branch » en crée un : ouvrir une PR neuve ;
 - fichiers jugés = résultat réel du merge, calculé dans le pod : `git merge-tree --write-tree <main> <tête>` puis
@@ -96,6 +89,12 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
   RBAC par contenu), jugé sur le merge réel et de la même façon pour chaque auteur : un manifeste qui contient un objet RBAC est réservé, même si
   la PR n'en change pas cette partie. `docs/operations/` est exclu : des agents admins y suivent des commandes.
   Élargir ce mandat demande une PR relue ;
+- contrat de `pr-gate.sh --strict` lu par le mergeur ; preuve : test « contrat de pr-gate.sh --strict » de `tests/harness/factory-merge-decide.mjs`, qui appelle le vrai script, et cas nommés de `tests/harness/optio-pr-gate-test.sh` :
+  - entrées : `--pull` (auteur et branche fixés à `factory-merge` et `optio/factory-merge`, sans description ni revue) et `--files` (`filename`, `additions`, `deletions`, `patch` de chaque fichier du merge réel) ;
+  - code 0, admise : 400 lignes et 15 fichiers au plus, aucun fichier réservé. Seul ce code admet ;
+  - code 1, refusée : 401 lignes ou 16 fichiers, documentation comprise (`factory-docs-strict`), même avec « Taille justifiée » (`factory-big-justified-strict`) ; chemin réservé ;
+  - code 1, RBAC par contenu : manifeste `.yaml`, `.yml` ou `.json` (casse ignorée : `rbac-upper-ext`, `rbac-mixed-ext`) dont le `patch` contient un `Role`, `ClusterRole`, `RoleBinding` ou `ClusterRoleBinding`, ou dont le `patch` est absent ou nul ; kustomization qui ajoute une ressource distante ou un fichier ni YAML ni JSON (`kustomize-*`) ;
+  - code 2, entrée invalide : JSON illisible, liste vide, fichier absent, option inconnue ;
 - garde-fou de l'improver (PLT-982) : une PR qui modifie une skill et un test ou une éval dans le même diff est
   refusée (`skill_and_test`). Un chemin réservé l'est aussi (`out_of_scope`, `path_outside_mandate`) : son merge
   reste à Paul ;

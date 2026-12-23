@@ -263,27 +263,28 @@ test("fin d'admission : SmadjaPaul admis avant, refusé dès l'instant et après
   assert.equal(active.length, 8);
   for (const e of active) assert.deepEqual(e.workers.map((w) => [w.login, w.until]), [[WORKER.login, undefined], [AGENT.login, AGENT.until]], e.repo);
 });
-test("contrat de pr-gate.sh --strict lu par le mergeur : 0 admise, 1 refusée (RBAC, patch absent), 2 entrée invalide", (t) => {
+test("contrat de pr-gate.sh --strict lu par le mergeur : 0 admise, 1 refusée (taille, chemin réservé, RBAC, patch absent), 2 entrée invalide", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-contract-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const [pull, list] = ["pull.json", "files.json"].map((name) => path.join(dir, name));
   fs.writeFileSync(pull, JSON.stringify({ user: { login: "factory-merge" }, head: { ref: "optio/factory-merge" } }));
-  const gate = (content) => {
+  const gate = (content, ...more) => {
     fs.writeFileSync(list, content);
-    const { status, stdout, stderr } = spawnSync("bash", ["scripts/optio/pr-gate.sh", "--strict", "--pull", pull, "--files", list],
+    const { status, stdout, stderr } = spawnSync("bash", ["scripts/optio/pr-gate.sh", "--strict", "--pull", pull, "--files", list, ...more],
       { cwd: new URL("../../", import.meta.url), encoding: "utf8" });
     return { status, output: stdout + stderr };
   };
-  const manifest = (patch) => JSON.stringify([{ filename: "k8s/applications/x/app.yaml", additions: 1, deletions: 0, patch }]);
-  assert.equal(gate(manifest("+kind: Deployment")).status, 0);
-  for (const [patch, reason] of [...["Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"].flatMap((kind) => [`+kind: ${kind}`, `+{"kind": "${kind}"}`]).map((patch) => [patch, /rbac par contenu\)/]),
+  const manifest = (patch, additions = 1, count = 1, name = "k8s/applications/x/app") => JSON.stringify(Array.from({ length: count }, (_, i) => ({ filename: `${name}${i}.yaml`, additions, deletions: 0, patch })));
+  const plain = "+kind: Deployment";
+  for (const content of [manifest(plain), manifest(plain, 400), manifest(plain, 1, 15)]) assert.equal(gate(content).status, 0);
+  for (const [content, reason] of [[manifest(plain, 401), /401 lignes/], [manifest(plain, 1, 16), /16 fichiers/], [manifest(plain, 1, 1, "k8s/infrastructure/auth/x"), /FAIL: chemin réservé/],
+    ...["Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"].flatMap((kind) => [`+kind: ${kind}`, `+{"kind": "${kind}"}`]).map((patch) => [manifest(patch), /rbac par contenu\)/]),
     // L'API omet un patch trop gros ; git, lui, échoue au-delà de son tampon (test suivant).
-    [undefined, /rbac par contenu, patch absent/], [null, /rbac par contenu, patch absent/]]) {
-    const { status, output } = gate(manifest(patch));
-    assert.equal(status, 1);
-    assert.match(output, reason);
+    ...[undefined, null].map((patch) => [manifest(patch), /rbac par contenu, patch absent/])]) {
+    const { status, output } = gate(content);
+    assert.deepEqual([status, reason.test(output)], [1, true], output);
   }
-  assert.equal(gate("pas du JSON").status, 2);
+  for (const args of [["pas du JSON"], ["[]"], [manifest(plain), "--files", path.join(dir, "absent")], [manifest(plain), "--inconnue"]]) assert.equal(gate(...args).status, 2, args.join(" "));
 });
 test("patch au-delà du tampon de git : lecture refusée, jamais un manifeste tronqué", (t) => {
   const big = `# ${"x".repeat(17 * 1024 * 1024)}\nkind: ClusterRole\n`;
