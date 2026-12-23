@@ -28,6 +28,7 @@ tests/harness/optio-select-actions-test.sh
 tests/harness/optio-harness-triage-guard-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
+tests/harness/optio-next-ticket-test.sh
 # PLT-658 : le jeton de tache (.optio-run-token) doit rester hors du depot et
 # la consigne de tache doit en interdire l'usage : la CI joue ce contrat.
 tests/harness/optio-run-token-ignore-test.sh
@@ -285,5 +286,7 @@ tests/harness/runtime-inventory-test.sh
 tests/harness/runtime-smoke-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/v1-contract-scope-test.sh
+# PLT-1030 : Falco vers Alertmanager (sortie, route, regles locales chargees), lu dans le rendu des charts.
+tests/harness/falco-alerting-contract-test.sh
 # PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
 tests/harness/grep-q-pipe-form-test.sh

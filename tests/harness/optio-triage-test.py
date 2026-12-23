@@ -10,7 +10,10 @@ import io
 import json
 import os
 import pathlib
+import re
+import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
 
@@ -54,6 +57,7 @@ class World:
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
         self.github_auth, self.auth_leaks = [], []
+        self.events = {}  # task id -> Optio history ; int = HTTP status of a failed read
         self.prom = None  # PLT-962 : samples of the Prometheus result ; int = HTTP status of a failed read
 
     def http(self, method, url, headers, body=None):
@@ -88,6 +92,12 @@ class World:
                 self.writes.append((name, request["variables"]))
                 data = {name: {"success": True, "issue": {"id": "n", "identifier": "PLT-900"}}}
             return 200, json.dumps({"data": data})
+        if url.endswith("/events") and "/api/tasks/" in url:
+            assert method == "GET"
+            found = self.events.get(url.split("/")[-2], [])
+            if isinstance(found, int):
+                return found, "{}"
+            return 200, json.dumps({"events": found})
         if "/api/tasks" in url:
             assert method == "GET"
             return 200, json.dumps({"tasks": self.tasks})
@@ -1366,14 +1376,217 @@ class TriageTest(unittest.TestCase):
         self.assertIn("aucun verdict du superviseur", again.writes[0][1]["input"]["body"])
         self.assertIn("Needs-operator retiré", self.output)
 
-    def test_spent_turn_budget_is_never_released_for_a_new_attempt(self):
-        # PLT-603: one attempt is enough, the ticket waits to be split.
-        task = self.dead("PLT-1", 1, "failed", error="max_turns: Pi turn limit reached (150) (error_max_turns)")
-        world = World([issue("PLT-1", state="started", labels=["wip:optio"])], tasks=[task])
+    TURNS = "max_turns: Pi turn limit reached (150) (error_max_turns)"
+
+    def turns_pass(self, tasks, events=None):
+        world = World([issue("PLT-1", state="started", labels=["wip:optio", "wip:claude-abc"])], tasks=tasks)
+        world.events = events or {}
         self.run_pass(world)
-        self.assertEqual(["commentCreate", "issueAddLabel", "issueUpdate"], self.names(world))
-        self.assertIn("tentatives épuisées t1", world.writes[0][1]["input"]["body"])
+        return world
+
+    def test_first_spent_turn_budget_is_released_for_one_relaunch(self):
+        # D-2026-12-17-01 (replaces the PLT-603 « no new attempt » rule) : one relaunch, no Needs-operator yet.
+        for state, agent in (("failed", "pi"), ("needs_attention", "claude-code")):
+            with self.subTest(state=state):
+                world = self.turns_pass([self.dead("PLT-1", 1, state, agent, self.TURNS)])
+                self.assertEqual(["commentCreate", "issueUpdate", "issueRemoveLabel"], self.names(world))
+                self.assertEqual([], self.labelled(world))
+                self.assertIn("une seule relance", world.writes[0][1]["input"]["body"])
+
+    def test_second_spent_turn_budget_waits_for_paul(self):
+        # The second budget is either a new attempt, or the same task retried in place by the dispatch.
+        retried = [{"trigger": "user_retry"}]
+        cases = {
+            "two attempts": ([self.dead("PLT-1", n, error=self.TURNS) for n in (1, 2)], {}),
+            "retried in place": ([self.dead("PLT-1", 1, "failed", error=self.TURNS)], {"t1": retried}),
+            "retryCount": ([dict(self.dead("PLT-1", 1, "failed", error=self.TURNS), retryCount=1)], {}),
+        }
+        for name, (tasks, events) in cases.items():
+            with self.subTest(name):
+                world = self.turns_pass(tasks, events)
+                self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+                self.assertIn("tentatives épuisées", world.writes[0][1]["input"]["body"])
+
+    def test_only_runs_stopped_on_the_turn_budget_spend_it(self):
+        # D-2026-12-17-01 : Optio clears errorMessage on a retry, each run end keeps its cause in its event.
+        quota = "rate_limited: gateway 429\n\nAgent stderr (last 8 KB):\ngrep error_max_turns"
+
+        def runs(*causes):
+            events = []
+            for cause in causes:
+                events += [{"trigger": "user_retry", "toState": "queued"},
+                           {"trigger": "agent_failure", "toState": "failed", "message": cause}]
+            return events[1:]
+
+        task = self.dead("PLT-1", 1, "failed", error=self.TURNS)
+        cases = {
+            "outage then turns": (runs(quota, self.TURNS), False),
+            "several outages then turns": (runs(quota, quota, quota, self.TURNS), False),
+            "long history": (runs(*[quota] * 1000, self.TURNS), False),
+            "turns then turns": (runs(self.TURNS, self.TURNS), True),
+            "turns, outage, turns": (runs(self.TURNS, quota, self.TURNS), True),
+            "earlier cause unknown": (runs(None, self.TURNS), True),
+        }
+        for name, (events, waits) in cases.items():
+            with self.subTest(name):
+                world = self.turns_pass([task], {"t1": events})
+                self.assertEqual([("id-PLT-1", "l-Needs-operator")] if waits else [], self.labelled(world))
+
+    def test_turn_budget_of_an_earlier_run_counts_for_the_ticket(self):
+        # t1 stopped on the budget, its retry ended otherwise : the next stop, on t2, is the second one.
+        earlier = [{"trigger": "agent_failure", "toState": "failed", "message": self.TURNS},
+                   {"trigger": "user_retry", "toState": "queued"},
+                   {"trigger": "agent_failure", "toState": "failed", "message": "x"}]
+        earlier[-1]["message"] = "rate_limited: gateway 429"
+        tasks = [self.dead("PLT-1", 1, error="rate_limited: gateway 429"), self.dead("PLT-1", 2, error=self.TURNS)]
+        world = self.turns_pass(tasks, {"t1": earlier})
         self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+
+    def test_next_slice_turn_budget_waits_for_paul(self):
+        # D-2026-12-17-01 : slice 1 delivered (merged pull request), the budget is counted on the slice after it.
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+
+        def stopped(number, day):
+            return dict(self.dead("PLT-1", number, "failed", error=self.TURNS),
+                        createdAt=f"2026-11-{day:02d}T00:00:00.000Z")
+
+        retried = [{"trigger": "user_retry"}]
+        cases = {
+            "one stop": ([delivered, stopped(2, 3)], {}, False),
+            "stopped before the delivery": ([stopped(1, 1), delivered, stopped(2, 3)], {}, False),
+            "two stops before the delivery": ([stopped(1, 1), stopped(3, 1), delivered, stopped(2, 3)], {}, False),
+            "no stop": ([delivered], {}, False),
+            "retried in place": ([delivered, stopped(2, 3)], {"t2": retried}, True),
+            "two tasks": ([delivered, stopped(2, 3), stopped(3, 4)], {}, True),
+        }
+        for state in ("unstarted", "started"):
+            for name, (tasks, events, waits) in cases.items():
+                with self.subTest(name, state=state):
+                    ticket = issue("PLT-1", state=state, labels=["wip:optio"],
+                                   attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+                    world = World([ticket], tasks=tasks, prs={"1": "merged"})
+                    world.events = events
+                    self.run_pass(world)
+                    self.assertEqual(waits, ("id-PLT-1", "l-Needs-operator") in self.labelled(world))
+
+    def test_interrupted_next_slice_stop_is_finished_at_the_next_pass(self):
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+        tasks = [delivered] + [dict(self.dead("PLT-1", n, "failed", error=self.TURNS),
+                                    createdAt=f"2026-11-0{n + 1}T00:00:00.000Z") for n in (2, 3)]
+        label, comment, state = "issueAddLabel", "commentCreate", "issueUpdate"
+        cases = {
+            # state, refused write, writes of the interrupted pass, writes of the next pass
+            "label refused, started": ("started", label, [comment], [label, state, "issueRemoveLabel"]),
+            "label refused, unstarted": ("unstarted", label, [], [label, comment]),
+            "state refused": ("started", state, [comment, label], []),
+        }
+        for name, (kind, refused, first, then) in cases.items():
+            with self.subTest(name):
+                ticket = issue("PLT-1", state=kind, labels=["wip:optio", "wip:claude-abc"],
+                               attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+                world = World([ticket], tasks=tasks, prs={"1": "merged"})
+                real = world.http
+
+                def http(method, url, headers, body=None, real=real, refused=refused):
+                    if body and refused + "(" in json.loads(body).get("query", ""):
+                        return 200, json.dumps({"data": {refused: {"success": False}}})
+                    return real(method, url, headers, body)
+
+                world.http = http
+                self.run_pass(world)
+                self.assertEqual((first, 1), (self.names(world), self.summary["errors"]))
+                ticket["comments"] = {"nodes": [{"body": v["input"]["body"], "createdAt": OLD}
+                                                for n, v in world.writes if n == comment]}
+                if label in first:
+                    ticket["labels"]["nodes"].append({"id": "l-Needs-operator", "name": "Needs-operator"})
+                again = World([ticket], tasks=tasks, prs={"1": "merged"})
+                self.run_pass(again)
+                self.assertEqual(then, self.names(again))
+
+    def test_ticket_restarted_after_the_next_slice_stop_is_left_alone(self):
+        # The label was removed (retake granted) and the ticket restarted : Linear sets startedAt again, after
+        # the note. The stop is not written a second time, whoever restarted the ticket.
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+        tasks = [delivered] + [dict(self.dead("PLT-1", n, "failed", error=self.TURNS),
+                                    createdAt=f"2026-11-0{n + 1}T00:00:00.000Z") for n in (2, 3)]
+        entries = {
+            "dispatch": (["wip:optio"], None),
+            "human assignee": (["wip:optio"], {"id": "u"}),
+            "local session": (["wip:optio", "wip:claude-abc"], None),
+        }
+        for stopped_in in ("unstarted", "started"):
+            for name, (labels, assignee) in entries.items():
+                with self.subTest(name, stopped_in=stopped_in):
+                    attachments = {"nodes": [pr("PLT-1", kind="contributes")]}
+                    ticket = issue("PLT-1", state=stopped_in, labels=["wip:optio"], attachments=attachments)
+                    world = World([ticket], tasks=tasks, prs={"1": "merged"})
+                    self.run_pass(world)
+                    notes = [{"body": v["input"]["body"], "createdAt": "2026-11-26T09:00:00.000Z"}
+                             for n, v in world.writes if n == "commentCreate"]
+                    self.assertEqual(1, len(notes))
+                    again = issue("PLT-1", state="started", labels=labels, assignee=assignee,
+                                  startedAt="2026-11-26T10:00:00.000Z", attachments=attachments,
+                                  comments={"nodes": notes})
+                    world = World([again], tasks=tasks, prs={"1": "merged"})
+                    self.run_pass(world)
+                    self.assertEqual([], self.names(world))
+
+    def test_turn_budget_only_counts_tasks_named_after_the_ticket(self):
+        # Same rule as dispatch.sh and select-actions.sh : a task that only cites the ticket neither spends its
+        # turn budget nor closes its slice.
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+        cited = "[REVUE PR-9] relecture (PLT-1)"
+
+        def stopped(number, day, **more):
+            return dict(self.dead("PLT-1", number, "failed", error=self.TURNS),
+                        createdAt=f"2026-11-{day:02d}T00:00:00.000Z", **more)
+
+        later_review = dict(task("PLT-1"), id="t9", title=cited, createdAt="2026-11-05T00:00:00.000Z")
+        cases = {
+            "citing task with a pull request": ([delivered, stopped(2, 3), stopped(3, 4), later_review], True),
+            "citing task stopped on turns": ([delivered, stopped(2, 3), stopped(3, 4, title=cited)], False),
+        }
+        for name, (tasks, waits) in cases.items():
+            with self.subTest(name):
+                ticket = issue("PLT-1", state="unstarted", labels=["wip:optio"],
+                               attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+                world = World([ticket], tasks=tasks, prs={"1": "merged"})
+                self.run_pass(world)
+                self.assertEqual([("id-PLT-1", "l-Needs-operator")] if waits else [], self.labelled(world))
+
+    def test_unreadable_history_on_the_next_slice_writes_nothing(self):
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+        stopped = dict(self.dead("PLT-1", 2, "failed", error=self.TURNS), createdAt="2026-11-03T00:00:00.000Z")
+        for state in ("unstarted", "started"):
+            with self.subTest(state=state):
+                ticket = issue("PLT-1", state=state, labels=["wip:optio"],
+                               attachments={"nodes": [pr("PLT-1", kind="contributes")]})
+                world = World([ticket], tasks=[delivered, stopped], prs={"1": "merged"})
+                world.events = {"t2": 500}
+                self.run_pass(world)
+                self.assertEqual([], world.writes)
+                self.assertEqual(1, self.summary["errors"])
+
+    def test_unreadable_retry_history_is_an_error_and_writes_nothing(self):
+        for name, reply in (("HTTP 500", 500), ("events is not a list", {})):
+            with self.subTest(name):
+                world = self.turns_pass([self.dead("PLT-1", 1, "failed", error=self.TURNS)], {"t1": reply})
+                self.assertEqual([], world.writes)
+                self.assertEqual(1, self.summary["errors"])
+
+    def test_unreadable_retry_history_does_not_hold_back_an_exhausted_ticket(self):
+        tasks = [self.dead("PLT-1", 1), self.dead("PLT-1", 2, "failed", error=self.TURNS)]
+        world = self.turns_pass(tasks, {"t2": 500})
+        self.assertEqual([("id-PLT-1", "l-Needs-operator")], self.labelled(world))
+        self.assertEqual(1, self.summary["errors"])
+
+    def test_exhausted_note_counts_the_retry_in_place(self):
+        # A task left needs_attention may carry a retry too : its history is read.
+        for state in ("failed", "needs_attention"):
+            with self.subTest(state):
+                world = self.turns_pass([self.dead("PLT-1", 1, state, error=self.TURNS)],
+                                        {"t1": [{"trigger": "user_retry"}]})
+                self.assertIn("(1 hors quota, 1 relance(s) sur place)", world.writes[0][1]["input"]["body"])
 
     def test_pi_ceiling_failures_are_classified_by_their_ceiling(self):
         # PLT-667: the Pi runner names the ceiling it stopped at (agent-harness#135) :
@@ -1537,12 +1750,131 @@ class FilterMetricsTest(unittest.TestCase):
 
 
 class OrderTest(unittest.TestCase):
-    def test_priority_palier_unblocks_age(self):
+    """PLT-1058 : un seul tri, celui du sélecteur ; le triage le demande avec --order."""
+
+    def engine(self, tickets, selector=ROOT / "scripts/optio/select-actions.sh"):
+        engine = triage.Triage(triage.parse_args([]), {"PATH": os.environ["PATH"]})
+        self.addCleanup(shutil.rmtree, engine.work)
+        engine.selector, engine.issues = str(selector), tickets
+        engine.read_order()
+        return engine
+
+    def ranked(self, tickets):
+        """L'ordre du triage, prouvé égal à celui des tâches que le dispatch créerait."""
+        for ticket in tickets:
+            ticket["description"] = "Texte.\nDépôt: kube-ops"
+        engine = self.engine(tickets)
+        self.assertEqual(0, engine.counts["errors"], engine.journal)
+        order = [t["identifier"] for t in sorted(tickets, key=engine.order)]
+        pathlib.Path(engine.work, "none.json").write_text("[]")
+        done = subprocess.run(["bash", engine.selector, "--linear", os.path.join(engine.work, "order.json"), "--work",
+                               os.path.join(engine.work, "none.json"), "--all-eligible"], capture_output=True, text=True, check=True)
+        self.assertEqual(order, [t["identifier"] for t in json.loads(done.stdout)["create_tasks"]])
+        return order
+
+    def test_without_the_label_the_previous_order_is_kept(self):
+        """Priorité, palier, tickets débloqués, ancienneté ; sortOrder seul ne compte pas."""
         unblocking = {"nodes": [{"type": "blocks", "relatedIssue": {"identifier": "X", "state": {"type": "backlog"}}}]}
-        tickets = [issue("PLT-4", priority=0), issue("PLT-3", labels=["J5"]),
-                   issue("PLT-2", labels=["J5"], relations=unblocking), issue("PLT-1", labels=["J2"])]
-        self.assertEqual(["PLT-1", "PLT-2", "PLT-3", "PLT-4"],
-                         [i["identifier"] for i in sorted(tickets, key=triage.order_key)])
+        older = "2026-01-01T00:00:00.000Z"
+        self.assertEqual(["PLT-1", "PLT-2", "PLT-5", "PLT-3", "PLT-4"], self.ranked([
+            issue("PLT-4", priority=0, sortOrder=-900.5), issue("PLT-3", labels=["J5"], sortOrder=-800),
+            issue("PLT-5", labels=["J5"], createdAt=older, sortOrder=4),
+            issue("PLT-2", labels=["J5"], relations=unblocking, sortOrder=3), issue("PLT-1", labels=["J2"], sortOrder=9)]))
+
+    def test_urgent_then_the_manual_order_then_the_others(self):
+        self.assertEqual(["PLT-7", "PLT-6", "PLT-5", "PLT-4", "PLT-3", "PLT-2", "PLT-1"], self.ranked([
+            issue("PLT-1", priority=2, sortOrder=-999),
+            issue("PLT-2", priority=2, labels=["P0"], sortOrder=-998),
+            issue("PLT-3", priority=2, labels=["Rangé", "J1"], sortOrder=12.5),
+            issue("PLT-4", priority=4, labels=["Rangé", "J7"], sortOrder=0),
+            issue("PLT-5", priority=0, labels=["rangé"], sortOrder=-3.25),
+            issue("PLT-6", priority=1, sortOrder=50),
+            issue("PLT-7", priority=1, labels=["Rangé"], sortOrder=60)]))
+
+    def test_same_manual_position_falls_back_to_priority_then_age(self):
+        older = "2026-01-01T00:00:00.000Z"
+        self.assertEqual(["PLT-3", "PLT-2", "PLT-1"], self.ranked([
+            issue("PLT-1", labels=["Rangé"], sortOrder=1), issue("PLT-2", labels=["Rangé"], sortOrder=1, createdAt=older),
+            issue("PLT-3", priority=2, labels=["Rangé"], sortOrder=1)]))
+
+    def test_unreadable_position_falls_back_to_the_previous_order(self):
+        self.assertEqual(["PLT-2", "PLT-1", "PLT-3"], self.ranked([
+            issue("PLT-1", labels=["Rangé"]), issue("PLT-2", priority=2), issue("PLT-3", priority=4, labels=["Rangé"], sortOrder="x")]))
+
+    def test_a_ticket_refused_by_the_dispatch_has_a_place_too(self):
+        engine = self.engine([issue("PLT-1"), issue("PLT-2", labels=["Rangé", "Needs-operator"], sortOrder=1)])
+        self.assertEqual({"PLT-2": 0, "PLT-1": 1}, engine.rank)
+
+    def test_the_first_ticket_of_the_view_is_the_first_taken(self):
+        """La vue Linear « manual » affiche sortOrder croissant : monter un ticket, c'est baisser sa valeur."""
+        view = [("PLT-9", -20.5), ("PLT-3", -1), ("PLT-6", 0), ("PLT-1", 7.25)]  # de haut en bas
+        ticket = lambda name, position: issue(name, labels=["Rangé"], sortOrder=position)
+        self.assertEqual([name for name, _ in view], self.ranked([ticket(*row) for row in reversed(view)]))
+        view[3] = ("PLT-1", -30)  # glissé tout en haut
+        self.assertEqual(["PLT-1", "PLT-9", "PLT-3", "PLT-6"], self.ranked([ticket(*row) for row in view]))
+
+    def test_the_label_lifts_no_block(self):
+        """Tout en haut de la vue, un ticket bloqué garde le même refus que sans le label Rangé."""
+        blocker = {"nodes": [{"type": "blocks", "issue": {"identifier": "PLT-99", "state": {"type": "started"}}}]}
+        # (motif du triage, refusé aussi par le sélecteur du dispatch, champs du ticket)
+        cases = [
+            ("blocking_label", True, {"labels": ["Needs-operator"]}), ("blocking_label", True, {"labels": ["Différé"]}),
+            ("blocking_label", True, {"labels": ["Attend:décision"]}), ("assignee", True, {"assignee": {"id": "u"}}),
+            ("blocker", True, {"inverseRelations": blocker}),
+            # Le dispatch ne lit que les tickets wip:optio à faire : ces refus viennent du triage et de cette lecture.
+            ("exec_local_label", False, {"labels": ["exec:local"]}), ("wip_label", False, {"labels": ["wip:claude-abc"]}),
+            ("research_label", False, {"labels": ["Research"]}), ("state", False, {"state": "started"}),
+            ("open_child", False, {"children": {"nodes": [{"state": {"type": "backlog"}}]}}),
+        ]
+        for reason, refused_by_dispatch, fields in cases:
+            with self.subTest(reason, **fields):
+                decisions = []
+                for extra in ([], ["Rangé"]):
+                    blocked = issue("PLT-1", priority=1, sortOrder=-999, description="Texte.\nDépôt: kube-ops",
+                                    **{**fields, "labels": fields.get("labels", []) + extra})
+                    engine = self.engine([blocked, issue("PLT-2")])
+                    engine.tasks, engine.repos = [], ["kube-ops"]
+                    self.assertEqual(["PLT-2"], [t["identifier"] for t in engine.candidates()])
+                    event = json.loads(next(line.split("=", 1)[1] for line in engine.journal
+                                            if line.startswith("triage_candidate_filters=")))
+                    self.assertEqual(1, event["excluded"][reason])
+                    decisions.append(engine.select([blocked]))
+                self.assertEqual(decisions[0], decisions[1])
+                self.assertEqual(refused_by_dispatch, "PLT-1" in decisions[1])
+        intake = (ROOT / "scripts/optio/dispatch.sh").read_text(encoding="utf-8").split("query OptioIntake", 1)[1]
+        self.assertIn('labels: { name: { eq: "wip:optio" } }, state: { type: { in: ["backlog", "unstarted"] } }',
+                      intake.split("nodes", 1)[0])
+
+    def test_failed_selector_is_a_visible_error_and_does_not_stop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("echec", "exit 2"), ("vide", "echo '{}'"), ("illisible", "echo non"),
+                               ("liste", "echo '[]'"), ("nul", "echo '{\"order\":null}'")):
+                with self.subTest(name):
+                    script = pathlib.Path(folder, name)
+                    script.write_text(text + "\n")
+                    tickets = [issue("PLT-2"), issue("PLT-1", priority=1)]
+                    engine = self.engine(tickets, script)
+                    self.assertEqual(1, engine.counts["errors"])
+                    self.assertIn("ordre de prise illisible", engine.journal[0])
+                    self.assertEqual(tickets, sorted(tickets, key=engine.order))
+
+    def test_the_label_is_read_beyond_twenty_labels(self):
+        """Linear coupe la liste des labels à la taille demandée par la requête."""
+        limit = int(re.search(r"\blabels\(first: (\d+)\)", triage.ISSUES_QUERY).group(1))
+        names = [f"autre-{number}" for number in range(20)] + ["Rangé"]
+        engine = self.engine([issue("PLT-1", priority=2), issue("PLT-2", labels=names[:limit], sortOrder=1)])
+        self.assertEqual({"PLT-2": 0, "PLT-1": 1}, engine.rank)
+
+    def test_the_intake_prompt_asks_for_the_fields_it_sorts_on(self):
+        intake = (ROOT / "docs/operations/optio-intake.md").read_text(encoding="utf-8")
+        fields = intake.split("Champs demandés :", 1)[1].split("bloquent", 1)[0]
+        for field in ("sortOrder", "createdAt"):
+            self.assertIn(field, fields)
+
+    def test_both_queries_read_the_manual_order(self):
+        intake = (ROOT / "scripts/optio/dispatch.sh").read_text(encoding="utf-8").split("query OptioIntake", 1)[1]
+        for query in (triage.ISSUES_QUERY, intake.split("}'", 1)[0]):
+            self.assertRegex(query, r"\bsortOrder\b")
 
 
 class RejudgeTest(unittest.TestCase):
