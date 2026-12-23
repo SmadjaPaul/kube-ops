@@ -112,6 +112,9 @@ assert_yq "$homelab_cache_pvc | [.metadata.namespace, .spec.storageClassName, .s
 assert_yq "$homelab_runner_values | [.template.spec.volumes[] | select(has(\"persistentVolumeClaim\")) | .persistentVolumeClaim.claimName] | join(\",\")" 'homelab-infra-ci-tf-plugin-cache'
 assert_yq "$homelab_runner_values | [.template.spec.containers[0].volumeMounts[] | select(.name == \"tf-plugin-cache\") | .mountPath] | join(\",\")" '/opt/tf-plugin-cache'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
+# PLT-935 : image relue avant promotion. Origine : provenance SLSA du digest, signature non vérifiée (révision 27b431c7 de ce dépôt,
+# run 51203721524). Contenu : talosctl 1.14.8, configuration d'image identique à tools1-8c92d83. Le premier job de chaque
+# scale set se contrôle après la synchro ; retour arrière : l'ancien digest. Détail : kube-ops#2935.
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
   'ghcr.io/smadjapaul/arc-ci-runner:tools1-27b431c@sha256:e02f688fafc04e69158811f071d07d07dbfbf3dd4bc55bc2f7c30eeffe564d4d'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
