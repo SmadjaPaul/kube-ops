@@ -29,6 +29,7 @@ MAX_PAGES = 30
 
 def read_issues(key, transport):
     issues, after = {}, None  # par identifiant : un ticket peut changer de page pendant la lecture
+    # triage.http lie la clé à la première adresse : aucune redirection ne la transmet (test_redirect_never_gets_the_key).
     headers = {"Authorization": key, "Content-Type": "application/json"}
     for _ in range(MAX_PAGES):
         body = json.dumps({"query": triage.ISSUES_QUERY, "variables": {"after": after}}).encode()

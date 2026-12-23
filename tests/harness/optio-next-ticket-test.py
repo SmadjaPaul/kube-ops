@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""PLT-1058 : scripts/optio/next-ticket.py, hors réseau, données fictives."""
+"""PLT-1058 : scripts/optio/next-ticket.py, données fictives, aucun réseau hors de la boucle locale."""
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
 import pathlib
 import subprocess
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("next_ticket", ROOT / "scripts/optio/next-ticket.py")
@@ -110,6 +113,52 @@ class NextTicketTest(unittest.TestCase):
                 self.assertIn("optio-next-ticket:", err)
         code, out, _ = self.run_tool(*[[ticket(f"PLT-{i}")] for i in range(tool.MAX_PAGES + 1)])
         self.assertEqual((1, None), (code, out))
+
+    def serve(self, reply):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                reply(self)
+
+            do_GET = do_POST
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}/"
+
+    def test_redirect_never_gets_the_key(self):
+        """Transport réel : l'adresse d'origine reçoit la clé, la cible d'une redirection jamais."""
+        origin, target = [], []
+
+        def answer(handler):
+            target.append((handler.path, str(handler.headers)))
+            handler.send_response(200)
+            handler.end_headers()
+            handler.wfile.write(b"{}")
+
+        target_url = self.serve(answer)
+        for status, followed in ((301, True), (302, True), (303, True), (307, False), (308, False)):
+            def redirect(handler, status=status):
+                origin.append(handler.headers.get("Authorization"))
+                handler.send_response(status)
+                handler.send_header("Location", target_url)
+                handler.end_headers()
+
+            with self.subTest(status=status):
+                origin.clear()
+                target.clear()
+                err = io.StringIO()
+                with mock.patch.object(tool.triage, "LINEAR_URL", self.serve(redirect)), \
+                        contextlib.redirect_stderr(err):
+                    self.assertEqual(1, tool.main([], {"LINEAR_API_KEY": KEY}, tool.triage.http))
+                self.assertEqual([KEY], origin)
+                self.assertEqual(followed, bool(target))
+                self.assertNotIn(KEY, str(target) + err.getvalue())
 
     def test_missing_key_or_bad_limit(self):
         self.assertEqual(2, self.run_tool([], env={})[0])
