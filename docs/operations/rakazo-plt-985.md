@@ -143,6 +143,12 @@ Essai de la garde sur la passerelle, PASS le 23/12/2026, agentgateway v1.8.1 (ve
 amont Linear factice, sans OAuth : 2 créations avec les deux marques transmises ; 14 appels refusés (sans marque, une
 seule, en plus ou autres, ticket existant, autre outil d’écriture), aucun reçu par l’amont. À rejouer :
 `AGENTGATEWAY_BIN=<binaire> bash tests/harness/mcp-gateway-contract-test.sh`. La CI n’a pas le binaire : NOT_TESTED.
+Sortie du 23/12/2026 avec le binaire :
+
+```text
+MCP_GATEWAY_CONTRACT=PASS routes=6
+PAUL_AGENT_GATEWAY_GUARD=PASS agentgateway=v1.8.1 admis=2 refuses=14 appels_refuses_recus_par_l_amont=0 (amont factice, sans OAuth)
+```
 
 Premier essai, NOT_TESTED : lire un ticket, créer un ticket d'essai, vérifier les deux marques et la ligne de journal,
 puis l'annuler dans Linear.
