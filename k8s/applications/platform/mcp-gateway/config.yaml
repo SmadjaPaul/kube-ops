@@ -394,6 +394,12 @@ binds:
                   # RustiCal calendar, read. Bearer generated in the cluster, not an owner key.
                   - allow: >-
                       mcp.tool.target == "calendar" && mcp.tool.name in ["list_calendars", "list_events"]
+                  # RomM, read. The adapter holds its own read token (namespace romm).
+                  - allow: >-
+                      mcp.tool.target == "romm" && mcp.tool.name in ["romm_stats", "romm_list_platforms",
+                      "romm_browse_roms", "romm_search_roms", "romm_get_rom", "romm_get_collection_roms",
+                      "romm_list_firmware", "romm_manage_saves", "romm_manage_states", "romm_play_history",
+                      "romm_recommendations"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -420,6 +426,12 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/calendar/token}
+                        http:
+                          requestTimeout: 20s
+                    - name: romm
+                      mcp:
+                        host: http://romm-mcp.romm.svc.cluster.local:8000/mcp
+                      policies:
                         http:
                           requestTimeout: 20s
           # Engineering is a separate audience, owner group and upstream credential. The owner group is

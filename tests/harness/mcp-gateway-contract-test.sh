@@ -218,6 +218,8 @@ PAUL_AGENT_ADAPTERS = {
         None, "list_libraries search_books get_book get_reading_progress"),
     "calendar": ("http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp",
         "/secrets/calendar/token", "list_calendars list_events"),
+    "romm": ("http://romm-mcp.romm.svc.cluster.local:8000/mcp",
+        None, "romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states romm_play_history romm_recommendations"),
 }
 PAUL_AGENT_TARGETS.update({n: (host, key) for n, (host, key, _) in PAUL_AGENT_ADAPTERS.items()})
 # PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
@@ -736,6 +738,41 @@ if {"name": "calendar", "secret": {"secretName": "calendar-mcp-bearer", "default
     errors.append("calendar-mcp: jeton interne monte en fichier exige")
 if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
     errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
+# D-2026-12-23-05 : adaptateur RomM. Image par digest, lecture seule, jeton par ExternalSecret, reseau ferme.
+ROMM_READ = set(("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
+                 "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
+                 "romm_play_history romm_recommendations").split())
+for route in routes:
+    for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
+        text = " ".join(rule.get("allow", "").split())
+        if '"romm"' in text:
+            listed = re.search(r"mcp\.tool\.name in \[([^\]]*)\]$", text)
+            admitted = set(re.findall(r'"([^"]+)"', listed[1])) if listed else set()
+            if route["name"] != "paul-agent" or not admitted or admitted - ROMM_READ:
+                errors.append("romm: lecture seule, pour le seul agent personnel")
+rm_docs = {d["kind"]: d for d in load("k8s/applications/games/romm/mcp.yaml")}
+rm_box = rm_docs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"ghcr\.io/rodrigosiviero/romm-mcp:v[0-9.]+@sha256:[0-9a-f]{64}", rm_box["image"]):
+    errors.append("romm-mcp: image revue et epinglee par digest exigee")
+if {"name": "ROMM_READ_ONLY", "value": "true"} not in rm_box["env"] or any(e["name"] == "ROMM_DEBUG" for e in rm_box["env"]):
+    errors.append("romm-mcp: lecture seule exigee, jamais de mode debug")
+if [e for e in rm_box["env"] if "value" not in e] != [
+        {"name": "ROMM_API_KEY", "valueFrom": {"secretKeyRef": {"name": "romm-mcp", "key": "api-token"}}}] \
+        or rm_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-token", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_ROMM_API_KEY"}}]:
+    errors.append("romm-mcp: seul le jeton dedie, par ExternalSecret")
+rm_net = rm_docs["CiliumNetworkPolicy"]["spec"]
+rm_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
+if rm_net["ingress"] != [{"fromEndpoints": [rm_from], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}] \
+        or len(rm_net["egress"]) != 2 or rm_net["egress"][1] != {
+            "toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]}:
+    errors.append("romm-mcp: entree de la seule passerelle, sortie DNS et Gateway interne")
+rm_to = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "romm", "app.kubernetes.io/name": "romm-mcp"}}
+if {"toEndpoints": [rm_to], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("romm-mcp: egress exact de la passerelle absent")
+if "romm-mcp" not in [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+                      if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("romm-mcp herite de la sortie clusterwide 10.0.0.0/8")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
