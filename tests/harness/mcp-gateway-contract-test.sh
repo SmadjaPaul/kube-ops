@@ -232,6 +232,18 @@ if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_adm
         "https://user@auth.smadja.dev/x", "https://auth.smadja.dev./x", "https://auth.smadja.dev:443/x",
         "https://auth%2esmadja.dev/x")):
     errors.append("postmill: filtre d'URL de televersement trop large")
+# Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
+# Portail Cloudflare : lecture Argo CD. Jamais `get_application_workload_logs` (D-2026-12-21-03, aucun journal
+# applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
+CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_tree", "get_application_events",
+              "get_resource_events", "get_appproject"}
+# Le serveur Argo CD envoie son jeton a cette adresse : jamais choisie par l'appelant.
+ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
+ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
+  (has(mcp.params.arguments.applicationName) &&
+  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
+  (has(mcp.params.arguments.projectName) &&
+  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))""".split())
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -280,7 +292,7 @@ for route in routes:
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
                        "rhdh": RHDH_TOOLS}
                       if name == "optio" else
-                      {"argo": {"list_applications", "get_application"},
+                      {"argo": CLOUD_ARGO,
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
@@ -301,13 +313,24 @@ for route in routes:
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
-    expected_guards = (engineering_guards if name == "engineering"
+    expected_guards = (engineering_guards + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] + POSTMILL_GUARDS if name == "claude-cloud" else GUARDRAILS)
+                       else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
+    if name in ("engineering", "claude-cloud"):
+        # Miroir statique : les motifs viennent de la configuration, le CEL n'est pas evalue ici.
+        patterns = [m for g in processors
+                    for m in re.findall(r'arguments\.(applicationName|projectName)\)\.matches\("(.*?)"\)',
+                                        g.get("condition", ""))]
+        if [field for field, _ in patterns] != ["applicationName", "projectName"] or any(
+                not all(re.fullmatch(p, x) for x in ("kube-prometheus-stack", "app-2.example", "default"))
+                or any(re.fullmatch(p, x) for x in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb",
+                                                    "a\\b", "a\n", "Https:a"))
+                for _, p in patterns):
+            errors.append(f"{name}: noms d'application et de projet non valides")
     if name == "engineering":
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
