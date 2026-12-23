@@ -1,7 +1,7 @@
 # personal/rakazo: Claude, then MiniMax
 
 Part of PLT-985. The personal agent Rakazo calls one Agentgateway alias, `personal/rakazo`. Claude
-(`claude-sonnet-5-6`) answers first. MiniMax (`MiniMax-M4`) answers when the Claude quota or budget is exhausted.
+(`claude-haiku-5-5`) answers first. MiniMax (`MiniMax-M4`) answers when the Claude quota or budget is exhausted.
 
 Configuration: `k8s/applications/platform/agentgateway/resources.yaml` (key `rakazo`, models
 `personal/rakazo-claude` and `personal/rakazo-minimax`, virtual model `personal/rakazo`, policy `rakazo-retry`).
@@ -51,11 +51,12 @@ MiniMax. The `retry` policy sends the refused request again, so the client does 
   isolate Rakazo.
 - **Key `rakazo`**: 5,000,000 tokens per rolling 24 h, Claude and MiniMax together. Above it, the gateway blocks
   the key, fallback included. Agentgateway has no budget per provider.
-- 50 USD buys about 15 M uncached input tokens (30 USD) and 2 M output tokens (20 USD) per month, at 2 and
-  10 USD/M ([prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-12-22).
+- 50 USD buys about 300 M uncached input tokens (30 USD) and 40 M output tokens (20 USD) per month, at 0.10 and
+  0.50 USD/M for prompts of 100k tokens or less, and five times less above
+  ([prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-12-23).
 
 The Agentgateway dashboard shows tokens per `api_key` and the estimated cost per model. The metrics carry the
-provider model (`claude-sonnet-5-6` or `MiniMax-M4`), so each fallback is visible.
+provider model (`claude-haiku-5-5` or `MiniMax-M4`), so each fallback is visible.
 
 ## Connection of Rakazo
 
@@ -71,7 +72,8 @@ PI_DEFAULT_MODEL=personal/rakazo
 PI_DEFAULT_CREDENTIALS=host
 ```
 
-Do not send `temperature`, `top_p`, `top_k` or a forced `tool_choice`: Sonnet 5.6 answers 400 to non-default values.
+Do not send `temperature`, `top_p` or `top_k`: Haiku 5.5 answers 400 to non-default values. A forced `tool_choice` is
+accepted.
 
 ## Proof without cost
 
@@ -92,7 +94,7 @@ the model only.
 just kubectl -n rakazo exec deploy/rakazo-api -- node -e 'fetch(process.env.RAKAZO_LOCAL_MODELS_URL+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.RAKAZO_LOCAL_MODELS_API_KEY},body:JSON.stringify({model:"personal/rakazo",max_tokens:64,messages:[{role:"user",content:"Reply OK"}]})}).then(async r=>console.log(r.status,(await r.json()).model))'
 ```
 
-1. Expected: `200 claude-sonnet-5-6`.
+1. Expected: `200 claude-haiku-5-5`.
 2. The owner sets the console spend limit below the amount already used this month. No other consumer of this
    console may need Claude during the test.
 3. Same command. Expected: `200 MiniMax-M4`.
