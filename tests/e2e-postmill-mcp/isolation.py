@@ -354,7 +354,7 @@ def main():
         ("cle MCP", mcp(b, "getPost", {"id": mine["post"]})),
     ):
         if got[0] != 200 or mine["marque"] not in got[1]:
-            sys.exit(f"B ne lit pas ses propres donnees ({label}: HTTP {got[0]}) : rien ne serait prouve")
+            sys.exit(f"B ne lit pas ses donnees ({label}: HTTP {got[0]} {got[1][:600]!r}) : rien ne serait prouve")
     lectures()
     ecritures_web()
     ecritures_cles()
