@@ -58,6 +58,7 @@ spec:
             - {name: engineering-github, mountPath: /secrets/engineering-github, readOnly: true}
             - {name: engineering-optio, mountPath: /secrets/engineering-optio, readOnly: true}
             - {name: rhdh, mountPath: /secrets/rhdh, readOnly: true}
+            - {name: calendar, mountPath: /secrets/calendar, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -90,5 +91,8 @@ spec:
         # Required: the ExternalSecret mcp-gateway-rhdh (store k8s-rhdh-poc) must be Ready before rollout.
         - name: rhdh
           secret: {secretName: mcp-gateway-rhdh, defaultMode: 0440}
+        # Generated in the cluster (calendar-mcp.yaml): present without any owner step.
+        - name: calendar
+          secret: {secretName: calendar-mcp-bearer, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}

@@ -391,6 +391,9 @@ binds:
                   - allow: >-
                       mcp.tool.target == "bookorbit" && mcp.tool.name in ["list_libraries", "search_books",
                       "get_book", "get_reading_progress"]
+                  # RustiCal calendar, read. Bearer generated in the cluster, not an owner key.
+                  - allow: >-
+                      mcp.tool.target == "calendar" && mcp.tool.name in ["list_calendars", "list_events"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -408,6 +411,15 @@ binds:
                       mcp:
                         host: http://bookorbit-mcp.media.svc.cluster.local:8000/mcp
                       policies:
+                        http:
+                          requestTimeout: 20s
+                    - name: calendar
+                      mcp:
+                        host: http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/calendar/token}
                         http:
                           requestTimeout: 20s
           # Engineering is a separate audience, owner group and upstream credential. The owner group is

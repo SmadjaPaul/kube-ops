@@ -216,6 +216,8 @@ PAUL_AGENT_TARGETS = {
 PAUL_AGENT_ADAPTERS = {
     "bookorbit": ("http://bookorbit-mcp.media.svc.cluster.local:8000/mcp",
         None, "list_libraries search_books get_book get_reading_progress"),
+    "calendar": ("http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp",
+        "/secrets/calendar/token", "list_calendars list_events"),
 }
 PAUL_AGENT_TARGETS.update({n: (host, key) for n, (host, key, _) in PAUL_AGENT_ADAPTERS.items()})
 # PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
@@ -681,6 +683,57 @@ media_wide = load("k8s/infrastructure/network/policies/applications/media/media/
 if "bookorbit-mcp" not in [v for e in media_wide["spec"]["endpointSelector"]["matchExpressions"]
                            if e["key"] == "app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
     errors.append("bookorbit-mcp herite de la regle large media-access (Internet, 10.0.0.0/8, entree 8000)")
+# D-2026-12-23-05 : agenda RustiCal, premier lot en lecture seule (applique par l'adaptateur et par la route).
+CAL_TOOLS = {"list_calendars", "list_events"}
+def calendar_refusals(candidates):
+    found = []
+    for route in candidates:
+        for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
+            text = " ".join(rule.get("allow", "").split())
+            if not re.search(r"""mcp\.tool\.target == ['"]calendar['"]""", text):
+                continue
+            listed = re.fullmatch(r'mcp\.tool\.target == "calendar" && mcp\.tool\.name in \[([^\]]*)\]', text)
+            admitted = set(re.findall(r'"([^"]+)"', listed[1])) if listed else set()
+            if route["name"] != "paul-agent" or not admitted or admitted - CAL_TOOLS:
+                found.append("agenda: lecture seule, pour le seul agent personnel")
+    return found
+errors += calendar_refusals(routes)
+def calendar_sample(name, tool):
+    return [{"name": name, "policies": {
+        "mcpAuthorization": {"rules": [{"allow": f'mcp.tool.target == "calendar" && mcp.tool.name in ["{tool}"]'}]}}}]
+if calendar_refusals(calendar_sample("paul-agent", "list_events")):
+    errors.append("agenda: la regle attendue est refusee")
+for refused in (calendar_sample("paul-agent", "create_event"), calendar_sample("paul-agent", "update_event"),
+                calendar_sample("paul-agent", "delete_event"), calendar_sample("paul-claude-code", "list_events")):
+    if not calendar_refusals(refused):
+        errors.append("agenda: un refus attendu n'a pas eu lieu")
+cal_docs = load(f"{app}/calendar-mcp.yaml")
+cal_box = next(d for d in cal_docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"ghcr\.io/langmail/caldav-mcp:[0-9.]+@sha256:[0-9a-f]{64}", cal_box["image"]):
+    errors.append("calendar-mcp: image revue et epinglee par digest exigee")
+if [e for e in cal_box["env"] if e["name"] == "MCP_ACCESS"] != [{"name": "MCP_ACCESS", "value": "read-only"}]:
+    errors.append("calendar-mcp: lecture seule appliquee par l'adaptateur exigee")
+if cal_box.get("command") != ["sh", "-c", "exec node dist/index.js --http >/dev/null 2>&1"]:
+    errors.append("calendar-mcp ne doit rien ecrire dans le journal du conteneur")
+cal_alloy = open("k8s/infrastructure/monitoring/alloy/values.yaml").read()
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="mcp-gateway", pod=~"calendar-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}',
+                 cal_alloy[cal_alloy.index('loki.process "pods"'):]):
+    errors.append("les journaux de calendar-mcp doivent etre ecartes avant tout envoi")
+cal_net = next(d for d in cal_docs if d["kind"] == "CiliumNetworkPolicy")["spec"]
+cal_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
+if cal_net["ingress"] != [{"fromEndpoints": [cal_from], "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]}] \
+        or cal_net["egress"] != [
+            {"toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
+            {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "rustical-pilot",
+                                              "app.kubernetes.io/name": "rustical"}}],
+             "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]}]:
+    errors.append("calendar-mcp: entree de la seule passerelle, sortie vers RustiCal seul")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway",
+                                     "app.kubernetes.io/name": "calendar-mcp"}}],
+        "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("calendar-mcp: egress exact de la passerelle absent")
+if {"name": "calendar", "secret": {"secretName": "calendar-mcp-bearer", "defaultMode": 288}} not in deployment["volumes"]:
+    errors.append("calendar-mcp: jeton interne monte en fichier exige")
 if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
     errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
 for error in errors:
