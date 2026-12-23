@@ -37,5 +37,8 @@ entries:
   # Postmill ouvre un compte et une organisation a tout utilisateur qu'Authentik laisse passer
   # (DISABLE_REGISTRATION ne ferme pas l'OIDC generique) : ce lien de groupe est la vraie barriere.
   - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf postmill_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    identifiers: {target: !KeyOf postmill_application, group: !Find [authentik_core.group, [name, "professional"]]}
     attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf postmill_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 100}
