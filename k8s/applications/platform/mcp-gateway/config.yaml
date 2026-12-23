@@ -6,6 +6,10 @@
 #   - the agent is the OAuth client (token audience = the client id);
 #   - the owner is fixed by Authentik: only the owner group may authorize that application
 #     (apps-mcp-gateway.yaml). The agent never declares its owner.
+# Two domains for the owner's own agent: /paul-agent/mcp holds the owner's data, /plateforme/<agent>/mcp the
+# observation of the platform; no tool is on both sides. The two domains have two OAuth clients, so a
+# token of one is refused on the other. Another person = another owner group on the same
+# client, plus an upstream identity of that person. Nobody else is admitted today.
 # Authorization is deny by default: only `allow` rules, so a tool that is not listed is
 # refused on tools/call and hidden from tools/list. An empty rule list would allow all.
 # Never listed here: deletion, sharing, sending to a third party, money, locks, alarms,
@@ -631,17 +635,22 @@ binds:
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
-                  - allow: >-
+                  - &linear_read
+                    allow: >-
                       mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
                   - allow: >-
                       mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue", "save_comment"]
-                  - allow: >-
+                  - &argo_read
+                    allow: >-
                       mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
-                  - allow: >-
+                  - &github_read
+                    allow: >-
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"]
-                  - allow: >-
+                  - &optio_read
+                    allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
-                  - allow: >-
+                  - &rhdh_read
+                    allow: >-
                       mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
               # Paul, 14/12: Hermes manages deliveries and the roadmap on existing tickets. Refused:
               # delete and archive (no such tool), administration, removal of the human gates, and the
@@ -704,7 +713,8 @@ binds:
                       mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|[\\&<\[])")
                     reject: factory markers belong to triage and the dispatcher
                   # PLT-607: an unbounded list is about 260 KB and cost 0.86 M input tokens in one turn.
-                  - kind: expression
+                  - &list_applications_guard
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("list_applications") &&
@@ -712,7 +722,8 @@ binds:
                         int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
                     reject: list_applications needs a limit between 1 and 10
                   # PLT-746: evidence and blocker reasons live in comments; a long thread is large.
-                  - kind: expression
+                  - &list_comments_guard
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("list_comments") &&
@@ -729,7 +740,8 @@ binds:
                   statefulMode: stateless
                   prefixMode: always
                   targets:
-                    - name: linear
+                    - &linear_target
+                      name: linear
                       mcp:
                         host: https://mcp.linear.app/mcp/readonly
                       policies:
@@ -740,7 +752,8 @@ binds:
                           requestTimeout: 30s
                     # Separate provider key restricted to the two engineering teams.
                     # Never use the dispatcher key or a personal unrestricted credential.
-                    - name: linearwrite
+                    - &linearwrite_target
+                      name: linearwrite
                       mcp:
                         host: https://mcp.linear.app/mcp
                       policies:
@@ -749,7 +762,8 @@ binds:
                             value: {file: /secrets/engineering-linear-write/api-key}
                         http:
                           requestTimeout: 30s
-                    - name: argo
+                    - &argo_target
+                      name: argo
                       mcp:
                         host: http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp
                       policies:
@@ -759,7 +773,8 @@ binds:
                         http:
                           requestTimeout: 30s
                     # PLT-769: only the dedicated renewable read-only installation token.
-                    - name: github
+                    - &github_target
+                      name: github
                       mcp:
                         host: https://api.githubcopilot.com/mcp/
                       policies:
@@ -769,7 +784,8 @@ binds:
                         http:
                           requestTimeout: 30s
                     # Observe the existing dispatcher; no direct launch or administration tools.
-                    - name: optio
+                    - &optio_target
+                      name: optio
                       mcp:
                         host: http://optio-api.optio.svc.cluster.local:4000/api/mcp
                       policies:
@@ -779,7 +795,8 @@ binds:
                         http:
                           requestTimeout: 30s
                     # Knowledge portal (catalog, TechDocs): agent-headless token, read plugins only on the RHDH side.
-                    - name: rhdh
+                    - &rhdh_target
+                      name: rhdh
                       mcp:
                         host: http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1
                       policies:
@@ -788,3 +805,131 @@ binds:
                             value: {file: /secrets/rhdh/token}
                         http:
                           requestTimeout: 30s
+          # D-2026-12-23-05: platform agent of Rakazo. It observes the whole platform and
+          # creates tickets held for Paul. No personal service: neither a rule nor an upstream. Its OAuth
+          # client is its own, so a token of the personal agent is refused here, and the reverse.
+          - name: plateforme-rakazo
+            matches:
+              - path: {exact: /plateforme/rakazo/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/plateforme/rakazo/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/plateforme/rakazo/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-plateforme-rakazo/
+                audiences: [mcp-plateforme-rakazo]
+                clientId: mcp-plateforme-rakazo
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/plateforme/rakazo/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - *linear_read
+                  # Creation only: see the guard below.
+                  - allow: >-
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
+                  # Argo CD, read-only server (MCP_READ_ONLY) and read-only account: state, events, manifests, logs.
+                  - *argo_read
+                  - allow: >-
+                      mcp.tool.target == "argo" && mcp.tool.name in [
+                      "get_application_resource_tree", "get_application_managed_resources",
+                      "get_application_events", "get_application_workload_logs", "get_resource_events",
+                      "get_resources", "get_appproject", "list_clusters"]
+                  - *github_read
+                  - allow: >-
+                      mcp.tool.target == "github" && mcp.tool.name in [
+                      "search_code", "search_issues", "search_pull_requests", "get_commit", "list_tags",
+                      "get_tag", "list_releases", "get_latest_release", "get_release_by_tag"]
+                  - allow: >-
+                      mcp.tool.target == "ghactions" && mcp.tool.name in ["actions_list", "actions_get", "get_job_logs"]
+                  - *optio_read
+                  - allow: >-
+                      mcp.tool.target == "optio" && mcp.tool.name in [
+                      "optio_context", "optio_list_agents", "optio_get_run_logs", "optio_get_task_activity",
+                      "optio_get_pr_status", "optio_list_repos", "optio_list_triggers", "optio_get_models"]
+                  - *rhdh_read
+              mcpGuardrails:
+                processors:
+                  # A ticket is created, never changed. The two labels hold it for Paul: the triage and the
+                  # dispatcher take no such ticket.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_issue") &&
+                      !(has(mcp.params.arguments) &&
+                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority", "labels"]) &&
+                        has(mcp.params.arguments.team) &&
+                        mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
+                        has(mcp.params.arguments.title) && has(mcp.params.arguments.description) &&
+                        has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list &&
+                        size(mcp.params.arguments.labels) == 2 &&
+                        "Needs-operator" in mcp.params.arguments.labels &&
+                        "Attend:décision" in mcp.params.arguments.labels)
+                    reject: 'create only, with team, title, description, optional priority and labels exactly ["Needs-operator", "Attend:décision"]'
+                  - *list_applications_guard
+                  - *list_comments_guard
+                  - *argo_names_guard
+                  - *argo_base_url_guard
+                  # Manifests: name the resources (no full dump) and never a Secret.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("get_resources") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.resourceRefs) &&
+                        type(mcp.params.arguments.resourceRefs) == list &&
+                        size(mcp.params.arguments.resourceRefs) >= 1 && size(mcp.params.arguments.resourceRefs) <= 10 &&
+                        mcp.params.arguments.resourceRefs.all(r, has(r.kind) &&
+                          string(r.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") && !string(r.kind).matches("(?i)^secret$")))
+                    reject: get_resources needs 1 to 10 resourceRefs, each with a valid kind other than Secret
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("get_application_managed_resources") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.kind) &&
+                        string(mcp.params.arguments.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") &&
+                        !string(mcp.params.arguments.kind).matches("(?i)^secret$"))
+                    reject: get_application_managed_resources needs a valid kind, other than Secret
+                  # Container logs: platform namespaces only. The logs of an application can hold the data of
+                  # its users; a namespace that is not listed is refused.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("get_application_workload_logs") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.resourceRef) &&
+                        has(mcp.params.arguments.resourceRef.namespace) &&
+                        mcp.params.arguments.resourceRef.namespace in ["agent-observers", "agentgateway",
+                        "arc-systems", "argocd", "cert-manager",
+                        "cnpg-system", "csi-proxmox", "external-dns-private", "external-secrets", "falco",
+                        "keda", "kube-system", "kyverno", "longhorn-system", "mcp-gateway", "metrics-server",
+                        "monitoring", "optio", "reloader", "rhdh-poc", "trivy-system", "velero",
+                        "vertical-pod-autoscaler"])
+                    reject: container logs are admitted for platform namespaces only
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets:
+                    - *linear_target
+                    - *linearwrite_target
+                    - *argo_target
+                    - *github_target
+                    # Same GitHub App token, official read-only Actions toolset: runs, jobs and their logs.
+                    - name: ghactions
+                      mcp:
+                        host: https://api.githubcopilot.com/mcp/x/actions/readonly
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-github/token}
+                        http:
+                          requestTimeout: 30s
+                    - *optio_target
+                    - *rhdh_target

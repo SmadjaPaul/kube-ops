@@ -7,7 +7,7 @@
 # de celles ecrites ici ; une sortie reseau heritee ; une audience partagee entre profils ;
 # un profil sans client Authentik lie au seul groupe de son proprietaire ; une route
 # publique ; une image sans digest ; un secret litteral.
-# Statique : aucun reseau, aucune ecriture, aucun port.
+# Premier bloc statique. Le second joue les gardes sur la vraie passerelle, en local seulement (AGENTGATEWAY_BIN).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 python3 - <<'PY'
@@ -148,6 +148,9 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
+    "mcp-plateforme-rakazo": [
+        {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
+    ],
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
@@ -180,19 +183,6 @@ EMPTY_LISTINGS = {"conditional": [{
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
 IDENTITIES_FIRST = []
-oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
-if {f"mcp-{n}" for n in oauth_names} != set(REDIRECTS):
-    errors.append("profils MCP differents des clients OAuth declares")
-def occurrences(node, key):
-    if isinstance(node, dict):
-        return (key in node) + sum(occurrences(v, key) for v in node.values())
-    return sum(occurrences(v, key) for v in node) if isinstance(node, list) else 0
-# Ailleurs que dans les policies d'une route (backends[], targets[], listener...), la boucle ci-dessous ne la verrait pas.
-if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
-    errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
-audiences = []
-if "paul-agent" not in [r["name"] for r in routes]:
-    errors.append("paul-agent: route de l'agent personnel absente")
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -244,6 +234,75 @@ ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
   !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
   (has(mcp.params.arguments.projectName) &&
   !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))""".split())
+# D-2026-12-23-05 : l'agent plateforme de Rakazo observe la plateforme et cree des tickets
+# retenus pour Paul. PLATFORM = cible -> (outils, hote amont, fichier de cle).
+LINEAR_READ = "list_issues get_issue list_projects get_project list_comments list_milestones get_milestone"
+PLATFORM = {
+    "linear": (LINEAR_READ, "https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
+    "linearwrite": ("save_issue", "https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
+    "argo": ("list_applications get_application get_application_resource_tree get_application_managed_resources "
+             "get_application_events get_application_workload_logs get_resource_events get_resources get_appproject "
+             "list_clusters", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
+    "github": ("get_file_contents list_branches list_commits list_pull_requests pull_request_read list_issues issue_read "
+               "search_repositories search_code search_issues search_pull_requests get_commit list_tags get_tag "
+               "list_releases get_latest_release get_release_by_tag",
+               "https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token"),
+    "ghactions": ("actions_list actions_get get_job_logs",
+                  "https://api.githubcopilot.com/mcp/x/actions/readonly", "/secrets/engineering-github/token"),
+    "optio": ("optio_list_work optio_get_work optio_list_runs optio_context optio_list_agents optio_get_run_logs "
+              "optio_get_task_activity optio_get_pr_status optio_list_repos optio_list_triggers optio_get_models",
+              "http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token"),
+    "rhdh": (" ".join(sorted(RHDH_TOOLS)), RHDH_TARGET[0], RHDH_TARGET[1]["file"]),
+}
+# Les journaux d'une application peuvent porter des donnees de ses utilisateurs : espaces de la plateforme seulement.
+LOG_NAMESPACES = ("agent-observers agentgateway arc-systems argocd cert-manager cnpg-system csi-proxmox external-dns-private "
+                  "external-secrets falco keda kube-system kyverno longhorn-system mcp-gateway metrics-server monitoring "
+                  "optio reloader rhdh-poc trivy-system velero vertical-pod-autoscaler")
+PLATFORM_GUARDS = [" ".join(g.split()) for g in (
+    """mcp.params.name.endsWith("save_issue") && !(has(mcp.params.arguments) &&
+      mcp.params.arguments.all(k, k in ["team", "title", "description", "priority", "labels"]) &&
+      has(mcp.params.arguments.team) && mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
+      has(mcp.params.arguments.title) && has(mcp.params.arguments.description) &&
+      has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list &&
+      size(mcp.params.arguments.labels) == 2 && "Needs-operator" in mcp.params.arguments.labels &&
+      "Attend:décision" in mcp.params.arguments.labels)""",
+    "LIST_APPLICATIONS", "LIST_COMMENTS",
+    ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD,
+    """mcp.params.name.endsWith("get_resources") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.resourceRefs) && type(mcp.params.arguments.resourceRefs) == list &&
+      size(mcp.params.arguments.resourceRefs) >= 1 && size(mcp.params.arguments.resourceRefs) <= 10 &&
+      mcp.params.arguments.resourceRefs.all(r, has(r.kind) &&
+      string(r.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") && !string(r.kind).matches("(?i)^secret$")))""",
+    """mcp.params.name.endsWith("get_application_managed_resources") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.kind) && string(mcp.params.arguments.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") &&
+      !string(mcp.params.arguments.kind).matches("(?i)^secret$"))""",
+    f"""mcp.params.name.endsWith("get_application_workload_logs") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.resourceRef) && has(mcp.params.arguments.resourceRef.namespace) &&
+      mcp.params.arguments.resourceRef.namespace in {cel_list(LOG_NAMESPACES)})""")]
+# Routes d'un agent de Rakazo : chemin, client OAuth et cibles exactes. Un meme client ne sert que des routes
+# du meme domaine : un jeton de l'agent personnel est refuse sur la route plateforme, et l'inverse.
+RAKAZO = {
+    "paul-agent": ("paul-agent", "mcp-paul-agent", {
+        "ha": (" ".join(sorted(PAUL_AGENT_HA)), "http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token")}),
+    "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
+}
+PERSONAL_TARGETS = {t for name, (_, _, targets) in RAKAZO.items() if name != "plateforme-rakazo" for t in targets} | {"ha", "sf", "pl"}
+if PERSONAL_TARGETS & set(PLATFORM):
+    errors.append("une cible est a la fois personnelle et plateforme")
+CLIENT = {name: spec[1] for name, spec in RAKAZO.items()}
+oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
+if {CLIENT.get(n, f"mcp-{n}") for n in oauth_names} != set(REDIRECTS):
+    errors.append("profils MCP differents des clients OAuth declares")
+def occurrences(node, key):
+    if isinstance(node, dict):
+        return (key in node) + sum(occurrences(v, key) for v in node.values())
+    return sum(occurrences(v, key) for v in node) if isinstance(node, list) else 0
+# Ailleurs que dans les policies d'une route (backends[], targets[], listener...), la boucle ci-dessous ne la verrait pas.
+if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
+    errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
+audiences = []
+if "paul-agent" not in [r["name"] for r in routes]:
+    errors.append("paul-agent: route de l'agent personnel absente")
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -262,8 +321,9 @@ for route in routes:
         if auth.get("mode") != "strict":
             errors.append(f"{name}: authentification stricte absente")
         aud = auth.get("audiences") or []
-        if aud != [f"mcp-{name}"] or auth.get("clientId") != f"mcp-{name}" \
-                or auth.get("issuer") != f"https://auth.smadja.dev/application/o/mcp-{name}/":
+        client = CLIENT.get(name, f"mcp-{name}")
+        if aud != [client] or auth.get("clientId") != client \
+                or auth.get("issuer") != f"https://auth.smadja.dev/application/o/{client}/":
             errors.append(f"{name}: audience, client ou issuer ne designent pas le profil")
         audiences += aud
     claims = (auth.get("jwtValidationOptions") or {}).get("requiredClaims") or []
@@ -296,8 +356,8 @@ for route in routes:
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
-                      {"ha": PAUL_AGENT_HA}
-                      if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
+                      {t: set(spec[0].split()) for t, spec in RAKAZO[name][2].items()}
+                      if name in RAKAZO else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     # Seule reecriture admise : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare).
@@ -314,6 +374,8 @@ for route in routes:
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
     expected_guards = (engineering_guards + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
+                       else [{"LIST_APPLICATIONS": engineering_guards[-2], "LIST_COMMENTS": engineering_guards[-1]}.get(g, g)
+                             for g in PLATFORM_GUARDS] if name == "plateforme-rakazo"
                        else [engineering_guards[-1]] if name == "optio"
                        else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
@@ -409,23 +471,26 @@ for route in routes:
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
             errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
-    # PLT-796 (D-2026-12-22-09): health and documents stay closed to Paul's new agent.
-    if name == "paul-agent" and [t["name"] for t in targets] != ["ha"]:
-        errors.append("paul-agent: seul Home Assistant admis, ni SparkyFitness ni Paperless")
-    if name == "paul-agent":
+    if name in RAKAZO:
+        path, _, expected = RAKAZO[name]
         meta = auth.get("resourceMetadata") or {}
+        # Une cible hors de cette liste est un refus : la plateforme sur la route perso, le perso sur la plateforme.
+        found = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
+                 for t in targets}
+        if len(found) != len(targets) or found != {t: (host, {"file": key}) for t, (_, host, key) in expected.items()}:
+            errors.append(f"{name}: cibles, endpoints ou credentials differents : {sorted(found)}")
         if set(claims) != {"exp", "sub", "aud", "iss"}:
-            errors.append("paul-agent: claims exp, sub, aud et iss exiges sur chaque appel")
+            errors.append(f"{name}: claims exp, sub, aud et iss exiges sur chaque appel")
         if pol.get("localRateLimit") != [{"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]:
-            errors.append("paul-agent: limite de debit differente")
-        if meta.get("resource") != "https://mcp.smadja.dev/paul-agent/mcp" \
+            errors.append(f"{name}: limite de debit differente")
+        if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
                 or meta.get("scopesSupported") != ["openid", "offline_access"] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
-            errors.append("paul-agent: metadonnees de ressource differentes")
-        if route["matches"] != [{"path": p} for p in ({"exact": "/paul-agent/mcp"},
-                {"exact": "/.well-known/oauth-protected-resource/paul-agent/mcp"},
-                {"pathPrefix": "/.well-known/oauth-authorization-server/paul-agent/mcp"})]:
-            errors.append("paul-agent: chemins differents")
+            errors.append(f"{name}: metadonnees de ressource differentes")
+        if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
+                {"exact": f"/.well-known/oauth-protected-resource/{path}/mcp"},
+                {"pathPrefix": f"/.well-known/oauth-authorization-server/{path}/mcp"})]:
+            errors.append(f"{name}: chemins differents")
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -473,8 +538,7 @@ if len(audiences) != len(set(audiences)):
     errors.append("audience partagee entre profils")
 
 entries = blueprint["entries"]
-for name in oauth_names:
-    client = f"mcp-{name}"
+for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
     providers = [e for e in entries if e["model"].endswith("oauth2provider") and e["attrs"].get("client_id") == client]
     apps = [e for e in entries if e["model"] == "authentik_core.application" and e["identifiers"].get("slug") == client]
     if len(providers) != 1 or len(apps) != 1:
@@ -626,5 +690,244 @@ if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))
+sys.exit(1 if errors else 0)
+PY
+
+# Outils, gardes et refus croises des routes d'un agent de Rakazo, joues par la vraie passerelle epinglee.
+# Route telle que dans config.yaml, sauf l'authentification OAuth (retiree : le controle statique ci-dessus la
+# tient), les amonts (factices, en local) et les fichiers de cle (factices). Aucun service reel n'est appele.
+#   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/mcp-gateway-contract-test.sh
+python3 - <<'PY'
+import json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, yaml
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LABEL = "RAKAZO_GATEWAY_GUARD"
+app = "k8s/applications/platform/mcp-gateway"
+pinned = re.search(r"image: cr\.agentgateway\.dev/agentgateway:v([0-9.]+)@", open(f"{app}/deployment.yaml").read()).group(1)
+binary = os.environ.get("AGENTGATEWAY_BIN", "")
+
+
+def not_tested(reason):
+    print(f"{LABEL}=NOT_TESTED reason={reason} (agentgateway v{pinned} attendu dans AGENTGATEWAY_BIN)")
+    sys.exit(0)
+
+
+if not (binary and os.access(binary, os.X_OK)):
+    not_tested("binaire_absent")
+try:
+    version = json.loads(subprocess.check_output([binary, "--version"], timeout=30))["version"]
+except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+    not_tested("version_illisible")
+if version != pinned:
+    not_tested(f"version_{version}_differente")
+
+config = yaml.safe_load(open(f"{app}/config.yaml"))
+routes = {r["name"]: r for b in config["binds"] for l in b["listeners"] for r in l["routes"]}
+RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[(.+)\]$')
+
+
+def allowed(name):
+    found = set()
+    for rule in routes[name]["policies"]["mcpAuthorization"]["rules"]:
+        target, tools = RULE.match(" ".join(rule["allow"].split())).groups()
+        found |= {f"{target}_{tool}" for tool in re.findall(r'"([^"]+)"', tools)}
+    return found
+
+
+ticket = {"team": "Platform", "title": "t", "description": "d", "labels": ["Needs-operator", "Attend:décision"]}
+save = "linearwrite_save_issue"
+pod = {"kind": "Pod", "name": "x", "namespace": "argocd", "version": "v1", "group": "", "uid": "u"}
+# Outils Argo nommant une application ou un projet : (outil, champ, autres arguments valides).
+ARGO_NAMES = [
+    ("argo_get_application", "applicationName", {}),
+    ("argo_get_application_resource_tree", "applicationName", {}),
+    ("argo_get_application_managed_resources", "applicationName", {"kind": "Deployment"}),
+    ("argo_get_application_events", "applicationName", {}),
+    ("argo_get_application_workload_logs", "applicationName", {"resourceRef": pod}),
+    ("argo_get_resource_events", "applicationName", {}),
+    ("argo_get_resources", "applicationName", {"resourceRefs": [pod]}),
+    ("argo_get_appproject", "projectName", {}),
+]
+KINDS_REFUSED = ("", "K" * 64, "1Pod", "v1/Pod", "Secret ", "SECRET", ["Pod"], 1)
+# route -> (appels transmis a l'amont, appels refuses avant l'amont)
+CASES = {
+    "plateforme-rakazo": ([
+        (save, ticket), (save, {**ticket, "team": "PRD", "priority": 2}),
+        ("linear_list_issues", {}), ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
+        ("optio_optio_get_run_logs", {}), ("rhdh_search.query", {}),
+        ("argo_list_applications", {"limit": 5}),
+        ("argo_get_application", {"applicationName": "kube-prometheus-stack"}),
+        ("argo_get_application_events", {"applicationName": "app-2.example"}),
+        ("argo_get_appproject", {"projectName": "default"}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [pod]}),
+        ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "Deployment"}),
+        ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "CiliumL2AnnouncementPolicy"}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [{**pod, "kind": "K" * 63}]}),
+        ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": pod}),
+    ], [
+        # Ticket : creation retenue pour Paul, jamais une modification.
+        (save, {k: v for k, v in ticket.items() if k != "labels"}),
+        (save, {**ticket, "labels": []}),
+        (save, {**ticket, "labels": ["Needs-operator"]}),
+        (save, {**ticket, "labels": ticket["labels"] + ["wip:optio"]}),
+        (save, {**ticket, "labels": ["Needs-operator", "Needs-operator"]}),
+        (save, {**ticket, "id": "PLT-1"}),
+        (save, {"id": "PLT-1", "state": "Done"}),
+        ("linearwrite_save_comment", {"issueId": "PLT-1", "body": "x"}),
+        ("linearwrite_delete_issue", {"id": "PLT-1"}),
+        ("linear_save_issue", ticket),
+        # Aucune valeur de Secret, ni par un vidage complet.
+        ("argo_get_resources", {"applicationName": "a"}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": []}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [pod, {**pod, "kind": "Secret"}]}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [{**pod, "kind": "secret"}]}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [{"name": "x"}]}),
+        ("argo_get_application_managed_resources", {"applicationName": "a"}),
+        ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "Secret"}),
+        # Type de ressource : forme Kubernetes, 63 caracteres au plus.
+        *[("argo_get_application_managed_resources", {"applicationName": "a", "kind": kind}) for kind in KINDS_REFUSED],
+        *[("argo_get_resources", {"applicationName": "a", "resourceRefs": [{**pod, "kind": kind}]}) for kind in KINDS_REFUSED],
+        # Adresse du serveur Argo CD : jamais choisie par l'appelant.
+        *[(tool, {field: "a", **more, "argocdBaseUrl": "https://example.com"}) for tool, field, more in ARGO_NAMES],
+        ("argo_list_applications", {"limit": 5, "argocdBaseUrl": "https://example.com"}),
+        ("argo_list_clusters", {"argocdBaseUrl": "https://example.com"}),
+        ("argo_list_applications", {}),
+        # Noms d'application et de projet : noms Kubernetes seulement.
+        *[(tool, {field: value, **more}) for tool, field, more in ARGO_NAMES
+          for value in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb", "a\\b", "a\n", "Https:a", ["a/b"])],
+        # Journaux : espaces de la plateforme seulement.
+        ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": {**pod, "namespace": "media"}}),
+        ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": {"name": "x"}}),
+        # Ecritures non accordees, puis outils personnels.
+        ("argo_sync_application", {}), ("github_merge_pull_request", {}), ("ghactions_actions_run_trigger", {}),
+        ("optio_optio_create_work", {}),
+        ("ha_homeassistant__GetLiveContext", {}), ("pl_search_documents", {}), ("sf_sparky_get_daily_report", {}),
+    ]),
+}
+FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
+TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
+RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
+
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if "id" not in message:
+            self.send_response(202)
+            self.end_headers()
+            return
+        method, result = message["method"], {}
+        if method == "initialize":
+            result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "fake", "version": "1"}}
+        elif method == "tools/list":
+            result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in TOOLS]}
+        elif method == "tools/call":
+            RECEIVED.append((self.path[1:], message["params"]["name"], message["params"].get("arguments")))
+            result = {"content": [{"type": "text", "text": "ok"}]}
+        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def rpc(port, method, params):
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/mcp", method="POST",
+        data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
+        headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                 "MCP-Protocol-Version": "2025-06-18"})
+    try:
+        raw = urllib.request.urlopen(request, timeout=10).read().decode()
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode()
+    raw = next((line[5:] for line in raw.splitlines() if line.startswith("data:")), raw)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return {"error": raw}
+
+
+def play(name, work, upstream):
+    """Joue les cas d'une route et rend ses erreurs."""
+    errors, (accepted, refused) = [], CASES[name]
+    key = os.path.join(work, "fake-key")
+    with open(key, "w") as f:
+        f.write("fake")
+    route = json.loads(json.dumps(routes[name]))  # copie sans les objets partages par les ancres YAML
+    del route["matches"], route["policies"]["mcpAuthentication"]
+    # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
+    route["policies"].pop("localRateLimit", None)
+    for target in route["backends"][0]["mcp"]["targets"]:
+        target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
+        target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
+    port = free_port()
+    path = os.path.join(work, f"{name}.json")
+    with open(path, "w") as f:
+        json.dump({"config": {**{f"{n}Addr": f"127.0.0.1:{free_port()}" for n in ("admin", "stats", "readiness")},
+                              "logging": config["config"]["logging"]},
+                   "frontendPolicies": config["frontendPolicies"],
+                   "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+    log = open(os.path.join(work, f"{name}.log"), "w+")
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT)
+    try:
+        listing = {}
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                listing = rpc(port, "tools/list", {})
+                break
+            except OSError:
+                pass
+        names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+        if names != allowed(name):
+            errors.append(f"{name}: outils listes differents : {sorted(names ^ allowed(name))}")
+        for tool, arguments in accepted:
+            before = len(RECEIVED)
+            rpc(port, "tools/call", {"name": tool, "arguments": arguments})
+            if RECEIVED[before:] != [(*tool.split("_", 1), arguments)]:
+                errors.append(f"{name}: appel admis non transmis : {tool} {arguments}")
+        for tool, arguments in refused:
+            before = len(RECEIVED)
+            answer = rpc(port, "tools/call", {"name": tool, "arguments": arguments})
+            rejected = "error" in answer or answer.get("result", {}).get("isError") is True  # garde : isError
+            if len(RECEIVED) != before or not rejected:
+                errors.append(f"{name}: appel non refuse : {tool} {arguments}")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=30)
+    log.seek(0)
+    entries = [json.loads(line) for line in log if line.startswith("{")]
+    written = [sorted(e.get("write_fields") or []) for e in entries
+               if e.get("write_tool") == "save_issue" and e.get("http.status") == 200]
+    creations = [sorted(arguments) for tool, arguments in accepted if tool == save]
+    if written[:len(creations)] != creations:  # outil et noms des champs, jamais les valeurs
+        errors.append(f"{name}: journal d'acces sans l'outil ou les champs des creations : {written}")
+    if errors:
+        log.seek(0)
+        print(log.read()[-2000:], file=sys.stderr)
+    return errors
+
+
+fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=fake.serve_forever, daemon=True).start()
+with tempfile.TemporaryDirectory() as work:
+    errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
+fake.shutdown()
+for error in errors:
+    print(f"FAIL {error}", file=sys.stderr)
+counts = " ".join(f"{name}={len(a)}_admis_{len(r)}_refuses" for name, (a, r) in CASES.items())
+print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} (amonts factices, sans OAuth)")
 sys.exit(1 if errors else 0)
 PY
