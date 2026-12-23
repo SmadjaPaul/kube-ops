@@ -24,11 +24,12 @@
 // ou invalide : vrais essais.
 // Les PR de forks ne sont pas relues.
 // Plusieurs dépôts (PLT-1027) : un seul moteur, un jeton limité à chaque dépôt, trois revues par passage en tout. Chaque
-// dépôt doit figurer au registre factory-merge-policy.json. `protection: none` (aucune règle serveur à lire) : les checks
+// dépôt doit être activé au registre factory-merge-policy.json. Le premier servi est tiré au sort à chaque passage : aucun
+// dépôt n'épuise toujours le budget avant les autres. `protection: none` (aucune règle serveur à lire) : les checks
 // attendus sont ceux du registre, et la voie locale est fermée. Une panne d'un dépôt n'arrête pas les suivants.
 //
 // Environnement : FACTORY_REVIEW_PUBLISH=enabled, FACTORY_REVIEW_REPO (un dépôt, ou plusieurs séparés par des virgules,
-// servis dans l'ordre), AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
+// ordre indifférent), AGENTGATEWAY_URL, AGENTGATEWAY_API_KEY.
 // Secret monté : app-id et private-key.pem (FACTORY_REVIEW_APP_DIR).
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -36,7 +37,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { REGISTRY } from "./factory-merge-decide.mjs";
+import { policyFor, REGISTRY } from "./factory-merge-decide.mjs";
 import { gitEnv } from "./factory-merge-git.mjs";
 import { main as runReview } from "./factory-review-run.mjs";
 import { GATE_CHECK, publish } from "./factory-review-publish.mjs";
@@ -108,7 +109,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, budget = { lef
   const rechecks = await api(`/repos/${repo}/contents/${RECHECKS}`, token)
     .then((file) => JSON.parse(Buffer.from(file.content, "base64").toString("utf8")))
     .then((list) => list.filter((entry) => entry?.reason && entry.evidence)).catch(() => null);
-  if (!rechecks) console.error(JSON.stringify({ reason: "rechecks_unreadable" }));
+  if (!rechecks) console.error(JSON.stringify({ repo, reason: "rechecks_unreadable" }));
   const skipped = (pull, reason, detail) => done.push({ pr: pull.number, head: pull.head.sha, conclusion: null, reason, ...detail });
   // Code court seulement : jamais le message brut d'une commande ni le corps d'une réponse.
   const errorCode = (error) => [error.cause?.code, error.message].find((value) => /^\w{1,60}$/.test(value ?? "")) ?? error.name;
@@ -294,6 +295,8 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, budget = { lef
     }
   }
   queue.sort((a, b) => a.since - b.since || a.pull.number - b.pull.number);
+  // Budget pris par les dépôts précédents : jamais le cas avec un seul dépôt.
+  if (budget.left <= 0 && queue.length) done.push({ conclusion: null, reason: "repo_not_served", waiting: queue.length });
   for (const { pull, head, key } of queue) {
     if (budget.left <= 0) break;
     try {
@@ -334,12 +337,14 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, budget = { lef
   return done;
 }
 
-// Un passage sur chaque dépôt, dans l'ordre donné. Un dépôt hors du registre n'est jamais appelé.
-export async function passes({ repos, registry = REGISTRY, max = 3, tmp, run = gate, ...rest }) {
+// Un passage sur chaque dépôt. Un dépôt absent du registre ou non activé n'est jamais appelé.
+// `start` : premier dépôt servi. Au sort plutôt que selon l'heure : la durée des revues espace les passages, et un
+// départ calculé sur l'heure pourrait retomber toujours sur le même dépôt.
+export async function passes({ repos, registry = REGISTRY, max = 3, tmp, run = gate, start = crypto.randomInt(repos.length), ...rest }) {
   const budget = { left: max };
   const done = [];
-  for (const [index, repo] of repos.entries()) {
-    const policy = registry.entries.get(repo.toLowerCase());
+  for (const [index, repo] of [...repos.slice(start), ...repos.slice(0, start)].entries()) {
+    const policy = policyFor(repo, registry);
     if (!policy) {
       done.push({ repo, reason: "repo_not_qualified" });
       continue;
