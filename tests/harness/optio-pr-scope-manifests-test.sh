@@ -47,14 +47,25 @@ new_repo
 expect propre "$pass"
 patch '  - target: {kind: Role}
     patch: |-
-      - {op: add, path: /metadata/labels, value: {chart: demo-2}}'
-expect metadonnees_volatiles "$pass"
+      - {op: add, path: /metadata/labels, value: {helm.sh/chart: demo-2, app.kubernetes.io/version: "2"}}
+      - {op: add, path: /metadata/annotations, value: {helm.sh/chart: demo-2}}'
+expect metadonnees_volatiles "$pass" --update
+expect metadonnees_volatiles_controle "$pass"
+
+for field in labels annotations; do
+  new_repo
+  patch "  - target: {kind: Role}
+    patch: |-
+      - {op: add, path: /metadata/$field, value: {rbac.authorization.k8s.io/aggregate-to-admin: 'true'}}"
+  expect "metadonnees_$field" "$new"
+done
 
 new_repo
 patch '  - target: {kind: Role}
     patch: |-
       - {op: add, path: /rules/-, value: {apiGroups: [""], resources: [secrets], verbs: [get]}}'
 expect regles_modifiees "$new"
+expect commande_absente "scripts/check-sensitive-manifests.sh --update"
 
 new_repo
 patch '  - patch: |-
@@ -88,6 +99,7 @@ expect dossier_sans_kustomization "${new}k8s/plain/Role"
 new_repo
 cp "$repo/$app/config.yaml" "$repo/$auth/role.yaml"
 expect inscription_perimee stale_entry=
+expect commande_perimee "scripts/check-sensitive-manifests.sh --update"
 
 new_repo
 printf '{"apiVersion": "rbac.authorization.k8s.io/v1",\n "kind":\n  "Role",\n "metadata": {"name": "x"}}\n' >"$repo/$app/extra.json"
@@ -131,6 +143,48 @@ role x >"$repo/$app/extra.txt"
 kust extra.txt
 expect autre_extension "$new"
 
+# Liste d'un type précis, et types de politiques.
+new_repo
+printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: RoleList\nitems:\n  - {apiVersion: rbac.authorization.k8s.io/v1, kind: Role, metadata: {name: x}}\n' >"$repo/k8s/list.yaml"
+application k8s/raw
+mkdir "$repo/k8s/raw"
+mv "$repo/k8s/list.yaml" "$repo/k8s/raw/list.yaml"
+expect liste_typee "${new}k8s/raw/Role/-/x"
+
+for kind in Policy GeneratingPolicy ImageValidatingPolicy NamespacedGeneratingPolicy NamespacedImageValidatingPolicy NamespacedValidatingPolicy NamespacedMutatingPolicy; do
+  new_repo
+  printf 'apiVersion: policies.kyverno.io/v1\nkind: %s\nmetadata: {name: x}\n' "$kind" >"$repo/$app/extra.yaml"
+  kust extra.yaml
+  expect "type_$kind" "${new}$app/$kind/-/x"
+done
+
+for name in Kustomization KUSTOMIZATION.YAML Kustomization.yml; do
+  new_repo
+  mkdir "$repo/$app/sub"
+  printf 'resources: []\n' >"$repo/$app/sub/$name"
+  expect "nom_$name" "kustomization_name=$app/sub/$name"
+done
+
+# Deux racines dont le chemin ne diffère que par « / » et « _ ».
+new_repo
+mkdir -p "$repo/k8s/web/demo" "$repo/k8s/web_demo"
+for dir in web/demo web_demo; do
+  printf 'resources: [role.yaml]\n' >"$repo/k8s/$dir/kustomization.yaml"
+done
+role un >"$repo/k8s/web/demo/role.yaml"
+role deux >"$repo/k8s/web_demo/role.yaml"
+expect racines_homonymes "$pass" --update
+for line in 'k8s/web/demo	Role	-	un	' 'k8s/web_demo	Role	-	deux	'; do
+  grep -qF -- "$(printf %b "$line")" "$repo/policy/sensitive-objects.tsv" || { echo "FAIL case=racines_homonymes_registre" >&2; exit 1; }
+done
+
+new_repo
+mkdir "$repo/k8s/raw"
+role x >"$repo/k8s/raw/role.yaml"
+printf '{}\n' >"$repo/k8s/raw/extra.jsonnet"
+application k8s/raw
+expect extension_non_lue "unread_file=k8s/raw/extra.jsonnet"
+
 new_repo
 kust absent.yaml
 expect racine_non_rendable "render_failed=$app"
@@ -157,6 +211,21 @@ printf '#!/bin/sh\n[ "$1" = version ] && exec "%s" version\nn=$(cat "%s/n" 2>/de
 chmod +x "$tmp/bin/kustomize"
 kust "../../../infrastructure/auth/demo, config.yaml"
 PATH="$tmp/bin:$PATH" expect incident_reseau_rejoue "$pass"
+
+# Outil d'essai : deux échecs d'un motif quelconque, puis le rendu réel.
+new_repo
+sed -i.bak 's/503 Service Unavailable/Error: chart pull failed/' "$tmp/bin/kustomize"
+rm -f "$tmp/n"
+kust "../../../infrastructure/auth/demo, config.yaml"
+printf '# autre rendu\n' >>"$repo/$app/kustomization.yaml"
+PATH="$tmp/bin:$PATH" expect echec_quelconque_rejoue "$pass"
+
+new_repo
+long=$(printf 'x%.0s' {1..600})
+printf '#!/bin/sh\n[ "$1" = version ] && exec "%s" version\necho "Error: debut-%s-fin" >&2\nexit 1\n' \
+  "$(cd "$repo" && command -v kustomize)" "$long" >"$tmp/bin/kustomize"
+printf '# echec durable\n' >>"$repo/$app/kustomization.yaml"
+PATH="$tmp/bin:$PATH" expect erreur_complete "Error: debut-$long-fin"
 
 new_repo
 rm "$repo/$app/kustomization.yaml" "$repo/$auth/kustomization.yaml"
