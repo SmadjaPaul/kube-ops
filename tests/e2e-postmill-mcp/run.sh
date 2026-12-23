@@ -57,10 +57,6 @@ for m in "3003 --strict" 3004; do
   curl -sS -m 30 "http://127.0.0.1:${m%% *}/claude-cloud/mcp" -H "Authorization: Bearer $entry" -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | cut -c1-500; echo
 done
-echo "== Adaptateur Bluesky compile"
-docker exec postmill sh -c 'grep -rlE "agentFetch" /app --include="*.js" 2>/dev/null | grep -v "/node_modules/\.cache" | head -20' | tee "$work/js"
-while read -r f; do echo "-- $f"; docker exec postmill grep -n -A9 'agentFetch = ' "$f" | cut -c1-300 | head -14; done < "$work/js"
-docker exec postmill sh -c 'ps -eo args 2>/dev/null | grep -i node | head; id' || true
 echo "== Gardes"; BENCH_KEY=$entry python3 $here/check.py guards http://127.0.0.1:3001/claude-cloud/mcp || rc=1
 for g in gw-3001 gw-3003 gw-3004; do echo "== Journaux $g"; docker logs "$g" 2>&1 | grep -E '"level":"(warn|error)"|"mcp' | cut -c1-700 | tail -6; done
 echo "== Journaux Postmill"; docker logs postmill 2>&1 | grep -iE 'mcp|warn|error' | cut -c1-400 | tail -30
