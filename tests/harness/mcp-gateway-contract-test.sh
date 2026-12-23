@@ -203,6 +203,8 @@ PAUL_AGENT_HA = set((
     "vacuum__HassVacuumReturnToBase vacuum__HassVacuumCleanArea script__maison_musique_jouer "
     "script__maison_musique_pause script__maison_musique_reprendre script__maison_musique_transferer "
     "script__maison_musique_volume").split())
+# D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
+PAUL_AGENT_HA.add("calendar__get_events")
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
