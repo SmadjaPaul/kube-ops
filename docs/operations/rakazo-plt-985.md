@@ -139,7 +139,17 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 - OIDC Authentik (étape suivante) : issuer avec `/` final, `OIDC_DISCOVERY_URL` si besoin, redirect URI exacte
   `https://ai.smadja.dev/api/auth/callback/oidc`, `matching_mode: strict`, client confidentiel.
 - `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Elle est bloquée à la Gateway,
-  route interne comprise : une règle sans backend répond 500, pour le préfixe et pour ses formes non normalisées
+  route interne comprise : une règle sans backend répond 503, pour le préfixe et pour ses formes non normalisées
   (`service-route.yaml`, mêmes règles dans la route externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`).
-- À prouver en RUNTIME avant tout MANDAT externe : ce chemin est refusé, formes non normalisées comprises (NOT_PROVEN sur
-  la Gateway réelle). Une route externe exige en plus Cloudflare Access sur tout le nom d'hôte.
+- Mécanisme de refus prouvé en RUNTIME le 23/12 vers 06:36 UTC sur la Gateway `internal` (10.0.20.192), hôte
+  `office.smadja.dev`, règle `/browser/[^/]+/admin/.*` (`k8s/optional/lasuite/office-route.yaml`) :
+
+  | Chemin | Réponse | Origine |
+  |---|---|---|
+  | `/browser/x/admin/y` | 503, 19 octets | règle de refus |
+  | `/browser/x/dist/y` | 404, 125 octets | application |
+  | `/browser/x/admin` | 404, 124 octets | application |
+
+  L'expression régulière doit donc correspondre au chemin complet, et elle est prioritaire sur le `PathPrefix`.
+- À prouver après le déploiement, sur `ai.smadja.dev` : les expressions propres à Rakazo, formes non normalisées
+  comprises (NOT_TESTED). Une route externe exige en plus Cloudflare Access sur tout le nom d'hôte.

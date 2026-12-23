@@ -26,8 +26,10 @@ spec:
     - {name: internal, namespace: gateway}
   hostnames: [ai.smadja.dev]
   rules:
-    # Route publique amont, inutile ici : bloquee a la Gateway (regle sans backend = 500, rien n'atteint
-    # l'application). Garde : tests/harness/rakazo-route-contract-test.sh.
+    # Route publique amont, inutile ici : bloquee a la Gateway (regle sans backend, rien n'atteint
+    # l'application). Refus observe : 503, 19 octets. Le 23/12, sur cette Gateway (office.smadja.dev), une
+    # regle RegularExpression sans backend couvre le chemin complet et passe avant le PathPrefix.
+    # Garde : tests/harness/rakazo-route-contract-test.sh.
     - matches:
         - path: {type: PathPrefix, value: /api/v1/plugin-submissions}
         # Formes non normalisees du meme chemin : encodage au debut du chemin, `.` et `..`, `\`, `#`, `//`.
