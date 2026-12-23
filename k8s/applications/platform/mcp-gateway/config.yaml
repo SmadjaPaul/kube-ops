@@ -352,7 +352,8 @@ binds:
               timeout: *timeouts
             backends: *paul_backends
           # PLT-796 (D-2026-12-22-09, D-2026-12-23-05): Paul's personal agent, its own identity. It
-          # receives the owner's personal services and no platform tool. Same rules, guards and upstreams
+          # receives the owner's personal services, in read and routine write as accepted there, and no
+          # platform tool. Same rules, guards and upstreams
           # as the two routes above, plus one Home Assistant read.
           - name: paul-agent
             matches:

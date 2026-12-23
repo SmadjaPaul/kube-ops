@@ -27,7 +27,7 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
-  # Routes of the other agents, each with its own identity. Any other route is held to the allowlist.
+  # Routes of the other agents, each with its own identity. The only other route is paul-agent, held to the allowlist.
   ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
   # Upstreams of the personal agent (D-2026-12-23-05): no platform upstream.
   | [["ha", "http://10.0.20.60:8123/api/mcp/assist"],
@@ -70,6 +70,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
         | if ($others | index($route)) != null then
             select(tostring | test("mcp-paul-agent|rakazo"; "i"))
             | "the MCP route \($route) must not admit the identity of the personal agent"
+          elif $route != "paul-agent" then
+            "the MCP route \($route) is not reviewed: only paul-agent may serve the personal services here"
           else
             .backends[] | if .mcp.targets then .mcp.targets[] else . end
             | select([.name, .mcp.host] as $t | $personal | index([$t]) == null)
