@@ -133,9 +133,11 @@ def objet(who):
         ("folder", "/files/folders", {"name": m}), ("tag", "/posts/tags", {"name": m, "color": "#112233"}),
         ("brand", "/brands", {"name": m}), ("signature", "/signatures", {"content": m, "autoAdd": False}),
         ("set", "/sets", {"name": m, "content": m}), ("webhook", "/webhooks", hook),
-        ("campaign", "/campaigns", {"name": m}), ("apikey", "/user/api-keys", {"name": m}),
+        ("campaign", "/campaigns", {"name": m}),
     ):
         o[key] = cree(path, body)["id"]
+    cree("/user/api-keys", {"name": m})  # la creation ne rend pas l'identifiant
+    o["apikey"] = next(k["id"] for k in ok(web(who, "GET", "/user/api-keys"), "cles") if k["name"] == m)
     return o
 
 def verdict(label, temoin, got, leak, changed, cross=False):
