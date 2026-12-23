@@ -67,6 +67,12 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
+    # Modele Claude : passerelle Agentgateway, alias personal/rakazo seulement (cle verifiee par la passerelle).
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "4000"}
     # Fournisseurs de modeles et serveurs MCP publics : HTTPS public seulement. LAN, CGNAT, lien local
     # et multicast restent refuses (SSRF vers le LAN ou le cluster).
     - toCIDRSet:
@@ -93,6 +99,12 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
+    # Modele Claude : passerelle Agentgateway, alias personal/rakazo seulement (cle verifiee par la passerelle).
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "4000"}
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]

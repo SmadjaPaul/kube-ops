@@ -89,8 +89,22 @@ CiliumNetworkPolicy sont donc appliqués.
 Chaque pod du Job de migration attend la base et les rôles 10 min, deux pods au plus. Il n'attend pas les
 Secrets : si `rakazo-db-owner` ou
 `rakazo-db-runtime` est encore en erreur (source créée par l'Application de la base), la synchronisation s'arrête avant
-lui et finit par épuiser ses 3 reprises. Vérifier que les deux ExternalSecrets sont `Ready`, puis relancer la
-synchronisation de `app-rakazo`. Aucune donnée n'est touchée avant la migration.
+lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets et `rakazo-llm` (clé du modèle) sont
+`Ready`, puis relancer la synchronisation de `app-rakazo`. Aucune donnée n'est touchée avant la migration.
+
+## Modèle Claude
+
+Le modèle par défaut de l'instance est l'alias `personal/rakazo` d'Agentgateway
+(`docs/operations/agentgateway-rakazo.md` : modèle servi, repli, budget). Rakazo l'appelle par son fournisseur
+`local` (API compatible OpenAI), réglé dans `rakazo-config`. L'ExternalSecret `rakazo-llm` copie la clé depuis
+`agentgateway/llm-rakazo`. Seuls `rakazo-api` et `rakazo-worker` la reçoivent et joignent la passerelle (port 4000).
+Aucune clé de fournisseur n'est à saisir dans l'interface.
+
+Réglages laissés au défaut amont : contexte 32 768 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 4 096 jetons
+(`RAKAZO_LOCAL_MAX_TOKENS`).
+
+Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
+`docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
 
 ## Prérequis et preuves restantes
 

@@ -14,6 +14,13 @@ data:
   SECRET_STORE: encrypted
   WAKEUP_DRIVER: graphile
   AGENT_RUNTIME: pi
+  # Modele par defaut : alias personal/rakazo de la passerelle Agentgateway. La cle vient du Secret rakazo-llm
+  # (API et worker). `host` : la connexion est celle de l'instance, pas une cle saisie par un utilisateur.
+  PI_DEFAULT_PROVIDER: local
+  PI_DEFAULT_MODEL: personal/rakazo
+  PI_DEFAULT_CREDENTIALS: host
+  RAKAZO_LOCAL_MODELS: personal/rakazo
+  RAKAZO_LOCAL_MODELS_URL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
   API_HOST: 0.0.0.0
   API_PORT: "3100"
   API_PROXY_TARGET: http://rakazo-api:3100
