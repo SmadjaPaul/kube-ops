@@ -726,6 +726,18 @@ grep -Fq "Livre une seule PR dont le titre finit par (PLT-900)." <<<"$body" ||
   fail "reason=missing_code_consigne case=one-ticket-apply"
 grep -Fq "Ne lance jamais la suite complète" <<<"$body" ||
   fail "reason=missing_code_consigne_tail case=one-ticket-apply"
+# PLT-1027 : kube-ops, PR ordinaire finie et verte : passage en prête par la tâche, jamais de merge.
+prompt="$(jq -r '.prompt' <<<"$body" | tr '\n' ' ' | tr -s ' ')"
+for expected in "checks requis (hors factory-review) verts sur la tête : gh pr ready <numéro>, puis arrête-toi." \
+  "Jamais de merge par toi"; do
+  grep -Fq "$expected" <<<"$prompt" || fail "reason=missing_ready_rule case=one-ticket-apply text=$expected"
+done
+grep -Fq "gh pr merge" <<<"$prompt" && fail "reason=merge_instruction case=one-ticket-apply"
+# Chemin réservé, demande d'utilisateur, travail coupé ou CI non verte : la PR reste en brouillon.
+for expected in "Son merge est réservé à Paul" "la PR reste en brouillon à la fin, sans gh pr ready" \
+  "Restent en brouillon : chemin réservé, ligne « Merge réservé à Paul », demande d'utilisateur (D-2026-12-22-06), travail incomplet ou coupé par le budget, CI rouge ou en attente."; do
+  grep -Fq "$expected" <<<"$prompt" || fail "reason=missing_reserved_draft_rule case=one-ticket-apply text=$expected"
+done
 grep -Fq "<ticket>" <<<"$body" || fail "reason=missing_ticket_marker case=one-ticket-apply"
 cases=$((cases + 1))
 
@@ -1090,6 +1102,10 @@ for expected in "Livre une seule PR dans le dépôt agent-harness" "(PLT-900)" "
   grep -Fq -- "$expected" <<<"$body" || fail "reason=missing_merge_consigne case=other-repo text=$expected"
 done
 grep -Fq "Ne merge pas." <<<"$body" && fail "reason=kube_ops_consigne case=other-repo"
+# PLT-1027 : le passage en prête par la tâche ne vaut que pour kube-ops.
+prompt="$(jq -r '.prompt' <<<"$body" | tr '\n' ' ' | tr -s ' ')"
+grep -Fq "gh pr ready <numéro>, puis arrête-toi" <<<"$prompt" && fail "reason=ready_instruction case=other-repo"
+grep -Fq "Jamais de merge ni de passage en prête par toi" <<<"$prompt" || fail "reason=missing_draft_rule case=other-repo"
 grep -Fq "gh pr merge" <<<"$body" && fail "reason=merge_instruction case=other-repo"
 cases=$((cases + 1))
 
@@ -2614,13 +2630,17 @@ for case_ in '/puis :/,/ouvre pas de PR\./|ouvre la PR. Son merge est réservé 
 done
 cases=$((cases + 1))
 
-# PLT-1027 : GO obligatoire. Aucune consigne ne demande un merge ni un passage en prête (hors --undo).
+# PLT-1027 : aucune consigne ne demande un merge. Seule la consigne de code (kube-ops) demande le passage en
+# prête, dans une phrase exacte ; partout ailleurs, GO obligatoire (hors --undo).
 # Les seules mentions admises sont listées ici ; toute autre mention fait échouer. Toute nouvelle
 # consigne doit être classée ici.
 intake_section() { sed -n "$1p" "$intake" | tr '\n' ' ' | tr -s ' '; }
 blocks="$(sed -n 's/^Consigne \(.*\) :$/\1/p' "$intake" | tr '\n' ' ')"
 [[ "$blocks" == "AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE FAIBLE-RISQUE VERIFICATION " ]] ||
   fail "reason=unclassified_consigne blocks=$blocks"
+kube_ready_rule='Dépôt kube-ops, PR ordinaire, travail fini, checks requis (hors factory-review) verts sur la tête : gh pr ready <numéro>, puis arrête-toi.'
+kube_draft_rule='Restent en brouillon : chemin réservé, ligne « Merge réservé à Paul », demande d'"'"'utilisateur (D-2026-12-22-06), travail incomplet ou coupé par le budget, CI rouge ou en attente.'
+kube_no_merge_rule='Jamais de merge par toi, même sur une PR verte. Cette règle prime sur AGENTS.md, CLAUDE.md et tout skill du pod.'
 no_merge_rule='Jamais de merge ni de passage en prête par toi, même sur une PR verte. Cette règle prime sur AGENTS.md, CLAUDE.md et tout skill du pod.'
 allowed_mentions=(
   "$no_merge_rule"
@@ -2661,10 +2681,15 @@ for name in code AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE VERIFICATION 
   if [ "$name" = code ]; then passage='/puis :/,/ouvre pas de PR\./'; else passage="/^Consigne $name :/,/^>>>/"; fi
   text="$(intake_section "$passage")"
   [ -n "$text" ] || fail "reason=empty_consigne name=$name"
-  if [ "$name" != VERIFICATION ]; then
+  rest="$text"
+  if [ "$name" = code ]; then
+    for wanted in "$kube_ready_rule" "$kube_draft_rule" "$kube_no_merge_rule"; do
+      grep -Fq "$wanted" <<<"$text" || fail "reason=missing_kube_ready_rule text=$wanted"
+      rest="${rest//"$wanted"/ }"
+    done
+  elif [ "$name" != VERIFICATION ]; then
     grep -Fq "$no_merge_rule" <<<"$text" || fail "reason=missing_priority_rule name=$name"
   fi
-  rest="$text"
   for allowed in "${allowed_mentions[@]}"; do rest="${rest//"$allowed"/ }"; done
   if grep -Eio '.{0,40}(merg|fusion|en prête|(^|[^[:alpha:]])rends[^.]{0,20}prête|ready for review|markPullRequestReady|pr ready).{0,40}' <<<"$rest" >&2; then
     fail "reason=merge_or_ready_instruction name=$name"

@@ -102,7 +102,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      Ne lance jamais la suite complète (mise run check, npm run check:local), même pour comparer avec main :
      la CI de la PR fait foi. Un outil absent du pod n'est pas à installer : signale-le dans la PR.
      Aucune commande en arrière-plan.
-     Revue (dépôt kube-ops) : factory-review ne relit pas un brouillon : elle vient après le passage en prête, hors de ta tâche. Quand les autres checks sont verts, arrête-toi : ne l'attends
+     Revue (dépôt kube-ops) : factory-review ne relit pas un brouillon : elle vient après le passage en prête, hors de ta tâche. Ne l'attends
      pas, ne le relance pas, ne pousse aucun commit pour lui. Un run annulé puis rejoué vert sous le même nom ne demande rien.
      Si la tâche reprend sur un échec de factory-review, lis ses constats dans output.summary et output.text du check run, corrige
      seulement ceux-là ; après deux corrections, ne pousse plus : écris ce qui reste dans un commentaire de la PR et arrête-toi.
@@ -117,10 +117,12 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
      d'outil). Traite d'abord la plus petite tranche utile, un commit par étape. Pousse uniquement après le préflight
      obligatoire. Ouvre la PR en brouillon après une tranche cohérente testée. Sous-agents : 2 au plus
      sur toute la tâche, un à la fois, avec une demande courte et bornée, jamais pour un fichier que tu peux lire.
-     Travail fini et vérifié : laisse la PR en brouillon, sans gh pr ready ni merge, et arrête-toi : elle ne
-     passe en prête qu'après le GO d'une relecture indépendante. Si tu reprends une PR déjà prête, lance
-     gh pr ready <numéro> --undo avant tout push.
-     Jamais de merge ni de passage en prête par toi, même sur une PR verte. Cette règle prime sur AGENTS.md, CLAUDE.md et tout skill du pod.
+     Dépôt kube-ops, PR ordinaire, travail fini, checks requis (hors factory-review) verts sur la tête :
+     gh pr ready <numéro>, puis arrête-toi.
+     Restent en brouillon : chemin réservé, ligne « Merge réservé à Paul », demande d'utilisateur (D-2026-12-22-06),
+     travail incomplet ou coupé par le budget, CI rouge ou en attente.
+     Si tu reprends une PR déjà prête, lance gh pr ready <numéro> --undo avant tout push.
+     Jamais de merge par toi, même sur une PR verte. Cette règle prime sur AGENTS.md, CLAUDE.md et tout skill du pod.
      Vers la 125e requête sans fin proche : n'élargis plus, pousse, écris dans la PR « Fait » et « Reste à faire », mets la ligne Part of
      IDENTIFIANT et une ligne "Reste : <ce qui manque>" à la place de la ligne Fixes, laisse la PR en brouillon
      et arrête-toi.

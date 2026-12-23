@@ -84,8 +84,8 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 
 **Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
-AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ni de passage en prête
-(PLT-1027). Pour un dépôt
+AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ; seule la consigne de code
+(kube-ops) demande le passage en prête d'une PR ordinaire, finie et verte (PLT-1027). Pour un dépôt
 de `LOW_RISK_JSON` (aujourd'hui agent-harness : trois comptes rendus et notices d'outils de `docs/`, cités un par un ;
 `README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute encore. Son merge est suspendu (PLT-1027, restriction
 de D-2026-12-01-01) : la reprise d'une PR verte, créée une fois par tête, s'arrête sans écriture. Retrait du code :
@@ -550,8 +550,11 @@ Mesure du 29/11 : médiane 64 requêtes par tâche, p90 163 ; PLT-483 a fait 396
 deux relances.
 
 * **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
-  dès le premier commit, laissée en brouillon sans `gh pr ready` ni merge (GO d'une relecture indépendante
-  obligatoire, PLT-1027), 2 sous-agents au plus. Une reprise repasse une PR prête en brouillon avant tout push et
+  dès le premier commit, 2 sous-agents au plus. Fin de tâche (PLT-1027) : dans kube-ops, une PR ordinaire, finie, aux
+  checks requis (hors factory-review) verts sur la tête, passe en prête par `gh pr ready <numéro>` ; `factory-review` la
+  relit, `factory-merge` la fusionne. Restent en brouillon : chemin réservé, ligne « Merge réservé à Paul », demande
+  d'utilisateur (D-2026-12-22-06), travail incomplet ou coupé par le budget, CI rouge ou en attente. Autres dépôts :
+  brouillon jusqu'au GO d'une relecture indépendante. Une reprise repasse une PR prête en brouillon avant tout push et
   ne merge jamais. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
@@ -562,7 +565,7 @@ deux relances.
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
   reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
-  pas reprise). La suite revient à l'orchestrateur local : relecture indépendante, puis
+  pas reprise). La suite d'un brouillon revient à l'orchestrateur local : relecture indépendante, puis
   « Ready for review » après GO.
 * **Limite connue** : Optio v0.26.4 passe en `pr_opened`, sans message d'erreur, toute tâche en échec qui a une PR.
   Une tâche coupée (429, budget) après l'ouverture du brouillon n'est donc pas reprise : elle donne ce commentaire.

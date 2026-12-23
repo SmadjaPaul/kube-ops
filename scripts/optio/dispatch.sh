@@ -1455,7 +1455,8 @@ plan_retries() {
 }
 
 # PLT-603 : l'agent ouvre sa PR en brouillon dès le premier commit. Une PR de kube-ops
-# encore en brouillon quand plus aucun travail du ticket n'est actif est inachevée : le
+# encore en brouillon quand plus aucun travail du ticket n'est actif est inachevée, sans CI
+# verte ou réservée à Paul (une PR ordinaire finie et verte passe en prête, PLT-1027) : le
 # ticket reçoit un commentaire, une fois. Une PR remise en brouillon par une revue a déjà
 # son motif en commentaire : elle est ignorée. Les autres dépôts passent par les reprises.
 add_draft_blocks() {
@@ -1471,7 +1472,7 @@ add_draft_blocks() {
         | ((.prNumber // 0) | tostring) as $n
         | select(any($pulls[0][]; (.number | tostring) == $n and .draft == true))
         | {identifier: $id, key: ($id + " brouillon #" + $n), prUrl: (.prUrl // ""),
-           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire ») ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR et le journal du check pr-scope-check)"}]
+           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire »), CI rouge ou en attente, ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR et le journal du check pr-scope-check)"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
