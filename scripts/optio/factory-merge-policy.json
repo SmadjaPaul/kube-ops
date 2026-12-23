@@ -1,5 +1,5 @@
 {
-  "_doc": "PLT-639 : registre des politiques du mergeur factory-merge, une entrée par dépôt. Absent ou enabled=false : refus repo_not_qualified, aucun appel. Admission : docs/operations/factory-merge.md. Modifier ce fichier demande une PR relue (le mergeur se juge lui-même).",
+  "_doc": "PLT-639 : registre des politiques du mergeur factory-merge, une entrée par dépôt. Absent ou enabled=false : refus repo_not_qualified, aucun appel. Admission : docs/operations/factory-merge.md. Modifier ce fichier demande une PR relue (le mergeur se juge lui-même). Auteur SmadjaPaul (id 42036416, branches claude/ seulement) : autorisé par homelab-infra docs/decisions.md, D-2026-12-22-06 (ACTÉE), sur kube-ops aux mêmes conditions que la factory ; les sept autres dépôts y sont confirmés tels quels. Fin : 31/01/2027 à 23:59 Europe/Paris (D-2026-12-22-08) ; une PR retire alors SmadjaPaul des huit dépôts, aucun code ne le fait seul.",
   "mergerAppId": 6107916,
   "reference": "SmadjaPaul/kube-ops",
   "repos": [

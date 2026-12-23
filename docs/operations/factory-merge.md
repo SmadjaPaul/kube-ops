@@ -62,10 +62,13 @@ Consigner dans la PR le SHA, les cinq checks et, le cas échéant, l'accord de P
 Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par passage, tous dépôts confondus ; squash avec `sha` = tête jugée et message fixé (jamais celui du worker). Conditions de kube-ops ci-dessous ; les autres dépôts en diffèrent comme indiqué dans « Extension aux autres dépôts ». Toutes les conditions, sinon refus :
 
 - auteur et branche, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` : `homelab-optio-factory[bot]` sur `optio/`, ou
-  `SmadjaPaul` (agents de Paul) sur `claude/` (22/12/2026, décision de Paul). Mêmes conditions pour les deux. Une PR
+  `SmadjaPaul` (id 42036416, agents de Paul) sur `claude/`. Mêmes conditions pour les deux. Autorisation : homelab-infra
+  `docs/decisions.md`, D-2026-12-22-06 (ACTÉE), qui confirme aussi les sept autres dépôts tels quels. Fin : 31/01/2027 à
+  23:59 Europe/Paris (D-2026-12-22-08) ; une PR retire alors `SmadjaPaul` du registre pour les huit dépôts, aucun code
+  ne le fait seul. Une PR
   d'agent prête est donc candidate au merge : la garder en brouillon jusqu'au GO de sa relecture, ou réserver le merge à
   Paul dans son titre, sa description, un commentaire (sur le diff aussi) ou une revue : ligne « Merge réservé à Paul : <raison> »
-  (forme officielle, en début de ligne), `MANDAT`, « ne pas merger », « ne pas fusionner » ou « do not merge ». Les
+  (forme officielle, en début de ligne ; variantes acceptées, dont « Fusion réservée à Paul »), `MANDAT`, « ne pas merger », « ne pas fusionner » ou « do not merge ». Les
   autres formulations ne sont pas toutes reconnues : le brouillon reste la règle. Un texte retient, il ne libère
   jamais : le retirer lève la retenue. D'un compte humain, tout `MANDAT` retient, même « aucun MANDAT » ; d'un bot,
   seuls « MANDAT requis » et une ligne qui commence par `MANDAT` ;

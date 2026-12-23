@@ -83,7 +83,8 @@ test("retenue : les comptes rendus des bots et le vocabulaire courant ne retienn
     w.pull.body = "Recommandation : ne pas mergerait rien. Merge déterministe ; ne pas toucher au merge.";
     w.events = [comment("| Chemin réservé / MANDAT | PASS | aucun MANDAT dans le titre |", "Bot"), comment("Mandatory review done.", "Bot"),
       comment("Aucun MANDAT requis. Fusion sans **mandat** requis.", "Bot"), comment("La description doit porter la ligne « Merge réservé à Paul : raison »."),
-      comment("Le merge réservé à Paul reste rare.", "Bot"), 
+      comment("Le merge réservé à Paul reste rare.", "Bot"),
+      comment("Fusion des deux listes réservées.\nMerge réservé à Pauline ou à une équipe.\nLa procédure dit quand la fusion est réservée à Paul.", "Bot"),
       comment("Relu : prêt à merger. Recommandation suivie."), { event: "labeled" }, { ...comment(null), event: "reviewed" }, { event: "review_dismissed", body: "MANDAT" }];
     assert.deepEqual(evaluate(w), []);
   }
@@ -138,7 +139,10 @@ const refused = {
     // Ligne officielle « Merge réservé à Paul : », partout, d'un humain ou d'un bot.
     ...["Merge réservé à Paul : chemin réservé", "Fait.\n\n**Merge réservé à Paul** : secret", "- merge réservé à paul: x", "**Merge réservé à Paul** (chemin)", "Merge réservé à Paul.",
       "⚠️ Merge réservé à Paul : x", "1. Merge réservé à Paul", "- [x] Merge réservé à Paul", "- [ ] **Merge réservé à Paul**", "« Merge réservé à Paul : x »",
-      "| `Merge réservé à Paul` |", "Merge\u00a0réservé à\u202fPaul\u00a0: x", "Merge réservé à **Paul**", "Merge réservé à Paul : x".normalize("NFD")].flatMap((text) => [
+      "| `Merge réservé à Paul` |", "Merge\u00a0réservé à\u202fPaul\u00a0: x", "Merge réservé à **Paul**", "Merge réservé à Paul : x".normalize("NFD"),
+      // Variantes de la ligne.
+      "Fusion réservée à Paul", "**Fusion réservée à Paul :** chemin", "* FUSION RÉSERVÉE À PAUL", "MERGE RÉSERVÉ À PAUL", "Merge   réservé    à     Paul",
+      "Merge **réservé** à Paul", "Merge : réservé à Paul", "Merge reserve a Paul", "Le merge est réservé à Paul.", "> La **fusion** est réservée à Paul : x"].flatMap((text) => [
       (w) => { w.pull.body = text; }, ...["User", "Bot"].map((type) => (w) => { w.events = [comment(text, type)]; })]),
     (w) => { w.pull.title = "Merge réservé à Paul : docs"; },
     ...["⚠️ MANDAT requis", "Mandat requis", "- [ ] MANDAT requis", "PR ouverte : **MANDAT** requis"].map((text) => (w) => { w.events = [comment(text, "Bot")]; }),

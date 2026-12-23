@@ -209,8 +209,9 @@ function history({ compare }) {
 // libérer. Le brouillon reste la règle principale : ces motifs couvrent les consignes usuelles, pas toute formulation.
 // `RESERVED` : ligne officielle (docs/operations/optio-intake.md), avec ou sans « : », en début de ligne,
 // après une puce, une case, un numéro, un guillemet ou un symbole ;
-// citée dans une phrase, elle ne compte pas.
-const RESERVED = /^[^\p{L}\n]{0,20}(?:\[x\][^\p{L}\n]{0,20})?Merge\s{1,3}réservé\s{1,3}à[\s*_]{1,5}Paul(?!\p{L})/imu;
+// citée dans une phrase, elle ne compte pas. Variantes acceptées : « Fusion réservée », « est », sans accent,
+// Markdown, tiret ou « : » entre les mots.
+const RESERVED = /^[^\p{L}\n]{0,20}(?:\[x\][^\p{L}\n]{0,20})?(?:(?:l[ea][\s*_`]{1,9})?(?:merge|fusion)[\s*_`]{1,9}est|merge|fusion)[\s*_`:–—-]{1,9}r[ée]serv[ée]e?[\s*_`:–—-]{1,9}[àa][\s*_`:–—-]{1,9}Paul(?!\p{L})/imu;
 const NO_MERGE = /(?<!\p{L})(?:ne[\s*_]{1,9}pas[\s*_]{1,9}(?:\p{L}+[\s*_]{1,9})?(?:merger|fusionner)|(?:do[\s*_-]{1,9}not|don['’]t)[\s*_-]{1,9}(?:\p{L}+[\s*_-]{1,9})?merge)(?!\p{L})/iu;
 // Début de mot seulement : « recommandation » ne réserve rien.
 const MANDATE = /(?<!\p{L})mandat/iu;
