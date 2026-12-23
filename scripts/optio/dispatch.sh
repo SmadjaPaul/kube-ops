@@ -1469,7 +1469,9 @@ plan_retries() {
         end;
     def has_no_pr: ((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0");
     (reduce $histories[] as $h ({}; .[$h.id] = $h)) as $read
-    # Dernière tâche à PR de chaque ticket : elle clôt la tranche (PLT-642).
+    # Dernière tâche à PR de chaque ticket : elle clôt la tranche (PLT-642). tasks.json est la liste brute d Optio :
+    # une PR fermée ou mergée y garde prUrl et prNumber. hadPr n y existe pas ; il est calculé plus bas depuis ces deux
+    # champs, avant que l entrée du sélecteur les vide.
     | (reduce ($tasks[0][] | select(has_no_pr | not)) as $p ({};
         ($p.title // "" | ticket_id) as $t
         | if $t == "" then . else .[$t] = ([.[$t] // "", ($p.createdAt // "")] | max) end)) as $delivered

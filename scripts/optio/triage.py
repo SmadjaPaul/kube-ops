@@ -1103,6 +1103,8 @@ class Triage:
         if "wip:optio" not in label_names(issue):
             return False
         own = self.named_tasks(identifier)
+        # Raw Optio tasks : prUrl and prNumber stay after the pull request is closed or merged. hadPr does not exist
+        # here ; dispatch.sh computes it from these two fields, for the selector input only.
         delivered = max((t.get("createdAt") or "" for t in own if t.get("prUrl") or t.get("prNumber")), default="")
         current = [t for t in own if not t.get("prUrl") and not t.get("prNumber")
                    and not (t.get("title") or "").startswith(f"[{identifier}]{VERIFY_SUFFIX}")
