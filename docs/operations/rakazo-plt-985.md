@@ -121,6 +121,9 @@ Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 | Authentification | OAuth |
 | OAuth client ID | `mcp-paul-agent` (client public avec PKCE, aucun secret) |
 
+Adresse de retour OAuth de Rakazo : `https://ai.smadja.dev/mcp/oauth/callback`, déclarée en mode strict dans le
+blueprint Authentik `apps-mcp-gateway.yaml`. Vérifier que le blueprint est appliqué avant la première connexion.
+
 Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La connexion de bout en bout est NOT_TESTED.
 
 ## Prérequis et preuves restantes
