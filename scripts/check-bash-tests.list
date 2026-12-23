@@ -303,3 +303,5 @@ tests/harness/rakazo-sync-order-contract-test.sh
 tests/harness/falco-alerting-contract-test.sh
 # PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
 tests/harness/grep-q-pipe-form-test.sh
+# PLT-1044 : releve des jobs passes de rouge a vert sur un meme commit (donnees fictives).
+tests/harness/flaky-jobs-report-test.sh
