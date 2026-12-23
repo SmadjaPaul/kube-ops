@@ -49,6 +49,7 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
       return list ? reply({ total_count: list.length, check_runs: list }) : new Response("{}", { status: 403 });
     }
     if (url.endsWith("/contents/scripts/optio/review-rechecks.json")) {
+      if (rechecks === null) return new Response("{}", { status: 403 });
       return reply({ content: Buffer.from(JSON.stringify(rechecks ?? [])).toString("base64") });
     }
     if (url.includes("/check-suites?")) {
@@ -425,14 +426,20 @@ test("un seul dépôt : règles serveur, voie locale par défaut, trois revues, 
   assert.deepEqual([seen.length, seen[0].budget.left, "floor" in seen[0], "localKeys" in seen[0]], [1, 3, false, false]);
   assert.deepEqual(done.map((line) => [line.pr, line.reason]), [7, 8, 9].map((number) => [number, "reviewer_failed"]));
 });
-test("jeton limité au dépôt relu ; faux positifs lus sur la branche par défaut de ce dépôt ; illisibles : le log nomme le dépôt", async (t) => {
+test("jeton limité au dépôt relu ; faux positifs lus dans le seul dépôt de référence ; illisibles : le log nomme le dépôt", async (t) => {
   const log = t.mock.method(console, "error", () => {});
   const { requests } = await pass({ rechecks: "illisible", reviewed: silent });
   assert.deepEqual(requests.find(({ url }) => url.endsWith("/access_tokens")).body,
     { repositories: ["r"], permissions: { checks: "write", contents: "read", pull_requests: "read" } });
   assert.deepEqual(requests.map(({ url }) => url).filter((url) => url.includes("/contents/")),
-    ["https://api.github.com/repos/o/r/contents/scripts/optio/review-rechecks.json"]);
+    ["https://api.github.com/repos/SmadjaPaul/kube-ops/contents/scripts/optio/review-rechecks.json"]);
   assert.deepEqual(log.mock.calls.map((call) => JSON.parse(call.arguments[0])), [{ repo: "o/r", reason: "rechecks_unreadable" }]);
+});
+test("déclarations refusées au jeton (403) : log, aucun refus relu même avec une nouvelle révision ; une première revue passe", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  for (const revision of [undefined, "r2"]) quiet(await pass({ rechecks: null, revision, existing: [refusal("")], reviewed: approve }));
+  assert.equal((await pass({ rechecks: null, reviewed: silent })).reviews, 1);
+  assert.deepEqual(log.mock.calls.map((call) => JSON.parse(call.arguments[0])), Array(3).fill({ repo: "o/r", reason: "rechecks_unreadable" }));
 });
 test("FACTORY_REVIEW_REPO : liste à virgules, espaces, vides et doublons retirés (dépôts hors registre : aucun réseau)", () => {
   const dir = fs.mkdtempSync(path.join(tmp, "app-"));

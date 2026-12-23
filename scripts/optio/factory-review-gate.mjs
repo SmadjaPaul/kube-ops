@@ -63,7 +63,9 @@ const PROVIDER_DOWN = ["quota_exhausted", "rate_limited", "model_server_error", 
 const PROVIDER_WAIT_MS = 30 * 60_000;
 const providerDown = (mark) => PROVIDER_DOWN.includes(mark.output?.title?.split(" ").at(-1));
 // [{"pr": N, "head": SHA, "reason": "...", "evidence": "..."}] : chaque entrée ouvre une seule nouvelle revue.
-const RECHECKS = "scripts/optio/review-rechecks.json";
+// Une seule source pour tous les dépôts relus : le dépôt de référence du registre.
+// Pas de champ dépôt : le SHA d'un commit est propre à son historique, une entrée ne vaut donc que pour le dépôt visé.
+const RECHECKS = `/repos/${REGISTRY.reference}/contents/scripts/optio/review-rechecks.json`;
 const ATTEMPT_WINDOW_MS = 6 * 3600_000;
 const b64u = (value) => Buffer.from(value).toString("base64url");
 
@@ -106,7 +108,7 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, budget = { lef
   const output = (head, reason) => ({ title: `${ATTEMPT_CHECK}: ${reason}`, summary: `head ${head}: ${reason}` });
   const done = [];
   // Lu sur la branche par défaut (jamais sur une PR). Illisible : aucune tête déjà jugée n'est relue.
-  const rechecks = await api(`/repos/${repo}/contents/${RECHECKS}`, token)
+  const rechecks = await api(RECHECKS, token)
     .then((file) => JSON.parse(Buffer.from(file.content, "base64").toString("utf8")))
     .then((list) => list.filter((entry) => entry?.reason && entry.evidence)).catch(() => null);
   if (!rechecks) console.error(JSON.stringify({ repo, reason: "rechecks_unreadable" }));
