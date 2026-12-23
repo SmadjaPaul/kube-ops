@@ -13,6 +13,12 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "5000" }
+    # MCP (/api/mcp) depuis la passerelle MCP des agents, route paul-hermes-postmill.
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5000" }
   egress:
     - toEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
