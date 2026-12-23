@@ -92,6 +92,19 @@ if ! yq -o=json "$policy" | jq -e '[.spec.egress[] | .toEndpoints[]?.matchExpres
     and all(.spec.egress[] | select(.toEndpoints[0].matchExpressions); (.toPorts[0].ports | length) > 0)' >/dev/null; then
   echo "NETBIRD_HOMELAB_ROUTER=FAIL Gateway backend rule is not an explicit namespace and port list"; exit 1
 fi
+# PLT-985: ai.smadja.dev through NetBird. The router reaches the Pod behind the route, on its port only.
+route="$root/k8s/applications/ai/rakazo/service-route.yaml"
+web_ns=$(yq -N 'select(.kind == "Service" and .metadata.name == "rakazo-web") | .metadata.namespace' "$route")
+web_app=$(yq -N 'select(.kind == "Service" and .metadata.name == "rakazo-web") | .spec.selector.app' "$route")
+web_port=$(yq -N 'select(.kind == "Service" and .metadata.name == "rakazo-web") | .spec.ports[0].port' "$route")
+if ! yq -o=json "$policy" | jq -e --arg ns "$web_ns" --arg app "$web_app" --arg port "$web_port" '
+  [.spec.egress[] | select(any(.toEndpoints[]?;
+      .matchLabels."k8s:io.kubernetes.pod.namespace" == $ns
+      or any(.matchExpressions[]?.values[]?; . == $ns)))]
+  == [{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":$ns,"app":$app}}],
+       "toPorts":[{"ports":[{"port":$port,"protocol":"TCP"}]}]}]' >/dev/null; then
+  echo "NETBIRD_HOMELAB_ROUTER=FAIL Rakazo is not reachable on its web Pod and port alone"; exit 1
+fi
 if ! yq -e '.spec.template.spec.containers[0].securityContext.capabilities.add | join(",") == "NET_ADMIN"' "$base/deployment.yaml" >/dev/null; then
   echo "NETBIRD_HOMELAB_ROUTER=FAIL capabilities are wider than NET_ADMIN"; exit 1
 fi
