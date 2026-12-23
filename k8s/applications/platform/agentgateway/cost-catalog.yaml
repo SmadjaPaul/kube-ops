@@ -40,7 +40,7 @@ catalog:
       cache_read: "0.10"
     source:
       url: https://platform.claude.com/docs/en/about-claude/pricing
-      retrieved: "2026-12-22"
+      retrieved: "2026-12-23"
       tier: api
   - model: MiniMax-M3
     aliases:

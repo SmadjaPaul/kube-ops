@@ -9,12 +9,11 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: argocd-mcp
-  description: "Ingress to argocd-mcp: Gateway external/internal (Envoy, PLT-401). Port-forward does not cross this policy. Egress: DNS and argocd-server only (PLT-645)."
+  description: "Ingress to argocd-mcp: mcp-gateway pods and the node (kubelet probes) only; no Gateway route. Port-forward does not cross this policy. Egress: DNS and argocd-server only (PLT-645)."
   ingress:
     - fromEntities:
         - host
         - remote-node
-        - ingress
       toPorts:
         - ports:
             - port: "3000"

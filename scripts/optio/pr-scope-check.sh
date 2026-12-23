@@ -123,10 +123,12 @@ readonly RESERVED_PATHS=(
   # scripts de contrôle lus par la CI et leurs tests. Les exceptions suivent RESERVED_FILE_PATTERNS.
   'policy/'
   'k8s/infrastructure/security/policies/'
+  'k8s/infrastructure/security/kyverno/'
   'k8s/infrastructure/previews/'
   'k8s/infrastructure/controllers/velero-ha-restore-drill/admission.yaml'
   'package.json'
   'scripts/policy-check.sh'
+  'scripts/gitleaks-scan.sh'
   'scripts/app-test*'
   'scripts/plan/'
   'scripts/check-*.sh'
@@ -143,6 +145,7 @@ readonly RESERVED_PATHS=(
   'tests/harness/argo-app-descriptors*'
   'tests/harness/argo-project-namespaces*'
   'tests/harness/check-*'
+  'tests/harness/gitleaks-scan*'
   'tests/harness/harness-test-registration*'
   'tests/harness/plan-replay*'
   'tests/harness/render-cache*'
@@ -237,6 +240,7 @@ readonly RESERVED_FILE_PATTERNS=(
   'secretstore'
   'secret-store'
   # Exceptions aux contrôles (PLT-1064) et politiques d'admission, à côté des applications.
+  'exception'
   'policy-exception'
   'policyexception'
   'policy_exception'
@@ -491,7 +495,7 @@ while IFS=$'\t' read -r path additions deletions known; do
   lines=$((additions + deletions))
   total_lines=$((total_lines + lines))
   protected=0
-  # bash 3.2 n'a pas ${path,,}. Sans `tr`, aucune règle sur les noms ne tient : arrêt.
+  # bash 3.2 n'a pas d'expansion de casse. Sans `tr`, aucune règle sur les noms ne tient : arrêt.
   lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]') || die "tr indisponible ou en échec"
   if rule="$(reserved_path_rule "$path")"; then
     printf 'FAIL: chemin réservé (%s) : %s\n' "$rule" "$path"

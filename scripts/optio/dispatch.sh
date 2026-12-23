@@ -25,8 +25,8 @@
 # le verdict que la tâche écrit dans ses journaux (ligne OPTIO_VERIF=) est posté dans
 # Linear par ce script, qui passe le ticket à Done si chaque critère est prouvé.
 #
-# PLT-603 : budget par tâche. Une tâche arrêtée par error_max_turns est relancée une fois
-# à neuf, jamais deux ; elle ne compte pas dans le breaker Pi (sorte neutre « budget ») ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
+# PLT-603, D-2026-12-17-01 : budget de tours. Un ticket arrêté par error_max_turns a une seule relance,
+# sur place (/retry) ou par une tâche neuve, jamais les deux ; elle ne compte pas dans le breaker Pi (sorte neutre « budget ») ; une PR laissée en brouillon n'est pas relue et son ticket est prévenu une fois.
 #
 # PLT-580 : une PR de kube-ops refusée par le seul check « pr-scope-check » (plafond de taille,
 # ligne « Taille justifiée : » absente (un gh pr edit de la description suffit), chemin réservé, ligne « Reste : ») ne reçoit ni correction, ni revue, ni reprise : aucun
@@ -36,7 +36,6 @@
 # PLT-603 : aucune tâche sans issue. Une PR de kube-ops que l'API Optio dit verte, sans
 # conflit ni demande de changement, n'est pas corrigée sur un « failing » ancien. Une PR d'un
 # autre dépôt, verte, dont la description porte « Merge réservé à Paul » n'est pas reprise.
-# Exception PLT-639 : un dépôt de LOW_RISK_JSON reprend sa PR verte, une fois par tête.
 # Une revue finie sans merge sur la tête actuelle donne un avis, une fois.
 # Une revue bloquante (brouillon refusé, demande de changement, verdict de la factory ou de
 # Paul) est corrigée, 3 fois au plus ; sinon le ticket est prévenu.
@@ -88,8 +87,8 @@ readonly MAX_RETRIES=2
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
 readonly WEEKLY_LIMIT_UNKNOWN_DELAY=604800
-# PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
-# neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
+# PLT-603, D-2026-12-17-01 : budget de requêtes d une tâche épuisé. Une seule relance ; au second arrêt,
+# aucune reprise, un humain découpe le ticket.
 readonly TURNS_ERROR_PATTERN='error_max_turns'
 readonly TURNS_REASON='budget de requêtes épuisé deux fois (error_max_turns) : ticket à découper'
 # Une panne de pod (CPU saturé) ne se répare pas en quelques secondes : reprise
@@ -171,17 +170,6 @@ readonly NO_MERGE_REPOS=(website atlas)
 # OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
 native_resume_repos="${OPTIO_NATIVE_RESUME_REPOS-kube-ops homelab-infra agent-harness website ha-config terraform-provider-polyfin terraform-provider-aiostreams Atlas}"
 readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
-# PLT-639 (D-2026-12-01-01) : classe « faible risque » d'un dépôt sans merge LLM, par liste
-# d'autorisation de chemins, en échec fermé (tout autre fichier est sensible). Seule une PR verte
-# entièrement faible risque est mergée sans revue, par la tâche ou sa reprise, avec une trace.
-# RISQUE TEMPORAIREMENT ACCEPTÉ (PLT-694) : le jeton de la tâche peut merger toute PR du dépôt ;
-# la classe n'est appliquée que par la consigne, côté client. Ce n'est pas une sécurité validée.
-# Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est « verte ».
-# Liste exacte de comptes rendus et de notices d outils, sans motif : README.md (consigne d entrée du dépôt),
-# les politiques de docs/ et tout nouveau fichier restent sensibles.
-readonly LOW_RISK_JSON='{"agent-harness": {"allow": [
-  "docs/eval-rejeu-2026-11-24.md",
-  "docs/factory-usage-report.md", "docs/proof-parallel-2026-11-22.md"]}}'
 readonly NO_RETRY_REASON='relance refusée : la consigne enregistrée d une tâche Claude Code d un dépôt admis sur Pi peut ordonner un merge (PLT-639) ; reprendre le ticket par une tâche neuve'
 readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'
@@ -293,9 +281,6 @@ resume_consigne=""
 nomerge_consigne=""
 resume_nomerge_consigne=""
 verify_consigne=""
-# PLT-639 : clause faible risque, ajoutée à la consigne sans merge d un dépôt de LOW_RISK_JSON.
-# Absente : aucune clause, donc aucun merge LLM dans ces dépôts.
-lowrisk_consigne=""
 no_merge_json=""
 
 usage() {
@@ -320,12 +305,6 @@ die_usage() {
 # PR et la rend verte, le merge reste humain.
 is_no_merge_repo() {
   jq -e --arg repo "${1:-}" 'index($repo | ascii_downcase) != null' <<<"$no_merge_json" >/dev/null
-}
-
-# Dépôt sans merge LLM dont la classe faible risque permet le merge (PLT-639).
-is_low_risk_repo() {
-  is_no_merge_repo "${1:-}" &&
-    jq -e --arg repo "${1:-}" 'has($repo | ascii_downcase)' <<<"$LOW_RISK_JSON" >/dev/null
 }
 
 # PLT-773 : la tâche de ce dépôt (URL ou nom) est-elle créée avec la reprise native d'Optio ?
@@ -647,6 +626,7 @@ fetch_optio_tasks() {
   fi
   mv "$work_dir/tasks.tmp" "$work_dir/tasks.json"
   jq --arg pi_cause "$PI_QUOTA_CAUSE" "$quota_module"'[.[] | {
+        id: ((.id // "") | tostring),
         name: (.title // ""),
         state: (.state // ""),
         repoUrl: (.repoUrl // ""),
@@ -880,6 +860,16 @@ def trusted: ((.author // "") | lc) as $a
 def worth_reading: trusted
   or ((.author // "") | lc) == ($bot | lc | sub("\\[bot\\]$"; ""));
 '
+
+# panel_has_notice <url> : le panneau montre un commentaire, ou une revue en commentaire, d'un
+# auteur à lire. Il n'en rend pas le texte : la tâche de reprise le lit et décide.
+panel_has_notice() {
+  load_inbox
+  jq -e --arg url "$1" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" "$JQ_INBOX"'
+    facts($url) as $f
+    | any(($f.comments // [])[], (($f.reviews // [])[] | select(.state == "commented")); worth_reading)' \
+    "$work_dir/inbox.json" >/dev/null
+}
 
 is_public_repo() {
   local name=$1 public
@@ -1197,11 +1187,7 @@ plan_resumes() {
                 stale) verdict=stale-request ;;
                 unknown) reason="auteurs de la demande de changement illisibles" ;;
               esac
-            # PLT-639 : une PR verte d'un dépôt à classe faible risque est reprise une fois par
-            # tête ; la reprise merge seulement si toute la PR est faible risque, sinon elle
-            # écrit « Merge réservé à Paul » et la PR n'est plus reprise.
-            elif [ "$(jq -r '.reserved' <<<"$entry")" = true ] ||
-              { is_no_merge_repo "$repo" && ! is_low_risk_repo "$repo"; }; then
+            elif [ "$(jq -r '.reserved' <<<"$entry")" = true ] || is_no_merge_repo "$repo"; then
               verdict=unreadable
               if is_public_repo "$repo"; then
                 comment_verdict "$repo" "$number" "$url"
@@ -1213,6 +1199,12 @@ plan_resumes() {
                 fi
               fi
               [ "$verdict" != blocked ] || verdict=""
+              # PLT-915 : agent-harness est privé et un relecteur au compte de l'auteur n'y
+              # refuse qu'en commentaire. Un avis au panneau garde la reprise d'une PR verte.
+              if [ "$repo" = agent-harness ] && [ "$(jq -r '.reserved' <<<"$entry")" != true ] &&
+                panel_has_notice "$url"; then
+                verdict=""
+              fi
             fi
             if [ -n "$verdict" ]; then
               jq -c --arg state "$state" --arg verdict "$verdict" \
@@ -1260,7 +1252,7 @@ def has_pr:
 # PLT-750 : le verdict de quota est celui calculé à la lecture (quotaFailure).
 def limit_hit: (.quotaFailure // false);
 def infra_hit: ((.errorMessage // "") | tostring | test($infra_pattern; "i"));
-def turns_hit: ((.errorMessage // "") | tostring | test($turns_pattern));
+def turns_hit: ((((.errorMessage // "") | tostring | split("Agent stderr"))[0] // "") | test($turns_pattern));
 def candidate($kind; $pr; $sha):
   (.completedAt // .updatedAt // "") as $failed
   | (.errorMessage // "" | tostring) as $message
@@ -1385,6 +1377,43 @@ mark_retry_tickets() {
   mv "$work_dir/candidates.tmp" "$work_dir/candidates.json"
 }
 
+# D-2026-12-17-01 : écrit histories.ndjson, l'historique de chaque tâche à reprendre et des autres tâches sans PR
+# d'un ticket encore à faire, quel que soit leur état (sauf jamais démarrée) : un budget de tours consommé par une exécution passée ne se lit que là (Optio efface
+# errorMessage à la reprise). Un historique illisible vaut null.
+# Illisible (erreur HTTP ou « events » absent) : erreur comptée ; plan_retries ne reprend aucune tâche du ticket et
+# « pending » retient toute tâche neuve ; relu au passage suivant. Vide : les arrêts se déduisent d errorMessage et
+# retryCount. Partiel : une reprise sans fin enregistrée compte comme un arrêt si la tâche est arrêtée sur le budget.
+# Cas : turns-history-empty, turns-history-partial, turns-sibling-unread, turns-unread-optio-events.json.
+read_retry_histories() {
+  : >"$work_dir/histories.ndjson"
+  local id
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    if ! http_request GET "$api_url/api/tasks/$id/events" "$work_dir/optio-headers"; then
+      api_error "Optio" "$HTTP_ERROR"
+    elif ! jq -e '(.events? | type) == "array"' "$HTTP_BODY" >/dev/null 2>&1; then
+      api_error "Optio" "the task history has an unexpected shape"
+    else
+      jq -c --arg id "$id" '{id: $id, events: .events}' "$HTTP_BODY" >>"$work_dir/histories.ndjson"
+      continue
+    fi
+    jq -n -c --arg id "$id" '{id: $id, events: null}' >>"$work_dir/histories.ndjson"
+  done < <(jq -r -n --slurpfile candidates "$work_dir/candidates.json" --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile linear "$work_dir/linear.json" --arg suffix "$VERIFY_SUFFIX" "$JQ_COMMON"'
+    [$candidates[0][] | select((.ticket // "") == "")] as $c
+    | ([$linear[0].data.issues.nodes[]?.identifier]
+       + [$c[] | .name | ltrimstr("[") | split("]")[0] | ascii_upcase]) as $ids
+    | [$c[].id] + [$tasks[0][]
+        | select(st != "pending" and st != "waiting_on_deps")
+        | select(((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0"))
+        | (.title // "") as $title
+        | select([$title | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string // ""
+                 | ascii_upcase | . as $i | $ids | index($i) != null)
+        | select($title | startswith((split("]")[0]) + "]" + $suffix) | not)
+        | .id]
+    | map(tostring) | unique | .[]')
+}
+
 # Le nombre de reprises vient de l'historique de la tâche : Optio v0.26.4
 # n'incrémente pas retryCount quand une tâche de dépôt est reprise par l'API.
 # Sans historique lisible, la tâche n'est pas reprise.
@@ -1399,24 +1428,19 @@ plan_retries() {
     errors=$((errors + 1))
     echo '[]' >"$work_dir/candidates.json"
   fi
+  read_retry_histories
   : >"$work_dir/retries.ndjson"
-  local entry id count
+  local entry count
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
-    id="$(jq -r '.id' <<<"$entry")"
     count=-1
     # PLT-681 : une tâche Pi suit les mêmes plafonds qu'une tâche Claude Code.
     # Un ticket qui ne peut plus être travaillé : son historique n'est pas lu.
     if [ "$(jq -r '.ticket // ""' <<<"$entry")" = "" ]; then
-      if ! http_request GET "$api_url/api/tasks/$id/events" "$work_dir/optio-headers"; then
-        api_error "Optio" "$HTTP_ERROR"
-      elif ! jq -e '(.events? | type) == "array"' "$HTTP_BODY" >/dev/null 2>&1; then
-        api_error "Optio" "the task history has an unexpected shape"
-      else
-        count="$(jq '[.events[] | select(.trigger == "user_retry")] | length' "$HTTP_BODY")"
-      fi
+      count="$(jq --arg id "$(jq -r '.id' <<<"$entry")" 'select(.id == $id) | if .events == null then -1
+                 else [.events[] | select(.trigger == "user_retry")] | length end' "$work_dir/histories.ndjson")"
     fi
-    jq -c --argjson events "$count" '. + {events: $events}' <<<"$entry" >>"$work_dir/retries.ndjson"
+    jq -c --argjson events "${count:--1}" '. + {events: $events}' <<<"$entry" >>"$work_dir/retries.ndjson"
   done < <(jq -c '.[]' "$work_dir/candidates.json")
 
   # eligible : reprise possible ; skipped : écartée avec sa raison ;
@@ -1424,19 +1448,70 @@ plan_retries() {
   jq -s -c --argjson max "$MAX_RETRIES" --argjson limit_max "$MAX_LIMIT_RETRIES" \
     --argjson delay "$LIMIT_RETRY_DELAY" --argjson infra_max "$MAX_INFRA_RETRIES" \
     --argjson infra_delay "$INFRA_RETRY_DELAY" --arg turns_reason "$TURNS_REASON" \
-    --argjson pi_admit "$pi_admit_json" --arg noretry_reason "$NO_RETRY_REASON" '
+    --argjson pi_admit "$pi_admit_json" --arg noretry_reason "$NO_RETRY_REASON" \
+    --slurpfile tasks "$work_dir/tasks.json" --arg turns "$TURNS_ERROR_PATTERN" --arg suffix "$VERIFY_SUFFIX" \
+    --slurpfile histories "$work_dir/histories.ndjson" '
     def age: (try (now - (sub("\\.[0-9]+"; "") | fromdateiso8601)) catch null);
-    map(((.repo // "") | ascii_downcase) as $r
+    def ticket_id: [match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | (.[0].captures[0].string // "") | ascii_upcase;
+    def verification: startswith((split("]")[0]) + "]" + $suffix);
+    # D-2026-12-17-01 : seules comptent les exécutions arrêtées sur le budget de tours, nommé dans la cause avant
+    # la fin de stderr. Même règle que turn_stops de triage.py. Tâche elle-même arrêtée ainsi : une exécution
+    # passée sans cause enregistrée compte aussi, l inconnu ne vaut jamais une relance.
+    def stopped_on_turns: (((. // "") | tostring | split("Agent stderr"))[0] // "") | test($turns);
+    def turn_stops($task; $events):
+      [$events[] | select(.toState == "cancelled"
+          or ((.toState == "failed" or .toState == "needs_attention") and (.message // "") != ""))] as $ends
+      | ([$ends[] | select(.toState != "cancelled" and (.message | stopped_on_turns))] | length) as $n
+      | if ($task.errorMessage | stopped_on_turns) | not then $n
+        else ([([$events[] | select(.trigger == "user_retry")] | length),
+               ($task.retryCount // 0 | tonumber? // 0)] | max) as $retries
+          | ([$n, 1] | max) + ([0, $retries + 1 - ([($ends | length), 1] | max)] | max)
+        end;
+    def has_no_pr: ((.prUrl // "") == "") and (((.prNumber // 0) | tostring) == "0");
+    (reduce $histories[] as $h ({}; .[$h.id] = $h)) as $read
+    # Dernière tâche à PR de chaque ticket : elle clôt la tranche (PLT-642). tasks.json est la liste brute d Optio :
+    # une PR fermée ou mergée y garde prUrl et prNumber. hadPr n y existe pas ; il est calculé plus bas depuis ces deux
+    # champs, avant que l entrée du sélecteur les vide.
+    | (reduce ($tasks[0][] | select(has_no_pr | not)) as $p ({};
+        ($p.title // "" | ticket_id) as $t
+        | if $t == "" then . else .[$t] = ([.[$t] // "", ($p.createdAt // "")] | max) end)) as $delivered
+    # Une entrée par tâche ; le budget de tours est celui de la tranche : les tâches sans PR du ticket créées
+    # après sa dernière tâche à PR. Date inconnue : la tâche compte.
+    | [$tasks[0][]
+        | (.id | tostring) as $id | $read[$id] as $h
+        | {id: $id, name: (.title // ""), ticket: (.title // "" | ticket_id),
+           unread: ($h != null and $h.events == null),
+           counted: (has_no_pr and ((.title // "") | verification | not)
+                     and (((.createdAt // "") != ""
+                           and .createdAt < ($delivered[.title // "" | ticket_id] // "")) | not)),
+           stops: turn_stops(.; $h.events // [])}] as $all
+    | ([$all[] | select(.unread) | .ticket]) as $blind
+    # Tâches qui occupent un agent : une reprise sur place en ferait une seconde sur le même ticket.
+    | [$tasks[0][] | select((.state // "" | ascii_downcase)
+          | IN("completed", "cancelled", "canceled", "failed", "pr_opened", "needs_attention", "waiting_on_deps") | not)
+       | (.title // "" | ticket_id) | select(. != "")] as $busy
+    | map(((.repo // "") | ascii_downcase) as $r
         | . + {noretry: (.kind == "ticket" and .agentType != "pi"
                          and ($pi_admit | index($r)) != null)}
         | . + {count: ([.retryCount, .events] | max)}
+        | . as $c
+        | ($c.name | ticket_id) as $t
+        # Historique d une autre tâche du ticket illisible : le budget est inconnu, rien n est relancé.
+        | . + (if any($blind[]; . == $t and $t != "") then {events: -1} else {} end)
+        # Deux arrêts interdisent toute reprise, quelle que soit la cause du dernier échec.
+        | . + {again: ((if .name | verification
+                       then ([$all[] | select(.id == $c.id) | .stops] | add // 0)
+                       else ([$all[] | select(.id == $c.id or (.counted and .ticket == $t)) | .stops] | add // 0)
+                       end) >= 2)}
         | . + {ceiling: (if .limit then $limit_max elif .infra then $infra_max else $max end),
                wait: (if .limit then (.limitRetryDelay // $delay) elif .infra then $infra_delay else 0 end)}
         | (.failedAt | age) as $age
+        | . + {busy: (.kind == "ticket" and any($busy[]; . == $t))}
         | . + {skip:
             (if .ticket != null then .ticket + " : pas de reprise"
              elif .noretry then $noretry_reason
-             elif .turns and .count >= 1 then $turns_reason
+             elif .again then $turns_reason
+             elif .busy then "une autre tâche du ticket est active"
              elif .events < 0 then "historique des reprises illisible"
              elif .count >= .ceiling then
                "reprise au plafond : " + (.count | tostring) + " reprises déjà faites"
@@ -1451,12 +1526,21 @@ plan_retries() {
              else null end)})
     | {eligible: map(select(.skip == null)),
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
-       pending: map(select(.ticket == null and ((.turns and .count >= 1) | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
-                    | .name),
-       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or (.turns and .count >= 1) or (.events >= 0 and .count >= .ceiling)))
+       # Le sélecteur compte les mêmes exécutions, par tâche.
+       turnStops: (reduce $all[] as $a ({}; .[$a.id] = (if $a.counted then $a.stops else 0 end))),
+       # Historique ou ticket illisible : le ticket attend le passage suivant, sans tâche neuve. Une tâche que la
+       # reprise écarte sur l état de son ticket n attend rien : son budget est compté par turnStops.
+       pending: (map(select((.ticket == null and (.again | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
+                            or (.turns and .ticket == "ticket absent du résultat Linear"))
+                     | .name) + [$all[] | select(.unread) | .name] | unique),
+       blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .again or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
                     | {identifier: $i, key: ($i + " " + .id), prUrl: "",
-                       reason: (if .noretry then $noretry_reason elif .turns and .count >= 1 then $turns_reason
+                       # Arrêt Pi sur le budget dont la relance reste due : une tâche neuve peut encore partir. Le
+                       # commentaire n est décidé qu après le sélecteur (settle_relaunch_blocks).
+                       relaunchDue: (.turns and .agentType == "pi" and (.again | not) and (.noretry | not)
+                                     and (.name | verification | not)),
+                       reason: (if .noretry then $noretry_reason elif .again then $turns_reason
                                 else "tâche Optio en échec, " + (.count | tostring) + " reprises déjà faites"
                                 end)})}
   ' "$work_dir/retries.ndjson" >"$work_dir/retries.json"
@@ -1816,6 +1900,7 @@ run_decision() {
     --arg repo "$repo_url" '
       def norm: (ascii_downcase | sub("/+$"; "") | sub("\\.git$"; "") | sub("/+$"; ""));
       ($retries[0].pending) as $pending
+      | ($retries[0].turnStops // {}) as $turn_stops
       | $works[0]
       | map(. as $w
             | ((.prNumber // ((.prUrl // "") | split("/") | last)) | tostring) as $n
@@ -1826,7 +1911,8 @@ run_decision() {
             | (if ($u == "" or $u == ($repo | norm)) and $p != null
                then .headSha8 = (($p.head.sha // "") | .[0:8]) | .draft = ($p.draft == true)
                else .prNumber = null | .prUrl = "" end)
-            | .retryPending = (($pending | index($w.name)) != null))' >"$work_dir/work-open.json"; then
+            | .retryPending = (($pending | index($w.name)) != null)
+            | .turnStops = $turn_stops[$w.id // ""])' >"$work_dir/work-open.json"; then
     warn "the work list could not be filtered"
     errors=$((errors + 1))
     return 1
@@ -1981,9 +2067,28 @@ build_closure_candidates() {
           createdAt: (.createdAt // "")}]' >"$work_dir/closure-candidates.json"
 }
 
+# D-2026-12-17-01 : seul le sélecteur sait si la relance neuve peut partir. Le commentaire de plafond n est gardé
+# que s il écarte le ticket et qu aucune autre relance du ticket n est prévue. Ticket qu il n a pas jugé (en
+# cours, retenu, sans place) : décidé à un passage suivant.
+settle_relaunch_blocks() {
+  jq --slurpfile decision "$work_dir/decision.json" '
+    def ticket: (.name // "" | ltrimstr("[") | split("]")[0] | ascii_upcase);
+    ([$decision[0].skipped[]?.id | ascii_upcase]) as $refused
+    | ([.eligible[] | ticket]) as $retrying
+    | .blocked |= map((.identifier | ascii_upcase) as $i
+        | select((.relaunchDue != true)
+                 or (any($refused[]; . == $i) and (any($retrying[]; . == $i) | not))))' \
+    <"$work_dir/retries.json" >"$work_dir/retries.tmp" && mv "$work_dir/retries.tmp" "$work_dir/retries.json"
+}
+
 plan_followups() {
   echo '[]' >"$work_dir/closures.json"
   echo '[]' >"$work_dir/notices.json"
+  settle_relaunch_blocks || {
+    warn "the relaunch comments could not be decided"
+    errors=$((errors + 1))
+    return 0
+  }
   if ! build_closure_candidates; then
     warn "the merged tasks could not be listed"
     errors=$((errors + 1))
@@ -2498,7 +2603,7 @@ download_instructions() {
 
 # Le fichier des consignes contient la consigne de code (entre guillemets, après
 # « puis : ») et les consignes AUTRE-DEPOT, SANS-MERGE, REPRISE, REPRISE-SANS-MERGE,
-# VERIFICATION et FAIBLE-RISQUE (entre <<< et >>>). Les consignes REPRISE et SANS-MERGE
+# VERIFICATION (entre <<< et >>>). Les consignes REPRISE et SANS-MERGE
 # manquantes n'écartent que les reprises de PR et les tâches des dépôts sans merge.
 extract_consignes() {
   local source=$1
@@ -2512,7 +2617,6 @@ extract_consignes() {
     /^[[:space:]]*Consigne AUTRE-DEPOT[[:space:]]*:[[:space:]]*$/ { mode = "OTHER"; next }
     /^[[:space:]]*Consigne SANS-MERGE[[:space:]]*:[[:space:]]*$/ { mode = "SANSMERGE"; next }
     /^[[:space:]]*Consigne VERIFICATION[[:space:]]*:[[:space:]]*$/ { mode = "VERIF"; next }
-    /^[[:space:]]*Consigne FAIBLE-RISQUE[[:space:]]*:[[:space:]]*$/ { mode = "LOWRISK"; next }
     /^[[:space:]]*Consigne REPRISE-SANS-MERGE[[:space:]]*:[[:space:]]*$/ { mode = "RESUMENOMERGE"; next }
     /^[[:space:]]*Consigne REPRISE[[:space:]]*:[[:space:]]*$/ { mode = "RESUME"; next }
     mode != "" && /^[[:space:]]*<<<[[:space:]]*$/ { section = mode; text = ""; mode = ""; next }
@@ -2540,7 +2644,6 @@ AWK
   nomerge_consigne=""
   resume_nomerge_consigne=""
   verify_consigne=""
-  lowrisk_consigne=""
   local current="" line
   while IFS= read -r line; do
     case "$line" in
@@ -2550,7 +2653,6 @@ AWK
       "@@SANSMERGE@@") current="nomerge"; continue ;;
       "@@RESUMENOMERGE@@") current="resumenomerge"; continue ;;
       "@@VERIF@@") current="verif"; continue ;;
-      "@@LOWRISK@@") current="lowrisk"; continue ;;
     esac
     case "$current" in
       code) code_instruction="${code_instruction:+$code_instruction }$line" ;;
@@ -2558,7 +2660,6 @@ AWK
       resume) resume_consigne="${resume_consigne:+$resume_consigne }$line" ;;
       nomerge) nomerge_consigne="${nomerge_consigne:+$nomerge_consigne }$line" ;;
       verif) verify_consigne="${verify_consigne:+$verify_consigne }$line" ;;
-      lowrisk) lowrisk_consigne="${lowrisk_consigne:+$lowrisk_consigne }$line" ;;
       resumenomerge) resume_nomerge_consigne="${resume_nomerge_consigne:+$resume_nomerge_consigne }$line" ;;
     esac
   done <"$work_dir/consignes.txt"
@@ -2765,18 +2866,7 @@ build_prompts() {
     --argjson pi_roles "$pi_roles" \
     --argjson pi_models "$pi_models" \
     --argjson ordinary_creators "$ordinary_creators" \
-    --argjson low "$LOW_RISK_JSON" \
-    --arg lowc "$lowrisk_consigne" \
     --argjson no_merge "$no_merge_json" '
-    # PLT-639 : clause faible risque, ajoutée après la consigne sans merge de son dépôt.
-    def low_clause($repo; $pr):
-      ($repo | ascii_downcase) as $r
-      | if $lowc == "" or $low[$r] == null or ($no_merge | index($r)) == null then ""
-        else "\n\n" + ($lowc | gsub("\\bN\\b(?![^ ,.;:)])"; $pr)
-                     | split("CHEMINS-AUTORISES") | join($low[$r].allow | join(", "))
-                     | split("pulls/N/") | join("pulls/" + $pr + "/")
-                     | split("REPO") | join($repo))
-        end;
     # PLT-1027 : ticket non ordinaire (autre créateur, créateur illisible ou réserve écrite) : brouillon.
     def reserved_clause($t; $listed):
       "\n\nCe ticket réserve le merge à Paul (PLT-1027). Cette clause prime sur le reste de la consigne. "
@@ -2790,8 +2880,7 @@ build_prompts() {
          then $resumenomerge else $resume end) as $consigne
       | .prompt = ($consigne | gsub("\\bN\\b(?![^ ,.;:)])"; ($s.prNumber | tostring))
                    | split("IDENTIFIANT") | join($s.identifier)
-                   | split("REPO") | join($s.repo))
-                  + low_clause($s.repo // ""; ($s.prNumber | tostring)))
+                   | split("REPO") | join($s.repo)))
     | .verifications |= map(. as $v
       # PLT-684 : la verification d une PR de depot admis sur Pi tourne sur Pi, dans ce depot, avec le
       # role post-merge-verifier (lecture seule ; sans acces suffisant, le verdict est NOT_PROVEN).
@@ -2831,8 +2920,7 @@ build_prompts() {
                    + ($consigne | (if $ordinary then . else split("Fixes") | join("Refs") end)
                       | split("IDENTIFIANT") | join($t.identifier)
                       | split("REPO") | join($t.repo))
-                   + (if $ordinary then "" else reserved_clause($t; $listed) end)
-                   + (if $pr_only then low_clause($t.repo; "<numéro de ta PR>") else "" end)))
+                   + (if $ordinary then "" else reserved_clause($t; $listed) end)))
   ' "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
 }

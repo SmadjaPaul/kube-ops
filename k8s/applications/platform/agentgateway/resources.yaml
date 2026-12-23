@@ -248,6 +248,22 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
+            # PLT-1075: Postmill, through the internal HTTPS name llm.smadja.dev (http-route.yaml). Text only.
+            - key: "$POSTMILL_AGENTGATEWAY_KEY"
+              metadata:
+                name: postmill
+                owner: postmill
+              allowedModels:
+                - text/fast
+                - text/strong
+              budgets:
+                - name: postmill-daily-tokens
+                  limit:
+                    unit: Tokens
+                    amount: 2000000
+                  window:
+                    rolling: 24h
+                  onBudgetExceeded: Block
       models:
         # PLT-496: capability aliases. Consumers call a capability, never a provider model name; the model
         # behind each alias lives only here. No factory/* alias remains (PLT-496).
@@ -461,7 +477,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v3-plt-1075-postmill-key-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -496,6 +512,8 @@ spec:
             - secretRef: {name: llm-hermes-engineering}
             # PLT-985: generated key of the personal agent Rakazo (rakazo-key.yaml).
             - secretRef: {name: llm-rakazo}
+            # PLT-1075: generated key of Postmill (postmill-key.yaml).
+            - secretRef: {name: llm-postmill}
             # PLT-768: generated key of the factory-review gate (review-llm-key.yaml).
             - secretRef: {name: llm-factory-review-control}
             # PLT-339: Claude API key of the code/frontier upstream (secrets.yaml, created by Paul).
@@ -550,6 +568,10 @@ metadata:
 spec:
   endpointSelector: {matchLabels: {app: agentgateway}}
   ingress:
+    # PLT-1075: internal Gateway only (route http-route.yaml, llm.smadja.dev); the key is checked by the gateway.
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: gpt-researcher

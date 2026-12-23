@@ -1,0 +1,93 @@
+# PLT-985 : API Rakazo. Image officielle unique (app) epinglee par tag ET digest d'index
+# (ghcr.io/elie222/rakazo/app:v0.39.0, linux/amd64 + arm64, resolu sur le registre le 2026-12-21).
+# Une replique, strategie Recreate : l'API et le worker partagent un volume RWO.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rakazo-api
+  namespace: rakazo
+  annotations:
+    secret.reloader.stakater.com/reload: "rakazo-secrets,rakazo-screen-proxy,rakazo-db-runtime,rakazo-llm,rakazo-oidc"
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: rakazo-api}
+  template:
+    metadata:
+      labels: {app: rakazo-api, smadja.dev/rakazo-data: "true"}
+    spec:
+      automountServiceAccountToken: false
+      serviceAccountName: rakazo
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 60
+      # API et worker partagent le volume RWO : affinite reciproque par une etiquette commune. Le premier pod
+      # satisfait sa propre regle, donc aucun blocage au demarrage ; une recreation suit l autre pod. Exception du
+      # planificateur : si aucun pod ne correspond encore et que le pod porte lui-meme l etiquette, il est admis
+      # (kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node, affinite d un groupe de pods envers lui-meme).
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {smadja.dev/rakazo-data: "true"}
+      containers:
+        - name: api
+          image: ghcr.io/elie222/rakazo/app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc
+          command: [node, --enable-source-maps, dist/index.js]
+          workingDir: /app/apps/api
+          envFrom:
+            - configMapRef: {name: rakazo-config}
+            - secretRef: {name: rakazo-secrets}
+            - secretRef: {name: rakazo-screen-proxy}
+            - secretRef: {name: rakazo-db-runtime}
+            - secretRef: {name: rakazo-llm}
+            # PLT-988 : optionnel, le mot de passe du proprietaire suffit a demarrer sans OIDC.
+            - secretRef: {name: rakazo-oidc, optional: true}
+          ports:
+            - {name: http, containerPort: 3100}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 128Mi}
+            limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 2Gi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: rakazo-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 512Mi}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: rakazo-api, namespace: rakazo}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app: rakazo-api}

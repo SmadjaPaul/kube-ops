@@ -15,9 +15,12 @@ resources:
   - dump-alerts.yaml
   - optio-database.yaml
   - miniflux-database.yaml
+  - postmill-database.yaml
+  - postmillinngest-database.yaml
   - orilue-database.yaml
   - metrics-connect.yaml
   - pg-freelance.yaml
   - freelance-database.yaml
   - pg-headwind-mdm.yaml
   - headwind-database.yaml
+  - rakazo-database.yaml

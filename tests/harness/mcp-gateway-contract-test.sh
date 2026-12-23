@@ -146,6 +146,7 @@ RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/ap
 REDIRECTS = {
     "mcp-paul-agent": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
+        {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
@@ -202,6 +203,35 @@ PAUL_AGENT_HA = set((
     "vacuum__HassVacuumReturnToBase vacuum__HassVacuumCleanArea script__maison_musique_jouer "
     "script__maison_musique_pause script__maison_musique_reprendre script__maison_musique_transferer "
     "script__maison_musique_volume").split())
+# D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
+PAUL_AGENT_HA.add("calendar__get_events")
+# PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
+# reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
+POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
+                "recommendations watchlist filesSearch generatePostContent generateImageTool uploadFromUrlTool "
+                "integrationSchedulePostTool").split())
+for tool in sorted(POSTMILL):
+    if tool.startswith("ask_") or tool in {"deletePost", "approveDraft", "reschedulePost", "commentReply", "triggerTool"}:
+        errors.append(f"postmill: outil interdit admis ({tool})")
+POSTMILL_GUARDS = [" ".join(g.split()) for g in (
+    """mcp.params.name.endsWith("chedulePostTool") &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
+      size(mcp.params.arguments.socialPost) > 0 &&
+      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))""",
+    r"""mcp.params.name.endsWith("uploadFromUrlTool") &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.url) &&
+      mcp.params.arguments.all(k, k == "url") &&
+      mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
+      !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))""")]
+# Miroir Python des motifs d'URL (le CEL n'est pas evalue ici ; preuve reelle : a l'execution).
+def upload_admitted(url):
+    return bool(re.search(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$", url)) \
+        and not re.search(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)", url)
+if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_admitted(u) for u in (
+        "http://example.com/a.png", "https://auth.smadja.dev/x", "https://SMADJA.dev", "https://10.0.20.192/x",
+        "https://user@auth.smadja.dev/x", "https://auth.smadja.dev./x", "https://auth.smadja.dev:443/x",
+        "https://auth%2esmadja.dev/x")):
+    errors.append("postmill: filtre d'URL de televersement trop large")
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -252,7 +282,7 @@ for route in routes:
                       if name == "optio" else
                       {"argo": {"list_applications", "get_application"},
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
-                       "rhdh": RHDH_TOOLS}
+                       "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
                       {"ha": PAUL_AGENT_HA}
                       if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
@@ -273,7 +303,7 @@ for route in routes:
     ]
     expected_guards = (engineering_guards if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] if name == "claude-cloud" else GUARDRAILS)
+                       else [engineering_guards[-2]] + POSTMILL_GUARDS if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -402,13 +432,16 @@ for route in routes:
                              "rhdh": RHDH_TARGET}:
             errors.append("optio: seuls Linear lecture, GitHub lecture et RHDH lecture (jeton agent), credentials amont dedies a la lecture")
     if name == "claude-cloud":
-        # Portail Cloudflare : observation seule, credentials amont lecture deja montes, aucune ecriture.
+        # Portail Cloudflare : observation seule, credentials amont lecture deja montes. Seule ecriture : Postmill, en brouillon (PLT-1075).
         cloud_targets = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                          for t in targets}
         if cloud_targets != {"argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", {"file": "/secrets/engineering-argo/token"}),
                              "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", {"file": "/secrets/engineering-optio/token"}),
-                             "rhdh": RHDH_TARGET}:
-            errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, credentials amont dedies a la lecture")
+                             "rhdh": RHDH_TARGET,
+                             "postmill": ("http://postmill.postmill.svc.cluster.local/api/mcp", {"file": "/secrets/postmill/api-key"})}:
+            errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, et Postmill en brouillon, avec leurs credentials dedies")
+    elif any(t["name"] == "postmill" or "postmill" in t["mcp"]["host"] for t in targets):
+        errors.append(f"{name}: Postmill reserve a la route claude-cloud")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:

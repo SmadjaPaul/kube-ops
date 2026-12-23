@@ -94,6 +94,21 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--src}
+      # PLT-1075: Postmill et son Inngest (namespace postmill).
+      - name: postmill
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-postmill}
+      - name: postmillinngest
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-postmill--inngest}
       - name: freelance
         ensure: present
         login: true
@@ -110,6 +125,34 @@ spec:
         createrole: false
         passwordSecret:
           name: pg-headwind-mdm
+      # PLT-985: Rakazo (namespace rakazo), rakazo-database.yaml. Trois identites : `rakazo` proprietaire
+      # (migrations), `rakazo_app` role de groupe NOLOGIN sans BYPASSRLS (cree ici car le role de
+      # migration n'a pas CREATEROLE), `rakazo_runtime` login d'execution membre de rakazo_app.
+      - name: rakazo
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-rakazo
+      - name: rakazo_app
+        ensure: present
+        login: false
+        superuser: false
+        createdb: false
+        createrole: false
+        bypassrls: false
+      - name: rakazo_runtime
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        bypassrls: false
+        inRoles: [rakazo_app]
+        passwordSecret:
+          name: pg-rakazo--runtime
   storage:
     storageClass: longhorn-fast
     size: 20Gi

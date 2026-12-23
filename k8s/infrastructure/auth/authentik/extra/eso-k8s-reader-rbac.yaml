@@ -23,6 +23,10 @@ rules:
       - oidc-e2e-lasuite--drive
       # PRD-151 : source T3 du client OIDC Miniflux.
       - oidc-miniflux
+      # PLT-988 : source T3 du client OIDC Rakazo.
+      - oidc-rakazo
+      # PLT-1075 : source T3 du client OIDC Postmill.
+      - oidc-postmill
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

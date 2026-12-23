@@ -63,7 +63,15 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
    tentative : une relance au plus, puis `Needs-operator`. Le texte du résumé n'est jamais recopié.
    Une revue ou une vérification finie ainsi compte dans les causes d'échec récurrentes ; citer le marqueur
    dans un résumé normal ne compte pas.
-   Après `error_max_turns` (PLT-603), pas de deuxième tentative : le plafond est atteint dès la première.
+   Après un premier `error_max_turns` (D-2026-12-17-01), le ticket est libéré pour une seule relance : `/retry`
+   par le dispatch (tâche Pi en échec) ou tentative neuve. Au second (deux tâches, ou une tâche relancée sur place) :
+   `Needs-operator`. Seules comptent les exécutions arrêtées par ce budget, lues dans `GET /api/tasks/:id/events` ;
+   la règle et le cas de la cause inconnue sont dans [optio-dispatch.md](optio-dispatch.md#budget-par-tâche-plt-603).
+   Tranche suivante (PLT-642) : le budget se compte par tranche ; après une PR mergée qui ne ferme pas le ticket,
+   un second arrêt des tâches créées depuis pose aussi `Needs-operator`. Si `Needs-operator` est retiré et que le ticket repasse
+   en cours, le triage n'écrit rien de cet arrêt et ne le remet pas en Todo.
+   Historique illisible : erreur comptée et aucune écriture,
+   sauf `Needs-operator` si le plafond de tentatives est déjà atteint.
    **Plafonds du runner Pi** (PLT-667) — le runner nomme le plafond atteint : `max_turns: Pi turn limit reached
    (<n>) (error_max_turns)` et `max_tool_calls: Pi tool call limit reached (<n>)`. Le premier est classé « budget
    de requêtes épuisé », le second « plafond d'appels d'outils » ; un plafond est un budget épuisé et non un

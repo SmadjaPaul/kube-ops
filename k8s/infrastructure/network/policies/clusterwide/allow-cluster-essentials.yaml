@@ -54,6 +54,8 @@ spec:
           # Its own policy (k8s/applications/catalog/miniflux/networkpolicy.yaml) is its whole egress:
           # no LAN, no Kubernetes API.
           - miniflux
+          # PLT-1075: Postmill fetches user-supplied URLs. Its own policy is its whole egress.
+          - postmill
           # PLT-645: agent application namespaces. Each one's own policy is its whole egress, so it
           # must grant DNS (with the DNS proxy rule when it uses toFQDNs) and, if needed, the API.
           - open-connector
@@ -66,6 +68,11 @@ spec:
           # PLT-645: read-only observer MCP servers that hold Argo CD and Grafana tokens. Their own
           # policies (k8s/infrastructure/controllers/{argocd,grafana}-mcp/) are their whole egress.
           - agent-observers
+          # PLT-985: Rakazo. `rakazo` has its own CiliumNetworkPolicy (k8s/applications/ai/rakazo/networkpolicy.yaml);
+          # `rakazo-sandboxes` (bot computers, phase 2, disabled) runs untrusted code and must reach neither
+          # the LAN nor the Kubernetes API. Guarded by tests/harness/optio-clusterwide-exclusion-test.sh.
+          - rakazo
+          - rakazo-sandboxes
   enableDefaultDeny:
     ingress: false
     egress: false

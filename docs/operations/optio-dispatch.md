@@ -82,15 +82,13 @@ règle n'est portée que par la consigne : le script ne contrôle ni le diff ni 
 Le merge de `website` et d'`Atlas` reste humain. La liste `NO_MERGE_REPOS` du script protège ces deux dépôts,
 même sans fichier de release. L'agent ouvre la PR et fournit les preuves requises par le dépôt.
 
-**Dépôts admis sur Pi et classe faible risque (PLT-639, D-2026-12-01-01).** Les dépôts de `pi.admit` dans
+**Dépôts admis sur Pi (PLT-639).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
 AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ; seule la consigne de code, donnée à toute tâche de ticket
-kube-ops (Pi ou Claude Code), demande le passage en prête d'une PR ordinaire et finie (PLT-1027). Pour un dépôt
-de `LOW_RISK_JSON` (aujourd'hui agent-harness : trois comptes rendus et notices d'outils de `docs/`, cités un par un ;
-`README.md`, les politiques et tout nouveau fichier sont sensibles), la consigne FAIBLE-RISQUE ([optio-intake.md](optio-intake.md)) s'ajoute encore. Son merge est suspendu (PLT-1027, restriction
-de D-2026-12-01-01) : la reprise d'une PR verte, créée une fois par tête, s'arrête sans écriture. Retrait du code :
-suite séparée.
-Atlas n'y figure pas : sans CI hébergée, aucune PR n'y est verte pour un merge de la factory.
+kube-ops (Pi ou Claude Code), demande le passage en prête d'une PR ordinaire et finie (PLT-1027). La classe « faible risque » de D-2026-12-01-01, suspendue par PLT-1027, n'a plus de code (PLT-915) :
+une PR verte d'agent-harness n'a de reprise que si le panneau des PR montre un commentaire ou une revue en
+commentaire de Paul ou de la factory, où un refus « **[CHANGES REQUESTED]** » peut se trouver. Sinon, le ticket
+est prévenu comme pour les autres dépôts sans merge.
 
 * Une tâche de ticket Claude Code d'un dépôt de `pi.admit` n'est jamais relancée par `/retry` : Optio rejouerait la
   consigne enregistrée, qui peut ordonner un merge. Le ticket est prévenu ; le triage le remet en Todo et une tâche
@@ -328,8 +326,8 @@ passage sur stderr. Un frein ne fait qu'ôter des lancements ; il ne change jama
 
 | Signal | Frein | Mesure absente, illisible ou périmée |
 |---|---|---|
-| fenêtre MiniMax 5 h | tâches en vol sur la passerelle : 2 dès 50 %, 1 dès 65 %, et au plus (100 − utilisé) / 10 : aucune au-delà de 90 % | 1 tâche au plus |
-| fenêtre MiniMax hebdomadaire | 1 dès 80 % (seuil de `MiniMaxQuotaWeeklyHigh`) | 1 tâche au plus |
+| fenêtre MiniMax 5 h | tâches en vol sur la passerelle : 2 dès 50 %, 1 dès 60 %, aucune dès 70 % ([réserve de `factory-review`](minimax-quota.md#réserve-pour-factory-review)) | 1 tâche au plus |
+| fenêtre MiniMax hebdomadaire | 1 dès 80 % (seuil de `MiniMaxQuotaWeeklyHigh`), aucune dès 85 % (même réserve) | 1 tâche au plus |
 | jetons `optio-pi` sur 24 h | tâches Pi en vol : (80 M − consommé) / 12 M ; budget nommé dans le journal ; un ticket Pi attend, il ne passe pas sur Claude Code | 1 tâche Pi au plus |
 | coût prévu du mois (`billing_cost_eur`) | dès 16 € (80 % de 20 €) : tickets et reprises de priorité haute ou urgente seulement | aucun frein, comme l'alerte Grafana ; dit dans le journal |
 | file de revue | plus de 5 tâches `needs_attention` ou plus de 10 `pr_opened` dans Optio : seulement les titres « Preuve », « Prouver », « Vérification », « Vérifier » | sans objet : `/api/tasks` illisible arrête le passage |
@@ -578,10 +576,30 @@ deux relances.
   brouillon jusqu'au GO d'une relecture indépendante. Une reprise repasse une PR prête en brouillon avant tout push et
   ne merge jamais. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
-* **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
-  commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
-  corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle. La reprise bornée d’un ticket (PLT-533) suit la même
-  règle : aucune tentative neuve après `error_max_turns`.
+* **Une seule relance** (D-2026-12-17-01) : le budget de tours est compté par ticket, sur les tâches sans PR.
+  Après un premier `error_max_turns`, une relance : sur place (`/retry`, tâche Pi en échec) ou par une tentative
+  neuve (PLT-533), jamais les deux. Au second, le dispatch ne relance plus et commente une tâche en échec ; le
+  triage (une passe par heure, `5 * * * *`) pose `Needs-operator`. Exception : une tâche Claude Code en échec d'un
+  dépôt admis sur Pi n'est pas relancée (PLT-639). Une reprise de PR (`[REPRISE …]`) arrêtée par ce budget n'est
+  pas recréée sur la même tête. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur
+  règle.
+  **Par tranche** : une tâche qui a une PR (mergée, ouverte ou fermée) clôt la tranche (PLT-642). Le budget compte les tâches sans PR du ticket créées
+  après sa dernière tâche à PR ; la tranche livrée ne compte pas. Seules comptent les tâches nommées `[PLT-n] …`, pas
+  celles qui citent seulement le ticket. Deux arrêts comptés interdisent toute reprise sur place, quelle que soit la
+  cause du dernier échec. Aucune reprise sur place non plus tant qu'une autre tâche du ticket occupe un agent. Au second arrêt de la tranche suivante, aucune
+  relance ni tâche neuve ; quand la PR précédente est mergée, le triage pose `Needs-operator`.
+  Le commentaire de plafond d'un arrêt dont la relance reste due est décidé après le sélecteur : posté seulement
+  s'il écarte le ticket, différé tant qu'il ne l'écarte pas ou ne le juge pas (ticket en cours, ou retenu par la
+  régulation, qui le retire de l'entrée du sélecteur). Un ticket bloqué ne reçoit aucun commentaire de plafond. Si
+  le triage retire `wip:optio` avant que le sélecteur juge le ticket, le commentaire différé n'est jamais posté.
+  **Ce qui compte** : une exécution dont la cause nomme `error_max_turns` avant la fin de stderr. Une panne de
+  quota ou de pod ne consomme rien, même après plusieurs reprises. Optio efface `errorMessage` à la reprise : la
+  cause des exécutions passées est lue dans le `message` des événements `failed` et `needs_attention` de chaque
+  tâche sans PR du ticket (`GET /api/tasks/:id/events`), quel que soit son état, sauf jamais démarrée. Même règle dans `dispatch.sh` et `triage.py`. Cause
+  inconnue : quand la tâche elle-même est arrêtée par ce budget, une exécution passée sans cause enregistrée
+  compte aussi (pas de relance). Historique illisible : rien n'est relancé ni créé pour le ticket à ce passage.
+  Une reprise manuelle par Paul est une exécution comme une autre : seule sa cause compte. Les plafonds de
+  reprises sur place (2 ou 6) restent : après des pannes, la relance due peut passer par une tâche neuve.
 * **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
@@ -707,7 +725,7 @@ En mode `--apply`, la première ligne décrit les actions **effectuées** ; en m
 | API Optio (`GET /api/repos`) | 1 par passage | jeton, en-tête |
 | API Optio (`GET /api/pull-requests`) | 1 par passage, 1 de plus avant les écritures | jeton, en-tête |
 | API Optio (`GET /api/pull-requests/status`) | 1 par PR à reprendre ou à clore | jeton, en-tête |
-| API Optio (`GET /api/tasks/:id/events`) | 1 par tâche en échec candidate | jeton, en-tête |
+| API Optio (`GET /api/tasks/:id/events`) | 1 par tâche en échec candidate et par autre tâche sans PR finie d'un ticket à faire | jeton, en-tête |
 | API Optio (`POST /api/tasks`, `/retry`, `/cancel`) | 1 par action | jeton, en-tête |
 | `raw.githubusercontent.com` (consignes, sélecteur) | 0 à 2 par passage | aucune, hors quota API |
 | API GitHub (`GET /repos/.../pulls`) | repli seulement | aucune, lecture publique |
@@ -786,7 +804,7 @@ vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par 
 
 ## Natif d'abord (17/12/2026)
 
-- Un `error_max_turns` repart une fois à neuf ; au second, le ticket est à découper. Il ne compte plus dans le
+- Un `error_max_turns` est relancé une fois ; au second, le ticket est à découper. Il ne compte plus dans le
   breaker Pi : sorte neutre `budget`.
 - La reprise native d'Optio (`autoResume`) couvre tous les dépôts de `pi-release.json` par défaut
   (`OPTIO_NATIVE_RESUME_REPOS`), et depuis PLT-915 les tâches Claude Code de ticket des dépôts qui n'en font

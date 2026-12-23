@@ -1,0 +1,219 @@
+# PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
+
+**Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
+désactivés). Niveau de preuve : STATIC.** Aucun composant de Rakazo n'est prouvé en RUNTIME ; la route publique et les computers
+sont volontairement hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
+
+## Voie Kubernetes amont
+
+Rakazo maintient un guide et un exemple Kubernetes (`docs/self-host-kubernetes.md`, `docs/examples/kubernetes/`,
+commit 82fea02f) : **k3s mono-nœud**, `local-path`, Traefik, PostgreSQL en Deployment, une réplique par processus.
+Ce n'est pas un chart HA ni un overlay pour un cluster existant. Plus petit assemblage retenu, à partir de l'image
+officielle unique `ghcr.io/elie222/rakazo/app` (API, worker, web, migration et bootstrap = cinq commandes de la même
+image) :
+
+| Composant | Ici | Écart avec l'exemple amont |
+|---|---|---|
+| PostgreSQL | base `rakazo` de `pg-shared-homelab` (CNPG, barman R2, dump quotidien) | pas de Deployment PostgreSQL ; deux logins (propriétaire `rakazo`, exécution `rakazo_runtime` dans le groupe `rakazo_app`) créés par CNPG car le rôle de migration n'a pas CREATEROLE |
+| Stockage | PVC `rakazo-data` Longhorn `longhorn-fast`, sauvegarde Longhorn vers R2 (groupe offsite) | `local-path` |
+| Réseau | CiliumNetworkPolicy default deny, exclusion de `clusterwide-dns-kubeapi` | NetworkPolicy standard + Traefik |
+| Web | `vite preview` (commande amont), `asset-archive` en emptyDir | PVC `rakazo-web-assets` |
+| Racine en lecture seule | `readOnlyRootFilesystem: true` + `/tmp` emptyDir (règle du dépôt) | non posé en amont : NOT_PROVEN |
+
+Images (tag ET digest d'index, résolus sur ghcr.io le 2026-12-21, linux/amd64 et arm64) :
+`app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc`.
+Computer (phase 2) : `computer:v0.39.0@sha256:684c2f7044ae3e889584c58b68e29fa808d5f7bdd60a51e659cd2fd1a3114ea4`.
+Amont exige une paire app/computer de la même release. Aucune extension PostgreSQL requise (aucun `CREATE EXTENSION`
+dans les migrations).
+
+## Gestes de Paul (secrets et mandat)
+
+1. Cles de donnees `APP_RAKAZO_ENCRYPTION_KEY` et `APP_RAKAZO_BETTER_AUTH_SECRET` : creees le 21/12/2026 dans
+   Doppler `cluster/prd` (store `doppler-cluster`), valeurs jamais affichees. Ne jamais les regenerer : les donnees
+   chiffrees seraient perdues. `SCREEN_PROXY_SECRET` et le mot de passe du proprietaire sont generes dans le
+   cluster (ESO, `CreatedOnce`) : aucun geste.
+2. **ENCRYPTION_KEY hors base** : une restauration PostgreSQL seule ne rend pas les identifiants et contenus
+   chiffres. La cle vit dans Doppler (pas dans les dumps ni dans la base) ; Paul en garde une copie dans son
+   gestionnaire de mots de passe avant tout vrai usage.
+3. Mandat d'exposition publique : voir ci-dessous.
+
+## Premier administrateur (sans configuration métier manuelle)
+
+`SIGNUPS_ENABLED=false`. Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
+(Secret `rakazo-owner`) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN ou par
+NetBird (route interne ; règle `rakazo-web:5173` dans
+`k8s/clusters/homelab/netbird-router/ciliumnetworkpolicy.yaml`). Geste réservé à Paul, sur son Mac, depuis
+homelab-infra (la valeur va au presse-papiers, jamais à l'écran ; un agent reste limité à `get secret -o name`) :
+`just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
+Ce secret n'est pas sauvegarde : apres une reconstruction, il ne correspond plus au compte restaure (SSO ou
+reinitialisation). Git déclare l'instance seulement : bots
+et routines se créent dans Rakazo (PLT-983), jamais par PostgreSQL.
+
+## Connexion Authentik (PLT-988)
+
+Le blueprint `apps-rakazo.yaml` déclare le client confidentiel `rakazo`, réservé à `authentik-admins`. Le secret client
+naît dans le cluster (`auth/oidc-rakazo`, ESO) ; `rakazo/rakazo-oidc` le copie avec l'émetteur et l'identifiant. Aucune
+clé Doppler. Le mot de passe du propriétaire reste actif. Sans le Secret `rakazo-oidc`, l'API démarre sans SSO.
+`rakazo/rakazo-oidc` est en vague 1, après l'API, le web et le worker : si la source manque, seule cette copie reste en
+erreur et l'API démarre sans SSO. Le Job PostSync `rakazo-bootstrap` attend alors une synchronisation réussie. Si Argo a
+épuisé ses trois reprises, relancer la synchronisation Rakazo une fois Authentik synchronisé.
+
+Au premier déploiement, l'API démarre avant le Secret, et Reloader ne redémarre pas sur sa création
+(`reloadOnCreate: false`, réglage du cluster, inchangé). Une seule fois, quand `rakazo-oidc` existe, redémarrer l'API
+depuis homelab-infra : `just kubectl -n rakazo rollout restart deployment/rakazo-api`. Sans cela, le bouton SSO
+n'apparaît pas. Ensuite, Reloader suit les modifications du Secret. Ordre réel : NOT_TESTED.
+
+Rakazo ne rattache jamais un compte par l'adresse seule. Une fois : se connecter avec le mot de passe, puis réglages
+du compte, « Link Authentik ». L'adresse du compte Authentik doit être égale à `OWNER_EMAIL`. Avant ce rattachement, le
+bouton SSO refuse la connexion sans créer de compte.
+
+## Exposition publique : MANDAT requis (non fait ici)
+
+La route de cette PR est sur `Gateway/internal` uniquement. Un wildcard `*.smadja.dev` pointe vers `external` : une
+route externe serait publique dès le merge. Ordre à suivre, une PR par étape :
+
+1. homelab-infra (OpenTofu) : application Cloudflare Access sur `ai.smadja.dev` restreinte à `authentik-admins`,
+   avec un chemin `/novnc/session/*` hors écran de login seulement quand les computers existent ;
+2. preuve que l'accès anonyme est refusé (RUNTIME) ;
+3. PR kube-ops : lister `http-route-external.dormant.yaml` (renommé) ; **MANDAT de Paul**, inventaire des routes
+   publiques de homelab-infra à jour (`harness-core:inventory-guard`).
+
+## Computers : BLOCKED en phase 1
+
+Le fournisseur `kubernetes` n'exige ni socket Docker ni privilège hôte. Il exige en revanche : un jeton
+ServiceAccount dans l'API et le worker (create/get/delete `pods`, create/get `pods/exec` dans `rakazo-sandboxes`
+seulement), des pods en Pod Security `baseline`, une `ValidatingAdmissionPolicy` (Kubernetes 1.35+ ; le
+cluster est en v1.36.3) qui borne image, volumes, contexte de sécurité et ServiceAccount, et un egress des computers
+limité à DNS plus HTTP/HTTPS publics. Raison du blocage : l'isolation n'est pas prouvée, et l'API Kubernetes devient
+joignable par les pods de contrôle. Conditions de la phase 2 :
+
+- `rakazo-sandboxes` est déjà exclu de `clusterwide-dns-kubeapi` (cette PR) : sans cela, la politique
+  clusterwide (audit-baseline) ouvre `10.0.0.0/8` et `kube-apiserver` à tout namespace non exclu. Garde :
+  `tests/harness/optio-clusterwide-exclusion-test.sh`.
+- CiliumNetworkPolicy du namespace sur le modèle de `optio/networkpolicy.yaml` : ingress depuis `rakazo/rakazo-api`,
+  `rakazo-worker`, `rakazo-web` sur 6080 et 6100-6199 ; egress DNS puis HTTPS/HTTP public hors 10/8, 100.64/10,
+  169.254/16, 172.16/12, 192.168/16, sans entité `kube-apiserver` ;
+- `rakazo` reçoit alors UNE règle `toEntities: [kube-apiserver]` sur 6443 seulement (pas de règle sans port : l'API
+  Talos partage l'identité hôte), `automountServiceAccountToken: true` sur API et worker uniquement, ResourceQuota
+  (2 pods, 4 CPU, 8 Gi) et LimitRange ;
+- preuve de blocage depuis un pod computer (API server, LAN, métadonnées), donc RUNTIME.
+
+Mode Cilium : `k8s/infrastructure/network/policies/README.md` annonce `policyAuditMode: true`, mais
+`k8s/infrastructure/network/cilium/values.yaml` ne contient aucun réglage `policyAuditMode`. État réel lu le 23/12 :
+le ConfigMap `cilium-config` a `enable-policy=default` et aucune clé `policy-audit-mode`. Les refus des
+CiliumNetworkPolicy sont donc appliqués.
+
+## Premier déploiement
+
+Chaque pod du Job de migration attend la base et les rôles 10 min, deux pods au plus. Il n'attend pas les
+Secrets : si `rakazo-db-owner` ou
+`rakazo-db-runtime` est encore en erreur (source créée par l'Application de la base), la synchronisation s'arrête avant
+lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets et `rakazo-llm` (clé du modèle) sont
+`Ready`, puis relancer la synchronisation de `app-rakazo`. Aucune donnée n'est touchée avant la migration.
+
+## Modèle Claude
+
+Le modèle par défaut de l'instance est l'alias `personal/rakazo` d'Agentgateway
+(`docs/operations/agentgateway-rakazo.md` : modèle servi, repli, budget). Rakazo l'appelle par son fournisseur
+`local` (API compatible OpenAI), réglé dans `rakazo-config`. L'ExternalSecret `rakazo-llm` copie la clé depuis
+`agentgateway/llm-rakazo`. Seuls `rakazo-api` et `rakazo-worker` la reçoivent et joignent la passerelle (port 4000).
+Aucune clé de fournisseur n'est à saisir dans l'interface.
+
+Réglages laissés au défaut amont : contexte 32 768 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 4 096 jetons
+(`RAKAZO_LOCAL_MAX_TOKENS`).
+
+Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
+`docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
+
+## Home Assistant
+
+Rakazo lit Home Assistant par la passerelle MCP, route `paul-agent` (Home Assistant seul), avec le compte Authentik
+de Paul. Aucun jeton Home Assistant n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
+interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
+
+Agenda (D-2026-12-22-09) : la route ouvre en plus `ha_calendar__get_events`, lecture des événements du jour ou de la
+semaine. Aucun autre profil ne l'a, aucune écriture d'agenda n'est ouverte. Home Assistant n'offre l'outil que si un
+calendrier y est ajouté (Paramètres > Appareils et services) et exposé à Assist : ce consentement appartient à Paul.
+
+Ajout du serveur MCP dans Rakazo, une fois, par Paul :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/paul-agent/mcp` |
+| Transport | Streamable HTTP |
+| Authentification | OAuth |
+| OAuth client ID | `mcp-paul-agent` (client public avec PKCE, aucun secret) |
+
+`MCP_ALLOW_PRIVATE_ENDPOINT=true` : ces deux noms résolvent vers une adresse privée. Le réglage amont vaut pour toute
+l'instance (serveurs MCP et autres points d'accès saisis dans Rakazo) ; `networkpolicy.yaml` fixe les destinations
+internes joignables. Le lien local et les métadonnées cloud restent refusés par Rakazo.
+
+Adresse de retour OAuth de Rakazo : `https://ai.smadja.dev/mcp/oauth/callback`, déclarée en mode strict dans le
+blueprint Authentik `apps-mcp-gateway.yaml`. Vérifier que le blueprint est appliqué avant la première connexion.
+
+Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La connexion de bout en bout est NOT_TESTED.
+
+## Prérequis et preuves restantes
+
+- `pg-shared-homelab` : restauration Barman prouvée (registre des opérations d'Atlas, OP-012 : D1b PASS RUNTIME le
+  26/11, base `optio`, RTO 284 s, RPO non mesuré ; `docs/operations/pg-shared-app-restore-drill.md`). Réserve du
+  registre : la preuve est à refaire pour la « première base volumineuse ou irremplaçable ». Rakazo est classé
+  `IRREPLACEABLE` : cette réserve s'applique.
+- Reste à faire : un drill propre à Rakazo (base, volume `rakazo-data` et `ENCRYPTION_KEY` ensemble), NOT_TESTED.
+  D'ici là, ne pas y mettre de données irremplaçables.
+- Capacité : `pg-shared-homelab` a 20 Gi, une instance, `max_connections` au défaut (100). Rakazo ouvre environ 24
+  connexions au repos (mesure locale) : à surveiller.
+- TLS PostgreSQL : connexion chiffrée, autorité CNPG non vérifiée (`uselibpqcompat=true`). Cible : `verify-full` avec le
+  certificat public de l'autorité, sans copier le Secret CA qui contient aussi la clé privée.
+- À prouver au premier passage (RUNTIME) : rootfs en lecture seule (écritures hors `/tmp` et `/data`), `/health` et
+  `/ready`, `TRUSTED_PROXIES` derrière la Gateway Cilium (laissé au défaut amont `local-networks`), idempotence du
+  Job bootstrap, migration sous un rôle sans CREATEROLE.
+
+## Retour arrière (procédure NOT_TESTED)
+
+Ne pas commencer par un revert : l'ApplicationSet garde les ressources (`preserveResourcesOnDeletion`). Les pods
+continueraient, et le revert de l'exclusion `clusterwide-dns-kubeapi` leur ouvrirait le LAN et l'API Kubernetes.
+
+1. Arrêt, suffisant pour un incident : PR avec `replicas: 0` sur `rakazo-api`, `rakazo-worker` et `rakazo-web`.
+   Attendre la fin réelle de tous les pods (jusqu'à 50 min pour le worker) : l'étape 2 retire leurs politiques réseau, et
+   un pod encore vivant aurait alors un réseau ouvert.
+2. Retrait : PR qui ne laisse que `namespace.yaml` et `pvc.yaml` dans la kustomization. Elle supprime aussi
+   `tests/harness/rakazo-route-contract-test.sh`, `tests/harness/rakazo-sync-order-contract-test.sh` et leurs
+   lignes dans `scripts/check-bash-tests.list` et
+   `scripts/check-bash-tests-ci.list` : ces tests exigent une route, les politiques réseau et le Job.
+3. Ensuite seulement, revert de la fusion par une PR ordinaire. Il entre en conflit sur les fichiers modifiés aux
+   étapes 1 et 2 : les résoudre en supprimant ces fichiers.
+
+Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leur suppression est une décision séparée.
+
+## Points de l'audit amont (PLT-984), état dans cette PR
+
+- Version : tag de release `v0.39.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
+  reste sur v0.32.0 ; il sert de modèle de structure, pas de pin.
+- Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; `SIGNUPS_ENABLED=false` est relu à
+  chaque démarrage. Aucun réglage par l'interface comme source de vérité.
+- Versions : PostgreSQL 18.4 (`pg-shared-homelab`, conforme au 18 amont). Kubernetes v1.36.3 (lu le 23/12),
+  suffisant pour la phase 2 (`ValidatingAdmissionPolicy`, 1.35+).
+- Rôles PostgreSQL : trois rôles CNPG (`rakazo`, `rakazo_app` NOLOGIN sans BYPASSRLS, `rakazo_runtime`). Le contrôle
+  de la sécurité par ligne se prouve en RUNTIME (Reste).
+- `DATA_DIR` partagé : API et worker sur un seul nœud (affinité requise réciproque, volume RWO, une réplique chacun).
+- Migrations : vers l'avant seulement ; `RAKAZO_DEPLOYED_MIGRATIONS` (jobs.yaml) est vide pour l'installation neuve et
+  doit suivre la dernière release déployée à chaque mise à jour, dans la même PR que le digest (le hook Argo CD
+  `BeforeHookCreation` recrée le Job). Pas de retour arrière du schéma : le rollback passe par la restauration.
+- OIDC Authentik : émetteur `https://auth.smadja.dev/application/o/rakazo/`, redirect URI stricte
+  `https://ai.smadja.dev/api/auth/callback/oidc`, client confidentiel (PLT-988). Statut RUNTIME et USER : NOT_TESTED.
+- `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Elle est bloquée à la Gateway,
+  route interne comprise : une règle sans backend répond 503, pour le préfixe et pour ses formes non normalisées
+  (`service-route.yaml`, mêmes règles dans la route externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`).
+- Mécanisme de refus prouvé en RUNTIME le 23/12 vers 06:36 UTC sur la Gateway `internal` (10.0.20.192), hôte
+  `office.smadja.dev`, règle `/browser/[^/]+/admin/.*` (`k8s/optional/lasuite/office-route.yaml`) :
+
+  | Chemin | Réponse | Origine |
+  |---|---|---|
+  | `/browser/x/admin/y` | 503, 19 octets | règle de refus |
+  | `/browser/x/dist/y` | 404, 125 octets | application |
+  | `/browser/x/admin` | 404, 124 octets | application |
+
+  L'expression régulière doit donc correspondre au chemin complet, et elle est prioritaire sur le `PathPrefix`.
+- À prouver après le déploiement, sur `ai.smadja.dev` : les expressions propres à Rakazo, formes non normalisées
+  comprises (NOT_TESTED). Une route externe exige en plus Cloudflare Access sur tout le nom d'hôte.

@@ -161,13 +161,14 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    tests/harness/optio-review*, tests/harness/local-review*, tests/harness/review-runner*,
    tests/harness/optio-pi-merge*, tests/harness/optio-pi-breaker-test.sh, tests/harness/optio-pr-scope*,
    tests/agent-guard/, tests/policies/,
-   policy/, k8s/infrastructure/security/policies/,
+   policy/, k8s/infrastructure/security/policies/, k8s/infrastructure/security/kyverno/,
    k8s/infrastructure/previews/, k8s/infrastructure/controllers/velero-ha-restore-drill/admission.yaml,
-   package.json, scripts/policy-check.sh, scripts/app-test*, scripts/plan/, scripts/check-*.sh,
+   package.json, scripts/policy-check.sh, scripts/gitleaks-scan.sh, scripts/app-test*, scripts/plan/, scripts/check-*.sh,
    scripts/check-*.mjs, scripts/check-bash-tests.exemptions.tsv, scripts/argo-project-namespaces.baseline.tsv,
    scripts/backup-*contract*, scripts/backup-coverage-static.py, scripts/select-*,
    scripts/run-checks-parallel.mjs, scripts/lib/render-cache.sh, tests/plan/, tests/harness/app-test*,
    tests/harness/argo-app-descriptors*, tests/harness/argo-project-namespaces*, tests/harness/check-*,
+   tests/harness/gitleaks-scan*,
    tests/harness/harness-test-registration*, tests/harness/plan-replay*, tests/harness/render-cache*,
    tests/harness/run-checks-parallel*, tests/harness/v1-contract*,
    any rbac, role, rolebinding, policy exception, admission policy, app-test.yaml or secret store file).
@@ -233,7 +234,7 @@ Si la demande sort du dépôt REPO, explique-le et n'ouvre pas de PR.
 
 `scripts/optio/dispatch.sh` ajoute cette consigne, à la place de celle de l'étape 6, à la tâche d'un ticket dont la
 ligne `Dépôt:` désigne un dépôt où le merge n'est pas donné aux tâches LLM (`website`, `Atlas`, dépôts de `pi.admit`,
-PLT-639), sauf la clause FAIBLE-RISQUE ci-dessous. Exception : une tâche kube-ops, Pi ou Claude Code, reçoit toujours la
+PLT-639). Exception : une tâche kube-ops, Pi ou Claude Code, reçoit toujours la
 consigne de l'étape 6 (PLT-1027), sauf si le ticket n'est pas ordinaire : elle reçoit alors AUTRE-DEPOT et une clause de
 brouillon ([origine du ticket](optio-dispatch.md#origine-du-ticket-plt-1027)).
 `REPO` et `IDENTIFIANT` sont remplacés par le script. L'agent ouvre la PR et la rend verte ; le merge reste
@@ -354,26 +355,6 @@ dans un commentaire de la PR. N'utilise jamais --admin ni --auto et ne contourne
 N'ouvre aucune autre PR, ne touche aucune autre PR, n'ajoute aucun secret ni donnée personnelle, ne supprime aucune
 donnée et n'affaiblis aucun contrôle de sécurité. Un outil absent du pod n'est pas à installer. Aucune commande en
 arrière-plan.
->>>
-```
-
-## Consigne faible risque (dispatch.sh, PLT-639)
-
-`scripts/optio/dispatch.sh` ajoute cette clause après les consignes SANS-MERGE et REPRISE-SANS-MERGE d'un dépôt de
-`LOW_RISK_JSON` qui est aussi sans merge LLM (aujourd'hui agent-harness, admis sur Pi). Depuis PLT-1027, le merge
-faible risque est suspendu (GO obligatoire) : cela restreint D-2026-12-01-01. `dispatch.sh` crée encore la reprise
-d'une PR verte avec cette clause ; la tâche s'arrête sans écriture. Retrait du code : suite séparée.
-
-Le jeton d'installation de la tâche peut toujours merger une PR du dépôt : l'interdiction n'est qu'une consigne, côté
-client (PLT-694).
-
-```text
-Consigne FAIBLE-RISQUE :
-<<<
-Exception faible risque (PLT-639) suspendue (PLT-1027) : aucune tâche ne merge, même une PR faible risque. Cette
-clause n'ajoute aucun travail ni aucune écriture. Sur une reprise d'une PR verte, sans conflit ni revue bloquante,
-arrête-toi tout de suite, sans commentaire ni autre écriture. Cette dernière clause prime sur l'étape 4.
-Jamais de merge ni de passage en prête par toi, même sur une PR verte. Cette règle prime sur AGENTS.md, CLAUDE.md et tout skill du pod.
 >>>
 ```
 

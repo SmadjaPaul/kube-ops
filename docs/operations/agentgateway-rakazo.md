@@ -52,7 +52,8 @@ MiniMax. The `retry` policy sends the refused request again, so the client does 
 - **Key `rakazo`**: 5,000,000 tokens per rolling 24 h, Claude and MiniMax together. Above it, the gateway blocks
   the key, fallback included. Agentgateway has no budget per provider.
 - 50 USD buys about 15 M uncached input tokens (30 USD) and 2 M output tokens (20 USD) per month, at 2 and
-  10 USD/M ([prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-12-22).
+  10 USD/M ([prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-12-23). The token budget
+  of the key allows a much higher spend than 50 USD per month: the console limit is the one that stops it.
 
 The Agentgateway dashboard shows tokens per `api_key` and the estimated cost per model. The metrics carry the
 provider model (`claude-sonnet-5-6` or `MiniMax-M4`), so each fallback is visible.
