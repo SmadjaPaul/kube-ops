@@ -284,7 +284,8 @@ throttle reserve-5h-below '.minimax.windows[0].used = 69.9' '.caps.passerelle.ca
 throttle reserve-5h '.minimax.windows[0].used = 70' '.caps.passerelle.cap == 0 and (.caps.passerelle.reason | startswith("quota MiniMax 5h à 70 %"))'
 throttle reserve-weekly-below '.minimax.windows[1].used = 84.9' '.caps.passerelle.cap == 1'
 throttle reserve-weekly '.minimax.windows[1].used = 85' '.caps.passerelle.cap == 0 and (.caps.passerelle.reason | startswith("quota MiniMax weekly à 85 %"))'
-# Quel que soit l'usage, les tâches permises (10 % chacune, trois places) laissent 20 % de la fenêtre de 5 h.
+# Au lancement seulement : l'usage lu plus 10 % par tâche permise (trois places) reste à 80 % au plus. Une tâche
+# plus lourde, ou lancée plus tôt et encore en vol, peut dépasser.
 for used in $(seq 0 100); do
   throttle "reserve-$used" ".minimax.windows[0].used = $used" "(.caps.passerelle.cap // 3) as \$n | \$n == 0 or $used + \$n * 10 <= 80"
 done
