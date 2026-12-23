@@ -55,7 +55,8 @@ Le blueprint `apps-rakazo.yaml` déclare le client confidentiel `rakazo`, réser
 naît dans le cluster (`auth/oidc-rakazo`, ESO) ; `rakazo/rakazo-oidc` le copie avec l'émetteur et l'identifiant. Aucune
 clé Doppler. Le mot de passe du propriétaire reste actif. Sans le Secret `rakazo-oidc`, l'API démarre sans SSO.
 Reloader ne redémarre pas sur la création d'un Secret (`reloadOnCreate: false`) : la vague -2 attend le Secret avant
-l'API. Si l'application Argo Rakazo passe avant Authentik, sa synchronisation attend ; les pods en place restent.
+l'API. Si l'application Argo Rakazo passe avant Authentik, sa synchronisation peut échouer à la vague -2 (trois reprises
+automatiques) ; les pods en place restent. La relancer quand Authentik est synchronisé. Ordre réel : NOT_TESTED.
 
 Rakazo ne rattache jamais un compte par l'adresse seule. Une fois : se connecter avec le mot de passe, puis réglages
 du compte, « Link Authentik ». L'adresse du compte Authentik doit être égale à `OWNER_EMAIL`. Avant ce rattachement, le

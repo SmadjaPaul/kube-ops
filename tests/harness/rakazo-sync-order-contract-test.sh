@@ -31,4 +31,9 @@ for name in rakazo-api rakazo-baseline rakazo-jobs rakazo-web rakazo-worker; do
     exit 1
   fi
 done
+# PLT-988: the OIDC issuer resolves to the internal Gateway; the API keeps that egress and the server behind it.
+jq -e '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.name == "rakazo-api").spec.egress[]]
+  | any(.[]; any(.toCIDRSet[]?; .cidr == "10.0.20.192/32") and any(.toPorts[].ports[]; .port == "443"))
+    and any(.[]; any(.toEndpoints[]?; .matchLabels["app.kubernetes.io/name"] == "authentik") and any(.toPorts[].ports[]; .port == "9000"))' \
+  <<<"$objects" >/dev/null || { echo "RAKAZO_SYNC_ORDER=FAIL rakazo-api lost its egress to the OIDC issuer"; exit 1; }
 echo "RAKAZO_SYNC_ORDER=PASS"

@@ -5,7 +5,9 @@ version: 1
 metadata:
   name: Apps - Rakazo
 entries:
-  # Rakazo ne lie un compte existant que si le fournisseur declare l'adresse verifiee.
+  # Rakazo v0.39.0 exige cette valeur pour « Link Authentik », demande depuis une session ouverte (packages/auth/src/index.ts).
+  # La connexion seule ne rattache pas par adresse, et les inscriptions restent fermees (SIGNUPS_ENABLED=false). Acces :
+  # authentik-admins. Meme motif : apps-grist.yaml, apps-romm.yaml, apps-silverbullet.yaml.
   - id: rakazo_verified_email
     model: authentik_providers_oauth2.scopemapping
     identifiers: {name: "OAuth mapping: Rakazo verified email"}
