@@ -32,7 +32,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   # Upstreams of the personal agent (D-2026-12-23-05): no platform upstream.
   | [["ha", "http://10.0.20.60:8123/api/mcp/assist"],
      ["sf", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"],
-     ["pl", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"]] as $personal
+     ["pl", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"],
+     ["bookorbit", "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp"]] as $personal
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo

@@ -211,6 +211,13 @@ PAUL_AGENT_TARGETS = {
     "ha": ("http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token"),
     "sf": ("http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp", "/secrets/sf/api-key"),
     "pl": ("http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", "/secrets/pl/token")}
+# Adaptateurs en lecture, route paul-agent seule : (endpoint, fichier de credential ou None quand
+# l'adaptateur porte sa propre cle, outils admis).
+PAUL_AGENT_ADAPTERS = {
+    "bookorbit": ("http://bookorbit-mcp.media.svc.cluster.local:8000/mcp",
+        None, "list_libraries search_books get_book get_reading_progress"),
+}
+PAUL_AGENT_TARGETS.update({n: (host, key) for n, (host, key, _) in PAUL_AGENT_ADAPTERS.items()})
 # PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
@@ -302,7 +309,8 @@ for route in routes:
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
-                      {"ha": PAUL_AGENT_HA, **{t: READ[t] | WRITE[t] for t in ("sf", "pl")}}
+                      {"ha": PAUL_AGENT_HA, **{t: READ[t] | WRITE[t] for t in ("sf", "pl")},
+                       **{t: set(v[2].split()) for t, v in PAUL_AGENT_ADAPTERS.items()}}
                       if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -423,9 +431,12 @@ for route in routes:
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     # D-2026-12-23-05 : les services personnels relus, une fois chacun, et rien d'autre.
     if name == "paul-agent" and (len(targets) != len(PAUL_AGENT_TARGETS) or {
-            t["name"]: (t["mcp"]["host"], t["policies"]["backendAuth"]["key"]["value"]["file"]) for t in targets
+            t["name"]: (t["mcp"]["host"], t["policies"].get("backendAuth", {}).get("key", {}).get("value", {}).get("file"))
+            for t in targets
             } != PAUL_AGENT_TARGETS):
         errors.append("paul-agent: cibles differentes des services personnels relus")
+    if name == "paul-agent" and [be["mcp"].get("failureMode") for be in route["backends"]] != ["failOpen"]:
+        errors.append("paul-agent: un amont absent ne doit pas fermer les autres")
     if name == "paul-agent":
         meta = auth.get("resourceMetadata") or {}
         if set(claims) != {"exp", "sub", "aud", "iss"}:
@@ -481,6 +492,8 @@ for route in routes:
         errors.append(f"{name}: Postmill reserve a la route claude-cloud")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
+        if name == "paul-agent" and PAUL_AGENT_TARGETS.get(target["name"], ("", ""))[1] is None:
+            continue  # aucun credential envoye : verifie exactement plus haut
         if not isinstance(value, dict) or set(value) != {"file"}:
             errors.append(f"{name}: credential amont non lu d'un fichier ({target['name']})")
 if len(audiences) != len(set(audiences)):
@@ -637,6 +650,37 @@ if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
+# D-2026-12-22-09 : adaptateur BookOrbit. Image par digest, lecture seule, cle par ExternalSecret, reseau ferme.
+bo_docs = {d["kind"]: d for d in load("k8s/applications/media/bookorbit/mcp.yaml")}
+bo_box = bo_docs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"docker\.io/joshstrange/bookorbit-mcp:v[0-9.]+@sha256:[0-9a-f]{64}", bo_box["image"]):
+    errors.append("bookorbit-mcp: image revue et epinglee par digest exigee")
+if {"name": "BOOKORBIT_READ_ONLY", "value": "true"} not in bo_box["env"]:
+    errors.append("bookorbit-mcp: mode lecture seule exige")
+if any(e["name"] in ("MCP_PUBLIC_URL", "BOOKORBIT_PASSWORD", "BOOKORBIT_TOKEN") for e in bo_box["env"]) \
+        or [e for e in bo_box["env"] if "value" not in e] != [
+            {"name": "BOOKORBIT_API_KEY", "valueFrom": {"secretKeyRef": {"name": "bookorbit-mcp", "key": "api-key"}}}] \
+        or bo_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-key", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_BOOKORBIT_API_KEY"}}]:
+    errors.append("bookorbit-mcp: seule la cle dediee, sans envoi de fichier ni mot de passe")
+def bo_peer(namespace, labels, port):
+    return {"matchLabels": {"k8s:io.kubernetes.pod.namespace": namespace, **labels}}, [{"ports": [{"port": port, "protocol": "TCP"}]}]
+bo_from, bo_from_port = bo_peer("mcp-gateway", {"app": "mcp-gateway"}, "8000")
+bo_net = bo_docs["CiliumNetworkPolicy"]["spec"]
+bo_app, bo_app_port = bo_peer("media", {"app.kubernetes.io/name": "bookorbit"}, "3000")
+if bo_net["ingress"] != [{"fromEndpoints": [bo_from], "toPorts": bo_from_port}] or len(bo_net["egress"]) != 2 \
+        or bo_net["egress"][1] != {"toEndpoints": [bo_app], "toPorts": bo_app_port}:
+    errors.append("bookorbit-mcp: entree de la seule passerelle, sortie DNS et BookOrbit")
+bo_to, bo_to_port = bo_peer("media", {"app.kubernetes.io/name": "bookorbit-mcp"}, "8000")
+if {"toEndpoints": [bo_to], "toPorts": bo_to_port} not in gateway_egress:
+    errors.append("bookorbit-mcp: egress exact de la passerelle absent")
+if "bookorbit-mcp" not in [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+                           if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("bookorbit-mcp herite de la sortie clusterwide 10.0.0.0/8")
+media_wide = load("k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml")[0]
+if "bookorbit-mcp" not in [v for e in media_wide["spec"]["endpointSelector"]["matchExpressions"]
+                           if e["key"] == "app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("bookorbit-mcp herite de la regle large media-access (Internet, 10.0.0.0/8, entree 8000)")
 if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
     errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
 for error in errors:

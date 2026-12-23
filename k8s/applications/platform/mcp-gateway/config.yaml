@@ -307,7 +307,8 @@ binds:
                     # SparkyFitness (PLT-798), native MCP. The key is the owner's own, scope full:
                     # only the rules and guards above separate routine writes from the rest.
                     # The key is administrative; accepted exception, see homelab-infra docs/decisions.md D-2026-12-08-06.
-                    - name: sf
+                    - &sf_target
+                      name: sf
                       mcp:
                         host: http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp
                       policies:
@@ -318,7 +319,8 @@ binds:
                           requestTimeout: 20s
                     # Paperless (PLT-799), through the adapter in namespace paperless. The token is
                     # the one of the Paperless user agent-paul, which has no delete right.
-                    - name: pl
+                    - &pl_target
+                      name: pl
                       mcp:
                         host: http://paperless-mcp.paperless.svc.cluster.local:3000/mcp
                       policies:
@@ -385,11 +387,29 @@ binds:
                   # tool only when a calendar is exposed to Assist.
                   - allow: >-
                       mcp.tool.target == "ha" && mcp.tool.name in ["calendar__get_events"]
+                  # BookOrbit, read. The adapter holds its own read key (namespace media).
+                  - allow: >-
+                      mcp.tool.target == "bookorbit" && mcp.tool.name in ["list_libraries", "search_books",
+                      "get_book", "get_reading_progress"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
-            backends: *paul_backends
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets:
+                    - *ha_target
+                    - *sf_target
+                    - *pl_target
+                    - name: bookorbit
+                      mcp:
+                        host: http://bookorbit-mcp.media.svc.cluster.local:8000/mcp
+                      policies:
+                        http:
+                          requestTimeout: 20s
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).

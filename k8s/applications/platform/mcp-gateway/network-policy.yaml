@@ -71,6 +71,13 @@ spec:
             app.kubernetes.io/name: paperless-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # BookOrbit MCP adapter, read only (D-2026-12-22-09).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit-mcp
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
     # Postmill MCP (PLT-1075), pod port behind the Service port 80.
     - toEndpoints:
         - matchLabels:

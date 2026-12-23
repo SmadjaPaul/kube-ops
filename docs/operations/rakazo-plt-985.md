@@ -128,14 +128,19 @@ Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande 
 ## Agent personnel
 
 L'agent personnel joint les services de Paul par la passerelle MCP, route `paul-agent`, avec le compte Authentik de
-Paul : Home Assistant (`ha_`), Paperless (`pl_`) et SparkyFitness (`sf_`), en lecture et en écriture courante. Aucun
-outil de plateforme. Suppression, partage, envoi, serrures et alarme restent refusés par la passerelle.
+Paul : Home Assistant (`ha_`), Paperless (`pl_`) et SparkyFitness (`sf_`), en lecture et en écriture courante. En lecture seule : BookOrbit (`bookorbit_`).
+Aucun outil de plateforme. Suppression, partage, envoi, serrures et alarme restent refusés par la passerelle.
 Un service arrêté ne ferme pas les autres (`failureMode: failOpen`).
 L'adresse et le client OAuth ne changent pas quand un service s'ajoute. Si les nouveaux outils n'apparaissent pas,
 recharger le serveur MCP dans Rakazo (NOT_TESTED).
 
 Aucun jeton de ces services n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
 interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
+
+Livres (D-2026-12-22-09) : `k8s/applications/media/bookorbit/mcp.yaml` déploie un adaptateur en lecture seule, que
+seule la passerelle joint. La route `paul-agent` l'ouvre en lecture. Avant la fusion, Paul crée dans BookOrbit une clé
+`read`, sans permission ni accès administrateur, et la dépose dans Doppler `cluster/prd` sous
+`APP_MCP_GATEWAY_PAUL_BOOKORBIT_API_KEY`. Retour arrière : annuler le commit, puis révoquer la clé.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
