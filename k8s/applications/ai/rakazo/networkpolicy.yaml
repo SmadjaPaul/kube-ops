@@ -7,7 +7,10 @@ kind: CiliumNetworkPolicy
 metadata: {name: rakazo-baseline, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
 spec:
   # Deny par defaut (une regle qui selectionne un pod fixe la direction). Autorise ici : DNS du
-  # cluster pour tous les pods. Entree : rien (regle vide) ; les flux par role suivent (politiques additives).
+  # cluster pour tous les pods. Entree : rien. Chez Cilium, la regle vide `- {}` ne selectionne aucune source : elle
+  # active le refus par defaut, elle n autorise PAS tout (a l inverse d une NetworkPolicy Kubernetes). Reference :
+  # docs.cilium.io/en/stable/security/policy/layer3/ (Ingress/Egress Default Deny). Meme forme deja en service :
+  # k8s/previews/guardrails/network-policy.yaml. Les flux par role suivent (politiques additives).
   endpointSelector: {}
   ingress:
     - {}

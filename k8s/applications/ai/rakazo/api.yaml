@@ -31,7 +31,9 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       terminationGracePeriodSeconds: 60
       # API et worker partagent le volume RWO : affinite reciproque par une etiquette commune. Le premier pod
-      # satisfait sa propre regle, donc aucun blocage au demarrage ; une recreation suit l'autre pod.
+      # satisfait sa propre regle, donc aucun blocage au demarrage ; une recreation suit l autre pod. Exception du
+      # planificateur : si aucun pod ne correspond encore et que le pod porte lui-meme l etiquette, il est admis
+      # (kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node, affinite d un groupe de pods envers lui-meme).
       affinity:
         podAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

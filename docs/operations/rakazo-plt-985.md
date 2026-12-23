@@ -42,7 +42,8 @@ dans les migrations).
 `SIGNUPS_ENABLED=false`. Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
 (Secret `rakazo-owner`) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN ou par
 NetBird (route interne ; règle `rakazo-web:5173` dans
-`k8s/clusters/homelab/netbird-router/ciliumnetworkpolicy.yaml`). Paul lit le mot de passe depuis homelab-infra :
+`k8s/clusters/homelab/netbird-router/ciliumnetworkpolicy.yaml`). Geste réservé à Paul, sur son Mac, depuis
+homelab-infra (la valeur va au presse-papiers, jamais à l'écran ; un agent reste limité à `get secret -o name`) :
 `just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
 Ce secret n'est pas sauvegarde : apres une reconstruction, il ne correspond plus au compte restaure (SSO ou
 reinitialisation). Ensuite seulement : OIDC Authentik natif (blueprint, client
