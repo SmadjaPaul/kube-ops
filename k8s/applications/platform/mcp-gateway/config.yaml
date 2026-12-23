@@ -278,6 +278,31 @@ binds:
                       (has(mcp.params.arguments.match) ||
                       has(mcp.params.arguments.matching_algorithm))
                     reject: automatic matching rules are not admitted
+                  # Linear, paul-agent only (D-2026-12-22-09, PLT-1056): create a ticket, nothing else.
+                  # The two labels keep it for Paul: the triage and the dispatcher take no such ticket.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("save_issue") &&
+                      !(has(mcp.params.arguments) &&
+                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority", "labels"]) &&
+                        has(mcp.params.arguments.team) &&
+                        mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
+                        has(mcp.params.arguments.title) && has(mcp.params.arguments.description) &&
+                        has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list &&
+                        size(mcp.params.arguments.labels) == 2 &&
+                        "Needs-operator" in mcp.params.arguments.labels &&
+                        "Attend:décision" in mcp.params.arguments.labels)
+                    reject: 'create only, with team, title, description, optional priority and labels exactly ["Needs-operator", "Attend:décision"]'
+                  # PLT-746: evidence and blocker reasons live in comments; a long thread is large.
+                  - &list_comments_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("list_comments") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
+                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
+                    reject: list_comments needs a limit between 1 and 10
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers
@@ -348,8 +373,8 @@ binds:
               timeout: *timeouts
             backends: *paul_backends
           # PLT-796 (D-2026-12-22-09): Paul's new personal agent, its own identity. Home Assistant
-          # only. Mail, finance and health (SparkyFitness, Paperless) are closed for this agent:
-          # neither their rules nor their upstreams are on this route.
+          # and Linear tickets (PLT-1056) only. Mail, finance and health (SparkyFitness, Paperless)
+          # are closed for this agent: neither their rules nor their upstreams are on this route.
           - name: paul-agent
             matches:
               - path: {exact: /paul-agent/mcp}
@@ -376,6 +401,11 @@ binds:
                   # tool only when a calendar is exposed to Assist.
                   - allow: >-
                       mcp.tool.target == "ha" && mcp.tool.name in ["calendar__get_events"]
+                  # Linear (D-2026-12-22-09, PLT-1056): read, and ticket creation under the guard above.
+                  - allow: >-
+                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
+                  - allow: >-
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -385,7 +415,30 @@ binds:
                   statefulMode: stateless
                   prefixMode: always
                   failureMode: failOpen
-                  targets: [*ha_target]
+                  targets:
+                    - *ha_target
+                    - &linear_target
+                      name: linear
+                      mcp:
+                        host: https://mcp.linear.app/mcp/readonly
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-linear/api-key}
+                        http:
+                          requestTimeout: 30s
+                    # Separate provider key restricted to the two engineering teams.
+                    # Never use the dispatcher key or a personal unrestricted credential.
+                    - &linearwrite_target
+                      name: linearwrite
+                      mcp:
+                        host: https://mcp.linear.app/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-linear-write/api-key}
+                        http:
+                          requestTimeout: 30s
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
@@ -641,14 +694,7 @@ binds:
                       !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
                         int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
                     reject: list_applications needs a limit between 1 and 10
-                  # PLT-746: evidence and blocker reasons live in comments; a long thread is large.
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("list_comments") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_comments needs a limit between 1 and 10
+                  - *list_comments_guard
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -657,26 +703,8 @@ binds:
                   statefulMode: stateless
                   prefixMode: always
                   targets:
-                    - name: linear
-                      mcp:
-                        host: https://mcp.linear.app/mcp/readonly
-                      policies:
-                        backendAuth:
-                          key:
-                            value: {file: /secrets/engineering-linear/api-key}
-                        http:
-                          requestTimeout: 30s
-                    # Separate provider key restricted to the two engineering teams.
-                    # Never use the dispatcher key or a personal unrestricted credential.
-                    - name: linearwrite
-                      mcp:
-                        host: https://mcp.linear.app/mcp
-                      policies:
-                        backendAuth:
-                          key:
-                            value: {file: /secrets/engineering-linear-write/api-key}
-                        http:
-                          requestTimeout: 30s
+                    - *linear_target
+                    - *linearwrite_target
                     - name: argo
                       mcp:
                         host: http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp

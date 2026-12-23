@@ -110,13 +110,30 @@ Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande 
 
 ## Home Assistant
 
-Rakazo lit Home Assistant par la passerelle MCP, route `paul-agent` (Home Assistant seul), avec le compte Authentik
-de Paul. Aucun jeton Home Assistant n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
+Rakazo lit Home Assistant par la passerelle MCP, route `paul-agent` (Home Assistant et tickets Linear), avec le compte
+Authentik de Paul. Aucun jeton Home Assistant n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
 interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
 
 Agenda (D-2026-12-22-09) : la route ouvre en plus `ha_calendar__get_events`, lecture des événements du jour ou de la
 semaine. Aucun autre profil ne l'a, aucune écriture d'agenda n'est ouverte. Home Assistant n'offre l'outil que si un
 calendrier y est ajouté (Paramètres > Appareils et services) et exposé à Assist : ce consentement appartient à Paul.
+
+## Tickets Linear
+
+D-2026-12-22-09 : la même route ouvre la lecture (`linear_list_issues`, `linear_get_issue`, `linear_list_projects`,
+`linear_get_project`, `linear_list_comments` avec `limit` de 1 à 10, `linear_list_milestones`,
+`linear_get_milestone`) et la création d'un ticket (`linearwrite_save_issue`). Aucune modification, aucun commentaire,
+aucune suppression.
+
+Une création porte `team`, `title`, `description`, `priority` au choix, et `labels` égal à
+`["Needs-operator", "Attend:décision"]` ; sinon la passerelle la refuse. Le tri et le dispatcher ne prennent pas un
+ticket qui porte ces marques. Paul le libère dans Linear : retirer les deux marques.
+
+Le créateur affiché par Linear est le porteur de la clé, pas le demandeur. Le journal d'accès de la passerelle garde
+l'identité de connexion (`owner`, `agent`), l'outil et les champs.
+
+Premier essai, NOT_TESTED : lire un ticket, créer un ticket d'essai, vérifier les deux marques et la ligne de journal,
+puis l'annuler dans Linear.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 

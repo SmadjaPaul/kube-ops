@@ -9,7 +9,8 @@
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
 #   - tant que le repli MiniMax existe, toute cible MCP autre que Home Assistant, quel que soit le nom de
-#     la route (ni courriels, ni finances, ni sante, ni Paperless). Seules les routes des autres agents,
+#     la route (ni courriels, ni finances, ni sante, ni Paperless). Seule exception, sur la route
+#     `paul-agent` : les tickets Linear (D-2026-12-22-09, PLT-1056). Les routes des autres agents,
 #     listees plus bas, y echappent ; une nouvelle route pour un autre agent s'y ajoute apres relecture.
 # La bascule elle-meme s'essaie avec scripts/agentgateway-failover-drill.sh.
 #
@@ -31,6 +32,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   # Routes of the other agents, each with its own identity. Any other route is held to the allowlist.
   ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
   | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
+  | [["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"]] as $tickets
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
@@ -70,8 +72,9 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
             | "the MCP route \($route) must not admit the identity of the personal agent"
           else
             .backends[] | if .mcp.targets then .mcp.targets[] else . end
-            | select([.name, .mcp.host] != $ha)
-            | "the MCP route \($route) serves \(.name // "another backend"): only Home Assistant is admitted while a MiniMax fallback exists"
+            | [.name, .mcp.host] as $target
+            | select($target != $ha and ($route != "paul-agent" or ($tickets | index([$target])) == null))
+            | "the MCP route \($route) serves \(.name // "another backend"): only Home Assistant, and Linear tickets on paul-agent, are admitted while a MiniMax fallback exists"
           end )
       else empty end )
 ' >"$work/errors.txt"

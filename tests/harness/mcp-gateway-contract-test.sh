@@ -205,6 +205,12 @@ PAUL_AGENT_HA = set((
     "script__maison_musique_volume").split())
 # D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
 PAUL_AGENT_HA.add("calendar__get_events")
+# D-2026-12-22-09 (PLT-1056) : tickets Linear par la passerelle, lecture et creation seulement.
+PAUL_AGENT_LINEAR = set(("list_issues get_issue list_projects get_project list_comments "
+                         "list_milestones get_milestone").split())
+PAUL_AGENT_TARGETS = {"ha": ("http://10.0.20.60:8123/api/mcp/assist", None),
+                      "linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
+                      "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key")}
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -257,7 +263,7 @@ for route in routes:
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS}
                       if name == "claude-cloud" else
-                      {"ha": PAUL_AGENT_HA}
+                      {"ha": PAUL_AGENT_HA, "linear": PAUL_AGENT_LINEAR, "linearwrite": {"save_issue"}}
                       if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -274,13 +280,45 @@ for route in routes:
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
+    PAUL_CREATE_GUARD = (
+        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && "
+        "mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\", \"labels\"]) && "
+        "has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && "
+        "has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && "
+        "has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list && "
+        "size(mcp.params.arguments.labels) == 2 && \"Needs-operator\" in mcp.params.arguments.labels && "
+        "\"Attend:décision\" in mcp.params.arguments.labels)")
     expected_guards = (engineering_guards if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] if name == "claude-cloud" else GUARDRAILS)
+                       else [engineering_guards[-2]] if name == "claude-cloud"
+                       else GUARDRAILS + [PAUL_CREATE_GUARD, engineering_guards[-1]])
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
+    if name == "paul-agent":
+        # Miroir Python de la garde de creation figee ci-dessus, et refus des outils Linear non listes.
+        def create_rejects(args):
+            labels = args.get("labels")
+            return not (all(k in ["team", "title", "description", "priority", "labels"] for k in args)
+                        and args.get("team") in ["Platform", "Products", "PLT", "PRD"]
+                        and "title" in args and "description" in args and isinstance(labels, list)
+                        and len(labels) == 2 and "Needs-operator" in labels and "Attend:décision" in labels)
+        held = {"team": "Platform", "title": "t", "description": "d", "labels": ["Needs-operator", "Attend:décision"]}
+        refused = [{}, {k: v for k, v in held.items() if k != "labels"}, {**held, "labels": []},
+                   {**held, "labels": ["Needs-operator"]}, {**held, "labels": ["Needs-operator", "Needs-operator"]},
+                   {**held, "labels": ["Needs-operator", "Attend:décision", "wip:optio"]},
+                   {**held, "state": "Todo"}, {**held, "id": "PLT-1"}, {**held, "addLabels": ["wip:optio"]},
+                   {**held, "removeLabels": ["Needs-operator"]}, {**held, "assignee": "me"},
+                   {**held, "team": "Other"}, {"id": "PLT-1", "state": "Done"}]
+        if create_rejects(held) or create_rejects({**held, "team": "PRD", "priority": 2}) \
+                or not all(create_rejects(x) for x in refused):
+            errors.append("paul-agent: garde de creation de ticket differente de la politique attendue")
+        unlisted = [("linearwrite", t) for t in ["save_comment", "delete_comment", "delete_issue", "create_issue_label",
+                                                 "save_project", "save_document"]] \
+            + [("linear", t) for t in ["list_users", "get_user", "list_documents", "save_issue"]]
+        if any(tool in allowed.get(target, set()) for target, tool in unlisted):
+            errors.append("paul-agent: un outil Linear non liste est admis")
     if name == "engineering":
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
@@ -360,8 +398,12 @@ for route in routes:
             errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     # PLT-796 (D-2026-12-22-09): health and documents stay closed to Paul's new agent.
-    if name == "paul-agent" and [t["name"] for t in targets] != ["ha"]:
-        errors.append("paul-agent: seul Home Assistant admis, ni SparkyFitness ni Paperless")
+    if name == "paul-agent":
+        served = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {})
+                              .get("key", {}).get("value", {}).get("file")) for t in targets}
+        ha_file = served.get("ha", (None, None))[1]
+        if len(targets) != 3 or served != {**PAUL_AGENT_TARGETS, "ha": (PAUL_AGENT_TARGETS["ha"][0], ha_file)}:
+            errors.append("paul-agent: seuls Home Assistant et Linear admis, ni SparkyFitness ni Paperless")
     if name == "paul-agent":
         meta = auth.get("resourceMetadata") or {}
         if set(claims) != {"exp", "sub", "aud", "iss"}:

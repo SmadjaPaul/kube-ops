@@ -11,7 +11,8 @@ Configuration: `k8s/applications/platform/agentgateway/resources.yaml` (key `rak
 While a MiniMax fallback exists, the MCP identity of this agent (`mcp-paul-agent`, route `paul-agent`) must not
 receive mail, finance or health services. Paperless is refused too, because it can hold such documents.
 `tests/harness/agentgateway-rakazo-route-test.sh` admits Home Assistant only, on every MCP route that is not in
-its list of routes of the other agents.
+its list of routes of the other agents. One exception, on route `paul-agent`: Linear tickets
+(D-2026-12-22-09). Ticket text can therefore reach MiniMax on fallback.
 
 ## What triggers the fallback
 
