@@ -483,6 +483,17 @@ binds:
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
                   - allow: >-
                       mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
+                  # Postmill (PLT-1075), read: channels, posts, statistics, media library.
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in [
+                      "integrationList", "integrationSchema", "listPosts", "getPost",
+                      "analyticsOverview", "analyticsPost", "bestTime", "recommendations",
+                      "watchlist", "filesSearch"]
+                  # Postmill, write: generate, upload, create a post (draft only, guard below).
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in [
+                      "generatePostContent", "generateImageTool", "uploadFromUrlTool",
+                      "integrationSchedulePostTool"]
               mcpGuardrails:
                 processors:
                   - kind: expression
@@ -492,6 +503,27 @@ binds:
                       !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
                         int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
                     reject: list_applications needs a limit between 1 and 10
+                  # Draft only. A draft starts no publishing workflow (posts.service.ts, v2.0.0).
+                  # To allow direct publication, Paul widens this list of types, in review.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("chedulePostTool") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
+                      size(mcp.params.arguments.socialPost) > 0 &&
+                      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))
+                    reject: only drafts are admitted, set type to draft on every post
+                  # Postmill may reach the internal Gateway (its SSRF allowlist): public https names
+                  # only, no address, no user info, no port, never smadja.dev. No paid stock import.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("uploadFromUrlTool") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.url) &&
+                      mcp.params.arguments.all(k, k == "url") &&
+                      mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
+                      !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))
+                    reject: give a public https url, and nothing else
               # agentgateway 1.8.1 always advertises prompts and resources, but no upstream here has any:
               # it then relays their "Method not found" (-32601), and the portal sync fails with 0 tools.
               # Answer these three listings with an empty list; any other answer stays unchanged.
@@ -512,6 +544,8 @@ binds:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
+                  # One upstream down must not close the others.
+                  failureMode: failOpen
                   targets:
                     # Same read-scoped upstream credentials as the engineering route (mounted once).
                     - name: argo
@@ -541,6 +575,20 @@ binds:
                             value: {file: /secrets/rhdh/token}
                         http:
                           requestTimeout: 30s
+                    # Native MCP of Postmill (nginx strips /api). Service port 80, pod port 5000. Postmill
+                    # refuses nothing to its key (role admin, needed to write): the closed list above and
+                    # the two guards are the only limit. Never listed: deletion, approveDraft,
+                    # reschedulePost, comments, campaigns, paid media studio, and the `ask_*` sub-agents,
+                    # which hold those tools and would bypass the list.
+                    - name: postmill
+                      mcp:
+                        host: http://postmill.postmill.svc.cluster.local/api/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/postmill/api-key}
+                        http:
+                          requestTimeout: 50s
           - name: engineering
             matches:
               - path: {exact: /engineering/mcp}
