@@ -83,6 +83,8 @@ def description(s: dict) -> str:
     origins = "\n".join(f"| `{k}` | {v} |" for k, v in sorted(s["by_origin"].items())) or "| (aucun) | 0 |"
     return f"""Ticket tenu à jour chaque semaine par le CronJob `monitoring/proxmox-updates-backlog` (kube-ops). Il lit Prometheus seulement, jamais l'hôte. Ne pas renommer : le titre sert à retrouver ce ticket unique.
 
+Merge réservé à Paul : ticket écrit par un automate
+
 ## État au {today}
 
 {state}

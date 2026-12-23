@@ -108,6 +108,9 @@
 /scripts/optio/pi-merge.sh @SmadjaPaul
 /scripts/optio/pi-merge-policy.json @SmadjaPaul
 /scripts/optio/pi-release.json @SmadjaPaul
+/scripts/optio/dispatch.sh @SmadjaPaul
+/scripts/optio/triage.py @SmadjaPaul
+/docs/operations/optio-intake.md @SmadjaPaul
 /scripts/optio/pi-breaker.sh @SmadjaPaul
 /scripts/optio/pi-breaker-policy.json @SmadjaPaul
 /scripts/optio/pi-breaker-lifts.json @SmadjaPaul

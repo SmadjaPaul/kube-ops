@@ -122,10 +122,15 @@ passage : aucune tâche d'un dépôt sans merge n'est créée, l'erreur est comp
 ## Origine du ticket (PLT-1027)
 
 Un ticket est ordinaire si son créateur Linear (`creator.id`) figure dans `ordinary_creators` de `pi-release.json`
-et si sa description ne porte pas de ligne « Merge réservé à Paul ». Dans tous les autres cas (autre créateur, créateur
-absent ou illisible, liste absente, ligne présente), quel que soit le dépôt, le prompt impose : PR en brouillon à la fin,
-« Refs » au lieu de « Fixes », et la ligne « Merge réservé à Paul : demande d'utilisateur » (ou celle du ticket) dans la
-description de la PR.
+et si ni son titre ni sa description ne portent de réserve : ligne « Merge réservé à Paul », `MANDAT`, « ne pas merger »
+(même règle que le mergeur, [factory-merge.md](factory-merge.md)). Dans tous les autres cas (autre créateur, créateur
+absent ou illisible, liste absente, réserve écrite), quel que soit le dépôt, le prompt impose : PR en brouillon à la fin,
+« Refs » au lieu de « Fixes », et une ligne « Merge réservé à Paul » dans la description de la PR : celle du ticket, ou
+« demande d'utilisateur », ou « demande du ticket ».
+
+Un automate qui écrit un ticket à partir d'un texte ou d'une mesure extérieurs y met lui-même la ligne : relevé Proxmox et
+causes récurrentes du triage. Un sous-ticket du triage reprend la réserve de son parent ; si le créateur du parent n'est
+pas dans la liste ou n'est pas lisible, il porte « Merge réservé à Paul : demande d'utilisateur ».
 
 **Condition (PLT-1056).** Une entrée ouverte à un utilisateur ou à l'agent personnel crée ses tickets avec une
 identité Linear distincte, jamais celle de la liste. Ce contrôle ne vaut que sous cette condition : il lit le compte qui a

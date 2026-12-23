@@ -2588,6 +2588,13 @@ def title_pr_number:
     | select(.name == "n")
     | .string]
    | .[0]) // null;
+# PLT-1027 : règle du mergeur (`held`, factory-merge-decide.mjs), sur le titre et la description du ticket. Sans NFC en
+# jq, les accents décomposés sont écrits ; `^` ne vaut ici que pour le début du texte, d où `(^|\n)`.
+def reserved_line:
+  test("(?:^|\n)[^\\p{L}\n]{0,20}(?:\\[x\\][^\\p{L}\n]{0,20})?Merge\\s{1,3}r(?:é|e\u0301)serv(?:é|e\u0301)\\s{1,3}(?:à|a\u0300)[\\s*_]{1,5}Paul(?!\\p{L})"; "i");
+def reserved_text:
+  test("(?<!\\p{L})mandat"; "i")
+  or test("(?<!\\p{L})(?:ne[\\s*_]{1,9}pas[\\s*_]{1,9}(?:\\p{L}+[\\s*_]{1,9})?(?:merger|fusionner)|(?:do[\\s*_-]{1,9}not|don[\u0027\u2019]t)[\\s*_-]{1,9}(?:\\p{L}+[\\s*_-]{1,9})?merge)(?!\\p{L})"; "i");
 def open_pr($P; $n):
   ([$P[] | select((.number | tostring) == ($n | tostring))] | .[0]) // null;
 def sha8($s):
@@ -2602,15 +2609,15 @@ def sha8($s):
 | ([$d.create_tasks[]?
     | . as $t
     | (($issues | map(select(.identifier == $t.identifier)) | .[0]) // {}) as $issue
+    | ((($issue.title // "") | tostring) + "\n" + (($issue.description // "") | tostring)) as $text
     | ([($issue.labels.nodes // [])[] | (.name // "") | lc]) as $labels
     | {identifier: $t.identifier, name: $t.name, url: $t.url,
        description: ($t.description // ""),
        repo: $t.repo, repoUrl: url_of($t.repo),
        main: ((url_of($t.repo) | norm) == ($repo | norm)),
-       # PLT-1027 : créateur et ligne « Merge réservé à Paul » décident du brouillon (build_prompts).
+       # PLT-1027 : créateur et réserve écrite dans le ticket décident du brouillon (build_prompts).
        creator: (($issue.creator | objects | .id | strings | ascii_downcase) // ""),
-       reservedLine: any((($issue.description // "") | tostring | split("\n"))[];
-         test("^[ \\t>#*_-]*Merge réservé à Paul(?!\\p{L})"; "i")),
+       reserved: (if ($text | reserved_line) then "line" elif ($text | reserved_text) then "text" else "" end),
        # PLT-607 : agent:opus et agent:claude tournent sur l abonnement Claude (owner
        # workspace, Opus ou Sonnet) ; le défaut reste MiniMax text/strong (passerelle).
        model: (if ($labels | index("agent:opus")) != null then "opus"
@@ -2770,11 +2777,12 @@ build_prompts() {
                      | split("pulls/N/") | join("pulls/" + $pr + "/")
                      | split("REPO") | join($repo))
         end;
-    # PLT-1027 : ticket non ordinaire (autre créateur, créateur illisible ou ligne de réserve) : brouillon.
+    # PLT-1027 : ticket non ordinaire (autre créateur, créateur illisible ou réserve écrite) : brouillon.
     def reserved_clause($t; $listed):
       "\n\nCe ticket réserve le merge à Paul (PLT-1027). Cette clause prime sur le reste de la consigne. "
-      + (if $listed then "Recopie dans la description de la PR, seule sur sa ligne, la ligne « Merge réservé à Paul » du ticket."
-         else "La description de la PR porte cette ligne, seule :\nMerge réservé à Paul : demande d\u0027utilisateur\n" end)
+      + (if $listed and $t.reserved == "line" then "Recopie dans la description de la PR, seule sur sa ligne, la ligne « Merge réservé à Paul » du ticket."
+         else "La description de la PR porte cette ligne, seule :\nMerge réservé à Paul : "
+           + (if $listed then "demande du ticket" else "demande d\u0027utilisateur" end) + "\n" end)
       + " La PR reste en brouillon à la fin de la tâche, même verte : tu ne la passes pas en prête. Écris Refs " + $t.identifier
       + ", jamais un mot qui ferme le ticket. Le fichier `.optio-run-token` est interdit de lecture et d\u0027usage.";
     .resumes |= map(. as $s
@@ -2806,7 +2814,7 @@ build_prompts() {
       # PLT-1027 : le dépôt principal (kube-ops) garde la consigne de code, sur Pi comme sur Claude Code.
       | (($t.main | not) and ($pi != null or ($no_merge | index(($t.repo | ascii_downcase))) != null)) as $pr_only
       | (($t.creator // "") as $c | $c != "" and ($ordinary_creators | index($c)) != null) as $listed
-      | ($listed and (($t.reservedLine // false) | not)) as $ordinary
+      | ($listed and $t.reserved == "") as $ordinary
       | (if $pr_only then $nomerge
          elif $t.main and $ordinary then $code
          else $other end) as $consigne
@@ -2817,7 +2825,7 @@ build_prompts() {
       | . + (if $pi == null then {}
              else {agentType: "pi", pi: $pi,
                    model: (if ($pi_models | index($wanted)) != null then $wanted else "text/strong" end)} end)
-      | del(.strong, .creator, .reservedLine)
+      | del(.strong, .creator, .reserved)
       | .prompt = ($t.identifier + "\n" + ($t.url // "") + "\n\n<ticket>\n"
                    + ($t.description // "") + "\n</ticket>\n\n"
                    + ($consigne | (if $ordinary then . else split("Fixes") | join("Refs") end)

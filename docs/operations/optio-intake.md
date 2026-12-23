@@ -145,6 +145,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    k8s/infrastructure/controllers/kustomization.yaml, k8s/infrastructure/security/kustomization.yaml,
    k8s/applications/platform/optio/kustomization.yaml, scripts/optio/pr-scope-check.sh, scripts/optio/pr-gate.sh,
    scripts/optio/pi-merge.sh, scripts/optio/pi-merge-policy.json, scripts/optio/pi-release.json,
+   scripts/optio/dispatch.sh, scripts/optio/triage.py, docs/operations/optio-intake.md,
    scripts/optio/pi-breaker.sh, scripts/optio/pi-breaker-policy.json, scripts/optio/pi-breaker-lifts.json,
    scripts/optio/review-runner*, scripts/optio/review-job-render.sh, scripts/optio/review-bundle-render.sh,
    scripts/optio/review-verdict-check.mjs, scripts/optio/role-envelope.mjs, scripts/optio/factory-review-publish.mjs, scripts/optio/factory-review-run.mjs, scripts/optio/factory-review-gate.mjs, scripts/optio/review-rechecks.json, scripts/optio/local-review*, scripts/optio/factory-merge*, docs/operations/factory-merge.md, k8s/optional/factory-review/, docs/operations/optio-review.md, AGENTS.md, CLAUDE.md, k8s/applications/platform/agentgateway/resources.yaml, k8s/applications/platform/agentgateway/kustomization.yaml,

@@ -21,6 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("triage", ROOT / "scripts/optio/triage.py")
 triage = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(triage)
+CREATOR = "00000000-0000-4000-8000-0000000000aa"
 NOW = dt.datetime(2026, 11, 27, 12, 0, tzinfo=dt.timezone.utc)
 OLD = "2026-11-26T08:00:00.000Z"
 LABELS = ["wip:optio", "wip:claude-abc", "Needs-operator", "Attend:décision", "Attend:tiers", "Intake", "J5", "agents", "exec:local"]
@@ -33,7 +34,7 @@ def issue(identifier, state="unstarted", labels=(), description="Corriger le tes
         "description": description, "priority": 3, "createdAt": OLD, "startedAt": OLD, "url": "u",
         "team": {"id": "team-" + team, "key": team}, "state": {"id": "s", "type": state, "name": extra.pop("state_name", state)},
         "labels": {"nodes": [{"id": "l-" + n, "name": n} for n in labels]}, "assignee": None, "parent": None,
-        "children": {"nodes": []}, "relations": {"nodes": []}, "inverseRelations": {"nodes": []},
+        "creator": {"id": CREATOR}, "children": {"nodes": []}, "relations": {"nodes": []}, "inverseRelations": {"nodes": []},
         "attachments": {"nodes": []}, "comments": {"nodes": []},
     }
     base.update(extra)
@@ -57,6 +58,8 @@ class World:
         self.closed = list(closed)  # closed tickets returned by the OptioRecurring query
         self.writes, self.calls = [], []
         self.github_auth, self.auth_leaks = [], []
+        self.release = json.dumps({"ordinary_creators": [CREATOR]})  # int = HTTP status of a failed read
+        self.errors = None  # GraphQL errors of the tickets query
         self.prom = None  # PLT-962 : samples of the Prometheus result ; int = HTTP status of a failed read
 
     def http(self, method, url, headers, body=None):
@@ -71,6 +74,8 @@ class World:
             if isinstance(self.prom, int):
                 return self.prom, "{}"
             return 200, json.dumps({"status": "success", "data": {"result": self.prom or []}})
+        if url == triage.RAW_BASE + "/scripts/optio/pi-release.json":
+            return (self.release, "") if isinstance(self.release, int) else (200, self.release)
         if url == triage.LINEAR_URL:
             request = json.loads(body)
             query = request["query"]
@@ -86,6 +91,8 @@ class World:
                 data = {"issues": {"nodes": self.closed}}
             elif "OptioTriage(" in query:
                 data = {"issues": {"nodes": self.issues, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+                if self.errors:
+                    return 200, json.dumps({"data": data, "errors": self.errors})
             else:
                 name = query.split("{ ")[1].split("(")[0]
                 self.writes.append((name, request["variables"]))
@@ -590,6 +597,11 @@ class TriageTest(unittest.TestCase):
         self.assertIn("| quota du modèle (429) | 3 | 2026-11-27 10:00 UTC |", created["description"])
         self.assertEqual(["l-Needs-operator"], created["labelIds"])
         self.assertNotIn("SECRET", created["description"])
+        self.assertIn(triage.RESERVED_AUTOMATION, created["description"].split("\n"))
+        older = World([issue("PLT-50", title=triage.RECURRING_TITLE, labels=["Needs-operator"],
+                             description=created["description"].replace(triage.RESERVED_AUTOMATION, ""))], tasks=tasks)
+        self.run_pass(older)
+        self.assertEqual(["issueUpdate"], self.names(older))
         ticket = issue("PLT-50", title=triage.RECURRING_TITLE, description=created["description"],
                        labels=["Needs-operator"])
         same = World([ticket], tasks=tasks)
@@ -710,6 +722,64 @@ class TriageTest(unittest.TestCase):
         too_many = World([issue("PLT-1")])
         self.run_pass(too_many, [{"id": "PLT-1", "verdict": "split", "subtickets": parts * 3}])
         self.assertEqual(["commentCreate"], self.names(too_many))
+
+    def split_descriptions(self, ticket, **world_fields):
+        world = World([ticket])
+        for name, value in world_fields.items():
+            setattr(world, name, value)
+        parts = [{"title": f"Lot {n}", "repo": "kube-ops", "description": "Faire."} for n in (1, 2)]
+        self.run_pass(world, [{"id": "PLT-1", "verdict": "split", "subtickets": parts}])
+        created = [v["input"]["description"] for n, v in world.writes if n == "issueCreate"]
+        self.assertEqual(2, len(created), self.output)
+        self.assertEqual(created[0], created[1])
+        return created[0].split("\n")
+
+    def test_split_of_an_ordinary_parent_is_ordinary(self):
+        for text in ("Corriger le test.", "Recommandation : la ligne Merge réservé à Paul est lue.", None):
+            lines = self.split_descriptions(issue("PLT-1", description=text))
+            self.assertNotIn("réservé", "\n".join(lines), text)
+
+    def test_split_copies_the_reserve_of_the_parent(self):
+        """PLT-1027: the sub-tickets carry every reserve line of their parent, alone on its line."""
+        for line in ("Merge réservé à Paul : essai", "> **Merge réservé à Paul** : essai", "1. - [x] Merge réservé à Paul",
+                     "« Merge réservé à Paul »"):
+            self.assertIn(line, self.split_descriptions(issue("PLT-1", description=f"Corriger.\n{line}\nSuite.")))
+        for line in ("- Merge\u00a0réservé à\u202fPaul\u00a0: x", "- Merge re\u0301serve\u0301 a\u0300 Paul : x"):
+            self.assertIn("- Merge réservé à Paul : x", self.split_descriptions(issue("PLT-1", description=line)))
+        both = self.split_descriptions(issue("PLT-1", description="Merge réservé à Paul : a\nMerge réservé à Paul : b"))
+        self.assertTrue({"Merge réservé à Paul : a", "Merge réservé à Paul : b"} <= set(both))
+        for fields in ({"description": "Voir MANDAT 12."}, {"title": "Lot sous mandat"}, {"description": "Ne pas merger."}):
+            self.assertIn(triage.RESERVED_PARENT, self.split_descriptions(issue("PLT-1", **fields)), fields)
+
+    def test_split_of_a_parent_from_another_or_unreadable_creator_is_reserved(self):
+        line = "Merge réservé à Paul : demande d'utilisateur"
+        for creator in ({"id": "00000000-0000-4000-8000-0000000000bb"}, None, "x", {}, {"id": None}):
+            self.assertIn(line, self.split_descriptions(issue("PLT-1", creator=creator)), creator)
+        for release in (404, "{", "[]", "{}", '{"ordinary_creators": "x"}'):
+            self.assertIn(line, self.split_descriptions(issue("PLT-1"), release=release), release)
+        errors = [{"message": "x", "path": ["issues", "nodes", 0, "creator"]}]
+        self.assertIn(line, self.split_descriptions(issue("PLT-1", creator=None), errors=errors))
+        kept = self.split_descriptions(issue("PLT-1", creator=None, description="Merge réservé à Paul : a"))
+        self.assertTrue({"Merge réservé à Paul : a", line} <= set(kept))
+
+    def test_any_other_linear_error_still_stops_the_pass(self):
+        world = World([issue("PLT-1")])
+        world.errors = [{"message": "x", "path": ["issues", "nodes", 0, "title"]}]
+        self.assertEqual(1, self.run_pass(world))
+        self.assertEqual([], world.writes)
+
+    def test_automations_write_the_reserve_line_in_their_tickets(self):
+        """PLT-1027: a new script that creates tickets must be added here, with its reserve line."""
+        found = subprocess.run(["git", "-C", str(ROOT), "grep", "-l", "issueCreate(input", "--", "scripts", "k8s", "docs"],
+                               capture_output=True, text=True, check=True).stdout.split()
+        proxmox = "k8s/infrastructure/monitoring/proxmox-updates-backlog/proxmox_updates_backlog.py"
+        self.assertEqual([proxmox, "scripts/optio/triage.py"], sorted(found))
+        spec = importlib.util.spec_from_file_location("proxmox", ROOT / proxmox)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        text = module.description({"telemetry": True, "pending": 1, "security": 0, "proxmox": 1, "by_origin": {"x": 1},
+                                   "held": 0, "reboot": False, "index_age_days": 1, "kernel": "k"})
+        self.assertIn(triage.RESERVED_AUTOMATION, text.split("\n"))
 
     def test_split_refuses_a_verification_subticket(self):
         for title in ("Vérifier le déploiement", "Fleet MySQL : vérifier la sauvegarde",

@@ -1253,6 +1253,7 @@ done
 # PLT-1027 : l'origine du ticket décide du brouillon, sur le prompt réellement envoyé (Pi et Claude Code).
 # <cas>|<filtre jq sur le ticket>|<liste admise : oui, non>|<ligne attendue ; vide = PR ordinaire>
 user_line="Merge réservé à Paul : demande d'utilisateur"
+ticket_line="Merge réservé à Paul : demande du ticket"
 copy_line="Recopie dans la description de la PR, seule sur sa ligne, la ligne « Merge réservé à Paul » du ticket."
 for case_ in 'listed|.|oui|' \
   "other-creator|.creator.id = \"00000000-0000-4000-8000-0000000000bb\"|oui|$user_line" \
@@ -1260,7 +1261,17 @@ for case_ in 'listed|.|oui|' \
   "bad-creator|.creator = \"x\"|oui|$user_line" \
   "absent-creator|del(.creator)|oui|$user_line" \
   "no-list|.|non|$user_line" \
-  "listed-with-line|.description += \"\\n**Merge réservé à Paul** : essai\"|oui|$copy_line"; do
+  "listed-with-line|.description += \"\\n**Merge réservé à Paul** : essai\"|oui|$copy_line" \
+  "line-number-box|.description += \"\\n> 1. - [x] Merge réservé à **Paul**\"|oui|$copy_line" \
+  "line-quote|.description += \"\\n« Merge réservé à Paul »\"|oui|$copy_line" \
+  "line-nbsp|.description += \"\\n- Merge\\u00a0réservé à\\u202fPaul\\u00a0: x\"|oui|$copy_line" \
+  "line-nfd|.description += \"\\nMerge re\\u0301serve\\u0301 a\\u0300 Paul\"|oui|$copy_line" \
+  "line-first|.description = \"Merge réservé à Paul\\n\" + .description|oui|$copy_line" \
+  "line-in-title|.title = \"Merge réservé à Paul : x\"|oui|$copy_line" \
+  "mandate|.description += \"\\nVoir **MANDAT** 12.\"|oui|$ticket_line" \
+  "mandate-title|.title += \" (mandat)\"|oui|$ticket_line" \
+  "no-merge|.description += \"\\nNe pas encore merger.\"|oui|$ticket_line" \
+  "quoted-in-sentence|.description += \"\\nRecommandation : la ligne Merge réservé à Paul est lue.\"|oui|"; do
   IFS='|' read -r name filter list expected <<<"$case_"
   for admit in kube-ops agent-harness; do
     case_id="origin-$name-$admit"
@@ -1277,7 +1288,7 @@ for case_ in 'listed|.|oui|' \
     body="$(body_of "$dir" "/api/tasks")"
     agent=claude-code
     [ "$admit" = kube-ops ] && agent=pi
-    jq -e --arg agent "$agent" '.agentType == $agent and (has("creator") or has("reservedLine") | not)' <<<"$body" >/dev/null ||
+    jq -e --arg agent "$agent" '.agentType == $agent and (has("creator") or has("reserved") | not)' <<<"$body" >/dev/null ||
       fail "reason=unexpected_task case=$case_id body=$body"
     # La consigne seule : le texte du ticket peut porter la ligne lui aussi.
     prompt="$(jq -r '.prompt | split("</ticket>") | last' <<<"$body")"
@@ -1294,7 +1305,7 @@ for case_ in 'listed|.|oui|' \
         grep -Fq -- "$text" <<<"$prompt" && fail "reason=contradictory_rule case=$case_id text=$text"
       done
     fi
-    [ "$expected" != "$user_line" ] || grep -Fxq "$user_line" <<<"$prompt" || fail "reason=line_not_alone case=$case_id"
+    [ "$expected" = "$copy_line" ] || [ -z "$expected" ] || grep -Fxq "$expected" <<<"$prompt" || fail "reason=line_not_alone case=$case_id"
     cases=$((cases + 1))
   done
 done

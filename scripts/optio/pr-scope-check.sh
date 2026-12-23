@@ -156,6 +156,10 @@ readonly RESERVED_PATHS=(
   'scripts/optio/pi-merge.sh'
   'scripts/optio/pi-merge-policy.json'
   'scripts/optio/pi-release.json'
+  # Admission des tickets et consignes envoyées aux tâches (PLT-1027).
+  'scripts/optio/dispatch.sh'
+  'scripts/optio/triage.py'
+  'docs/operations/optio-intake.md'
   'scripts/optio/pi-breaker.sh'
   'scripts/optio/pi-breaker-policy.json'
   'scripts/optio/pi-breaker-lifts.json'
