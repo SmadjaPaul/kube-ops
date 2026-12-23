@@ -19,6 +19,7 @@ resources:
   - daily-gpt-researcher.yaml
   - daily-opencode.yaml
   - daily-trilium.yaml
+  - daily-rakazo.yaml
   - daily-romm.yaml
   - daily-invoice-ninja.yaml
   - daily-mealie.yaml

@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# PLT-985 : Rakazo (qualification), instance independante de LibreChat et Hermes. L'exposition
+# publique (http-route-external.dormant.yaml) n'est volontairement pas listee.
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - configmap.yaml
+  - externalsecret.yaml
+  - pvc.yaml
+  - networkpolicy.yaml
+  - jobs.yaml
+  - api.yaml
+  - worker.yaml
+  - web.yaml
+  - service-route.yaml

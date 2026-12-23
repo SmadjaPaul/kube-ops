@@ -1,0 +1,25 @@
+# PLT-985 : sauvegarde quotidienne du namespace rakazo (PVC rakazo-data en Kopia vers R2). Les Secrets sont
+# exclus : ils sont recrees par External Secrets, et la cle ENCRYPTION_KEY ne doit pas se retrouver dans un
+# depot de sauvegarde a cote des donnees chiffrees (Doppler + copie de Paul, docs/operations/rakazo-plt-985.md).
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: velero-daily-rakazo
+  namespace: velero
+  labels:
+    backup-tier: daily
+    backup-app: rakazo
+spec:
+  schedule: "30 2 * * *"
+  template:
+    includedNamespaces:
+      - rakazo
+    includedResources:
+      - '*'
+    excludedResources:
+      - events
+      - storageclasses.storage.k8s.io
+      - secrets
+    defaultVolumesToFsBackup: true
+    storageLocation: r2
+    ttl: 336h

@@ -8,11 +8,14 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import base64
 import threading
+import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -46,6 +49,8 @@ SIGNATURES = {
     "config/providers/save": (("provider_domain", "values"), ("instance_id",)),
     "config/providers/remove": (("instance_id",), ()),
     "config/providers/setup": (("provider_domain",), ()),
+    "config/providers/reconfigure": (("instance_id",), ()),
+    "config/flows/abort": (("flow_id",), ()),
     "config/flows/submit": (("flow_id", "values"), ()),
     "config/flows/get": (("flow_id",), ()),
     "config/players": ((), ("provider", "include_values", "include_unavailable", "include_disabled")),
@@ -67,6 +72,8 @@ FORM_ENTRIES = {
 }
 
 
+OLD_PASSWORD = "ancien-mot-de-passe"
+
 class FakeMA:
     def __init__(self, state):
         self.state = state
@@ -74,6 +81,7 @@ class FakeMA:
         self.flows = {}
         self.issued = {t["value"]: t["user_id"] for t in state.get("tokens", []) if "value" in t}
         self.passwords = []
+        self.logins = []  # mots de passe presentes au serveur par le flux de reconfiguration
         self.bearer = None
         fake = self
 
@@ -115,7 +123,7 @@ class FakeMA:
         self.httpd.shutdown()
 
     def writes(self):
-        return [c for c in self.calls if c.endswith(("save", "setup", "create", "update", "remove", "submit"))]
+        return [c for c in self.calls if c.endswith(("save", "setup", "create", "update", "remove", "submit", "reconfigure"))]
 
     def handle(self, cmd, a):
         s = self.state
@@ -139,6 +147,33 @@ class FakeMA:
             self.flows["f1"] = dom
             entries = [{"key": k, "type": "string"} for k in FORM_ENTRIES[dom]]
             return {"flow_id": "f1", "step_id": "user", "type": "form", "entries": entries, "errors": {}}
+        if cmd == "config/providers/reconfigure":
+            # flux reel du fournisseur jellyfin 2.11.1 : methode d'authentification, puis identifiants
+            inst = next(p for p in s["providers"] if p["instance_id"] == a["instance_id"])
+            self.flows["r1"] = {"instance": inst, "step": "auth_method"}
+            return {"flow_id": "r1", "step_id": "auth_method", "type": "form", "entries": [{"key": "auth_method"}], "errors": {}}
+        if cmd == "config/flows/abort":
+            del self.flows[a["flow_id"]]
+            return None
+        if cmd == "config/flows/submit" and a["flow_id"] == "r1":
+            flow = self.flows["r1"]
+            form = {"flow_id": "r1", "step_id": "user", "type": "form", "entries": [{"key": k} for k in s.get("reconfigure_keys", FORM_ENTRIES["jellyfin"])]}
+            if flow["step"] == "auth_method":
+                if a["values"]:
+                    raise KeyError("champ inconnu")
+                flow["step"] = "user"
+                time.sleep(s.get("flow_delay", 0))
+                return {**form, "errors": {}}
+            self.logins.append(a["values"].get("password"))
+            if a["values"].get("password") != s.get("polyfin_password", CANARY):  # MA garde les anciennes valeurs
+                flow["instance"]["last_error"] = {"error_code": 10, "message": "Login failed"}
+                # MA 2.11.1 (flows.py, _finish_provider_reconfigure) restaure les anciennes valeurs et recharge :
+                # seconde connexion refusee, avec l'ancien mot de passe.
+                self.logins.append(OLD_PASSWORD)
+                return {**form, "errors": {"base": "Login failed"}}
+            flow["instance"]["last_error"] = None
+            del self.flows["r1"]
+            return {"flow_id": "r1", "step_id": "finish", "type": "finish", "result": {"instance_id": flow["instance"]["instance_id"]}}
         if cmd == "config/flows/submit":
             dom = self.flows[a["flow_id"]]
             if set(a["values"]) - set(FORM_ENTRIES[dom]):
@@ -319,6 +354,89 @@ class TestApply(Base):
         self.assertIn("provider/jellyfin update", out)
         self.assertNotIn("password", out)
         self.no_leak(out, err)
+
+
+class TestResyncCredentials(Base):
+    CMD = ["--resync-credentials", "jellyfin"]
+
+    def ids(self):
+        return [p["instance_id"] for p in self.fake.state["providers"]]
+
+    def test_resync_updates_existing_instance_once_without_recreating(self):
+        args = self.start("state-converged.json")
+        before = self.ids()
+        code, out, err = run(self.CMD + args)
+        self.assertEqual(code, ma.EXIT_OK, out + err)
+        self.assertEqual(self.fake.logins, [CANARY])
+        self.assertEqual(self.ids(), before)
+        self.assertEqual(self.fake.writes(), ["config/providers/reconfigure", "config/flows/submit", "config/flows/submit"])
+        self.assertIn("instance inchangee", out)
+        self.no_leak(out, err)
+
+    def test_wrong_password_is_one_attempt_flow_closed_and_instance_kept(self):
+        # Polyfin peut bloquer l'adresse apres plusieurs mauvais mots de passe : aucun nouvel essai automatique
+        args = self.start("state-converged.json")
+        self.fake.state["polyfin_password"] = "autre"
+        before = self.ids()
+        code, out, err = run(self.CMD + args)
+        self.assertEqual(code, ma.EXIT_ERROR)
+        # un seul essai du script ; les deux refus sont ceux d'un flux (nouvelle valeur, puis l'ancienne remise par MA)
+        self.assertEqual(self.fake.logins, [CANARY, OLD_PASSWORD])
+        self.assertIn("config/flows/abort", self.fake.calls)
+        self.assertEqual(self.fake.flows, {})
+        self.assertEqual(self.ids(), before)
+        self.no_leak(out, err)
+
+    def test_total_duration_is_bounded_and_flow_closed(self):
+        args = self.start("state-converged.json")
+        self.fake.state["flow_delay"] = 3
+        with mock.patch.object(ma, "RESYNC_BUDGET_SECONDS", 2):
+            code, out, err = run(self.CMD + args)
+        self.assertEqual(code, ma.EXIT_ERROR)
+        self.assertEqual(self.fake.calls[-1], "config/flows/abort")
+        self.assertEqual((self.fake.flows, self.fake.logins), ({}, []))
+        self.no_leak(out, err)
+
+    def test_duration_fits_in_job_deadline(self):
+        with open(os.path.join(APP, "cronjobs.yaml"), encoding="utf-8") as f:
+            job = next(d for d in f.read().split("\n---\n") if "name: ma-reconcile-resync" in d)
+        deadline = int(re.search(r"activeDeadlineSeconds: (\d+)", job).group(1))
+        self.assertLessEqual(ma.RESYNC_BUDGET_SECONDS + ma.FLOW_ABORT_TIMEOUT_SECONDS, deadline - 60)  # 60 s pour demarrer le pod
+
+    def test_flow_without_password_field_is_not_a_success(self):
+        args = self.start("state-converged.json")
+        self.fake.state["reconfigure_keys"] = ["url", "username"]
+        self.fake.state["polyfin_password"] = None
+        code, out, err = run(self.CMD + args)
+        self.assertEqual(code, ma.EXIT_ERROR)
+        self.assertIn("password", err)
+        self.no_leak(out, err)
+
+    def test_refused_without_any_write(self):
+        def drop(s):
+            s["providers"] = [p for p in s["providers"] if p["domain"] != "jellyfin"]
+
+        def twice(s):
+            s["providers"].append({**s["providers"][3], "instance_id": "jellyfin--autre"})
+
+        def disable(s):
+            s["providers"][3]["enabled"] = False
+
+        for domain, change, env in (
+            ("jellyfin", drop, ENV),
+            ("jellyfin", twice, ENV),
+            ("jellyfin", disable, ENV),
+            ("sonos", lambda s: None, ENV),  # aucun secret declare
+            ("inconnu", lambda s: None, ENV),
+            ("jellyfin", lambda s: None, {"APP_MA_RECONCILE_TOKEN": TOKEN}),
+        ):
+            with self.subTest(domain=domain, change=change.__name__):
+                args = self.start("state-converged.json")
+                change(self.fake.state)
+                code, out, err = run(["--resync-credentials", domain] + args, env=env)
+                self.assertEqual(code, ma.EXIT_ERROR)
+                self.assertEqual(self.fake.writes(), [])
+                self.no_leak(out, err)
 
 
 class TestRefusals(Base):

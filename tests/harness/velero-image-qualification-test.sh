@@ -50,9 +50,9 @@ plugin_minor="${plugin_version#v}"; plugin_minor="${plugin_minor%.*}"
 [ "$plugin_minor" = "1.14" ] || fail "plugin minor=$plugin_minor (1.15.x exige Velero 1.19.x)"
 [ "$core_minor" = "1.18" ] || fail "core minor=$core_minor (le plugin 1.14.x exige Velero 1.18.x)"
 
-# --- 2. le chart ne bouge pas dans ce ticket --------------------------------
+# --- 2. une seule version de chart qualifiee (PLT-1069) ------------------------
 chart_version="$(yq -r '.helmCharts[] | select(.name == "velero") | .version' "$kust")"
-[ "$chart_version" = "12.2.5" ] || fail "chart version=$chart_version (ce ticket ne monte pas le chart)"
+[ "$chart_version" = "12.2.6" ] || fail "chart version=$chart_version (seule 12.2.6 est qualifiee)"
 
 # --- 3. variables checksum : conservees, jamais dupliquees ------------------
 for var in AWS_REQUEST_CHECKSUM_CALCULATION AWS_RESPONSE_CHECKSUM_VALIDATION; do
