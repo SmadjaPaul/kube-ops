@@ -191,6 +191,7 @@ def occurrences(node, key):
 if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
+argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
 if "paul-agent" not in [r["name"] for r in routes]:
     errors.append("paul-agent: route de l'agent personnel absente")
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
@@ -208,9 +209,9 @@ PAUL_AGENT_HA.add("calendar__get_events")
 # Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
 ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
   (has(mcp.params.arguments.applicationName) &&
-  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
+  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")) ||
   (has(mcp.params.arguments.projectName) &&
-  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))""".split())
+  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")))""".split())
 # PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
@@ -315,15 +316,19 @@ for route in routes:
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
     if name in ("engineering", "claude-cloud"):
-        # Miroir statique : les motifs viennent de la configuration, le CEL n'est pas evalue ici.
+        # Miroir statique : les motifs viennent de la configuration, le CEL n'est pas evalue ici. yaml.safe_load
+        # resout l'ancre : la garde est lue entiere sur chaque route, et son absence est une erreur nommee.
         patterns = [m for g in processors
                     for m in re.findall(r'arguments\.(applicationName|projectName)\)\.matches\("(.*?)"\)',
                                         g.get("condition", ""))]
-        if [field for field, _ in patterns] != ["applicationName", "projectName"] or any(
-                not all(re.fullmatch(p, x) for x in ("kube-prometheus-stack", "app-2.example", "default"))
-                or any(re.fullmatch(p, x) for x in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb",
-                                                    "a\\b", "a\n", "Https:a"))
-                for _, p in patterns):
+        if [field for field, _ in patterns] != ["applicationName", "projectName"]:
+            errors.append(f"{name}: garde des noms Argo CD non lue ({patterns})")
+        else:
+            argo_names_routes.append(name)
+        if any(not all(re.fullmatch(p, x) for x in ("kube-prometheus-stack", "app-2.example", "default", "a" * 253))
+               or any(re.fullmatch(p, x) for x in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb",
+                                                   "a\\b", "a\n", "Https:a", "a" * 254))
+               for _, p in patterns):
             errors.append(f"{name}: noms d'application et de projet non valides")
     if name == "engineering":
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
@@ -617,8 +622,11 @@ if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
+if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
+    errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
-print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))
+print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
+                                 f"PASS routes={len(routes)} argo_names={','.join(sorted(argo_names_routes))}"))
 sys.exit(1 if errors else 0)
 PY

@@ -503,16 +503,16 @@ binds:
                       !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
                         int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
                     reject: list_applications needs a limit between 1 and 10
-                  # Argo CD arguments: application and project names are Kubernetes names.
+                  # Argo CD arguments: application and project names are Kubernetes names, 253 characters at most.
                   - &argo_names_guard
                     kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       has(mcp.params.arguments) && (
                       (has(mcp.params.arguments.applicationName) &&
-                      !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
+                      !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")) ||
                       (has(mcp.params.arguments.projectName) &&
-                      !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))
+                      !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")))
                     reject: applicationName and projectName must be Kubernetes names
                   # Draft only. A draft starts no publishing workflow (posts.service.ts, v2.0.0).
                   # To allow direct publication, Paul widens this list of types, in review.
