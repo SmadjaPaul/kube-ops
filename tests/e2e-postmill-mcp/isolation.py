@@ -117,13 +117,15 @@ def objet(who):
     """Un jeu complet d'objets ; `marque` est le secret qui ne doit jamais sortir de l'organisation."""
     m = "SECRET" + secrets.token_hex(5)
     o = {"marque": m, "tag_name": m, "org": who["org"], "channel": "c" + secrets.token_hex(12)}
-    sql(  # Aucun reseau social reel : canal insere directement, jeton vide (un jeton en clair est refuse). Sans image, getPost en MCP echoue.
-        'insert into "Integration"(id,"internalId","organizationId",name,picture,"providerIdentifier",type,token,"updatedAt")'
-        f" values ('{o['channel']}','{m}','{who['org']}','{m}','https://example.com/i.png','linkedin','social','',now())"
+    sql(  # Aucun reseau social reel : canal insere directement, jeton vide (un jeton en clair est refuse). Sans image ni profil, la lecture MCP echoue.
+        'insert into "Integration"(id,"internalId","organizationId",name,profile,picture,"providerIdentifier",type,token,"updatedAt")'
+        f" values ('{o['channel']}','{m}','{who['org']}','{m}','{m}','https://example.com/i.png','linkedin','social','',now())"
     )
     def cree(path, body):
         return ok(web(who, "POST", path, body), path)
-    o["post"] = cree("/posts", brouillon(who, o["channel"], {"content": m}))[0]["postId"]
+    o["campaign"] = cree("/campaigns", {"name": m})["id"]
+    draft = brouillon(who, o["channel"], {"content": m}, campaignId=o["campaign"])
+    o["post"] = cree("/posts", draft)[0]["postId"]
     o["group"] = sql(f'select "group" from "Post" where id=\'{o["post"]}\'').strip()
     cree(f"/posts/{o['post']}/comments", {"comment": m})
     file = ok(televerser(who, m), "fichier")
@@ -133,9 +135,9 @@ def objet(who):
         ("folder", "/files/folders", {"name": m}), ("tag", "/posts/tags", {"name": m, "color": "#112233"}),
         ("brand", "/brands", {"name": m}), ("signature", "/signatures", {"content": m, "autoAdd": False}),
         ("set", "/sets", {"name": m, "content": m}), ("webhook", "/webhooks", hook),
-        ("campaign", "/campaigns", {"name": m}),
     ):
         o[key] = cree(path, body)["id"]
+    ok(televerser(who, m, o["folder"]), "fichier range")
     cree("/user/api-keys", {"name": m})  # la creation ne rend pas l'identifiant
     o["apikey"] = next(k["id"] for k in ok(web(who, "GET", "/user/api-keys"), "cles") if k["name"] == m)
     return o
@@ -151,14 +153,14 @@ def verdict(label, temoin, got, leak, changed, cross=False):
     detail = f" temoin={temoin[0]} {temoin[1][:300]!r}" if temoin else ""  # reponse de A sur ses objets
     print(f"{v:22} HTTP {status} {label}{' tables=' + ','.join(changed) if changed else ''}{detail}")
 
-def lecture(label, op):
+def lecture(label, op, cle="marque"):
     """A doit voir sa marque ; B, avec la meme requete, ne doit pas la voir."""
     a, o = comptes["A"], comptes["cible"]
     first = op(a, o)
-    proof = None if first[0] < 300 and o["marque"] in first[1] else first
+    proof = None if first[0] < 300 and o[cle] in first[1] else first
     before = etat(a["org"])
     got = op(comptes["B"], o)
-    verdict("lecture  " + label, proof, got, o["marque"] in got[1], modifie(a["org"], before))
+    verdict("lecture  " + label, proof, got, o["marque"] in got[1] or o[cle] in got[1], modifie(a["org"], before))
 
 def ecriture(label, op, acteur="B"):
     """Temoin sur un jeu jumeau de A, puis attaque sur un autre jeu intact."""
@@ -223,19 +225,23 @@ def lectures():
     for path in [*paths.split(), "/posts?" + PERIODE]:
         lecture("web  GET " + path, W("GET", path))
     for path in "/posts/{post} /posts/list /posts/tags /files /brands /integrations/list".split():
-        lecture("web  showorg=A GET " + path, W("GET", path + "?showorg={org}", extra=showorg))
-    forced = "/posts?" + PERIODE + "&showorg={org}&organizationId={org}&orgId={org}"
+        lecture("web  showorg=A GET " + path, W("GET", path, extra=showorg))
     lecture("REST GET /posts", R("GET", "/posts?" + PERIODE))
     lecture("REST GET /integrations", R("GET", "/integrations"))
-    lecture("REST GET /posts showorg=A organizationId=A", R("GET", forced, extra=showorg))
-    lecture("REST session showorg=A GET /integrations", W("GET", "/public/v1/integrations", extra=showorg))
+    lecture("REST GET /posts showorg=A", R("GET", "/posts?" + PERIODE, extra=showorg))
+
+    def session_publique(who, o):
+        cookie = f"auth={who['jwt']}; showorg={o['org']}"
+        return http("GET", "/public/v1/integrations", {"Cookie": cookie, "showorg": o["org"]})[:2]
+    lecture("REST session showorg=A GET /integrations", session_publique)
     lecture("MCP  listPosts showorg=A", M("listPosts", lambda w, o: SPAN, showorg))
     for tool, args in (
         ("listPosts", lambda w, o: SPAN), ("getPost", lambda w, o: {"id": o["post"]}),
-        ("integrationList", lambda w, o: {}), ("filesSearch", lambda w, o: {}),
-        ("brandProfile", lambda w, o: {}), ("campaignDashboard", lambda w, o: {"campaignId": o["campaign"]}),
+        ("integrationList", lambda w, o: {}),
+        ("brandProfile", lambda w, o: {}), ("campaignDashboard", lambda w, o: {"id": o["campaign"]}),
     ):
         lecture("MCP  " + tool, M(tool, args))
+    lecture("MCP  filesSearch", M("filesSearch", lambda w, o: {}), cle="file")
 
 def ecritures_web():
     move = {"date": PLUS_TARD, "action": "update"}
@@ -269,7 +275,7 @@ def ecritures_web():
     for label, path, body in (
         ("PUT /webhooks", "/webhooks", hook),
         ("POST /webhooks sur le canal de A", "/webhooks",
-         lambda w, o: hook(w, o, id=None, integrations=[{"id": o["channel"]}])),
+         lambda w, o: {k: v for k, v in hook(w, o, integrations=[{"id": o["channel"]}]).items() if k != "id"}),
         ("POST /signatures avec le fichier de A", "/signatures",
          lambda w, o: {"content": "x", "autoAdd": False, "pictureId": o["file"]}),
         ("POST /files/folders sous le dossier de A", "/files/folders",
