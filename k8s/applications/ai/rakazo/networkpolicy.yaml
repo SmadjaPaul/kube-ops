@@ -1,0 +1,173 @@
+# PLT-985 : CiliumNetworkPolicy du namespace rakazo (default deny ingress et egress). Le namespace est
+# exclu de clusterwide-dns-kubeapi (allow-cluster-essentials.yaml) : il n'herite NI du LAN 10.0.0.0/8
+# NI de l'API Kubernetes. Aucun pod ne joint kube-apiserver tant que les computers sont desactives.
+# Ordre de synchronisation : vague -2, avant le Job de migration (vague -1). Garde : tests/harness/rakazo-sync-order-contract-test.sh.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-baseline, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec:
+  # Deny par defaut (une regle qui selectionne un pod fixe la direction). Autorise ici : DNS du
+  # cluster pour tous les pods. Entree : rien. Chez Cilium, la regle vide `- {}` ne selectionne aucune source : elle
+  # active le refus par defaut, elle n autorise PAS tout (a l inverse d une NetworkPolicy Kubernetes). Reference :
+  # docs.cilium.io/en/stable/security/policy/layer3/ (Ingress/Egress Default Deny). Meme forme deja en service :
+  # k8s/previews/guardrails/network-policy.yaml. Les flux par role suivent (politiques additives).
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-web, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec:
+  endpointSelector:
+    matchLabels: {app: rakazo-web}
+  ingress:
+    # Gateway interne (Cilium Gateway API, identite ingress) et noeud.
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5173"}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: rakazo-api}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-api, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec:
+  endpointSelector:
+    matchLabels: {app: rakazo-api}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app: rakazo-web}
+        - matchLabels: {app: rakazo-worker}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+    # Sondes kubelet : le noeud, sur le port de l'API seulement.
+    - fromEntities: [host]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: rakazo-api}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
+    # Modele Claude : passerelle Agentgateway, alias personal/rakazo seulement (cle verifiee par la passerelle).
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "4000"}
+    # Home Assistant (PLT-985, accord du 22/12) : route paul-agent de mcp.smadja.dev et connexion
+    # auth.smadja.dev, par la Gateway interne. Cilium juge aussi le pod servi derriere la Gateway
+    # (cilium#47617) : seuls mcp-gateway et le serveur Authentik sont joignables par cette adresse.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3000"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: auth
+            app.kubernetes.io/name: authentik
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "9000"}
+    # Fournisseurs de modeles et serveurs MCP publics : HTTPS public seulement. Le reste du LAN,
+    # CGNAT, lien local et multicast restent refuses (SSRF vers le LAN ou le cluster).
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-worker, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec:
+  endpointSelector:
+    matchLabels: {app: rakazo-worker}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: rakazo-api}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
+    # Modele Claude : passerelle Agentgateway, alias personal/rakazo seulement (cle verifiee par la passerelle).
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "4000"}
+    # Home Assistant (PLT-985, accord du 22/12) : route paul-agent de mcp.smadja.dev et connexion
+    # auth.smadja.dev, par la Gateway interne. Cilium juge aussi le pod servi derriere la Gateway
+    # (cilium#47617) : seuls mcp-gateway et le serveur Authentik sont joignables par cette adresse.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3000"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: auth
+            app.kubernetes.io/name: authentik
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "9000"}
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+---
+# Jobs de migration et de creation du proprietaire : PostgreSQL seulement.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-jobs, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [rakazo-migrate, rakazo-bootstrap]}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}

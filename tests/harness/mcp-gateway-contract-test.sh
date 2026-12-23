@@ -146,6 +146,7 @@ RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/ap
 REDIRECTS = {
     "mcp-paul-agent": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
+        {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},

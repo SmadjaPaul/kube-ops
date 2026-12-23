@@ -1,0 +1,4 @@
+name: rakazo
+namespace: rakazo
+postMerge: notify
+preview: false
