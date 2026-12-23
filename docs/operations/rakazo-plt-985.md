@@ -1,8 +1,8 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
 **Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
-désactivés). Niveau de preuve : STATIC.** Aucun composant de Rakazo n'est prouvé en RUNTIME ; la route publique, les computers et OIDC
-sont volontairement hors de cette PR.
+désactivés). Niveau de preuve : STATIC.** Aucun composant de Rakazo n'est prouvé en RUNTIME ; la route publique et les computers
+sont volontairement hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
 
 ## Voie Kubernetes amont
 
@@ -46,9 +46,20 @@ NetBird (route interne ; règle `rakazo-web:5173` dans
 homelab-infra (la valeur va au presse-papiers, jamais à l'écran ; un agent reste limité à `get secret -o name`) :
 `just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
 Ce secret n'est pas sauvegarde : apres une reconstruction, il ne correspond plus au compte restaure (SSO ou
-reinitialisation). Ensuite seulement : OIDC Authentik natif (blueprint, client
-confidentiel, groupe `authentik-admins`), puis retrait du mot de passe local. Git déclare l'instance seulement : bots
+reinitialisation). Git déclare l'instance seulement : bots
 et routines se créent dans Rakazo (PLT-983), jamais par PostgreSQL.
+
+## Connexion Authentik (PLT-988)
+
+Le blueprint `apps-rakazo.yaml` déclare le client confidentiel `rakazo`, réservé à `authentik-admins`. Le secret client
+naît dans le cluster (`auth/oidc-rakazo`, ESO) ; `rakazo/rakazo-oidc` le copie avec l'émetteur et l'identifiant. Aucune
+clé Doppler. Le mot de passe du propriétaire reste actif. Sans le Secret `rakazo-oidc`, l'API démarre sans SSO.
+Reloader ne redémarre pas sur la création d'un Secret (`reloadOnCreate: false`) : la vague -2 attend le Secret avant
+l'API. Si l'application Argo Rakazo passe avant Authentik, sa synchronisation attend ; les pods en place restent.
+
+Rakazo ne rattache jamais un compte par l'adresse seule. Une fois : se connecter avec le mot de passe, puis réglages
+du compte, « Link Authentik ». L'adresse du compte Authentik doit être égale à `OWNER_EMAIL`. Avant ce rattachement, le
+bouton SSO refuse la connexion sans créer de compte.
 
 ## Exposition publique : MANDAT requis (non fait ici)
 
@@ -179,8 +190,8 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 - Migrations : vers l'avant seulement ; `RAKAZO_DEPLOYED_MIGRATIONS` (jobs.yaml) est vide pour l'installation neuve et
   doit suivre la dernière release déployée à chaque mise à jour, dans la même PR que le digest (le hook Argo CD
   `BeforeHookCreation` recrée le Job). Pas de retour arrière du schéma : le rollback passe par la restauration.
-- OIDC Authentik (étape suivante) : issuer avec `/` final, `OIDC_DISCOVERY_URL` si besoin, redirect URI exacte
-  `https://ai.smadja.dev/api/auth/callback/oidc`, `matching_mode: strict`, client confidentiel.
+- OIDC Authentik : émetteur `https://auth.smadja.dev/application/o/rakazo/`, redirect URI stricte
+  `https://ai.smadja.dev/api/auth/callback/oidc`, client confidentiel (PLT-988). Statut RUNTIME et USER : NOT_TESTED.
 - `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Elle est bloquée à la Gateway,
   route interne comprise : une règle sans backend répond 503, pour le préfixe et pour ses formes non normalisées
   (`service-route.yaml`, mêmes règles dans la route externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`).

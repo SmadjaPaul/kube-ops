@@ -22,6 +22,8 @@ resources:
   - lasuite-e2e-oidc.yaml
   # PRD-151 : client OIDC Miniflux (secret genere dans le cluster).
   - miniflux-oidc-externalsecret.yaml
+  # PLT-988 : client OIDC Rakazo (secret genere dans le cluster).
+  - rakazo-oidc-externalsecret.yaml
   # LibreChat activation PR: this reference is intentionally present only on
   # the Draft activation branch until APP_LIBRECHAT_OIDC_CLIENT_SECRET exists.
   - librechat-oidc-externalsecret.dormant.yaml
@@ -80,6 +82,8 @@ configMapGenerator:
       - ./blueprints/apps-backstage.yaml
       # PRD-151 : OIDC prive Miniflux (secret client genere dans le cluster, lu via envFrom oidc-miniflux).
       - ./blueprints/apps-miniflux.yaml
+      # PLT-988 : OIDC prive Rakazo (secret client genere dans le cluster, envFrom oidc-rakazo).
+      - ./blueprints/apps-rakazo.yaml
       # PLT-805 : OIDC interne SilverBullet (secret client genere par Authentik).
       - ./blueprints/apps-silverbullet.yaml
       # PLT-825 : OIDC prive Grist (Personal Data Capture) ; le secret client est genere
