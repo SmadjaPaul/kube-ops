@@ -64,5 +64,17 @@
     "head": "39fd97f72e2b1c1c94689d51f77256dedf245492",
     "reason": "Faux positifs de la revue de la tête 39fd97f7 : le parseur refuse les règles désarmées, et le jeton ne passe pas par les arguments.",
     "evidence": "Quatre règles désarmées (condition ajoutée, seconde ligne, commentée, seuil modifié) sont refusées par RULE_RE. Le runbook passe le patch par --patch-file=/dev/stdin. Détail : commentaire du 15/12 sur kube-ops#2682."
+  },
+  {
+    "pr": 2949,
+    "head": "92fb2807462387755abda2f9d1713879942873f8",
+    "reason": "Faux positif du check #158167526994 : la clé Linear ne suit pas une redirection.",
+    "evidence": "next-ticket.py envoie sa requête par triage.http, qui pose Authorization avec add_unredirected_header. Essai local avec une clé factice : après 301, 302 et 303 la cible ne reçoit aucun en-tête Authorization ; 307 et 308 ne sont pas suivis. Relecture indépendante GO : kube-ops#2949 (commentaire 7972047339)."
+  },
+  {
+    "pr": 2935,
+    "head": "9ec3fa34bacc7550acddf1fe1662faee5b794bb7",
+    "reason": "Le constat du check #158167648846 demande une qualification du digest qui est déjà faite et écrite dans la PR.",
+    "evidence": "Index e02f688f relu au registre, provenance à la révision 27b431c7 (kube-ops#2973), run de publication 51203721524 réussi sur main, configuration identique à l’image en service, ARC_PIN=OK pour les dix scale sets. Réserve : signature de la provenance non vérifiée, démarrage d’un runner à contrôler après la synchro. Détail : kube-ops#2935 (commentaire 7973227285)."
   }
 ]
