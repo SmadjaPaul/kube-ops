@@ -5,12 +5,15 @@ Seuls changent : la cle d'entree, l'adresse de Postmill, et avec --strict les au
 retires et une panne de Postmill devient visible (failClosed). Listes, gardes et transformations
 restent celles du depot.
 """
+
 import sys
+from pathlib import Path
+
 import yaml
 
 src, dst, key_hash = sys.argv[1:4]
 strict = "--strict" in sys.argv
-cfg = yaml.safe_load(open(src))
+cfg = yaml.safe_load(Path(src).read_text())
 listener = cfg["binds"][0]["listeners"][0]
 route = next(r for r in listener["routes"] if r["name"] == "claude-cloud")
 listener["routes"] = [route]
@@ -22,4 +25,4 @@ for target in backend["targets"]:
 if strict:
     backend["targets"] = [t for t in backend["targets"] if t["name"] == "postmill"]
     backend["failureMode"] = "failClosed"
-yaml.safe_dump(cfg, open(dst, "w"), sort_keys=False, width=100000)
+Path(dst).write_text(yaml.safe_dump(cfg, sort_keys=False, width=100000))
