@@ -1,7 +1,7 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
 **Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
-désactivés). Niveau de preuve : STATIC.** Rien n'est prouvé en RUNTIME ; la route publique, les computers et OIDC
+désactivés). Niveau de preuve : STATIC.** Aucun composant de Rakazo n'est prouvé en RUNTIME ; la route publique, les computers et OIDC
 sont volontairement hors de cette PR.
 
 ## Voie Kubernetes amont
@@ -40,8 +40,9 @@ dans les migrations).
 ## Premier administrateur (sans configuration métier manuelle)
 
 `SIGNUPS_ENABLED=false`. Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
-(Secret `rakazo-owner`) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN ou NetBird (route
-interne). Paul lit le mot de passe depuis homelab-infra :
+(Secret `rakazo-owner`) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN (route
+interne). L'accès par NetBird demande une règle de plus dans
+`k8s/clusters/homelab/netbird-router/ciliumnetworkpolicy.yaml` : changement séparé. Paul lit le mot de passe depuis homelab-infra :
 `just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
 Ce secret n'est pas sauvegarde : apres une reconstruction, il ne correspond plus au compte restaure (SSO ou
 reinitialisation). Ensuite seulement : OIDC Authentik natif (blueprint, client
