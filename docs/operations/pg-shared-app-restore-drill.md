@@ -22,6 +22,7 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) ni les extensions (PLT-1018) |
 | `k8s/optional/orilue-restore-drill/` | Cible GitOps préparée pour `orilue`, **non activée** (section « Cible orilue préparée ») |
 | `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
+| `k8s/applications/platform/postmill-restore-drill/` | Essai temporaire `postmill` et `postmillinngest` (section « Essai Postmill ») |
 
 Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
@@ -286,6 +287,40 @@ Supprimer l'Application ne supprime rien : l'ApplicationSet `apps` porte
 
 Verdicts : `PASS` (comptes égaux, copie relue par le rôle `orilue`), `FAIL`, ou `NOT_PROVEN
 reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a jamais tourné).
+
+## Essai Postmill (PLT-1088)
+
+Statut : **`NOT_TESTED`.** `k8s/applications/platform/postmill-restore-drill/`, à fusionner après la
+PR réseau (namespace exclu de `clusterwide-dns-kubeapi` et de la collecte CNPG).
+
+Accord de Paul, 24/12/2026 : **cet essai seulement**, sur une copie temporaire de
+`pg-shared-homelab` (`orilue` comprise, car la restauration porte sur tout le cluster) ; en sortie
+des nombres de lignes, jamais le contenu ; copie supprimée à la fin. Il lève pour cet essai le
+refus B4 du 22/12. Il n'autorise ni la cible `orilue` ni un autre essai. La portée réelle de la clé
+`R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
+
+Le Job `postmill-restore-verify` se connecte aux seules bases `postmill` et `postmillinngest` (et à
+leurs relectures `_relu`), sous le superutilisateur de la copie. Les comptes comparent la copie
+restaurée à sa relecture, pas à la base vivante. Protections de journaux : celles de la cible
+`orilue` (ci-dessus). Les dumps restent sur `emptyDir` le temps de la relecture.
+
+| État du Job | Sens |
+| --- | --- |
+| `Complete` (application Argo `Healthy`) | `POSTMILL_RESTORE=PASS` |
+| `Failed` (application Argo `Degraded`) | `FAIL` ou `NOT_PROVEN reason=<étape>`, ou délai d'une heure dépassé |
+
+Les comptes sont dans le journal du Job et dans le message de fin du conteneur (manifeste vivant du
+Pod : `status.containerStatuses[].state.terminated.message`). Vérifier aussi que `Degraded` vient du
+Job, pas du Cluster.
+
+**Retrait, dès la preuve faite, succès ou échec** (l'Application Argo seule ne supprime rien) :
+
+1. **PR 1** : `kustomization.yaml` réduite à `resources: [namespace.yaml]` (garder `argocd-app.yaml`
+   et `app-test.yaml`) ; `prune: true` supprime le reste. Retirer le dossier de `active_drill_roots`
+   et la section PLT-1088 de `tests/harness/orilue-restore-drill-logs-test.sh`.
+2. Vérifier en lecture seule que Cluster, PVC, PV et volume Longhorn ont disparu.
+3. **PR 2** : retirer le dossier, sa ligne dans la kustomization `platform` et l'exclusion réseau.
+4. Le namespace vide reste ; sa suppression est un geste de Paul.
 
 ## Preuves
 

@@ -1,0 +1,103 @@
+# Lit les seules bases `postmill` et `postmillinngest` de la copie : pg_dump, relecture par
+# pg_restore dans une base temporaire, comptes égaux. Seuls des nombres et le verdict sortent
+# (journal et message de fin du conteneur). Job Complete = PASS ; Failed = FAIL ou NOT_PROVEN.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postmill-restore-verify
+  namespace: postmill-restore-drill
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: verify
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          env:
+            - {name: PGHOST, value: postmill-restore-rw}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGCONNECT_TIMEOUT, value: "5"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: postmill-restore-superuser, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: postmill-restore-superuser, key: password}}
+          command: [bash, -ec]
+          args:
+            - |
+              set -uo pipefail
+              # Aucun message d'erreur ne sort, ni SQL ni shell.
+              exec 2>/dev/null
+              umask 077
+              # Priment sur un ALTER DATABASE ou ROLE restauré qui rétablirait le texte au journal.
+              export PGOPTIONS='-c log_min_error_statement=panic -c log_statement=none -c log_min_duration_statement=-1 -c log_min_duration_sample=-1 -c log_transaction_sample_rate=0'
+              report=''
+              emit() {
+                echo "$1"
+                report="$report$1 "
+                printf '%s' "$report" >"${TERMINATION_LOG:-/dev/termination-log}" || true
+              }
+              fail() { emit "POSTMILL_RESTORE=FAIL reason=$1"; exit 1; }
+              unproven() { emit "POSTMILL_RESTORE=NOT_PROVEN reason=$1"; exit 1; }
+              number() { [[ $2 =~ ^[0-9]+$ ]] || fail count_format; emit "$1=$2"; }
+              q() { psql -X -At -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
+              work=$(mktemp -d) || fail workdir
+              trap 'rm -rf "${work:?}"' EXIT
+              deadline=$(( $(date +%s) + 3000 ))
+              until q postmill 'select 1' >/dev/null; do
+                [ "$(date +%s)" -lt "$deadline" ] || fail connect
+                sleep 10
+              done
+              found=$(q postmill "select count(*) from pg_database where datname in ('postmill', 'postmillinngest')") || fail database_list
+              [ "$found" = 2 ] || fail database_missing
+              # Une ligne « schéma.table=nombre » par table ordinaire ; jamais affichée telle quelle.
+              counts="select n.nspname || '.' || c.relname || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and n.nspname not in ('pg_catalog', 'information_schema') order by 1"
+              for db in postmill postmillinngest; do
+                copy_db="${db}_relu"
+                q "$db" "create database $copy_db owner $db template template0" >/dev/null || fail "create_database_$db"
+                extensions=$(q "$db" "select format('create extension if not exists %I cascade;', extname) from pg_extension where extname <> 'plpgsql' order by 1") || fail "extension_$db"
+                [ -z "$extensions" ] || q "$copy_db" "$extensions" >/dev/null || fail "extension_$db"
+                pg_dump -Fc -d "$db" -f "$work/$db.dump" >/dev/null || fail "pg_dump_$db"
+                pg_restore --no-owner --no-comments --role="$db" -d "$copy_db" "$work/$db.dump" >/dev/null || fail "pg_restore_$db"
+                rm -f "${work:?}/${db:?}.dump"
+                restored=$(q "$db" "$counts") || fail "count_restored_$db"
+                # Relue sous le rôle applicatif : un objet laissé à postgres échoue ici.
+                copy=$(PGOPTIONS="$PGOPTIONS -c role=$db" q "$copy_db" "$counts") || fail "count_copy_$db"
+                [ -n "$restored" ] || unproven "no_table_$db"
+                [ "$restored" = "$copy" ] || fail "counts_differ_$db"
+                number "${db}_tables" "$(printf '%s\n' "$restored" | grep -c .)"
+                rows=$(printf '%s\n' "$restored" | awk -F= '{ total += $NF } END { print total + 0 }')
+                number "${db}_rows" "$rows"
+                if [ "$db" = postmill ]; then
+                  for table in User Organization File ApiKey; do
+                    line=$(printf '%s\n' "$restored" | grep "^public\.$table=") || fail key_table_missing
+                    number "postmill_table_$table" "${line##*=}"
+                  done
+                fi
+                [ "$rows" != 0 ] || unproven "no_row_$db"
+              done
+              emit 'POSTMILL_RESTORE=PASS'
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 2Gi}}

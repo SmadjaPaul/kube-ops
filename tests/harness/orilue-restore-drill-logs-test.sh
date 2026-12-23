@@ -180,4 +180,71 @@ if cmp -s "$work/job.sh" "$work/job.mutant.sh"; then fail "reason=job_mutation_d
 run_case mutation-job 1 "$work/parameters" "$work/job.mutant.sh" 0
 leaks "$work/mutation-job/out" || fail "reason=job_mutation_not_detected"
 
+# --- PLT-1088 : l'essai Postmill garde ces protections, ne lit que `postmill` et `postmillinngest`,
+# et ne sort que des nombres et un verdict.
+pm="$work/postmill"
+data="$pm/data"
+mkdir -p "$data" "$pm/sock" "$pm/shim"
+kustomize build "$repo_root/k8s/applications/platform/postmill-restore-drill" >"$pm/render.yaml"
+yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
+  "$pm/render.yaml" >"$pm/parameters"
+yq -r 'select(.kind == "Job") | .spec.template.spec.containers[0].args[0]' "$pm/render.yaml" >"$pm/job.sh"
+cmp -s "$pm/parameters" "$work/parameters" || fail "reason=postmill_server_log_settings"
+[ "$(grep '^export PGOPTIONS=' "$pm/job.sh")" = "$(grep '^export PGOPTIONS=' "$work/job.sh")" ] ||
+  fail "reason=postmill_session_log_settings"
+grep -qx 'exec 2>/dev/null' "$pm/job.sh" || fail "reason=postmill_stderr_not_discarded"
+[ "$(yq -r 'select(.kind == "Cluster") | .spec.storage.storageClass' "$pm/render.yaml")" = longhorn-drill ] ||
+  fail "reason=postmill_copy_survives_removal"
+
+[ "${#as_pg[@]}" = 0 ] || chown -R nobody:nogroup "$pm"
+opts=""
+while IFS= read -r line; do opts="$opts -c $line"; done <"$pm/parameters"
+(
+  cd "$pm"
+  "${as_pg[@]+"${as_pg[@]}"}" "$bindir/initdb" -D "$data" -U postgres -A trust --no-sync >/dev/null
+  "${as_pg[@]+"${as_pg[@]}"}" "$bindir/pg_ctl" -D "$data" -w -l "$data/server.log" \
+    -o "-k $pm/sock -c listen_addresses= -c fsync=off $opts" start >/dev/null
+)
+sql() { "$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$pm/sock" -U postgres "$@"; }
+for db in postmill postmillinngest; do
+  sql -c "create role $db login" -c "create database $db owner $db"
+done
+for table in User Organization File ApiKey; do
+  sql -d postmill -c "set role postmill; create table \"$table\" (v text); insert into \"$table\" values ('$secret')"
+done
+sql -d postmillinngest -c "set role postmillinngest; create table runs (v text); insert into runs values ('$secret'), ('$secret')"
+sql -c 'alter system set log_connections = on' -c 'select pg_reload_conf()' >/dev/null
+: >"$data/server.log"
+
+run_job() { # sortie dans $pm/out, message de fin du conteneur dans $pm/end
+  PATH="$pm/shim:$bindir:$PATH" PGHOST="$pm/sock" PGUSER=postgres TERMINATION_LOG="$pm/end" \
+    bash -ec "$(cat "$pm/job.sh")" >"$pm/out" 2>&1
+}
+only_numbers() {
+  ! grep -Evq '^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|(FAIL|NOT_PROVEN) reason=[a-z_]+))$' "$pm/out"
+}
+
+run_job || fail "reason=postmill_nominal $(tail -1 "$pm/out")"
+{ only_numbers && grep -qx 'POSTMILL_RESTORE=PASS' "$pm/out" && grep -qx 'postmill_rows=4' "$pm/out" &&
+  grep -qx 'postmillinngest_rows=2' "$pm/out" && grep -qx 'postmill_table_ApiKey=1' "$pm/out"; } ||
+  fail "reason=postmill_nominal_output"
+grep -q 'POSTMILL_RESTORE=PASS' "$pm/end" || fail "reason=postmill_termination_message"
+read_dbs=$(sed -n 's/.*connection authorized:.* database=\([a-z_]*\).*/\1/p' "$data/server.log" | sort -u | tr '\n' ' ')
+[ "$read_dbs" = "postmill postmill_relu postmillinngest postmillinngest_relu " ] ||
+  fail "reason=postmill_databases_read $read_dbs"
+
+# Restauration en échec : verdict FAIL, aucune valeur dans la sortie ni dans le journal serveur.
+sql -c 'drop database postmill_relu' -c 'drop database postmillinngest_relu'
+cat >"$pm/shim/pg_restore" <<SHIM
+#!/usr/bin/env bash
+"$bindir/psql" -X -q -h "$pm/sock" -U postgres -d postmill_relu -c 'create table "User" (v text)'
+exec "$bindir/pg_restore" "\$@"
+SHIM
+chmod +x "$pm/shim/pg_restore"
+if run_job; then fail "reason=postmill_failure_accepted"; fi
+{ only_numbers && grep -qx 'POSTMILL_RESTORE=FAIL reason=pg_restore_postmill' "$pm/out"; } ||
+  fail "reason=postmill_failure_output"
+grep -q 'already exists' "$data/server.log" || fail "reason=postmill_expected_server_error_absent"
+if grep -qF "$secret" "$pm/out" "$pm/end" "$data/server.log"; then fail "reason=postmill_value_leaked"; fi
+
 echo "ORILUE_RESTORE_DRILL_LOGS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"
