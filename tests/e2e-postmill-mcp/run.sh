@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Banc d'essai jetable (PLT-1075) : vrai Postmill, vrai agentgateway, route claude-cloud du depot.
+# Aucun secret : cles creees sur place, detruites a la sortie. Exige Docker (jamais sur le Mac).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=tests/e2e-postmill-mcp work=$(mktemp -d)
+image() { grep -oE "$1[^\" ]+@sha256:[0-9a-f]{64}" "$2" | head -1; }
+postmill=$(image 'ghcr.io/postmill-ai/postmill-app:' k8s/applications/catalog/postmill/deployment.yaml)
+valkey=$(image 'valkey/valkey:' k8s/applications/catalog/postmill/valkey.yaml)
+gateway=$(image 'cr.agentgateway.dev/agentgateway:' k8s/applications/platform/mcp-gateway/deployment.yaml)
+postgres=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+site=https://postmill.example.test
+
+# Noms propres a cette execution, ports choisis par Docker, tout est retire a la sortie.
+net=banc-$(openssl rand -hex 4)
+# shellcheck disable=SC2329 # appelee par trap
+cleanup() {
+  docker ps -aq --filter "name=^$net-" | xargs -r docker rm -fv >/dev/null 2>&1 || true
+  docker network rm "$net" >/dev/null 2>&1 || true
+  rm -rf "$work" || true
+}
+trap cleanup EXIT
+start() { docker run -d --name "$net-$1" --network "$net" --network-alias "$1" "${@:2}" >/dev/null; } # <nom> <args>
+url() { echo "http://$(docker port "$net-$1" "$2/tcp" | head -1)"; }                                  # <nom> <port>
+
+docker network create "$net" >/dev/null
+start pg -e POSTGRES_PASSWORD=banc -e POSTGRES_DB=postmill "$postgres"
+start valkey "$valkey"
+for _ in $(seq 60); do docker exec "$net-pg" pg_isready -q -h 127.0.0.1 -d postmill && break; sleep 1; done
+start postmill -p 127.0.0.1::5000 \
+  -e MAIN_URL=$site -e FRONTEND_URL=$site -e NEXT_PUBLIC_BACKEND_URL=$site/api -e BACKEND_INTERNAL_URL=http://localhost:3000 \
+  -e DATABASE_URL=postgresql://postgres:banc@pg:5432/postmill -e REDIS_URL=redis://valkey:6379/0 -e IS_GENERAL=true \
+  -e DISABLE_REGISTRATION=false -e STORAGE_PROVIDER=local -e UPLOAD_DIRECTORY=/uploads --tmpfs /uploads:mode=1777 \
+  -e "JWT_SECRET=$(openssl rand -hex 32)" -e "ENCRYPTION_KEY=$(openssl rand -hex 32)" "$postmill"
+pm=$(url postmill 5000)
+for _ in $(seq 90); do curl -fsS -m 5 -o /dev/null "$pm/api/health/live" 2>/dev/null && break; sleep 4; done
+curl -fsS "$pm/api/health/live" || { docker logs --tail 60 "$net-postmill"; exit 1; }
+echo
+
+api() { curl -sS -m 60 -H "Origin: $site" -H 'Content-Type: application/json' "$@"; }
+api -D "$work/h" -o "$work/register" "$pm/api/auth/register" \
+  -d "{\"provider\":\"LOCAL\",\"email\":\"banc@example.com\",\"password\":\"$(openssl rand -hex 16)Aa1!\",\"company\":\"banc\",\"name\":\"banc\"}"
+jwt=$(sed -n 's/^[Ss]et-[Cc]ookie: auth=\([^;]*\).*/\1/p' "$work/h" | tr -d '\r')
+[ -n "$jwt" ] || { echo "inscription refusee"; docker logs --tail 40 "$net-postmill"; exit 1; }
+api -H "auth: $jwt" -o "$work/key" "$pm/api/user/api-keys" -d '{"name":"banc"}'
+pmkey=$(jq -r '.plaintext // empty' "$work/key")
+[ -n "$pmkey" ] || { echo "cle refusee"; exit 1; }
+
+for d in engineering-argo:token engineering-optio:token rhdh:token postmill:api-key; do
+  mkdir -p "$work/secrets/${d%%:*}"; printf 'inutilise' > "$work/secrets/${d%%:*}/${d##*:}"
+done
+printf '%s' "$pmkey" > "$work/secrets/postmill/api-key"
+cp -R "$work/secrets" "$work/faux"; printf 'pas une cle postmill' > "$work/faux/postmill/api-key"
+entry=$(openssl rand -hex 24)
+hash=$(printf '%s' "$entry" | sha256sum | cut -d' ' -f1)
+
+start_gateway() { # <nom> <dossier des secrets> [--strict] ; adresse dans $gw
+  python3 $here/render_gateway.py k8s/applications/platform/mcp-gateway/config.yaml "$work/$1.yaml" "$hash" "${@:3}"
+  chmod -R a+rX "$work"
+  start "$1" -p 127.0.0.1::3000 -v "$work/$1.yaml:/config/config.yaml:ro" -v "$2:/secrets:ro" "$gateway" -f /config/config.yaml
+  gw=$(url "$1" 3000)/claude-cloud/mcp
+  for _ in $(seq 30); do curl -s -o /dev/null -m 2 "$gw" && return; sleep 1; done
+  docker logs "$net-$1"; return 1
+}
+
+rc=0
+echo "== Postmill direct"; BENCH_KEY=$pmkey python3 $here/check.py direct "$pm/api/mcp" || rc=1
+start_gateway strict "$work/secrets" --strict
+echo "== Passerelle, Postmill seul, pannes visibles"; BENCH_KEY=$entry python3 $here/check.py gateway "$gw" || rc=1
+echo "== Gardes"; BENCH_KEY=$entry python3 $here/check.py guards "$gw" || rc=1
+start_gateway depot "$work/secrets"
+echo "== Passerelle, configuration du depot"; BENCH_KEY=$entry python3 $here/check.py gateway "$gw" || rc=1
+start_gateway faux "$work/faux" --strict
+echo "== Cle Postmill invalide"; BENCH_KEY=$entry python3 $here/check.py badkey "$gw" || rc=1
+
+if [ $rc -ne 0 ]; then # diagnostic seulement : une absence de journal ne change pas le resultat
+  for c in strict depot faux postmill; do
+    echo "== Journaux $c"; { docker logs "$net-$c" 2>&1 | grep -iE 'warn|error|mcp' | cut -c1-700 | tail -20; } || true
+  done
+fi
+exit $rc

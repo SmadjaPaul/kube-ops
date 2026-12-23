@@ -1,6 +1,6 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `40573b29` (#2926, liste réservée d'agent-harness ; avant : `aba2e032`, #2931, chemins réservés de homelab-infra et garde-fous de l'improver ; `a8ece6fd`, #2783, 7 dépôts de plus : l'App est installée sur les 8 dépôts le 18/12/2026), porte sur `749223ff`.
+État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `32739def` (#2960, commentaires sur le diff et PR de l'agent du Mac ; avant : `40573b29`, #2926, liste réservée d'agent-harness ; `aba2e032`, #2931, chemins réservés de homelab-infra et garde-fous de l'improver ; `a8ece6fd`, #2783, 7 dépôts de plus : l'App est installée sur les 8 dépôts le 18/12/2026), porte sur `32739def`.
 Extension aux autres dépôts (18/12/2026, décision de Paul, sans les durcissements reportés à PLT-921) : registre activé
 pour agent-harness, website, homelab-infra, mes-mots, ha-config et les deux providers ; Atlas refusé (aucun check).
 Effective après l'épinglage de `MERGE_COMMIT` (PR séparée) et l'installation de l'App sur chaque dépôt ; d'ici là
@@ -61,7 +61,12 @@ Consigner dans la PR le SHA, les cinq checks et, le cas échéant, l'accord de P
 
 Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par passage, tous dépôts confondus ; squash avec `sha` = tête jugée et message fixé (jamais celui du worker). Conditions de kube-ops ci-dessous ; les autres dépôts en diffèrent comme indiqué dans « Extension aux autres dépôts ». Toutes les conditions, sinon refus :
 
-- auteur `homelab-optio-factory[bot]`, branche `optio/`, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` ;
+- auteur et branche, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` : `homelab-optio-factory[bot]` sur `optio/`, ou `SmadjaPaul` (id 42036416, agents de Paul) sur `claude/`. Autorisation de ce second auteur : homelab-infra `docs/decisions.md`, D-2026-12-22-06 (ACTÉE), dont la fin est fixée par D-2026-12-22-08 :
+  - portée : sur `kube-ops`, ses PR prêtes sur les branches `claude/`, en plus de celles de la factory ; les sept autres dépôts du registre sont confirmés tels quels, sans élargissement ;
+  - conditions sur `kube-ops`, les mêmes pour les deux auteurs : `factory-review` pass (App 6102460) et les quatre checks PLT-131 verts sur la tête exacte, sans conflit, 400 lignes et 15 fichiers au plus. Restent à Paul : chemins réservés, manifestes qui contiennent un objet RBAC, `docs/operations/`, fichiers cachés, consignes d'agents, `MANDAT` ou ligne « Merge réservé à Paul », règles de merge ;
+  - fin : 31/01/2027 à 23:59 Europe/Paris, soit `until: 2027-01-31T22:59:00Z` dans le registre. Dès cet instant, ou si la date est illisible, le mergeur refuse ce compte (`author_expired`) dans les huit dépôts, date relue juste avant l'écriture du merge ; Optio n'est pas concerné ;
+  - retrait : une PR `kube-ops` retire ensuite `SmadjaPaul` du registre, pour les huit dépôts (PLT-1078). Effet et retour arrière sur `kube-ops` : par `MERGE_COMMIT`, dans une PR séparée ;
+- retenue : une PR d'agent prête est candidate au merge. La garder en brouillon jusqu'au GO de sa relecture, ou réserver le merge à Paul dans son titre, sa description, un commentaire (sur le diff aussi) ou une revue : ligne « Merge réservé à Paul : <raison> » (forme officielle, en début de ligne ; variantes acceptées, dont « Fusion réservée à Paul »), `MANDAT`, « ne pas merger », « ne pas fusionner » ou « do not merge ». Les autres formulations ne sont pas toutes reconnues : le brouillon reste la règle. Un texte retient, il ne libère jamais : le retirer lève la retenue. D'un compte humain, tout `MANDAT` retient, même « aucun MANDAT » ; d'un bot, dans un commentaire ou une revue, seuls « MANDAT requis » et une ligne qui commence par `MANDAT` ; dans la description de sa PR, tout `MANDAT` sauf une ligne ou une cellule qui dit seulement « aucun MANDAT » ou « aucun MANDAT requis » ; dans un titre, tout `MANDAT` ;
 - historique linéaire : un commit de `main..tête` à plusieurs parents = refus (un commit de merge fabriqué annule
   du contenu de `main` sans le montrer) ; « Update branch » en crée un : ouvrir une PR neuve ;
 - fichiers jugés = résultat réel du merge, calculé dans le pod : `git merge-tree --write-tree <main> <tête>` puis
@@ -80,8 +85,16 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - base jamais changée (timeline) : sinon les checks exigés n'ont pas tourné contre `main` ;
 - aucune demande de changement sur une autre PR, ouverte ou fermée, portant la même tête (recherche GitHub) ;
 - mandat (élargi le 17/12/2026, décision de Paul, mode autonome) : tout chemin non réservé, hors fichiers cachés, `MANDAT`, `AGENTS.md`, `CLAUDE.md` et documents qu'ils citent ;
-  `pr-scope-check.sh` du commit épinglé (`--strict` : 400 lignes, 15 fichiers, sans exclusion ni justification, chemins réservés). `docs/operations/` est exclu :
-  des agents admins y suivent des commandes. Élargir ce mandat demande une PR relue ;
+  `pr-gate.sh --strict` du commit épinglé (400 lignes, 15 fichiers, sans exclusion ni justification, chemins réservés,
+  RBAC par contenu), jugé sur le merge réel et de la même façon pour chaque auteur : un manifeste qui contient un objet RBAC est réservé, même si
+  la PR n'en change pas cette partie. `docs/operations/` est exclu : des agents admins y suivent des commandes.
+  Élargir ce mandat demande une PR relue ;
+- contrat de `pr-gate.sh --strict` lu par le mergeur ; preuve : test « contrat de pr-gate.sh --strict » de `tests/harness/factory-merge-decide.mjs`, qui appelle le vrai script, et cas nommés de `tests/harness/optio-pr-gate-test.sh` :
+  - entrées : `--pull` (auteur et branche fixés à `factory-merge` et `optio/factory-merge`, sans description ni revue) et `--files` (`filename`, `additions`, `deletions`, `patch` de chaque fichier du merge réel) ;
+  - code 0, admise : 400 lignes et 15 fichiers au plus, aucun fichier réservé. Seul ce code admet ;
+  - code 1, refusée : 401 lignes ou 16 fichiers, documentation comprise (`factory-docs-strict`), même avec « Taille justifiée » (`factory-big-justified-strict`) ; chemin réservé ;
+  - code 1, RBAC par contenu : manifeste `.yaml`, `.yml` ou `.json` (casse ignorée : `rbac-upper-ext`, `rbac-mixed-ext`) dont le `patch` contient un `Role`, `ClusterRole`, `RoleBinding` ou `ClusterRoleBinding`, ou dont le `patch` est absent ou nul (le mergeur l'omet quand il dépasse un million de lignes : le fichier est alors réservé) ; kustomization qui ajoute une ressource distante ou un fichier ni YAML ni JSON (`kustomize-*`) ;
+  - code 2, entrée invalide : JSON illisible, liste vide, fichier absent, option inconnue ;
 - garde-fou de l'improver (PLT-982) : une PR qui modifie une skill et un test ou une éval dans le même diff est
   refusée (`skill_and_test`). Un chemin réservé l'est aussi (`out_of_scope`, `path_outside_mandate`) : son merge
   reste à Paul ;
@@ -91,7 +104,8 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 - aucune demande de changement ; seul un humain peut en écarter une (écartée par un bot : bloque) ; base à jour si une règle l'exige (aujourd'hui : non) ;
 - protections vues par son propre jeton : verrou `update` présent et isolé, contournable par lui en mode
   `pull_request` ; **tout autre ruleset `current_user_can_bypass: never`** ; sinon il ne merge rien ;
-- permissions de l'App inchangées. Seconde lecture complète, puis PR (base, SHA, tête) et `main` relus avant le merge.
+- permissions de l'App inchangées. Seconde lecture complète, puis PR (base, SHA, tête, titre, description), revues, chronologie,
+  commentaires sur le diff, checks et `main` relus avant le merge : tout écart refuse (`changed_before_merge`).
 
 ## Garde-fous de l'improver (PLT-982)
 
@@ -142,7 +156,7 @@ est refusée (`policy_invalid`).
 
 Jugement des chemins, `paths.mode` :
 
-- `kube-ops-scope` : règles de ce dépôt (consignes d'agents, `pr-scope-check.sh`) ; réservé à kube-ops ;
+- `kube-ops-scope` : règles de ce dépôt (consignes d'agents, `pr-gate.sh`) ; réservé à kube-ops ;
 - `reserved-list` : `reserved` (liste, vide permise : le socle reste), `maxFiles`, `maxLines`. Une entrée, avec ou sans « / » final, protège le
   fichier ET le répertoire de ce nom (`infra` interdit `infra` et `infra/main.tf` ; `tofu/` interdit `tofu` et `tofu/x`).
   Joker repris des listes existantes (comparateur écrit à la main, sans expression régulière construite) : `*` reste dans un segment, `**` (segment entier) couvre zéro ou plusieurs segments (`plugins/*/hooks/`, `renovate.json*`, `**/package.json`) ; une
@@ -192,8 +206,7 @@ la tête jugée, chemins réservés du dépôt et socle, une PR par passage, tra
 | terraform-provider-aiostreams | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) ; protection classique stricte : une PR en retard est `not_mergeable` |
 | Atlas | privé | aucun check (CI suspendue) | refusé (`repo_not_qualified`) jusqu'à la reprise de la CI |
 
-Différences avec kube-ops : `protection: none`, `review: none`, auteurs `homelab-optio-factory[bot]` sur `optio/` et
-`SmadjaPaul` (Claude Code) sur `claude/` ; `maxFiles` 100, `maxLines` 4000. Tout autre check de la tête doit aussi être
+Différences avec kube-ops : `protection: none`, `review: none` ; `maxFiles` 100, `maxLines` 4000. Tout autre check de la tête doit aussi être
 terminé et vert (`check_failed_or_pending`), y compris les checks conditionnels (chemins).
 
 Prérequis par dépôt, hors code : App `smadja-factory-merger` (6107916) installée avec ses permissions exactes
@@ -298,9 +311,8 @@ npm run check:documentation && node scripts/check-documentation-integrity.mjs --
 ```
 
 Puis une PR ordinaire. Un conflit, ou un diff non vide : `main` a changé ces fichiers depuis ; corriger à la main.
-Sur kube-ops, le mergeur ne merge jamais la PR d'un agent local (elle est écartée avant évaluation) : elle suit « Qui merge quoi »
-(agent admin du Mac après revue indépendante et checks verts, ou Paul). Un revert ouvert par un worker Optio (branche
-`optio/`) est une PR factory comme une autre : le mergeur peut le merger si toutes ses conditions sont réunies. Si la
+Un revert ouvert par un agent (`claude/`) ou un worker Optio (`optio/`) est une PR comme une autre : le mergeur peut le
+merger si toutes ses conditions sont réunies. Un revert du mergeur touche des chemins réservés : il suit « Qui merge quoi ». Si la
 cause est le mergeur lui-même, poser d'abord `suspend: true`.
 
 Qualification du 08/12 sur `8250b211` (#2546), clone jetable, sans écriture GitHub : arbre identique à `8250b211^`

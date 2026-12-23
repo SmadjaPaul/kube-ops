@@ -16,7 +16,7 @@ spec:
     metadata:
       labels: { app.kubernetes.io/name: postmill }
       annotations:
-        backup.velero.io/backup-volumes-excludes: tmp,next,inngest-tmp
+        backup.velero.io/backup-volumes-excludes: tmp,next,patched,inngest-tmp
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -46,6 +46,20 @@ spec:
             limits: { cpu: "1", memory: 512Mi }
           volumeMounts:
             - { name: next, mountPath: /next }
+        # Defaut amont de la v2.0.0 : aucune connexion Bluesky n'aboutit (voir patch-bluesky.cjs).
+        - name: patch-bluesky
+          image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
+          command: ["node", "/patch/patch-bluesky.cjs", "/app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js", "/patched/bluesky.js"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          volumeMounts:
+            - { name: patch, mountPath: /patch, readOnly: true }
+            - { name: patched, mountPath: /patched }
       containers:
         - name: postmill
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
@@ -129,6 +143,7 @@ spec:
             - { name: nginx-conf, mountPath: /app/docker/nginx.prod.conf, subPath: nginx.conf, readOnly: true }
             - { name: tmp, mountPath: /tmp }
             - { name: next, mountPath: /app/apps/frontend/.next }
+            - { name: patched, mountPath: /app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js, subPath: bluesky.js, readOnly: true }
         # Ecoute sur la boucle locale. Les ports connect (8289, 50052, 50053) ecoutent sur toutes les
         # interfaces : la CiliumNetworkPolicy n'admet que le port 5000.
         - name: inngest
@@ -172,6 +187,10 @@ spec:
           persistentVolumeClaim: { claimName: postmill-uploads }
         - name: nginx-conf
           configMap: { name: postmill-nginx }
+        - name: patch
+          configMap: { name: postmill-patch }
+        - name: patched
+          emptyDir: { sizeLimit: 8Mi }
         - name: tmp
           emptyDir: { sizeLimit: 4Gi }
         - name: next

@@ -125,15 +125,17 @@ Réglages laissés au défaut amont : contexte 32 768 jetons (`RAKAZO_LOCAL_CONT
 Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
 `docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
 
-## Home Assistant
+## Agent personnel
 
-Rakazo lit Home Assistant par la passerelle MCP, route `paul-agent` (Home Assistant seul), avec le compte Authentik
-de Paul. Aucun jeton Home Assistant n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
+L'agent personnel joint les services de Paul par la passerelle MCP, route `paul-agent`, avec le compte Authentik de
+Paul : Home Assistant (`ha_`), Paperless (`pl_`) et SparkyFitness (`sf_`), en lecture et en écriture courante. Aucun
+outil de plateforme. Suppression, partage, envoi, serrures et alarme restent refusés par la passerelle.
+Un service arrêté ne ferme pas les autres (`failureMode: failOpen`).
+L'adresse et le client OAuth ne changent pas quand un service s'ajoute. Si les nouveaux outils n'apparaissent pas,
+recharger le serveur MCP dans Rakazo (NOT_TESTED).
+
+Aucun jeton de ces services n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
 interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
-
-Agenda (D-2026-12-22-09) : la route ouvre en plus `ha_calendar__get_events`, lecture des événements du jour ou de la
-semaine. Aucun autre profil ne l'a, aucune écriture d'agenda n'est ouverte. Home Assistant n'offre l'outil que si un
-calendrier y est ajouté (Paramètres > Appareils et services) et exposé à Assist : ce consentement appartient à Paul.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 

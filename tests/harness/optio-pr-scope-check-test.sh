@@ -765,10 +765,9 @@ expect_rc 1 template-justified-bold
 run_body real-justified "$code_file" 'Taille justifiée : un seul sujet <explication> comprise'
 expect_rc 0 real-justified
 cases=$((cases + 3))
-for voie in scripts/optio/pi-merge.sh scripts/optio/factory-merge-decide.mjs; do
-  grep -qF -- 'pr-scope-check.sh" --strict' "$repo_root/$voie" || grep -qF -- 'SCOPE, "--strict"' "$repo_root/$voie" ||
-    fail "reason=merge_lane_not_strict file=$voie"
-done
+# Le mergeur factory passe par pr-gate.sh, qui transmet --strict à pr-scope-check.sh.
+grep -qF -- 'pr-scope-check.sh" --strict' "$repo_root/scripts/optio/pi-merge.sh" || fail "reason=merge_lane_not_strict file=pi-merge.sh"
+grep -qF -- 'GATE, "--strict"' "$repo_root/scripts/optio/factory-merge-decide.mjs" || fail "reason=merge_lane_not_strict file=factory-merge-decide.mjs"
 grep -qF -- '"--strict", "--pull"' "$repo_root/scripts/optio/local-review.mjs" || fail "reason=local_review_not_strict"
 cases=$((cases + 1))
 

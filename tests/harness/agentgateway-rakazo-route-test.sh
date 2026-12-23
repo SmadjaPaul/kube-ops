@@ -8,9 +8,8 @@
 #   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
-#   - tant que le repli MiniMax existe, toute cible MCP autre que Home Assistant, quel que soit le nom de
-#     la route (ni courriels, ni finances, ni sante, ni Paperless). Seules les routes des autres agents,
-#     listees plus bas, y echappent ; une nouvelle route pour un autre agent s'y ajoute apres relecture.
+#   - toute cible MCP hors de la liste relue de l'agent personnel, quel que soit le nom de la route. Seules
+#     les routes des autres agents, listees plus bas, y echappent ; une nouvelle s'y ajoute apres relecture.
 # La bascule elle-meme s'essaie avec scripts/agentgateway-failover-drill.sh.
 #
 # Statique : aucun reseau, aucune ecriture dans le depot.
@@ -28,9 +27,12 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
-  # Routes of the other agents, each with its own identity. Any other route is held to the allowlist.
+  # Routes of the other agents, each with its own identity. The only other route is paul-agent, held to the allowlist.
   ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
-  | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
+  # Upstreams of the personal agent (D-2026-12-23-05): no platform upstream.
+  | [["ha", "http://10.0.20.60:8123/api/mcp/assist"],
+     ["sf", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"],
+     ["pl", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"]] as $personal
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
@@ -68,10 +70,12 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
         | if ($others | index($route)) != null then
             select(tostring | test("mcp-paul-agent|rakazo"; "i"))
             | "the MCP route \($route) must not admit the identity of the personal agent"
+          elif $route != "paul-agent" then
+            "the MCP route \($route) is not reviewed: only paul-agent may serve the personal services here"
           else
             .backends[] | if .mcp.targets then .mcp.targets[] else . end
-            | select([.name, .mcp.host] != $ha)
-            | "the MCP route \($route) serves \(.name // "another backend"): only Home Assistant is admitted while a MiniMax fallback exists"
+            | select([.name, .mcp.host] as $t | $personal | index([$t]) == null)
+            | "the MCP route \($route) serves \(.name // "another backend"): only the reviewed personal services are admitted"
           end )
       else empty end )
 ' >"$work/errors.txt"

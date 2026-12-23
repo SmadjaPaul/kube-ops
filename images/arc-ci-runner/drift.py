@@ -230,6 +230,26 @@ def changed_tools(before_toml, after_toml):
     after = tomllib.load(open(after_toml, "rb")).get("tools", {})
     return sorted(tool for tool in before.keys() | after.keys() if before.get(tool) != after.get(tool))
 
+def drop_lock_entries(lock_path, dropped):
+    """Retire du lock les blocs entiers des couples (cle, version) elagues.
+    `mise lock --platform` n'elague que les plateformes visees : le bloc restant
+    ferait echouer la construction de l'image (verify-install.py)."""
+    if not dropped or not os.path.isfile(lock_path):
+        return
+    blocks = re.split(r"(?m)^(?=\[\[)", open(lock_path, encoding="utf-8").read())
+
+    # mise verrouille un alias sous son nom canonique (nodejs -> node).
+    def canon(key):
+        return ALIASES.get(key.strip('"'), key.strip('"'))
+
+    gone = {(canon(key), version) for key, version in dropped}
+
+    def stale(block):
+        head = re.match(r'\[\[tools\.(.+)\]\]\nversion = "([^"]+)"', block)
+        return bool(head) and (canon(head.group(1)), head.group(2)) in gone
+
+    open(lock_path, "w", encoding="utf-8").write("".join(b for b in blocks if not stale(b)))
+
 def apply(toml_path, miss, prune_unused=None):
     """Ajoute les versions manquantes a mise.toml (liste si l'outil a deja une version).
     Un outil que l'image n'embarque dans aucune version est ignore et renvoye :
@@ -238,6 +258,7 @@ def apply(toml_path, miss, prune_unused=None):
     listes les versions que plus aucun depot n'utilise (jamais la derniere)."""
     lines = open(toml_path).read().split("\n")
     skipped = []
+    dropped = set()
     for tool, ver in miss:
         if tool == "playwright":
             in_env = False
@@ -267,15 +288,18 @@ def apply(toml_path, miss, prune_unused=None):
             m = re.match(r'^("?[\w:.-]+"?)\s*=\s*\[(.*)\](\s*#.*)?$', l)
             if not m:
                 continue
-            tool = m.group(1).strip('"').split(":")[-1]
+            name = m.group(1).strip('"').split(":")[-1]
+            tool = ALIASES.get(name, name)  # les demandes et RANGES sont canoniques
             cur = re.findall(r'"([^"]+)"', m.group(2))
             keep = [c for c in cur if (tool, c) in prune_unused or any(tool == t and (c == p[:-1] or c.startswith(p)) for t, p in RANGES)] or cur[-1:]
             if keep == cur:
                 continue  # rien a retirer : une reecriture seule serait une derive permanente
+            dropped.update((m.group(1), c) for c in cur if c not in keep)
             # Une seule version : chaine simple (le Dockerfile lit ainsi la version de pnpm).
             value = f'"{keep[0]}"' if len(keep) == 1 else "[" + ", ".join(f'"{c}"' for c in keep) + "]"
             lines[i] = f'{m.group(1)} = {value}' + (m.group(3) or "")
     open(toml_path, "w").write("\n".join(lines))
+    drop_lock_entries(os.path.join(os.path.dirname(toml_path), "mise.lock"), dropped)
     return skipped
 
 def report_skipped(skipped):

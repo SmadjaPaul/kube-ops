@@ -2288,7 +2288,7 @@ linear_verify_query='query OptioVerify {
       }
       labels { nodes { name } }
       assignee { id }
-      comments(first: 50, filter: { or: [{ body: { contains: "Reste : preuve RUNTIME" } }, { body: { contains: "optio-dispatch, preuve RUNTIME" } }] }) { nodes { body createdAt } }
+      comments(first: 50, filter: { or: [{ body: { contains: "Reste : preuve RUNTIME" } }, { body: { contains: "optio-dispatch, preuve RUNTIME" } }] }) { nodes { body createdAt user { isMe } } }
     }
   }
 }'
@@ -2364,7 +2364,8 @@ fetch_verify_issues() {
 }
 
 # Candidats : ticket sans assigné ni label d'attente, sans autre tâche active, sans tâche de
-# vérification active ou récente, 3 tâches de vérification au plus ; la PR est celle que le triage cite.
+# vérification active ou récente, un verdict par reste noté par le triage (une
+# seconde tentative s'il n'est pas concluant) et 3 tâches au plus ; la PR est celle que le triage cite.
 build_verify_candidates() {
   jq -c -n --slurpfile issues "$work_dir/verify-issues.json" --slurpfile tasks "$work_dir/tasks.json" \
     --arg repo "$repo_url" --arg suffix "$VERIFY_SUFFIX" --arg reste "$VERIFY_REMAINDER" \
@@ -2398,17 +2399,23 @@ build_verify_candidates() {
           | max // 0) as $wait
        | ([($i.comments.nodes // [])[] | select((.body // "") | contains($reste))
            | (.createdAt // "") | epoch | select(. != null)] | max) as $since
-       # PLT-659 : deux verdicts sans accès depuis le dernier reste noté par le triage : voie locale. Un
-       # seul laisse une tentative (après 24 h) ; un nouveau reste rouvre la voie.
-       | select(([($i.comments.nodes // [])[]
-                  | select((.body // "") | test("^optio-dispatch, preuve RUNTIME [^ ]+ : Vérificateur sans accès"))
-                  | (.createdAt // "") | epoch | select(. == null or $since == null or . >= $since)] | length) < 2)
+       # PLT-956 : un verdict posté depuis le dernier reste noté par le triage (donc pour ce merge) arrête ; un
+       # verdict non concluant (not_proven, illisible) laisse une seconde tentative, après 24 h. Une tâche perdue
+       # sans verdict (failed, cancelled) ne compte pas. Un nouveau reste rouvre la voie. Seuls comptent les
+       # commentaires du compte de la clé Linear du dispatch (user.isMe).
+       | select(([($i.comments.nodes // [])[] | select(.user.isMe == true)
+                  | select((.createdAt // "") | epoch | . == null or $since == null or . >= $since)
+                  | (.body // "") | select(test("^optio-dispatch, preuve RUNTIME [^ ]+ : "))
+                  | if test("^[^:]+ : (Preuve RUNTIME non faite : |la tâche de vérification )") then 1 else 2 end]
+                 | add // 0) < 2)
        # PLT-951 : un ticket Needs-operator, ou dont le critère exige une preuve USER (ligne « Niveau: ... USER »,
        # « USER par Paul », « geste de Paul »), est l affaire de Paul : aucune tâche, un avis.
        | (if any($labels[]; . == "needs-operator") then "label Needs-operator"
           elif ($criterion | gsub("[\u00a0\u202f]"; " ")
                 | test("niveau[ \t*]*:[^\n]*\\bUSER\\b|USER par Paul|geste de Paul"; "i")) then "exige une preuve USER"
           elif ($criterion | test("(exige|depuis|sur) (le|un) Mac([^A-Za-z]|$)"; "i")) then "exige le Mac"
+          # PLT-956 : le pod ne lit que la PR et le dépôt : il ne peut pas prouver un critère RUNTIME.
+          elif ($criterion | test("\\bRUNTIME\\b")) then "preuve RUNTIME sans mesure fournie"
           elif $wait == 0 or ($since != null and now - $since >= $wait) then null
           else "délai non échu" end) as $held
        # PLT-659 : un critère de niveau STATIC ou CI (seul sur sa ligne) se lit dans la PR ; la tâche tourne
@@ -2435,7 +2442,7 @@ build_verify_candidates() {
        notices: [$all[] | select(.held != null and (.noted | not))
          | {identifier, issueId, key: .identifier,
             body: ("optio-dispatch, preuve RUNTIME : pas de tâche (" + .held + "). "
-              + (if (.held | IN("exige le Mac", "exige une preuve USER", "label Needs-operator")) then "Mesure à faire sur la voie locale, le ticket reste en Todo."
+              + (if (.held | IN("exige le Mac", "exige une preuve USER", "label Needs-operator", "preuve RUNTIME sans mesure fournie")) then "Mesure à faire sur la voie locale, le ticket reste en Todo."
                  else "La tâche sera créée à la fin du délai cité par le ticket." end))}]}' \
     >"$work_dir/verify-selection.json" || return 1
   jq '.candidates' "$work_dir/verify-selection.json" >"$work_dir/verify-candidates.json"
@@ -2495,6 +2502,7 @@ plan_verdicts() {
         --slurpfile issues "$work_dir/verify-issues.json" '
         ($issues[0][] | select(.identifier == $e.identifier)) as $i
         | ($v[0]) as $v
+        | " Deux tentatives au plus pour ce merge, à 24 h d intervalle ; ensuite, mesure à faire sur la voie locale." as $retry
         | ("optio-dispatch, preuve RUNTIME " + ($e.taskId | .[0:8])) as $marker
         | ([$i.team.states.nodes[]? | select(.type == "completed")]
            | (map(select(.name == "Done")) + .) | .[0].id // null) as $state
@@ -2505,14 +2513,14 @@ plan_verdicts() {
                 labelId: (if $flag then $label else null end),
                 comment: ($marker + " : "
                   + (if $v == null then "la tâche de vérification " + $e.taskId
-                       + " s est terminée sans verdict lisible (ligne OPTIO_VERIF absente de ses journaux). Ticket laissé ouvert."
+                       + " s est terminée sans verdict lisible (ligne OPTIO_VERIF absente de ses journaux). Ticket laissé ouvert." + $retry
                      elif $v.verdict == "proven" then "Preuve RUNTIME : " + $v.comment
                        + (if $done then " Ticket passé à Done." else " Ticket laissé ouvert : état Done introuvable." end)
                      elif $v.verdict == "needs_operator" then "Preuve RUNTIME non faite, geste humain requis : " + $v.comment
                        + (if $flag then " Label Needs-operator posé." else "" end)
                      elif $v.verdict == "no_access" then "Vérificateur sans accès, preuve ni faite ni réfutée : " + $v.comment
-                       + " Aucun label posé. Au second verdict de ce type, plus de tâche : mesure à faire sur la voie locale."
-                     else "Preuve RUNTIME non faite : " + $v.comment end))}' \
+                       + " Aucun label posé. Plus de tâche pour ce merge : mesure à faire sur la voie locale."
+                     else "Preuve RUNTIME non faite : " + $v.comment + $retry end))}' \
         >>"$work_dir/verdicts.ndjson"
     elif [ "$(jq -r '.state' <<<"$entry")" = needs_attention ]; then
       # Rien à poster (déjà fait, ou ticket fermé) : seule l'attente sans objet est annulée.

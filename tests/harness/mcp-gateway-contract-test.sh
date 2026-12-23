@@ -191,6 +191,7 @@ def occurrences(node, key):
 if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
+argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
 if "paul-agent" not in [r["name"] for r in routes]:
     errors.append("paul-agent: route de l'agent personnel absente")
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
@@ -205,6 +206,11 @@ PAUL_AGENT_HA = set((
     "script__maison_musique_volume").split())
 # D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
 PAUL_AGENT_HA.add("calendar__get_events")
+# D-2026-12-23-05 : services personnels, memes outils et memes gardes que paul-claude-code. Aucune cible de plateforme.
+PAUL_AGENT_TARGETS = {
+    "ha": ("http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token"),
+    "sf": ("http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp", "/secrets/sf/api-key"),
+    "pl": ("http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", "/secrets/pl/token")}
 # PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
@@ -232,6 +238,18 @@ if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_adm
         "https://user@auth.smadja.dev/x", "https://auth.smadja.dev./x", "https://auth.smadja.dev:443/x",
         "https://auth%2esmadja.dev/x")):
     errors.append("postmill: filtre d'URL de televersement trop large")
+# Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
+# Portail Cloudflare : lecture Argo CD. Jamais `get_application_workload_logs` (D-2026-12-21-03, aucun journal
+# applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
+CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_tree", "get_application_events",
+              "get_resource_events", "get_appproject"}
+# Precaution : l'appelant ne choisit jamais l'adresse jointe par le serveur Argo CD.
+ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
+ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
+  (has(mcp.params.arguments.applicationName) && (size(string(mcp.params.arguments.applicationName)) > 253 ||
+  !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
+  (has(mcp.params.arguments.projectName) && (size(string(mcp.params.arguments.projectName)) > 253 ||
+  !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))""".split())
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -280,11 +298,11 @@ for route in routes:
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
                        "rhdh": RHDH_TOOLS}
                       if name == "optio" else
-                      {"argo": {"list_applications", "get_application"},
+                      {"argo": CLOUD_ARGO,
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
-                      {"ha": PAUL_AGENT_HA}
+                      {"ha": PAUL_AGENT_HA, **{t: READ[t] | WRITE[t] for t in ("sf", "pl")}}
                       if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -301,13 +319,30 @@ for route in routes:
         "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
         "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
     ]
-    expected_guards = (engineering_guards if name == "engineering"
+    expected_guards = (engineering_guards + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] + POSTMILL_GUARDS if name == "claude-cloud" else GUARDRAILS)
+                       else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
+    if name in ("engineering", "claude-cloud"):
+        # Miroir statique : longueur et motif viennent de la configuration, le CEL n'est pas evalue ici.
+        # yaml.safe_load resout l'ancre : la garde est lue entiere sur chaque route, son absence est une erreur nommee.
+        limits = [m for g in processors for m in re.findall(
+            r'size\(string\(mcp\.params\.arguments\.(applicationName|projectName)\)\) > ([0-9]+) \|\| '
+            r'!string\(mcp\.params\.arguments\.\1\)\.matches\("(.*?)"\)', " ".join(g.get("condition", "").split()))]
+        if [field for field, _, _ in limits] != ["applicationName", "projectName"]:
+            errors.append(f"{name}: garde des noms Argo CD non lue ({limits})")
+        else:
+            argo_names_routes.append(name)
+        long = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
+        for _, size, pattern in limits:
+            admitted = lambda x: len(x) <= int(size) and re.fullmatch(pattern, x) is not None
+            if not all(map(admitted, ("kube-prometheus-stack", "app-2.example", "default", "a" * 63, long))) or any(
+                    map(admitted, ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb", "a\\b", "a\n", "Https:a",
+                                   "a" * 64, "a..b", "a.-b", long + "a"))):
+                errors.append(f"{name}: noms d'application et de projet non valides")
     if name == "engineering":
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
@@ -386,9 +421,11 @@ for route in routes:
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
             errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
-    # PLT-796 (D-2026-12-22-09): health and documents stay closed to Paul's new agent.
-    if name == "paul-agent" and [t["name"] for t in targets] != ["ha"]:
-        errors.append("paul-agent: seul Home Assistant admis, ni SparkyFitness ni Paperless")
+    # D-2026-12-23-05 : les services personnels relus, une fois chacun, et rien d'autre.
+    if name == "paul-agent" and (len(targets) != len(PAUL_AGENT_TARGETS) or {
+            t["name"]: (t["mcp"]["host"], t["policies"]["backendAuth"]["key"]["value"]["file"]) for t in targets
+            } != PAUL_AGENT_TARGETS):
+        errors.append("paul-agent: cibles differentes des services personnels relus")
     if name == "paul-agent":
         meta = auth.get("resourceMetadata") or {}
         if set(claims) != {"exp", "sub", "aud", "iss"}:
@@ -600,8 +637,11 @@ if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
+if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
+    errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
-print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else f"PASS routes={len(routes)}"))
+print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
+                                 f"PASS routes={len(routes)} argo_names={','.join(sorted(argo_names_routes))}"))
 sys.exit(1 if errors else 0)
 PY
