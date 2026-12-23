@@ -106,6 +106,23 @@ Réglages laissés au défaut amont : contexte 32 768 jetons (`RAKAZO_LOCAL_CONT
 Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
 `docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
 
+## Home Assistant
+
+Rakazo lit Home Assistant par la passerelle MCP, route `paul-agent` (Home Assistant seul), avec le compte Authentik
+de Paul. Aucun jeton Home Assistant n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
+interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
+
+Ajout du serveur MCP dans Rakazo, une fois, par Paul :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/paul-agent/mcp` |
+| Transport | Streamable HTTP |
+| Authentification | OAuth |
+| OAuth client ID | `mcp-paul-agent` (client public avec PKCE, aucun secret) |
+
+Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La connexion de bout en bout est NOT_TESTED.
+
 ## Prérequis et preuves restantes
 
 - `pg-shared-homelab` : restauration Barman prouvée (registre des opérations d'Atlas, OP-012 : D1b PASS RUNTIME le

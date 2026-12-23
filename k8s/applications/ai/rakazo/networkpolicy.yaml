@@ -73,8 +73,29 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "4000"}
-    # Fournisseurs de modeles et serveurs MCP publics : HTTPS public seulement. LAN, CGNAT, lien local
-    # et multicast restent refuses (SSRF vers le LAN ou le cluster).
+    # Home Assistant (PLT-985, accord du 22/12) : route paul-agent de mcp.smadja.dev et connexion
+    # auth.smadja.dev, par la Gateway interne. Cilium juge aussi le pod servi derriere la Gateway
+    # (cilium#47617) : seuls mcp-gateway et le serveur Authentik sont joignables par cette adresse.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3000"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: auth
+            app.kubernetes.io/name: authentik
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "9000"}
+    # Fournisseurs de modeles et serveurs MCP publics : HTTPS public seulement. Le reste du LAN,
+    # CGNAT, lien local et multicast restent refuses (SSRF vers le LAN ou le cluster).
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]
@@ -105,6 +126,27 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "4000"}
+    # Home Assistant (PLT-985, accord du 22/12) : route paul-agent de mcp.smadja.dev et connexion
+    # auth.smadja.dev, par la Gateway interne. Cilium juge aussi le pod servi derriere la Gateway
+    # (cilium#47617) : seuls mcp-gateway et le serveur Authentik sont joignables par cette adresse.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3000"}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: auth
+            app.kubernetes.io/name: authentik
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "9000"}
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4]
