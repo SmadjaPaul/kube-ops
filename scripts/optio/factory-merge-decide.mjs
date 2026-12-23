@@ -138,8 +138,7 @@ export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
   return true;
 }
 
-// Auteur sans `until` : admis sans limite. Avec `until` : admis strictement avant cet instant ; une date illisible
-// refuse cet auteur, sans arrêter les autres. La relecture en ISO écarte les formes sans fuseau et les jours inexistants.
+// Auteur sans `until` : admis sans limite. Avec `until` : admis strictement avant cet instant ; une date illisible refuse cet auteur, sans arrêter les autres. La relecture en ISO écarte les formes sans fuseau et les jours inexistants.
 function expired(worker, now) {
   if (!("until" in worker)) return false;
   const end = typeof worker.until === "string" ? Date.parse(worker.until) : NaN;
@@ -154,7 +153,8 @@ function inScope(files, paths) {
   // registre est jugé comme une PR factory, sans revue transmise, donc sans dérogation. Le `patch` vient du merge réel ;
   // absent sur un manifeste, la porte tient le fichier pour réservé.
   // Codes de pr-gate.sh : 0 admise, 1 refusée, 2 entrée invalide. Seul 0 admet ; un arrêt par signal (null) refuse aussi.
-  // Contrat vérifié sur la vraie porte, RBAC compris : tests/harness/factory-merge-decide.mjs.
+  // RBAC : `judge_scope` de pr-gate.sh cherche `rbac_re` dans le `patch` de chaque .yaml, .yml ou .json : `kind` Role, ClusterRole, RoleBinding ou ClusterRoleBinding = 1.
+  // Contrat vérifié sur la vraie porte, RBAC compris : test « contrat de pr-gate.sh --strict » ; détail : docs/operations/factory-merge.md.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-merge-"));
   try {
     const [pull, list] = ["pull.json", "files.json"].map((name) => path.join(dir, name));
@@ -216,31 +216,25 @@ function history({ compare }) {
   return reasons;
 }
 
-// PR retenue pour Paul par son titre, sa description, un commentaire ou une revue. Un texte ne peut que retenir, jamais
-// libérer. Le brouillon reste la règle principale : ces motifs couvrent les consignes usuelles, pas toute formulation.
-// `RESERVED` : ligne officielle (docs/operations/optio-intake.md), avec ou sans « : », en début de ligne,
-// après une puce, une case, un numéro, un guillemet ou un symbole ;
-// citée dans une phrase, elle ne compte pas. Variantes acceptées : « Fusion réservée », « est », sans accent,
-// Markdown, tiret ou « : » entre les mots.
+// PR retenue pour Paul par son titre, sa description, un commentaire ou une revue. Un texte ne peut que retenir, jamais libérer. Le brouillon reste la règle principale : ces motifs couvrent les consignes usuelles, pas toute formulation.
+// `RESERVED` : ligne officielle (docs/operations/optio-intake.md), avec ou sans « : », en début de ligne, après une puce, une case, un numéro, un guillemet ou un symbole ; citée dans une phrase, elle ne compte pas. Variantes acceptées : « Fusion réservée », « est », sans accent, Markdown, tiret ou « : » entre les mots.
 const RESERVED = /^[^\p{L}\n]{0,20}(?:\[x\][^\p{L}\n]{0,20})?(?:(?:l[ea][\s*_`]{1,9})?(?:merge|fusion)[\s*_`]{1,9}est|merge|fusion)[\s*_`:–—-]{1,9}r[ée]serv[ée]e?[\s*_`:–—-]{1,9}[àa][\s*_`:–—-]{1,9}Paul(?!\p{L})/imu;
 const NO_MERGE = /(?<!\p{L})(?:ne[\s*_]{1,9}pas[\s*_]{1,9}(?:\p{L}+[\s*_]{1,9})?(?:merger|fusionner)|(?:do[\s*_-]{1,9}not|don['’]t)[\s*_-]{1,9}(?:\p{L}+[\s*_-]{1,9})?merge)(?!\p{L})/iu;
 // Début de mot seulement : « recommandation » ne réserve rien.
 const MANDATE = /(?<!\p{L})mandat/iu;
-// Les bots citent `MANDAT` dans leurs comptes rendus (« aucun MANDAT ») : chez eux comptent « MANDAT requis », sauf
-// après « aucun » ou « sans », et une ligne qui commence par `MANDAT`.
+// Les bots citent `MANDAT` dans leurs comptes rendus (« aucun MANDAT ») : chez eux comptent « MANDAT requis », sauf après « aucun » ou « sans », et une ligne qui commence par `MANDAT`.
 const BOT_MANDATE = [/^[ \t>#*_`-]*MANDAT(?!\p{L})/mu,
   /(?<!\p{L})(?<!(?<!\p{L})(?:aucun|sans)[ \t*_`]{1,9})mandat[\s*_`]{1,9}requis(?!\p{L})/iu];
-// Description d'une PR de bot : une ligne ou une cellule qui dit seulement « aucun MANDAT » ou « aucun MANDAT requis »
-// ne compte pas ; tout autre `MANDAT` y retient, comme dans tout titre.
+// Description d'une PR de bot : une ligne ou une cellule qui dit seulement « aucun MANDAT » ou « aucun MANDAT requis » ne compte pas ; tout autre `MANDAT` y retient, comme dans tout titre.
 const NO_MANDATE = /(?<=^|\|)[ \t>*_`-]{0,9}aucun[ \t*_`]{1,9}mandat(?:[ \t*_`]{1,9}requis)?[ \t*_`]{0,9}(?:\.[ \t*_`]{0,9}(?=$|\|)|(?=\||\r?\n[ \t]{0,9}(?:\r?\n|[-*] )|\s{0,9}(?![^])))/gimu;
-function held(pull, events, comments) {
+function held(pull, reviews, events, comments) {
   // Un texte illisible retient.
   const holds = (text, mandate) => typeof text !== "string" || [RESERVED, NO_MERGE, ...mandate].some((re) => re.test(text.normalize("NFC")));
   const body = pull.body ?? "";
   if (holds(`${pull.title}\n${body}`, [])) return true;
   if (holds(`${pull.title}\n${pull.user?.type === "Bot" ? body.replace(NO_MANDATE, " ") : body}`, [MANDATE])) return true;
-  // `reviewed` : texte d'une revue, souvent vide. `comments` : commentaires sur le diff, absents de la chronologie.
-  return !Array.isArray(comments) || [...events.filter((e) => ["commented", "reviewed"].includes(e.event)), ...comments]
+  // Revues : lues dans `reviews`, quel que soit leur état, et dans la chronologie (`reviewed`) ; texte souvent vide. `comments` : commentaires sur le diff, absents de la chronologie.
+  return !Array.isArray(comments) || [...events.filter((e) => ["commented", "reviewed"].includes(e.event)), ...reviews.map((r) => ({ ...r, event: "reviewed" })), ...comments]
     .some(({ event, body, user }) => holds(event === "reviewed" ? body ?? "" : body, user?.type === "Bot" ? BOT_MANDATE : [MANDATE]));
 }
 
@@ -257,7 +251,7 @@ export function evaluate(snapshot, policy = POLICY, now = Date.now()) {
   if (!policy.workers.some((w) => w.login === pull.user?.login && pull.head?.ref?.startsWith(w.prefix))) no("not_factory_branch");
   if (!policy.workers.some((w) => w.login === pull.user?.login && w.id === pull.user?.id)) no("not_factory_author");
   if (policy.workers.some((w) => w.login === pull.user?.login && expired(w, now))) no("author_expired");
-  if (held(pull, events, comments)) no("owner_reserved");
+  if (held(pull, reviews, events, comments)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
   if (pull.mergeable !== true || !["clean", "blocked"].includes(pull.mergeable_state)) no("not_mergeable");
   const strict = (rules ?? []).some((r) => r.parameters?.strict_required_status_checks_policy === true);

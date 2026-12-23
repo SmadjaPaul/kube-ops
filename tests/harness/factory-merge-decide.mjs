@@ -246,6 +246,12 @@ test("une demande de changement levée par son auteur ou écartée par un humain
     assert.deepEqual(evaluate({ ...world(), reviews, events }), []);
   }
 });
+test("une revue qui réserve le merge retient la PR, quel que soit son état et sans la chronologie", () => {
+  for (const state of ["COMMENTED", "CHANGES_REQUESTED", "DISMISSED", "APPROVED"]) for (const author of POLICY.workers) {
+    const judge = (body) => evaluate({ ...world(author), reviews: [{ ...review(1, state), body }] }).includes("owner_reserved");
+    for (const [body, want] of [["Ne pas merger", true], ["Merge réservé à Paul : relecture", true], ["Relu, prêt.", false], ["", false], [null, false]]) assert.equal(judge(body), want, `${state} ${body}`);
+  }
+});
 test("fin d'admission : SmadjaPaul admis avant, refusé dès l'instant et après ; date illisible refusée ; Optio inchangé", () => {
   const end = Date.parse("2027-01-31T23:59:00+01:00"); // 23:59 Europe/Paris (D-2026-12-22-08)
   for (const [now, expected] of [[end - 1, []], [end, ["author_expired"]], [end + 86400000, ["author_expired"]], [NaN, ["author_expired"]]]) {
