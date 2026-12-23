@@ -146,6 +146,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    k8s/applications/platform/optio/values.yaml, k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml,
    k8s/applications/media/immich/immich-server/serviceaccount.yaml,
    k8s/applications/platform/agent-operator-access/cronjob-run.yaml, k8s/optional/lasuite/office-secret.yaml,
+   k8s/applications/platform/rhdh-poc/smoke.yaml,
    tests/harness/factory-review*, tests/harness/factory-merge*,
    tests/harness/optio-review*, tests/harness/local-review*, tests/harness/review-runner*,
    tests/harness/optio-pi-merge*, tests/harness/optio-pi-breaker-test.sh, tests/harness/optio-pr-scope*,

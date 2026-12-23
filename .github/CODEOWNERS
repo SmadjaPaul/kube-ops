@@ -142,6 +142,7 @@
 /k8s/applications/media/immich/immich-server/serviceaccount.yaml @SmadjaPaul
 /k8s/applications/platform/agent-operator-access/cronjob-run.yaml @SmadjaPaul
 /k8s/optional/lasuite/office-secret.yaml @SmadjaPaul
+/k8s/applications/platform/rhdh-poc/smoke.yaml @SmadjaPaul
 /tests/harness/factory-review* @SmadjaPaul
 /tests/harness/factory-merge* @SmadjaPaul
 /tests/harness/optio-review* @SmadjaPaul

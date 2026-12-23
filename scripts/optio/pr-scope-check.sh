@@ -197,6 +197,7 @@ readonly RESERVED_PATHS=(
   'k8s/applications/media/immich/immich-server/serviceaccount.yaml'
   'k8s/applications/platform/agent-operator-access/cronjob-run.yaml'
   'k8s/optional/lasuite/office-secret.yaml'
+  'k8s/applications/platform/rhdh-poc/smoke.yaml'
   # Garde-fous de l’improver (PLT-982) : les tests qui gardent juges, mergeur et garde-fous
   # d’agents sont réservés au merge humain, comme les garde-fous eux-mêmes.
   # Les évals, juges, seuils d’adoption, hooks, permissions et budgets le sont déjà plus haut.
@@ -280,10 +281,10 @@ reserved_path_rule() {
 
 # Liste de APPEND_ONLY_PATHS dont le diff n'est pas un ajout de lignes seul.
 rewritten_list() {
-  local path=$1 additions=$2 deletions=$3 entry
+  local path=$1 additions=$2 deletions=$3 known=$4 entry
   for entry in "${APPEND_ONLY_PATHS[@]}"; do
     [[ "$path" == "$entry" ]] || continue
-    [ "$additions" -gt 0 ] && [ "$deletions" -eq 0 ] && return 1
+    [ "$known" = true ] && [ "$additions" -gt 0 ] && [ "$deletions" -eq 0 ] && return 1
     return 0
   done
   return 1
@@ -455,7 +456,8 @@ files_json="$(jq -c '
   | map({
       path: ((.path // "") | tostring),
       additions: (.additions // 0),
-      deletions: (.deletions // 0)
+      deletions: (.deletions // 0),
+      known: (.deletions != null)
     })
   | if all(.[]; (.additions | type) == "number" and (.deletions | type) == "number"
                and .additions >= 0 and .deletions >= 0
@@ -480,7 +482,7 @@ gen_files=0
 gen_detail=""
 warnings=""
 
-while IFS=$'\t' read -r path additions deletions; do
+while IFS=$'\t' read -r path additions deletions known; do
   file_count=$((file_count + 1))
   lines=$((additions + deletions))
   total_lines=$((total_lines + lines))
@@ -491,7 +493,7 @@ while IFS=$'\t' read -r path additions deletions; do
     printf 'FAIL: chemin réservé (%s) : %s\n' "$rule" "$path"
     reason_count=$((reason_count + 1))
     protected=1
-  elif rewritten_list "$path" "$additions" "$deletions"; then
+  elif rewritten_list "$path" "$additions" "$deletions" "$known"; then
     printf 'FAIL: chemin réservé (%s, hors ajout de lignes seul) : %s\n' "$path" "$path"
     reason_count=$((reason_count + 1))
     protected=1
@@ -518,7 +520,7 @@ while IFS=$'\t' read -r path additions deletions; do
     counted_lines=$((counted_lines + lines))
     counted_files=$((counted_files + 1))
   fi
-done < <(jq -r '.[] | [.path, (.additions | tostring), (.deletions | tostring)] | @tsv' <<<"$files_json")
+done < <(jq -r '.[] | [.path, (.additions | tostring), (.deletions | tostring), (.known | tostring)] | @tsv' <<<"$files_json")
 
 # Volume : total, exclu (avec la raison), compté.
 excl_detail="aucun"
