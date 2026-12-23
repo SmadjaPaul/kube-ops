@@ -173,6 +173,7 @@ while [ "$i" -lt "${#args[@]}" ]; do
           ;;
       esac
       i=$((i + 2));;
+    --noproxy) i=$((i + 2));;
     --data-binary | --data | -d) body="${args[$((i + 1))]:-}"; i=$((i + 2));;
     -*) i=$((i + 1));;
     *) url="$a"; i=$((i + 1));;
@@ -424,7 +425,7 @@ run_dispatch() {
     OPTIO_DISPATCH_LOCK_FILE="$dir/dispatch.lock" \
     LINEAR_INTAKE_KEY="fake-linear-key" \
     OPTIO_API_TOKEN="fake-optio-token" \
-    OPTIO_API_URL="http://optio-api.test:4000" \
+    OPTIO_API_URL="http://optio-api.optio.svc.cluster.local:4000" \
     OPTIO_WORKSPACE_ID="fake-workspace" \
     bash "$script" "${args[@]}" "$@" >"$dir/out" 2>"$dir/err" || RC=$?
 }
@@ -938,6 +939,42 @@ grep -Fq "Livre une seule PR dont le titre finit par (PLT-900)." <<<"$body" ||
   fail "reason=missing_downloaded_consigne case=downloaded"
 cases=$((cases + 1))
 
+# --- 12 bis. hôte de l'API Optio ----------------------------------------------
+gate_case_begin "12 bis. hôte de l'API Optio"
+
+# Le travail planifié ne donne aucune adresse : celle du service du cluster sert.
+dir="$(setup_case api-default linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+RC=0
+env -u OPTIO_API_URL PATH="$dir/bin:$PATH" OPTIO_DISPATCH_FAKE_DIR="$dir" OPTIO_DISPATCH_LOCK_FILE="$dir/dispatch.lock" \
+  LINEAR_INTAKE_KEY="fake-linear-key" OPTIO_API_TOKEN="fake-optio-token" OPTIO_WORKSPACE_ID="fake-workspace" \
+  bash "$script" --instructions "$intake" --apply >"$dir/out" 2>"$dir/err" || RC=$?
+expect_rc "$dir" 0 api-default
+expect_counter "$dir" created 1 api-default
+grep -Fq "http://optio-api.optio.svc.cluster.local:4000/api/tasks" "$dir/calls.log" ||
+  fail "reason=default_url_not_used case=api-default"
+# Aucun appel à l'API Optio ne lit ~/.curlrc ni ne passe par un proxy.
+if grep -F "http://optio-api" "$dir/argv.log" | grep -Ev '^-q --noproxy \* '; then
+  fail "reason=proxy_not_disabled case=api-default"
+fi
+
+for url in http://127.0.0.1:4000 http://localhost:14000; do
+  dir="$(setup_case "api-ok-${url//[^a-z0-9]/-}" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  run_dispatch "$dir" --api-url "$url" --apply
+  expect_rc "$dir" 0 "api-ok $url"
+  expect_counter "$dir" created 1 "api-ok $url"
+done
+
+# Tout autre hôte : code 2, avant le premier appel (Optio, Linear ou GitHub).
+dir="$(setup_case api-refused linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+for url in https://api.example.com http://optio-api.example.com:4000 http://optio-api:4000 \
+  http://optio-api.optio.svc.cluster.local:4000@example.com \
+  http://127.0.0.1.example.com:4000 http://optio-api.optio.svc.cluster.local:4000.example.com $'http://optio-api.optio.svc.cluster.local:4000\nx'; do
+  run_dispatch "$dir" --api-url "$url" --apply
+  expect_rc "$dir" 2 "api-refused $url"
+  [ ! -s "$dir/calls.log" ] || fail "reason=call_before_refusal case=api-refused url=$url"
+done
+cases=$((cases + 1))
+
 # --- 13. erreur d'API : code de retour non nul --------------------------------
 gate_case_begin "13. erreur d'API : code de retour non nul"
 
@@ -1055,7 +1092,7 @@ PATH="$jq16_bin:$dir/bin:$PATH" \
   OPTIO_DISPATCH_LOCK_FILE="$dir/dispatch.lock" \
   LINEAR_INTAKE_KEY="fake-linear-key" \
   OPTIO_API_TOKEN="fake-optio-token" \
-  OPTIO_API_URL="http://optio-api.test:4000" \
+  OPTIO_API_URL="http://optio-api.optio.svc.cluster.local:4000" \
   OPTIO_WORKSPACE_ID="fake-workspace" \
   bash "$script" --instructions "$intake" --apply >"$dir/out" 2>"$dir/err" || RC=$?
 [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=jq16 got=$RC err=$(tr '\n' ' ' <"$dir/err")"

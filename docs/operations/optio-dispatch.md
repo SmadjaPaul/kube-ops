@@ -26,7 +26,7 @@ bash scripts/optio/dispatch.sh --apply     # exécution
 |---|---|---|
 | `LINEAR_INTAKE_KEY` (`LINEAR_API_KEY` acceptée en repli) | secret privé, écrit par `optio-secret-sync` | en-tête `Authorization` de la requête Linear |
 | `OPTIO_API_TOKEN` | secret privé | en-tête `Authorization: Bearer` de l'API Optio |
-| `OPTIO_API_URL` | variable du travail | base de l'API Optio (défaut `http://optio-api.optio.svc.cluster.local:4000`) |
+| `OPTIO_API_URL` | variable du travail | base de l'API Optio (défaut `http://optio-api.optio.svc.cluster.local:4000`) ; seuls ce service et `http://127.0.0.1:<port>` (ou `localhost`) sont admis, sinon code 2 avant tout appel |
 | `OPTIO_WORKSPACE_ID` | variable du travail | en-tête `x-workspace-id` |
 | `OPTIO_DISPATCH_LOCK_FILE` | variable du travail | fichier de verrou local (défaut `$TMPDIR/optio-dispatch.lock`) |
 

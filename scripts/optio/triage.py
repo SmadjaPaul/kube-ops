@@ -32,6 +32,8 @@ import urllib.request
 
 LINEAR_URL = "https://api.linear.app/graphql"
 DEFAULT_API_URL = "http://optio-api.optio.svc.cluster.local:4000"
+# The Optio token goes to the in-cluster service only (full name), or to a local port-forward.
+API_URL_ALLOWED = re.compile(r"http://(?:optio-api\.optio\.svc\.cluster\.local:4000|(?:127\.0\.0\.1|localhost):[0-9]{1,5})/?")
 RAW_BASE = "https://raw.githubusercontent.com/smadjapaul/kube-ops/main"
 SELECTOR_PATH = "scripts/optio/select-actions.sh"
 QUOTA_MODULE_PATH = "scripts/optio/quota.jq"  # PLT-750 : le sélecteur le lit à côté de lui
@@ -248,8 +250,12 @@ def http(method, url, headers, body=None):
     request = urllib.request.Request(url, data=body, headers=plain, method=method)
     if "Authorization" in headers:  # never copied onto a redirect
         request.add_unredirected_header("Authorization", headers["Authorization"])
+    if API_URL_ALLOWED.match(url):  # Optio API, plain http: a proxy would read the token
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+    else:
+        opener = urllib.request.urlopen
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with opener(request, timeout=60) as response:
             return response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode("utf-8", "replace")
@@ -1925,6 +1931,10 @@ def main(argv=None, env=None, transport=http, now=None):
     missing = [name for name in required if not env.get(name)]
     if missing:
         print("optio-triage: missing environment: " + ", ".join(missing), file=sys.stderr)
+        return 2
+    if not API_URL_ALLOWED.fullmatch(env.get("OPTIO_API_URL") or DEFAULT_API_URL):
+        print("optio-triage: OPTIO_API_URL must be the in-cluster Optio service or http://127.0.0.1:<port>",
+              file=sys.stderr)
         return 2
     triage = Triage(args, env, transport, now)
     status = 0
