@@ -9,7 +9,7 @@ MISE_AUTO_UPDATE = "false"
 PLAYWRIGHT_VERSION = "1.58.2"
 
 [tools]
-just = "1.60.0"
+just = ["1.60.0", "1.59.0"]
 gh = ["2.108.0"]
 jq = "1.8.2"
 yq = "4.55.1"
