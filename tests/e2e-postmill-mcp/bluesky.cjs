@@ -1,5 +1,6 @@
 // Vrai adaptateur Bluesky de l'image, serveur Bluesky simule en memoire : meme exigence que le vrai
 // (profil refuse sans Authorization). Usage : node bluesky.cjs <connecte|echec>
+require('/app/apps/backend/dist/apps/backend/src/register-provider-paths.js'); // comme main.js
 const { BlueskyProvider } = require('/app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js');
 const did = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
 const json = (status, o) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
