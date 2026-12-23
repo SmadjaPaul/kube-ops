@@ -11,6 +11,8 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: postiz-valkey }
+      annotations:
+        backup.velero.io/backup-volumes-excludes: data
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false

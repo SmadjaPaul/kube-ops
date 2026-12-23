@@ -17,6 +17,8 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: postiz-temporal }
+      annotations:
+        backup.velero.io/backup-volumes-excludes: config,tmp
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false

@@ -9,3 +9,8 @@ resources:
   - deployment.yaml
   - service-route.yaml
   - networkpolicy.yaml
+configMapGenerator:
+  - name: postiz-nginx
+    namespace: postiz
+    files:
+      - nginx.conf

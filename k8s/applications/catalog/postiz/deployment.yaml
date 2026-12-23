@@ -1,7 +1,5 @@
 # PLT-873 : Postiz 2.30.1 (frontend, backend, orchestrator derriere nginx sur 5000).
-# L'image tourne en root par defaut ; ici uid 1000 avec des emptyDir pour nginx et pm2. Le schema
-# est applique par `prisma db push` au demarrage (comme en amont) : sans --accept-data-loss, une
-# montee de version destructive echoue au lieu de perdre des donnees.
+# L'image tourne en root par defaut ; ici uid 1000 avec des emptyDir pour nginx et pm2.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17,6 +15,8 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: postiz }
+      annotations:
+        backup.velero.io/backup-volumes-excludes: tmp,run,nginx-log,nginx-lib,next-cache,prisma-engine
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -31,6 +31,33 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: { type: RuntimeDefault }
       initContainers:
+        # L'image n'embarque pas le moteur de schema de Prisma pour un utilisateur non root. Il est
+        # telecharge ici, SANS aucun secret dans l'environnement, et verifie par empreinte. Lors
+        # d'une montee de version de l'image, mettre a jour le commit et l'empreinte.
+        - name: prisma-engine
+          image: ghcr.io/gitroomhq/postiz-app:v2.30.1@sha256:4c5e1c1e76aeaddb4ce15361267ea992115201a602a65dad8e6858ecba23b9ab
+          command: ["node", "-e"]
+          args:
+            - |
+              const fs = require('fs'), zlib = require('zlib'), crypto = require('crypto');
+              const url = 'https://binaries.prisma.sh/all_commits/173f8d54f8d52e692c7e27e72a88314ec7aeff60/debian-openssl-3.0.x/schema-engine.gz';
+              const want = 'c2bd2a9ce3a88b7d4f5482fa425fd077e2b4fcc475fa5a19da460e66386acb56';
+              (async () => {
+                const r = await fetch(url);
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                const gz = Buffer.from(await r.arrayBuffer());
+                if (crypto.createHash('sha256').update(gz).digest('hex') !== want) throw new Error('empreinte inattendue');
+                fs.writeFileSync('/engine/schema-engine', zlib.gunzipSync(gz), { mode: 0o755 });
+              })().catch((e) => { console.error(e.message); process.exit(1); });
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 128Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          volumeMounts:
+            - { name: prisma-engine, mountPath: /engine }
         - name: wait-temporal
           image: ghcr.io/gitroomhq/postiz-app:v2.30.1@sha256:4c5e1c1e76aeaddb4ce15361267ea992115201a602a65dad8e6858ecba23b9ab
           command: ["node", "-e"]
@@ -47,16 +74,37 @@ spec:
           resources:
             requests: { cpu: 10m, memory: 32Mi }
             limits: { cpu: "1", memory: 128Mi }
+        # Schema applique avec le Prisma de l'image (rien depuis npm), avec la seule URL de la base.
+        # Sans --accept-data-loss : une montee de version destructive echoue.
+        - name: db-push
+          image: ghcr.io/gitroomhq/postiz-app:v2.30.1@sha256:4c5e1c1e76aeaddb4ce15361267ea992115201a602a65dad8e6858ecba23b9ab
+          workingDir: /app
+          command: ["/app/node_modules/.bin/prisma"]
+          args: ["db", "push", "--skip-generate", "--schema", "./libraries/nestjs-libraries/src/database/prisma/schema.prisma"]
+          env:
+            - { name: PRISMA_SCHEMA_ENGINE_BINARY, value: /engine/schema-engine }
+            - { name: PRISMA_QUERY_ENGINE_LIBRARY, value: /app/node_modules/.prisma/client/libquery_engine-debian-openssl-3.0.x.so.node }
+            - { name: CHECKPOINT_DISABLE, value: "1" }
+            - { name: HOME, value: /tmp }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: postiz-db, key: DATABASE_URL } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts:
+            - { name: prisma-engine, mountPath: /engine, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       containers:
         - name: postiz
           image: ghcr.io/gitroomhq/postiz-app:v2.30.1@sha256:4c5e1c1e76aeaddb4ce15361267ea992115201a602a65dad8e6858ecba23b9ab
           command: ["sh", "-c"]
           args:
             - >-
-              mkdir -p "$HOME" && nginx &&
-              pnpm dlx prisma@6.5.0 db push --skip-generate
-              --schema ./libraries/nestjs-libraries/src/database/prisma/schema.prisma &&
-              pnpm run --parallel pm2 && exec pm2 logs
+              mkdir -p "$HOME" && nginx && pnpm run --parallel pm2 && exec pm2 logs
           env:
             - { name: MAIN_URL, value: https://postiz.smadja.dev }
             - { name: FRONTEND_URL, value: https://postiz.smadja.dev }
@@ -92,10 +140,19 @@ spec:
             httpGet: { path: /api/, port: http }
             periodSeconds: 10
             failureThreshold: 90
+          # Backend (derriere nginx) et orchestrateur (port 3002, verifie Temporal) : sans
+          # l'orchestrateur, rien n'est publie.
           readinessProbe:
-            httpGet: { path: /api/, port: http }
-            periodSeconds: 15
-            timeoutSeconds: 5
+            exec:
+              command:
+                - node
+                - -e
+                - |
+                  Promise.all(['http://127.0.0.1:5000/api/', 'http://127.0.0.1:3002/health/status']
+                    .map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u); })))
+                    .catch(() => process.exit(1));
+            periodSeconds: 30
+            timeoutSeconds: 15
           livenessProbe:
             httpGet: { path: /api/, port: http }
             periodSeconds: 30
@@ -110,6 +167,7 @@ spec:
             limits: { cpu: "2", memory: 4Gi }
           volumeMounts:
             - { name: uploads, mountPath: /uploads }
+            - { name: nginx-conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true }
             - { name: tmp, mountPath: /tmp }
             - { name: run, mountPath: /run }
             - { name: nginx-log, mountPath: /var/log/nginx }
@@ -120,6 +178,10 @@ spec:
           persistentVolumeClaim: { claimName: postiz-uploads }
         - name: tmp
           emptyDir: { sizeLimit: 2Gi }
+        - name: prisma-engine
+          emptyDir: { sizeLimit: 64Mi }
+        - name: nginx-conf
+          configMap: { name: postiz-nginx }
         - name: run
           emptyDir: { sizeLimit: 8Mi }
         - name: nginx-log
