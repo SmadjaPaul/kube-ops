@@ -121,6 +121,10 @@ Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 | Authentification | OAuth |
 | OAuth client ID | `mcp-paul-agent` (client public avec PKCE, aucun secret) |
 
+`MCP_ALLOW_PRIVATE_ENDPOINT=true` : ces deux noms résolvent vers une adresse privée. Le réglage amont vaut pour toute
+l'instance (serveurs MCP et autres points d'accès saisis dans Rakazo) ; `networkpolicy.yaml` fixe les destinations
+internes joignables. Le lien local et les métadonnées cloud restent refusés par Rakazo.
+
 Adresse de retour OAuth de Rakazo : `https://ai.smadja.dev/mcp/oauth/callback`, déclarée en mode strict dans le
 blueprint Authentik `apps-mcp-gateway.yaml`. Vérifier que le blueprint est appliqué avant la première connexion.
 
