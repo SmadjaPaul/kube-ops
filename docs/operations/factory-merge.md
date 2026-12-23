@@ -73,7 +73,7 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
   autres formulations ne sont pas toutes reconnues : le brouillon reste la règle. Un texte retient, il ne libère
   jamais : le retirer lève la retenue. D'un compte humain, tout `MANDAT` retient, même « aucun MANDAT » ; d'un bot,
   dans un commentaire ou une revue, seuls « MANDAT requis » et une ligne qui commence par `MANDAT` ; dans la description de sa PR,
-  tout `MANDAT` sauf la négation close (« aucun MANDAT. », « aucun MANDAT requis ») ; dans un titre, tout `MANDAT` ;
+  tout `MANDAT` sauf une ligne ou une cellule qui dit seulement « aucun MANDAT » ou « aucun MANDAT requis » ; dans un titre, tout `MANDAT` ;
 - historique linéaire : un commit de `main..tête` à plusieurs parents = refus (un commit de merge fabriqué annule
   du contenu de `main` sans le montrer) ; « Update branch » en crée un : ouvrir une PR neuve ;
 - fichiers jugés = résultat réel du merge, calculé dans le pod : `git merge-tree --write-tree <main> <tête>` puis

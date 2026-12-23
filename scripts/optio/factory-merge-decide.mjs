@@ -229,10 +229,10 @@ const MANDATE = /(?<!\p{L})mandat/iu;
 // Les bots citent `MANDAT` dans leurs comptes rendus (« aucun MANDAT ») : chez eux comptent « MANDAT requis », sauf
 // après « aucun » ou « sans », et une ligne qui commence par `MANDAT`.
 const BOT_MANDATE = [/^[ \t>#*_`-]*MANDAT(?!\p{L})/mu,
-  /(?<!\p{L})(?<!(?<!\p{L})(?:aucun|sans)[\s*_`]{1,9})mandat[\s*_`]{1,9}requis(?!\p{L})/iu];
-// Description d'une PR de bot : la seule négation close (« aucun MANDAT. », « aucun MANDAT requis ») ne compte pas ; tout
-// autre `MANDAT` y retient, comme dans tout titre.
-const NO_MANDATE = /(?<!\p{L})aucun[\s*_`]{1,9}mandat(?:[\s*_`]{1,9}requis(?!\p{L})|(?=[*_`]{0,3}[ \t]{0,9}(?:[.;|)]|\r?\n[ \t]{0,9}(?:\r?\n|[-*|#])|\s{0,9}$)))/giu;
+  /(?<!\p{L})(?<!(?<!\p{L})(?:aucun|sans)[ \t*_`]{1,9})mandat[\s*_`]{1,9}requis(?!\p{L})/iu];
+// Description d'une PR de bot : une ligne ou une cellule qui dit seulement « aucun MANDAT » ou « aucun MANDAT requis »
+// ne compte pas ; tout autre `MANDAT` y retient, comme dans tout titre.
+const NO_MANDATE = /(?<=^|\|)[ \t>*_`-]{0,9}aucun[ \t*_`]{1,9}mandat(?:[ \t*_`]{1,9}requis)?[ \t*_`]{0,9}(?:\.[ \t*_`]{0,9}(?=$|\|)|(?=\||\r?\n[ \t]{0,9}(?:\r?\n|[-*] )|\s{0,9}(?![^])))/gimu;
 function held(pull, events, comments) {
   // Un texte illisible retient.
   const holds = (text, mandate) => typeof text !== "string" || [RESERVED, NO_MERGE, ...mandate].some((re) => re.test(text.normalize("NFC")));

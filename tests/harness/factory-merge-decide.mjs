@@ -93,17 +93,17 @@ test("retenue : les comptes rendus des bots et le vocabulaire courant ne retienn
   }
 });
 
-test("retenue : « aucun MANDAT » clos dans la description d'un bot ne retient pas ; tout autre MANDAT retient", () => {
+test("retenue : « aucun MANDAT » seul sur sa ligne dans la description d'un bot ne retient pas ; tout autre MANDAT retient", () => {
   const held = (author, body, title = "docs: note") => {
     const w = world(author);
     return evaluate({ ...w, pull: { ...w.pull, body, title } }).includes("owner_reserved");
   };
-  for (const body of ["Aucun MANDAT.", "- aucun **MANDAT**\r\n- fin", "Risque : aucun MANDAT requis, docs seules", "| aucun MANDAT | PASS |", "aucun MANDAT"]) {
+  for (const body of ["Aucun MANDAT.", "- aucun **MANDAT**\r\n- fin", "Fait.\n\n> Aucun MANDAT requis.\nFin.", "Aucun MANDAT requis", "| aucun MANDAT | PASS |", "aucun MANDAT"]) {
     assert.deepEqual([held(WORKER, body), held(AGENT, body)], [false, true], body);
     assert.equal(held(WORKER, `${body}\n\nMANDAT requis`), true, body);
     assert.equal(held(WORKER, null, `docs: ${body}`), true, body);
   }
-  for (const body of ["Aucun MANDAT accordé.", "Aucun MANDAT\nn'a été donné.", "aucun MANDAT, attendre", "Livrer seulement avec MANDAT.", "Rien sans MANDAT.", "aucun mandataire", "Aucun MANDAT. Ne pas merger."]) assert.equal(held(WORKER, body), true, body);
+  for (const body of ["Aucun MANDAT accordé.", "Aucun MANDAT\nn'a été donné.", "aucun MANDAT, attendre", "Livrer seulement avec MANDAT.", "Rien sans MANDAT.", "aucun mandataire", "Aucun MANDAT. Ne pas merger.", "Risque : aucun MANDAT requis, docs seules", "## Blockers\nAucun\n\nMANDAT requis : objet RBAC, attendre Paul", "Blockers : aucun\nMANDAT requis", "Risque : aucun\r\n\r\nMANDAT requis", "Aucun\n\n## MANDAT requis", "Blocage : aucun\n\n**MANDAT**\n\nsuite", "Aucun MANDAT requis n'a été obtenu", "Aucun MANDAT requis sauf pour le RBAC", "Aucun MANDAT requis\nsauf x", "Aucun MANDAT requis... sauf x", "Aucun MANDAT requis ; sauf x", "Aucun MANDAT. MANDAT requis", "Aucun MANDAT requis. MANDAT"]) assert.equal(held(WORKER, body), true, body);
 });
 test("retenue : temps borné sur un long texte", () => {
   const w = world();
@@ -160,7 +160,7 @@ const refused = {
       "Merge **réservé** à Paul", "Merge : réservé à Paul", "Merge reserve a Paul", "Le merge est réservé à Paul.", "> La **fusion** est réservée à Paul : x"].flatMap((text) => [
       (w) => { w.pull.body = text; }, ...["User", "Bot"].map((type) => (w) => { w.events = [comment(text, type)]; })]),
     (w) => { w.pull.title = "Merge réservé à Paul : docs"; },
-    ...["⚠️ MANDAT requis", "Mandat requis", "- [ ] MANDAT requis", "PR ouverte : **MANDAT** requis"].map((text) => (w) => { w.events = [comment(text, "Bot")]; }),
+    ...["⚠️ MANDAT requis", "Mandat requis", "- [ ] MANDAT requis", "PR ouverte : **MANDAT** requis", "Blockers : aucun\n\nMandat requis"].map((text) => (w) => { w.events = [comment(text, "Bot")]; }),
     // Commentaires sur le diff (`pulls/{n}/comments`) ; non lus, ils retiennent.
     (w) => { w.comments = [{ body: "ok", user: { type: "User" } }, { body: "Ne pas merger.", user: { type: "User" } }]; },
     (w) => { w.comments = [{ body: "Merge réservé à Paul : secret", user: { type: "Bot" } }]; }, (w) => { w.comments = undefined; },
