@@ -34,6 +34,12 @@ for (let i = 0; i < argv.length; i++) {
     for (const l of lines) items.push({ name: l, kind: "bash", cmd: "bash", args: [l] });
   } else items.push({ name: a, kind: "npm", cmd: "npm", args: ["run", a] });
 }
+// Un nom en double écraserait le journal et le résultat du premier.
+const doubles = [...new Set(items.map((it) => it.name).filter((n, i, all) => all.indexOf(n) !== i))];
+if (doubles.length) {
+  console.error(`run-checks-parallel: sous-check en double : ${doubles.join(", ")}`);
+  process.exit(1);
+}
 let todo = items.filter((it) => !skipped.has(it.name));
 for (const n of skipped) if (items.some((it) => it.name === n)) console.log(`SKIPPED (perimetre non touche): ${n}`);
 if (todo.length === 0) {

@@ -139,6 +139,7 @@ tests/harness/optio-triage-watch-test.sh
 tests/harness/optio-select-actions-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-pr-scope-check-test.sh
+tests/harness/optio-pr-scope-manifests-test.sh
 tests/harness/optio-pr-scope-preflight-test.sh
 tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
@@ -237,7 +238,6 @@ tests/harness/rhdh-observability-contract-test.sh
 tests/harness/matrix-usage-report-test.sh
 
 # PRD-52 : le rendu Kustomize E2E reste isolé des namespaces, routes, clusters et buckets de production.
-tests/harness/lasuite-e2e-contract-test.sh
 tests/harness/lasuite-e2e-contract-test.sh
 
 # PLT-730 : plan de retrait à blanc de Matrix (périmètre, ordre, refus hors

@@ -215,6 +215,10 @@ tests/two-ok.sh"
 grep -q 'echecs=0/2' "$RUN_OUT" || fail "reason=unexpected_failure_count"
 
 # --- SKIP_CHECKS saute le bon element (liste bash) --------------------------------
+run_launcher node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks.list --bash-list checks.list
+expect_rc 1
+grep -q 'sous-check en double : tests/one-ok.sh' "$RUN_ERR" || fail "reason=duplicate_accepted"
+
 run_launcher env SKIP_CHECKS=tests/two-ok.sh node "$tmp/scripts/run-checks-parallel.mjs" --bash-list checks.list
 expect_rc 0
 grep -qx 'SKIPPED (perimetre non touche): tests/two-ok.sh' "$RUN_OUT" ||
@@ -415,4 +419,4 @@ if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$test_file" || fail "reason=shellcheck_failed"
 fi
 
-echo "RUN_CHECKS_PARALLEL=PASS cases=22"
+echo "RUN_CHECKS_PARALLEL=PASS cases=23"
