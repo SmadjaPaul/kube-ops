@@ -701,7 +701,9 @@ for target in route["backends"][0]["mcp"]["targets"]:
     if "backendAuth" in target.get("policies", {}):
         target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
 port = free_port()
-local = {"config": {f"{n}Addr": f"127.0.0.1:{free_port()}" for n in ("admin", "stats", "readiness")},
+local = {"config": {**{f"{n}Addr": f"127.0.0.1:{free_port()}" for n in ("admin", "stats", "readiness")},
+                    "logging": config["config"]["logging"]},
+         "frontendPolicies": config["frontendPolicies"],  # journal d'acces tel que dans config.yaml
          "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}
 path = os.path.join(work.name, "config.json")
 with open(path, "w") as f:
@@ -774,6 +776,11 @@ finally:
     gateway.terminate()
     gateway.wait(timeout=30)
     fake.shutdown()
+log.seek(0)
+entries = [json.loads(line) for line in log if line.startswith("{")]
+written = [sorted(e.get("write_fields") or []) for e in entries if e.get("write_tool") == "save_issue" and e.get("http.status") == 200]
+if written[:len(accepted)] != [sorted(a) for a in accepted]:  # outil et noms des champs, jamais les valeurs
+    errors.append(f"journal d'acces sans l'outil ou les champs des creations: {written}")
 if errors:
     log.seek(0)
     print(log.read()[-2000:], file=sys.stderr)

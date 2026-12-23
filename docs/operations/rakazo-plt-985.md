@@ -129,8 +129,15 @@ Une création porte `team`, `title`, `description`, `priority` au choix, et `lab
 `["Needs-operator", "Attend:décision"]` ; sinon la passerelle la refuse. Le tri et le dispatcher ne prennent pas un
 ticket qui porte ces marques. Paul le libère dans Linear : retirer les deux marques.
 
-Le créateur affiché par Linear est le porteur de la clé, pas le demandeur. Le journal d'accès de la passerelle garde
-l'identité de connexion (`owner`, `agent`), l'outil et les champs.
+Règle existante, testée : `tests/harness/optio-triage-test.py` (`test_the_label_lifts_no_block`, chaque marque, triage
+et sélecteur du dispatch) et `tests/fixtures/optio-select/10-labels-operator-deferred.json`.
+
+La limite « créer seulement » est posée par la passerelle : liste d’outils et validation des champs. La clé Linear
+d’écriture est partagée avec la route engineering ; sa portée côté Linear n’est pas mesurée (NOT_PROVEN).
+
+Le créateur affiché par Linear est le porteur de la clé, pas le demandeur. Le journal d’accès de la passerelle est
+configuré pour noter l’identité de connexion (`owner`, `agent`), l’outil et les noms des champs, pas leurs valeurs.
+L’essai ci-dessous vérifie l’outil et les champs. L’identité et la conservation des journaux en service : NOT_TESTED.
 
 Essai de la garde sur la passerelle, PASS le 23/12/2026, agentgateway v1.8.1 (version épinglée, binaire macOS arm64),
 amont Linear factice, sans OAuth : 2 créations avec les deux marques transmises ; 14 appels refusés (sans marque, une
