@@ -205,6 +205,11 @@ PAUL_AGENT_HA = set((
     "script__maison_musique_volume").split())
 # D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
 PAUL_AGENT_HA.add("calendar__get_events")
+# D-2026-12-23-05 : services personnels, memes outils et memes gardes que paul-claude-code. Aucune cible de plateforme.
+PAUL_AGENT_TARGETS = {
+    "ha": ("http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token"),
+    "sf": ("http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp", "/secrets/sf/api-key"),
+    "pl": ("http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", "/secrets/pl/token")}
 # PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
@@ -296,7 +301,7 @@ for route in routes:
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
-                      {"ha": PAUL_AGENT_HA}
+                      {"ha": PAUL_AGENT_HA, **{t: READ[t] | WRITE[t] for t in ("sf", "pl")}}
                       if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
@@ -409,9 +414,11 @@ for route in routes:
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
             errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
-    # PLT-796 (D-2026-12-22-09): health and documents stay closed to Paul's new agent.
-    if name == "paul-agent" and [t["name"] for t in targets] != ["ha"]:
-        errors.append("paul-agent: seul Home Assistant admis, ni SparkyFitness ni Paperless")
+    # D-2026-12-23-05 : les services personnels relus, une fois chacun, et rien d'autre.
+    if name == "paul-agent" and (len(targets) != len(PAUL_AGENT_TARGETS) or {
+            t["name"]: (t["mcp"]["host"], t["policies"]["backendAuth"]["key"]["value"]["file"]) for t in targets
+            } != PAUL_AGENT_TARGETS):
+        errors.append("paul-agent: cibles differentes des services personnels relus")
     if name == "paul-agent":
         meta = auth.get("resourceMetadata") or {}
         if set(claims) != {"exp", "sub", "aud", "iss"}:

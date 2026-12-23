@@ -76,7 +76,8 @@ binds:
                       "script__maison_musique_volume"]
                   # SparkyFitness (PLT-798), tools that only read (daily_checkin_wizard returns
                   # text). Never listed: photo and label analysis (AI provider), developer tools.
-                  - allow: >-
+                  - &sf_read
+                    allow: >-
                       mcp.tool.target == "sf" && mcp.tool.name in [
                       "sparky_list_exercises", "sparky_get_exercise_details", "sparky_search_exercises",
                       "sparky_get_exercise_diary", "sparky_get_daily_exercise_totals",
@@ -95,7 +96,8 @@ binds:
                       "sparky_get_dashboard", "sparky_compare_metrics", "sparky_daily_checkin_wizard"]
                   # SparkyFitness, tools that mix reads and writes: each one also needs a guard
                   # below that restricts its action.
-                  - allow: >-
+                  - &sf_write
+                    allow: >-
                       mcp.tool.target == "sf" && mcp.tool.name in [
                       "sparky_manage_exercise", "sparky_manage_food", "sparky_manage_workout_plans",
                       "sparky_manage_run_program", "sparky_manage_checkin", "sparky_manage_symptoms",
@@ -106,7 +108,8 @@ binds:
                       "sparky_manage_habits", "sparky_manage_goals", "sparky_manage_profile",
                       "sparky_food_assistant_state"]
                   # Paperless, read.
-                  - allow: >-
+                  - &pl_read
+                    allow: >-
                       mcp.tool.target == "pl" && mcp.tool.name in [
                       "list_documents", "query_documents", "search_documents", "get_document",
                       "get_document_content", "list_document_notes", "list_tags",
@@ -114,7 +117,8 @@ binds:
                       "get_document_type", "list_custom_fields", "get_custom_field",
                       "list_storage_paths", "list_tasks"]
                   # Paperless, routine writes. Arguments are restricted by the guards below.
-                  - allow: >-
+                  - &pl_write
+                    allow: >-
                       mcp.tool.target == "pl" && mcp.tool.name in [
                       "create_document_note", "create_custom_field", "update_document",
                       "create_tag", "update_tag", "create_correspondent", "update_correspondent",
@@ -347,9 +351,9 @@ binds:
               requestHeaderModifier: *headers
               timeout: *timeouts
             backends: *paul_backends
-          # PLT-796 (D-2026-12-22-09): Paul's new personal agent, its own identity. Home Assistant
-          # only. Mail, finance and health (SparkyFitness, Paperless) are closed for this agent:
-          # neither their rules nor their upstreams are on this route.
+          # PLT-796 (D-2026-12-22-09, D-2026-12-23-05): Paul's personal agent, its own identity. It
+          # receives the owner's personal services and no platform tool. Same rules, guards and upstreams
+          # as the two routes above, plus one Home Assistant read.
           - name: paul-agent
             matches:
               - path: {exact: /paul-agent/mcp}
@@ -372,6 +376,10 @@ binds:
                 rules:
                   - *ha_read
                   - *ha_write
+                  - *sf_read
+                  - *sf_write
+                  - *pl_read
+                  - *pl_write
                   # Calendar, read (D-2026-12-22-09). This agent only. Home Assistant offers the
                   # tool only when a calendar is exposed to Assist.
                   - allow: >-
@@ -380,12 +388,7 @@ binds:
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
-            backends:
-              - mcp:
-                  statefulMode: stateless
-                  prefixMode: always
-                  failureMode: failOpen
-                  targets: [*ha_target]
+            backends: *paul_backends
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
