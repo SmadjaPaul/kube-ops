@@ -207,3 +207,49 @@ La mesure d'écriture du 2026-11-12 (runners ARC, 391 Go/jour tous scale sets
 confondus) reste la référence d'avant PLT-214 et PLT-417, qui ont déplacé les
 écritures des runners vers la RAM et le tier bulk :
 [compute-baseline-2026-11-12.md](compute-baseline-2026-11-12.md).
+
+## Qualification de l'image `tools1-27b431c`
+
+Relevé du 2026-12-23, avant la promotion sur les dix scale sets, `incident-sentinel` compris.
+
+| Point | Image en service | Image promue |
+| --- | --- | --- |
+| Tag | `tools1-8c92d83` | `tools1-27b431c` |
+| Index | `sha256:cae8e21a222d67682c5d3d18e50adcc53d6bf84941244073cdf5e4241ca91c5f` | `sha256:e02f688fafc04e69158811f071d07d07dbfbf3dd4bc55bc2f7c30eeffe564d4d` |
+| Révision de `main` | `8c92d834aa3f14a8df25169d3ffaa3119ca7d70d` | `27b431c72dc67ca114805bde64357197eef579df` |
+| Run `image-build.yaml` (push sur `main`) | 51032308725 | 51203721524 |
+| Signature | aucune | aucune |
+
+Publication : le journal de chaque run montre la publication du digest de sa colonne.
+
+Paquets : les SBOM Syft sont produits par ces runs depuis les digests publiés.
+
+| Plateforme | Ajouts | Retraits |
+| --- | --- | --- |
+| amd64 | 90 | 358 |
+| arm64 | 90 | 359 |
+
+Les ajouts sont les mêmes sur les deux plateformes, au digest de l'image près :
+
+- Python 3.14.11 ;
+- `uv` et `uv-version` 0.14.0, `astral-ini` 0.0.2 ;
+- les composants internes de `uv` : `uv-*` 0.0.110, et `uv-sigstore` 0.0.108.
+
+Le SBOM ne liste pas tous les binaires : `mise` passe aussi de 2026.12.12 à 2026.12.14.
+
+Effet sur `incident-sentinel` : la commande, les montages, les variables et les secrets du
+runner ne changent pas. Seule l'image change, et c'est celle des neuf autres scale sets.
+
+Refaire la preuve, pour chaque run et chaque plateforme (`amd64`, `arm64`) :
+
+```bash
+gh run view 51203721524 --repo SmadjaPaul/kube-ops --log | grep e02f688fafc0
+gh run download 51203721524 --repo SmadjaPaul/kube-ops --name sbom-arc-ci-runner-amd64 --dir new
+gh run download 51032308725 --repo SmadjaPaul/kube-ops --name sbom-arc-ci-runner-amd64 --dir old
+for d in old new; do
+  jq -r '.packages[] | "\(.name) \(.versionInfo)"' "$d/sbom.spdx.json" | sort -u >"$d.txt"
+done
+comm -13 old.txt new.txt
+```
+
+Niveau : CI. Un job réussi par scale set sur la nouvelle image reste à produire après la fusion.

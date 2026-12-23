@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# PLT-578 : relevé quotidien des indicateurs de livraison. Le calcul vit dans agent-harness (scripts/factory_dora.py) ;
+# le pod écrit ses métriques dans son journal, Alloy les porte à Loki, « Factory Optio » les affiche.
+resources:
+  - externalsecret.yaml
+  - rbac.yaml
+  - networkpolicy.yaml
+  - cronjob.yaml

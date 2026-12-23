@@ -66,7 +66,6 @@ spec:
             - https___github.com_smadjapaul_ha-config
             - https___github.com_smadjapaul_terraform-provider-polyfin
             - https___github.com_smadjapaul_terraform-provider-aiostreams
-            - https___github.com_smadjapaul_content-factory
 
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -113,4 +112,3 @@ spec:
             - https___github.com_smadjapaul_ha-config
             - https___github.com_smadjapaul_terraform-provider-polyfin
             - https___github.com_smadjapaul_terraform-provider-aiostreams
-            - https___github.com_smadjapaul_content-factory

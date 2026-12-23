@@ -2,12 +2,16 @@
 # PLT-583 : scan de secrets, SAST et dépendances. Outils et règles épinglés.
 # Pull request : échec sur un secret, ou sur un constat Semgrep ou une vulnérabilité NOUVEAUX
 # par rapport à la base. Push sur main : Semgrep et OSV rapportent seulement.
+# Chaque lundi, et à la demande : échec sur tout avis de paquet malveillant (MAL-).
 name: Security scan
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '23 9 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -96,6 +100,11 @@ jobs:
           findings . "$RUNNER_TEMP/head.json" >"$RUNNER_TEMP/head.txt"
           printf 'Vulnérabilités connues : %s\n' "$(wc -l <"$RUNNER_TEMP/head.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/head.txt"
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            malicious="$(grep -E ' MAL-[0-9]' "$RUNNER_TEMP/head.txt" || true)"
+            if [[ -n "$malicious" ]]; then printf 'Paquets malveillants :\n%s\n' "$malicious" >&2; exit 1; fi
+            echo 'Paquets malveillants : 0' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           [[ -n "$BASE_SHA" ]] || exit 0
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           findings "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.json" >"$RUNNER_TEMP/base.txt"

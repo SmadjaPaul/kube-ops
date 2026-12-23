@@ -1,12 +1,12 @@
 # PLT-683 (PLT-676, lot 5a) : admission des Jobs de revue. Le Role du runner permet de créer n'importe
 # quel Job dans factory-review ; Pod Security « restricted » ne borne ni l'image, ni le compte de
-# service, ni les volumes. Seul passe un Job de la forme de scripts/optio/review-job-render.sh : un
+# service, ni les volumes. Seul passe un Job de la forme de tests/harness/optio-review-job-test.sh : un
 # conteneur à l'image pi.image de pi-release.json et à la commande du rôle, ServiceAccount review-job
 # sans jeton, ni nodeName ni tolerations, volumes « work » (ConfigMap review-bundle-*) et « tmp »
 # (emptyDir) montés sur /work et /tmp seulement, liste fermée des variables d'environnement (une valeur
 # comme NODE_OPTIONS ou un montage sur le code de l'image exécuterait du code libre avec la clé), et un
 # seul Secret lu : la clé Agentgateway des revues, par une variable.
-# Une variable ou un volume ajouté au rendu doit l'être ici.
+# Plus aucun script ne crée ces Jobs : la politique reste comme garde du namespace.
 # Un changement de pi.image met à jour l'image ici (vérifié par tests/harness/optio-review-job-test.sh).
 # Retour arrière : retirer ce fichier et sa ligne dans kustomization.yaml, CronJob suspendu.
 apiVersion: admissionregistration.k8s.io/v1
@@ -75,7 +75,7 @@ spec:
       message: "Montages admis : « work » sur /work en lecture seule et « tmp » sur /tmp, répertoire /work."
     - expression: >-
         variables.pod.containers.all(c, has(c.env) && c.env.map(e, e.name) == variables.envNames)
-      message: "Variables refusées : la liste est exactement celle de review-job-render.sh."
+      message: "Variables refusées : la liste est exactement celle de cette politique."
     - expression: >-
         variables.pod.containers.all(c, !has(c.env) || c.env.all(e, e.name == 'AGENTGATEWAY_API_KEY' ?
         (has(e.valueFrom) && !has(e.value)) : (!has(e.valueFrom) && has(e.value) &&
