@@ -1,0 +1,25 @@
+# PLT-1075 : sauvegarde quotidienne du namespace postmill (medias et file Inngest en Kopia vers R2).
+# Les Secrets sont exclus : ESO les recree, et ENCRYPTION_KEY ne doit pas se retrouver dans un depot
+# de sauvegarde a cote des donnees chiffrees (Doppler).
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: velero-daily-postmill
+  namespace: velero
+  labels:
+    backup-tier: daily
+    backup-app: postmill
+spec:
+  schedule: "20 5 * * *"
+  template:
+    includedNamespaces:
+      - postmill
+    includedResources:
+      - '*'
+    excludedResources:
+      - events
+      - storageclasses.storage.k8s.io
+      - secrets
+    defaultVolumesToFsBackup: true
+    storageLocation: r2
+    ttl: 336h
