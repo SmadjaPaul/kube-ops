@@ -296,7 +296,7 @@ PLATFORM_GUARDS = [" ".join(g.split()) for g in (
       mcp.params.name.endsWith("list_dashboard_versions")) &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.uid) &&
       mcp.params.arguments.all(k, k == "uid" || !k.matches("(?i)^uid$")) &&
-      string(mcp.params.arguments.uid).matches("^[A-Za-z0-9_-]+$") &&
+      type(mcp.params.arguments.uid) == string && string(mcp.params.arguments.uid).matches("^[A-Za-z0-9_-]{1,40}$") &&
       !string(mcp.params.arguments.uid).matches("(?i)^homelab-mam$"))""",
     """mcp.params.name.endsWith("alerting_manage_routing") &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.operation) &&
@@ -857,6 +857,7 @@ CASES = {
         ("graf_query_loki_logs", {"datasourceUid": "l", "logql": '{namespace="argocd"}'}),
         ("graf_alerting_manage_routing", {"operation": "get_contact_points"}),
         *[(tool, {"uid": "homelab-platform"}) for tool in GRAFANA_DASHBOARD],
+        ("graf_get_dashboard_by_uid", {"uid": "u" * 40}),
     ], [
         # Ticket : creation retenue pour Paul, jamais une modification.
         (save, {k: v for k, v in ticket.items() if k != "labels"}),
@@ -908,6 +909,8 @@ CASES = {
         ("graf_alerting_silences_write", {}), ("graf_alerting_rules_write", {}), ("graf_alerting_routing_write", {}),
         ("graf_update_dashboard", {}), ("graf_create_annotation", {}), ("graf_update_datasource", {}),
         ("graf_grafana_api_request", {}), ("graf_get_panel_image", {}),
+        # Identifiant de tableau : texte de 1 a 40 caracteres.
+        *[(tool, {"uid": value}) for tool in GRAFANA_DASHBOARD for value in ("", "u" * 41, "a/b", 1, True, None)],
         # Ecritures non accordees, puis outils personnels.
         ("argo_sync_application", {}), ("github_merge_pull_request", {}), ("ghactions_actions_run_trigger", {}),
         ("optio_optio_create_work", {}),

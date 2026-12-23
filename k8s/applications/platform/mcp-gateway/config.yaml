@@ -924,7 +924,7 @@ binds:
                       mcp.params.name.endsWith("list_dashboard_versions")) &&
                       !(has(mcp.params.arguments) && has(mcp.params.arguments.uid) &&
                         mcp.params.arguments.all(k, k == "uid" || !k.matches("(?i)^uid$")) &&
-                        string(mcp.params.arguments.uid).matches("^[A-Za-z0-9_-]+$") &&
+                        type(mcp.params.arguments.uid) == string && string(mcp.params.arguments.uid).matches("^[A-Za-z0-9_-]{1,40}$") &&
                         !string(mcp.params.arguments.uid).matches("(?i)^homelab-mam$"))
                     reject: a dashboard needs its uid, and this dashboard must be a platform one
                   # Contact points: names and types only. The full settings can hold an address or a key.
