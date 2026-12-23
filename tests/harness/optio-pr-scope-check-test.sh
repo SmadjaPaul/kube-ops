@@ -553,12 +553,21 @@ open_declarations=$(git -C "$repo_root" grep -lzE "($guarded_kinds)" -- 'k8s/*.y
   fail "reason=declaration_not_reserved paths=${open_declarations//$'\n'/,}"
 cases=$((cases + 1))
 
-# 13 quater. Les listes de tests bash décident de ce que la CI joue : réservées.
+# 13 quater. Les listes de tests bash décident de ce que la CI joue. Ajouter des lignes reste libre ; une ligne
+#            retirée ou modifiée, un renommage, une suppression ou un diff illisible rendent la PR réservée.
 for test_list in scripts/check-bash-tests.list scripts/check-bash-tests-ci.list; do
-  run_case "list-${test_list##*/}" "[{\"path\":\"$test_list\",\"additions\":1,\"deletions\":0}]"
-  expect_rc 1 "list-${test_list##*/}"
-  expect_out "chemin réservé ($test_list)" "list-${test_list##*/}"
+  entry="{\"path\":\"$test_list\""
+  run_case "list-add-${test_list##*/}" "[$entry,\"additions\":2,\"deletions\":0}]"
+  expect_rc 0 "list-add-${test_list##*/}"
   cases=$((cases + 1))
+  # retrait, modification, suppression du fichier ; renommage (l’ancien chemin arrive à 0/0) ; compteurs absents.
+  for change in ',"additions":0,"deletions":1' ',"additions":1,"deletions":1' ',"additions":0,"deletions":180' \
+    ',"additions":0,"deletions":0' ''; do
+    run_case "list-change-$cases" "[$entry$change}]"
+    expect_rc 1 "list-change-$cases"
+    expect_out "chemin réservé ($test_list" "list-change-$cases"
+    cases=$((cases + 1))
+  done
 done
 
 # 14. La liste des chemins réservés du script est celle de l'étape 7

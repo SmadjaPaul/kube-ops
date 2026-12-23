@@ -132,8 +132,6 @@ readonly RESERVED_PATHS=(
   'scripts/check-*.sh'
   'scripts/check-*.mjs'
   'scripts/check-bash-tests.exemptions.tsv'
-  'scripts/check-bash-tests.list'
-  'scripts/check-bash-tests-ci.list'
   'scripts/argo-project-namespaces.baseline.tsv'
   'scripts/backup-*contract*'
   'scripts/backup-coverage-static.py'
@@ -214,6 +212,14 @@ readonly RESERVED_PATHS=(
   'tests/policies/'
 )
 
+# Listes de tests bash jouées par la CI : ajouter des lignes reste libre (chaque nouveau test doit s'y inscrire) ;
+# tout autre changement est réservé. Un renommage arrive à 0/0 et un compteur absent vaut 0 : réservés.
+# Le fichier des exemptions reste réservé en bloc (RESERVED_PATHS).
+readonly APPEND_ONLY_PATHS=(
+  'scripts/check-bash-tests.list'
+  'scripts/check-bash-tests-ci.list'
+)
+
 # Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding,
 # policy exception, admission policy, app-test.yaml or secret store file ».
 # Ces catégories n'ont pas de chemin fixe : le seul signal déterministe dans ce dépôt est
@@ -268,6 +274,17 @@ reserved_path_rule() {
       printf '%s\n' "$entry"
       return 0
     fi
+  done
+  return 1
+}
+
+# Liste de APPEND_ONLY_PATHS dont le diff n'est pas un ajout de lignes seul.
+rewritten_list() {
+  local path=$1 additions=$2 deletions=$3 entry
+  for entry in "${APPEND_ONLY_PATHS[@]}"; do
+    [[ "$path" == "$entry" ]] || continue
+    [ "$additions" -gt 0 ] && [ "$deletions" -eq 0 ] && return 1
+    return 0
   done
   return 1
 }
@@ -472,6 +489,10 @@ while IFS=$'\t' read -r path additions deletions; do
   lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]') || die "tr indisponible ou en échec"
   if rule="$(reserved_path_rule "$path")"; then
     printf 'FAIL: chemin réservé (%s) : %s\n' "$rule" "$path"
+    reason_count=$((reason_count + 1))
+    protected=1
+  elif rewritten_list "$path" "$additions" "$deletions"; then
+    printf 'FAIL: chemin réservé (%s, hors ajout de lignes seul) : %s\n' "$path" "$path"
     reason_count=$((reason_count + 1))
     protected=1
   elif pattern="$(reserved_file_rule "$lower")"; then
