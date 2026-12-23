@@ -34,10 +34,10 @@ Exploitation générale : `docs/operations/optio.md`.
 | `code/standard` | DeepSeek-Flash (même abonnement MiniMax) | tâches de ticket Pi, par défaut (PLT-909), clé `optio-pi` |
 | `code/strong` | MiniMax-M4 (même abonnement MiniMax) | tâches de ticket Pi avec le label `agent:strong`, clé `optio-pi` |
 | `text/fast` | MiniMax-M3.1-Flash (même abonnement MiniMax) | boucle hebdomadaire SkillOpt-Sleep (PLT-699) |
-| `code/frontier` | API Claude (Anthropic) | revue de PR, tickets `model:frontier` |
+| `code/frontier` | API Claude (Anthropic) | aucun : retiré de la clé `optio` (essai de janvier 2027, PAYG de 10 EUR par mois au plus) |
 
 L'alias est choisi **par exécution** ; chaque exécution tourne avec une fenêtre de contexte de **200k tokens**.
-La clé `optio` de l'Agentgateway n'accepte que ces quatre alias (budgets 1 000 000 000 tokens et 2 USD / 24 h, `Block` ; le budget en dollars ne compte que `code/frontier`,
+La clé `optio` de l'Agentgateway n'accepte que `text/fast`, `text/strong` et `text/strongest` (budgets 1 000 000 000 tokens et 2 USD / 24 h, `Block` ; le budget en dollars ne compte que `code/frontier`,
 mais son dépassement bloque la clé entière).
 
 `text/strongest` (MiniMax-M4) est une route **ajoutée, pas activée** (PLT-739) : même abonnement MiniMax, aucune

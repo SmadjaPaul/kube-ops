@@ -2,7 +2,7 @@
 
 ## Conclusion
 
-Les réglages des 9 `Repo` d'Optio vivent dans Git : `k8s/applications/platform/optio/config/repo-*.yaml`,
+Les réglages des 8 `Repo` d'Optio vivent dans Git : `k8s/applications/platform/optio/config/repo-*.yaml`,
 servis par la ConfigMap `optio-manifests` et lus chaque minute par l'API (`configAsCode`, Optio 0.30.0).
 Les manifestes reprennent l'état lu le 20/12/2026, plus `maxConcurrentTasks: 1` (décision du 22/12/2026). Niveau : STATIC.
 RUNTIME : NOT_TESTED (aucun diff contre l'instance avant le merge, voir « Preuve »).
@@ -18,7 +18,7 @@ RUNTIME : NOT_TESTED (aucun diff contre l'instance avant le merge, voir « Preuv
 
 Réglages déclarés (seuls ceux-là sont gérés, les autres gardent leur valeur dans l'UI) :
 `reviewEnabled: false`, `reviewTrigger: on_ci_pass`, `cautiousMode: false`, `maxAutoResumes`
-(3 pour kube-ops, `null` pour les huit autres, donc le plafond global `OPTIO_MAX_AUTO_RESUMES=3`) et
+(3 pour kube-ops, `null` pour les sept autres, donc le plafond global `OPTIO_MAX_AUTO_RESUMES=3`) et
 `maxConcurrentTasks: 1` (un agent par dépôt, [optio-capacite.md](optio-capacite.md)).
 Valeurs lues par `optio_get_environment` ; `maxTurnsCoding`, `autoResume`, `autoMerge`, le runtime par
 défaut et les autres champs ne sont pas lisibles par cet outil : ils ne sont pas déclarés.

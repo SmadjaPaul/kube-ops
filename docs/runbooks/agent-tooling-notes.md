@@ -10,12 +10,7 @@
 
 ## Tests qui importent PyYAML (poste sans module yaml)
 
-Plusieurs tests de `mise run check` importent PyYAML, que le python de mise n'a pas. `mise run check` s'arrête alors tout de suite avec `CHECK=BLOCKED missing_python_module=yaml` (code 2). La CI installe PyYAML elle-même. Sur le poste, créer le venv une fois, puis l'activer (après mise) avant `mise run check` :
-
-```bash
-python3 -m venv ~/.cache/kube-ops-venv && ~/.cache/kube-ops-venv/bin/pip install PyYAML==6.0.3
-source ~/.cache/kube-ops-venv/bin/activate
-```
+Plusieurs tests de `mise run check` importent PyYAML, que le python de mise n'a pas. Après `./bin/mise install --locked`, `./bin/mise run setup` crée une fois le venv `~/.cache/kube-ops-venv` (PyYAML 6.0.3, comme la CI) et vérifie la présence de `sqlite3` et `rsync` ; `mise.toml` met ce venv en tête du PATH de chaque tâche, sans activation. Sans lui, `mise run check` s'arrête avec `CHECK=BLOCKED missing_python_module=yaml` (code 2). La CI installe PyYAML elle-même.
 
 Sur macOS, garder `/sbin` dans le PATH (`sha256sum`).
 

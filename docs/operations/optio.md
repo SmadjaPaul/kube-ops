@@ -78,6 +78,8 @@ Rôles, volumes et Redis sont identiques.
 
 **Base.** 22 migrations, appliquées au démarrage de l'API. Elles ajoutent des tables et des colonnes ; aucune
 table ni colonne n'est supprimée. PostgreSQL 18 du chart ne nous concerne pas (base CNPG externe).
+Une migration est sans retour : `1797041800_trigger_secret_digests.sql` remplace par une empreinte le secret des
+déclencheurs `pylon`, `alertmanager`, `datadog` et `jenkins`.
 
 **Ruptures amont sans effet lu ici.** Connexion Codex par app-server retirée ; CLI Optio sur Node 22.12 au moins ;
 filtres de commentaires GitHub en syntaxe RE2 ; webhooks signés. Nous n'utilisons aucun webhook entrant.
@@ -129,6 +131,8 @@ Limite : petite base neuve, sans cluster, sans connexion OIDC et sans pod d'agen
 ### Retour arrière
 
 1. Désactiver le travail « Orchestrateur sans LLM », attendre la fin des tâches, puis `git revert` du commit de
-   montée. La base reste migrée : l'API 0.26.12 l'accepte (essai local).
+   montée. La base reste migrée : l'API 0.26.12 l'accepte (essai local, sans déclencheur entrant). L'amont demande
+   de restaurer le dump (notes 0.28.0), car l'ancienne API ne lit pas les nouveaux secrets de webhook : avec un tel
+   déclencheur, ressaisir son secret ou passer à l'étape 2.
 2. En dernier recours, restaurer la seule base `optio` depuis le dump (`pg_restore`, NOT_TESTED sur `optio`). Les
    écritures postérieures au dump sont perdues : geste destructif, accord de Paul.

@@ -73,6 +73,6 @@
       "code/standard",
       "code/strong"
     ],
-    "admit": ["agent-harness", "website", "kube-ops", "Atlas", "homelab-infra", "ha-config", "terraform-provider-polyfin", "terraform-provider-aiostreams", "content-factory"]
+    "admit": ["agent-harness", "website", "kube-ops", "Atlas", "homelab-infra", "ha-config", "terraform-provider-polyfin", "terraform-provider-aiostreams"]
   }
 }

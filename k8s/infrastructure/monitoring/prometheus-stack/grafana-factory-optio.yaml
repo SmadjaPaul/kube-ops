@@ -10,6 +10,9 @@
 # Upstream exposes no per-issue label, so the completed tasks are counted by
 # state. The contract test (tests/harness/grafana-dashboard-contract-test.sh)
 # refuses any other metric or label.
+#
+# PLT-578: the delivery indicators are the only Loki panels of this dashboard.
+# The factory-dora CronJob prints them as `factory_dora_*` lines in its log.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -64,6 +67,18 @@ data:
               "value": "optio"
             },
             "hide": 2
+          },
+          {
+            "name": "DS_LOKI",
+            "label": "Loki datasource",
+            "type": "datasource",
+            "query": "loki",
+            "refresh": 1,
+            "includeAll": false,
+            "current": {
+              "text": "Loki",
+              "value": "Loki"
+            }
           }
         ]
       },
@@ -428,6 +443,386 @@ data:
           ],
           "fieldConfig": {"defaults": {"unit": "short", "noValue": "No data"}, "overrides": []},
           "options": {"showHeader": true}
+        },
+        {
+          "id": 12,
+          "type": "stat",
+          "title": "Deployments per day",
+          "description": "Count: deployments. Floor: Argo CD keeps 10 revisions per application.",
+          "gridPos": {
+            "x": 0,
+            "y": 33,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_deployments_per_day[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "Deployments per day"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 13,
+          "type": "stat",
+          "title": "Lead time (median)",
+          "description": "First commit of the PR to its deployment.",
+          "gridPos": {
+            "x": 6,
+            "y": 33,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_lead_time_median_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "Lead time (median)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 14,
+          "type": "stat",
+          "title": "Change failure rate",
+          "description": "Deployments aged 7 to 14 days. The status is shown next to the rate: floor means the real rate can only be higher, so 0% is not a proof. No data under 20 cases: read the case table.",
+          "gridPos": {
+            "x": 12,
+            "y": 33,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_change_failure_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "Change failure rate"
+            },
+            {
+              "refId": "B",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_status[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | indicator=`change_failure_rate` | regexp `status=\"(?P<status>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (status)",
+              "queryType": "instant",
+              "legendFormat": "Status: {{status}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "textMode": "value",
+            "reduceOptions": {
+              "fields": "/^(Value #A|status)$/",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 15,
+          "type": "stat",
+          "title": "Recovery time (median)",
+          "description": "Detection to recovery.",
+          "gridPos": {
+            "x": 18,
+            "y": 33,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_recovery_time_median_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "Recovery time (median)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 16,
+          "type": "stat",
+          "title": "Rework rate (floor)",
+          "description": "Reverts only. No data under 20 cases or without any revert.",
+          "gridPos": {
+            "x": 0,
+            "y": 38,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_rework_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "Rework rate (floor)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 17,
+          "type": "stat",
+          "title": "CI green on first pass",
+          "description": "Cancelled checks and policy-check are ignored.",
+          "gridPos": {
+            "x": 6,
+            "y": 38,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_ci_first_pass_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "CI green on first pass"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 18,
+          "type": "stat",
+          "title": "Cost per delivered ticket",
+          "description": "No data: no cost source is collected yet. Per cost basis; a list price is an equivalent, not money spent.",
+          "gridPos": {
+            "x": 12,
+            "y": 38,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_cost_per_delivered_ticket_usd[{ ]\" | regexp `label=\"(?P<label>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (label)",
+              "queryType": "instant",
+              "legendFormat": "{{label}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyUSD",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 19,
+          "type": "stat",
+          "title": "End of the measured window",
+          "description": "Stale after 26 h: No data.",
+          "gridPos": {
+            "x": 18,
+            "y": 38,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_window_end_timestamp_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container) * 1000",
+              "queryType": "instant",
+              "legendFormat": "window end"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "dateTimeAsIso",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 20,
+          "type": "table",
+          "title": "Delivery indicators: status",
+          "description": "ok, floor, small_sample, no_data or not_collected.",
+          "gridPos": {
+            "x": 0,
+            "y": 43,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_status[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | regexp `status=\"(?P<status>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (indicator,status)",
+              "queryType": "instant",
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true
+          }
+        },
+        {
+          "id": 21,
+          "type": "table",
+          "title": "Delivery indicators: cases under 20",
+          "description": "Listed instead of a rate.",
+          "gridPos": {
+            "x": 12,
+            "y": 43,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_case[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | regexp `repo=\"(?P<repo>[^\"]*)\"` | regexp `pr=\"(?P<pr>[^\"]*)\"` | regexp `result=\"(?P<result>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (indicator,repo,pr,result)",
+              "queryType": "instant",
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true
+          }
         }
       ]
     }

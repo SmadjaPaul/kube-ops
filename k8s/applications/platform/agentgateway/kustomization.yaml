@@ -10,5 +10,6 @@ resources:
   - incident-sentinel-key.yaml
   - optio-key.yaml
   - optio-pi-key.yaml
+  - rakazo-key.yaml
   - review-llm-key.yaml
   - minimax-quota-exporter.yaml
