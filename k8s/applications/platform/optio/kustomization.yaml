@@ -24,7 +24,6 @@ configMapGenerator:
       - config/connection-passerelle-lecture.yaml
       - config/repo-agent-harness.yaml
       - config/repo-atlas.yaml
-      - config/repo-content-factory.yaml
       - config/repo-ha-config.yaml
       - config/repo-homelab-infra.yaml
       - config/repo-kube-ops.yaml

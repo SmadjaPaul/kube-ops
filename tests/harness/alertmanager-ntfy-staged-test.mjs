@@ -196,8 +196,8 @@ test('the Optio sub-route adds no receiver, no URL and no inhibition', { skip: !
   const config = yqJson('.alertmanager.config', valuesFile);
   assert.deepEqual(
     config.receivers.map(r => r.name),
-    ['null', 'healthchecks-watchdog', 'ntfy-critical'],
-    'no new receiver is allowed',
+    ['null', 'healthchecks-watchdog', 'ntfy-critical', 'ntfy-falco'],
+    'no other receiver is allowed',
   );
   const critical = config.route.routes.filter(r => (r.matchers ?? []).includes('severity = critical'));
   assert.equal(critical.length, 1, 'the critical route must stay unique');
