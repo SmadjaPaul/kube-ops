@@ -14,13 +14,14 @@ receive mail, finance or health services. Paperless is refused too, because it c
 its list of routes of the other agents. One exception, on route `paul-agent`: Linear tickets
 (D-2026-12-22-09).
 
-What then reaches MiniMax: the request of the conversation, with the Linear text that the agent read (tickets,
-comments, projects, milestones). This happens only when the Claude quota or budget is exhausted (D-2026-12-22-10).
+What then reaches MiniMax: the request of the conversation, with what the agent read: Linear text (tickets, comments,
+projects, milestones) and Home Assistant results, calendar events included. This happens when Claude answers 429, 402
+or one of the two budget 400s, and until the eviction ends (see below). D-2026-12-22-10 sets this fallback.
 D-2026-12-22-09 places the personal model at MiniMax (point 2), gives the agent the Linear tickets (point 3) and
 allows no personal data in a ticket (point 6). Neither entry names ticket text as such: this is their combined
 effect. Mail, finances and health stay closed: the route test above admits no such service.
 
-Ticket creation uses the Linear write key of route `engineering`. On `paul-agent`, the gateway admits one write tool,
+Ticket creation uses the Linear write key of route `engineering`. On `paul-agent`, the gateway admits one Linear write tool,
 `save_issue`, for a creation with the two hold labels ([result of the test](rakazo-plt-985.md#tickets-linear)).
 The scope of the key at Linear is NOT_PROVEN.
 
