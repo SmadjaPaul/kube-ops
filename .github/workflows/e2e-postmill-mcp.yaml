@@ -9,6 +9,7 @@ on:
       - 'k8s/applications/catalog/postmill/deployment.yaml'
       - 'k8s/applications/catalog/postmill/patch-bluesky.cjs'
       - 'k8s/applications/catalog/postmill/nginx.conf'
+      - 'k8s/applications/catalog/postmill/register-ai.cjs'
       - '.github/workflows/e2e-postmill-mcp.yaml'
 
 permissions:
