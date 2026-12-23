@@ -5,7 +5,7 @@
 # monté par un pod, StatefulSet recréé entre le scan et la suppression (tous conservés) ; volume
 # d'un StatefulSet vivant (conservé) ; simulation sans --apply (rien supprimé) ; aucun appel au quota ;
 # pod de scan en Terminating ignoré ; lecture des pods en échec (rien supprimé) ; scan fermé à l'échec
-# (dépôt principal absent, git en échec, `kubectl exec` en échec), avec de vrais dépôts git.
+# (dépôt principal absent, git en échec, `kubectl exec` en échec) et sur un `git stash`, avec de vrais dépôts git.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -165,8 +165,11 @@ mkdir -p "$work/ws-empty/tasks"
 mkws "$work/ws-broken"; echo "gitdir: /workspace/repo/.git/worktrees/absent" >"$work/ws-broken/tasks/t1/.git"
 [[ "$(scan "$work/ws-broken")" == "SCAN=BLOCKED reason=git_failed=t1" ]] || fail "git en échec : $(scan "$work/ws-broken")"
 
+mkws "$work/ws-stash"; echo x >"$work/ws-stash/repo/f"; g -C "$work/ws-stash/repo" stash push -q -u
+[[ "$(scan "$work/ws-stash")" == "SCAN=BLOCKED reason=main_stash" ]] || fail "travail remisé : $(scan "$work/ws-stash")"
+
 touch "$work/exec.fail"
 [[ "$(scan "$work/ws-ok")" == "SCAN=BLOCKED reason=exec_failed" ]] || fail "exec en échec : $(scan "$work/ws-ok")"
 rm -f "$work/exec.fail"
 
-echo "ORPHAN_JANITOR_TEST=PASS cas=14 propre=supprimé non_poussé=gardé sans_verdict=gardé récent=gardé monté=gardé recréé=gardé vivant=gardé scan_terminating=ignoré pods_illisibles=gardé scan_propre=CLEAN scan_modifié=BLOCKED scan_sans_depot=BLOCKED scan_git_echec=BLOCKED scan_exec_echec=BLOCKED"
+echo "ORPHAN_JANITOR_TEST=PASS cas=15 propre=supprimé non_poussé=gardé sans_verdict=gardé récent=gardé monté=gardé recréé=gardé vivant=gardé scan_terminating=ignoré pods_illisibles=gardé scan_propre=CLEAN scan_modifié=BLOCKED scan_sans_depot=BLOCKED scan_git_echec=BLOCKED scan_remise=BLOCKED scan_exec_echec=BLOCKED"

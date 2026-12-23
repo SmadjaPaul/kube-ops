@@ -209,14 +209,14 @@ PAUL_AGENT_HA = set((
     "script__maison_musique_volume").split())
 # D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
 PAUL_AGENT_HA.add("calendar__get_events")
-# PLT-1075 : Postmill pour Rakazo seul. Ni suppression, ni approbation, ni replanification, ni
+# PLT-1075 : Postmill par le portail Cloudflare et par Rakazo. Ni suppression, ni approbation, ni replanification, ni
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
                 "recommendations watchlist filesSearch generatePostContent generateImageTool uploadFromUrlTool "
                 "integrationSchedulePostTool").split())
 for tool in sorted(POSTMILL):
     if tool.startswith("ask_") or tool in {"deletePost", "approveDraft", "reschedulePost", "commentReply", "triggerTool"}:
-        errors.append(f"paul-agent-postmill: outil interdit admis ({tool})")
+        errors.append(f"postmill: outil interdit admis ({tool})")
 POSTMILL_GUARDS = [" ".join(g.split()) for g in (
     """mcp.params.name.endsWith("chedulePostTool") &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
@@ -235,7 +235,7 @@ if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_adm
         "http://example.com/a.png", "https://auth.smadja.dev/x", "https://SMADJA.dev", "https://10.0.20.192/x",
         "https://user@auth.smadja.dev/x", "https://auth.smadja.dev./x", "https://auth.smadja.dev:443/x",
         "https://auth%2esmadja.dev/x")):
-    errors.append("paul-agent-postmill: filtre d'URL de televersement trop large")
+    errors.append("postmill: filtre d'URL de televersement trop large")
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -286,7 +286,7 @@ for route in routes:
                       if name == "optio" else
                       {"argo": {"list_applications", "get_application"},
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
-                       "rhdh": RHDH_TOOLS}
+                       "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
                       {"postmill": POSTMILL}
                       if name == "paul-agent-postmill" else
@@ -309,7 +309,7 @@ for route in routes:
     ]
     expected_guards = (engineering_guards if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] if name == "claude-cloud"
+                       else [engineering_guards[-2]] + POSTMILL_GUARDS if name == "claude-cloud"
                        else POSTMILL_GUARDS if name == "paul-agent-postmill" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
@@ -416,8 +416,6 @@ for route in routes:
                                   "http": {"requestTimeout": "170s"}}}]
         if targets != expected:
             errors.append(f"{name}: seul amont Postmill admis, avec sa propre cle")
-    elif any(t["name"] == "postmill" for t in targets):
-        errors.append(f"{name}: Postmill reserve a la route paul-agent-postmill")
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -447,13 +445,16 @@ for route in routes:
                              "rhdh": RHDH_TARGET}:
             errors.append("optio: seuls Linear lecture, GitHub lecture et RHDH lecture (jeton agent), credentials amont dedies a la lecture")
     if name == "claude-cloud":
-        # Portail Cloudflare : observation seule, credentials amont lecture deja montes, aucune ecriture.
+        # Portail Cloudflare : observation seule, credentials amont lecture deja montes. Seule ecriture : Postmill, en brouillon (PLT-1075).
         cloud_targets = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                          for t in targets}
         if cloud_targets != {"argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", {"file": "/secrets/engineering-argo/token"}),
                              "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", {"file": "/secrets/engineering-optio/token"}),
-                             "rhdh": RHDH_TARGET}:
-            errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, credentials amont dedies a la lecture")
+                             "rhdh": RHDH_TARGET,
+                             "postmill": ("http://postmill.postmill.svc.cluster.local/api/mcp", {"file": "/secrets/postmill/api-key"})}:
+            errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, et Postmill en brouillon, avec leurs credentials dedies")
+    elif name != "paul-agent-postmill" and any(t["name"] == "postmill" or "postmill" in t["mcp"]["host"] for t in targets):
+        errors.append(f"{name}: Postmill reserve aux routes claude-cloud et paul-agent-postmill")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if not isinstance(value, dict) or set(value) != {"file"}:

@@ -13,7 +13,7 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "5000" }
-    # MCP (/api/mcp) depuis la passerelle MCP des agents, route paul-agent-postmill.
+    # MCP (/api/mcp) depuis la passerelle MCP des agents, routes claude-cloud et paul-agent-postmill.
     - fromEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway }
       toPorts:
@@ -40,7 +40,7 @@ spec:
         - ports:
             - { protocol: TCP, port: "6379" }
     # OIDC et medias relus par leur URL : VIP de la Gateway interne. Cilium juge aussi le pod servi
-    # derriere elle (cilium#47617) : seuls le serveur Authentik et Postmill sont joignables par la.
+    # derriere elle (cilium#47617) : seuls Authentik, Postmill et Matrix sont joignables par la.
     # N'ajouter ici un service interne que si tout utilisateur de Postmill peut l'appeler.
     - toCIDRSet:
         - cidr: 10.0.20.192/32
@@ -57,6 +57,18 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "5000" }
+    # Publication vers le Matrix interne (matrix.smadja.dev). Le Service matrix-synapse vise le pod
+    # HAProxy. Les API d'administration /_synapse y sont aussi : elles exigent un jeton admin, donc
+    # ne jamais connecter a Postmill un compte Matrix administrateur.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: matrix
+            app.kubernetes.io/component: matrix-stack-ingress
+            app.kubernetes.io/instance: matrix-haproxy
+            app.kubernetes.io/name: haproxy
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8008" }
     - toFQDNs:
         - matchName: auth.smadja.dev
       toPorts:
