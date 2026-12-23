@@ -112,11 +112,8 @@ assert_yq "$homelab_cache_pvc | [.metadata.namespace, .spec.storageClassName, .s
 assert_yq "$homelab_runner_values | [.template.spec.volumes[] | select(has(\"persistentVolumeClaim\")) | .persistentVolumeClaim.claimName] | join(\",\")" 'homelab-infra-ci-tf-plugin-cache'
 assert_yq "$homelab_runner_values | [.template.spec.containers[0].volumeMounts[] | select(.name == \"tf-plugin-cache\") | .mountPath] | join(\",\")" '/opt/tf-plugin-cache'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
-# PLT-935 : image qualifiée avant promotion (détail : kube-ops#2935).
-# Origine : le journal du run 51203721524 (image-build.yaml, push sur main, révision 27b431c7) montre la publication de ce digest exact.
-# Contenu : SBOM Syft des digests amd64 et arm64 publiés, comparés à ceux de tools1-8c92d83 (run 51032308725). Seuls ajouts :
-# uv 0.14.0 et Python 3.14.11, avec leurs composants ; le reste est du retrait (kube-ops#2936). talosctl 1.14.8 vient de mise.lock.
-# Signature : l'image n'est pas signée, pas plus que la précédente ; le digest épinglé fixe le contenu. Retour arrière : l'ancien digest.
+# PLT-935 : image qualifiée avant promotion. Runs, digests, écart des SBOM et commandes de contrôle :
+# docs/operations/ci-writes.md, « Qualification de l'image tools1-27b431c ». Retour arrière : l'ancien digest.
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
   'ghcr.io/smadjapaul/arc-ci-runner:tools1-27b431c@sha256:e02f688fafc04e69158811f071d07d07dbfbf3dd4bc55bc2f7c30eeffe564d4d'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
