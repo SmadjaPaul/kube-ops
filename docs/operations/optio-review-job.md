@@ -18,7 +18,7 @@ et ses scripts par PLT-1002 (#2854). La procédure d'activation est dans l'histo
 
 ## Job d'une revue
 
-Les scripts de rendu et l'admission existent et sont testés, mais rien ne les appelle en production. « Le lanceur » désigne
+L'admission existe et est testée, mais rien ne crée de Job en production. « Le lanceur » désigne
 ci-dessous le programme absent qui devrait respecter ce contrat. Il récupère le dépôt au SHA exact, vérifie `head` et
 dépose dans une ConfigMap de `factory-review` :
 
@@ -27,24 +27,9 @@ dépose dans une ConfigMap de `factory-review` :
 - `trusted-AGENTS.md`, `trusted-CLAUDE.md` : lus au commit de base. Les fichiers de consignes de la PR
   (`AGENTS.md`, `CLAUDE.md`, `.pi/`, `.claude/`, `.agents/`) n'y figurent que comme lignes du diff.
 
-`scripts/optio/review-bundle-render.sh` en fait une ConfigMap `immutable: true` de `factory-review` : clés
-autorisées seulement (fichiers ordinaires, ni lien ni sous-dossier), texte UTF-8, 1 000 000 octets au plus
-(au-delà, pas de revue). Le dossier source ne peut pas être un lien symbolique ; le contenu passe par des
-fichiers, jamais par la ligne de commande. L'empreinte est le sha256 des lignes `<clé>\0<sha256 du contenu>`,
-clés triées, jointes par un saut de ligne : elle se recalcule sans dépendre d'un encodeur JSON. Le nom vaut
-`review-bundle-<16 premiers caractères>`. Le Job reçoit l'empreinte (`--bundle-sha256`, annotation et
-`FACTORY_BUNDLE_SHA256`) et monte ce nom : un contenu différent porte un autre nom, et une ConfigMap immuable
-ne change pas. Avant usage, le lanceur relit la ConfigMap créée et vérifie `immutable: true` et l'empreinte
-recalculée ; l'entrée `review-job.mjs` recalcule l'empreinte des fichiers de `/work` et s'arrête si elle
-diffère de `FACTORY_BUNDLE_SHA256`.
-
-`review-job-render.sh` rend, sans appel réseau, le Job qui monte ce paquet, toujours dans `factory-review`
-(namespace figé). Contrat de l'entrée `review-job.mjs` (agent-harness #147) : l'enveloppe signe `base` = merge-base de la PR, et
-`FACTORY_REVIEW_MERGE_BASE` reçoit la même valeur (le pod n'a pas git ; une seule valeur, signée), `FACTORY_BUNDLE_SHA256` l'empreinte, `FACTORY_TRUSTED_DIR` le montage `/work`,
-`FACTORY_TASK_ID` le nom du Job ; `task.md` vaut « ligne d'enveloppe, saut de ligne, consigne ». Un vecteur
-partagé (`d35043d2…`) fixe l'empreinte d'un paquet type des deux côtés ; sinon le Job s'arrête (code 78). Le lanceur vérifie la signature
-de l'enveloppe avant l'appel ; le script contrôle que l'enveloppe désigne ce dépôt, cette PR, cette tête et
-cette base.
+Les scripts qui rendaient ce paquet et le Job (`review-bundle-render.sh`, `review-job-render.sh`) sont retirés : plus rien
+ne les appelait depuis PLT-1002. La revue passe par `factory-review-run.mjs`. La forme admise reste fixée par
+`tests/harness/optio-review-job-test.sh` :
 
 - Image : `pi.image` de `pi-release.json`, épinglée par digest. Aucun nouveau runtime.
 - Pod : un conteneur, `dnsConfig` `ndots: 1` (noms résolus tels quels, compatibles avec les règles DNS
@@ -54,7 +39,7 @@ cette base.
 - Conteneur `review` : rôle `pr-reviewer`, shell interdit, aucune variable GitHub ni Optio, aucun `envFrom`.
   Seule valeur lue d'un Secret : la clé Agentgateway des revues (`factory-review-llm`).
 
-Tests : `tests/harness/optio-review-job-test.sh` (Job et paquet) et `tests/harness/optio-review-manifests-test.sh`
+Tests : `tests/harness/optio-review-job-test.sh` (admission des Jobs) et `tests/harness/optio-review-manifests-test.sh`
 (manifestes, projet et références), hors réseau.
 
 ## Manifestes
@@ -77,7 +62,7 @@ aucun Secret. Le test refuse toute autre référence au dossier et aux namespace
   additif (entrée host et ingress en 80/443) : les pods de revue n'écoutent sur aucun port.
 
 - admission : `factory-review-job-guard` (Deny, `failurePolicy: Fail`) n'admet dans `factory-review` qu'un Job de la forme
-  de `review-job-render.sh`, à l'image `pi.image`. Un changement de `pi.image` la met à jour.
+  de `tests/harness/optio-review-job-test.sh`, à l'image `pi.image`. Un changement de `pi.image` la met à jour.
 
 ## Reste du retrait (PLT-1002)
 
