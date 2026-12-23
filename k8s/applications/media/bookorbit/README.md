@@ -82,7 +82,8 @@ new authorization to mutate the cluster or rerun a production migration.
 - Historical only: BookOrbit 3.2 / Decypharr v2.5 qBittorrent auth behavior
   was investigated before Decypharr was retired. That investigation is not
   evidence about the current 3.9.0 integration or the MAM qBittorrent service.
-- Current manifest paths: `BOOK_DOCK_PATH=/data/book-dock`, library:
+- Current manifest paths: `BOOK_DOCK_PATH=/data/book-dock`, library browse root
+  `/data/media`; library folders are siblings (PRD-124), starting with
   `/data/media/books`. Parent `/data` on same filesystem => hardlinks
   possible, but only a real hardlink test can prove it.
 - `BOOK_REQUEST_ENCRYPTION_KEY` is mandatory to store client credentials
