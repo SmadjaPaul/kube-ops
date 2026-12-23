@@ -154,7 +154,8 @@ for exception in k8s/applications/ai/opencode/policy-exception.yaml k8s/applicat
   k8s/applications/x/validatingadmissionpolicy.yaml k8s/applications/x/app-test.yaml \
   k8s/applications/x/validating-admission-policy.yaml k8s/applications/x/mutating-admission-policy.yml \
   k8s/applications/x/admission_policy.yaml k8s/applications/x/policy_exception.yml \
-  k8s/applications/x/review-job-admission.yaml k8s/applications/x/pod-admission.yml; do
+  k8s/applications/x/review-job-admission.yaml k8s/applications/x/pod-admission.yml k8s/applications/x/app-test.yml \
+  k8s/applications/x/Policy-Exception.yaml k8s/applications/x/ValidatingAdmissionPolicy.yaml k8s/applications/x/policyexception-z.YAML; do
   run_case "exception-${exception##*/}" "[{\"path\":\"$exception\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "exception-${exception##*/}"
   expect_out "fichier réservé" "exception-${exception##*/}"
@@ -505,7 +506,7 @@ for keyword in rbac role rolebinding 'policy exception' 'admission policy' app-t
     fail "reason=consigne_category_missing keyword=$keyword"
 done
 for pattern in rbac role secretstore secret-store policy-exception policyexception policy_exception \
-  admissionpolicy admission-policy admission_policy -admission. app-test.yaml; do
+  admissionpolicy admission-policy admission_policy -admission. app-test.yaml app-test.yml; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
 done

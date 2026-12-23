@@ -227,6 +227,7 @@ readonly RESERVED_FILE_PATTERNS=(
   'admission_policy'
   '-admission.'
   'app-test.yaml'
+  'app-test.yml'
 )
 
 usage() {
@@ -269,6 +270,7 @@ reserved_file_rule() {
   local path=$1
   local base=${path##*/}
   local pattern
+  base=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]') # Kustomize accepte un nom en majuscules (bash 3.2 compris).
   case "$base" in
     *.yaml | *.yml) ;;
     *) return 1 ;;
