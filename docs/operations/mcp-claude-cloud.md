@@ -17,6 +17,24 @@ passerelle, pod `mcp-gateway-7f4c48d584-5lbsn`) :
 Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 14 outils, seule écriture admise, en brouillon.
 `NOT_TESTED` au moment de cette PR : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
 
+Depuis le 23/12/2026, Argo CD passe de 2 à 6 outils de lecture : arbre des ressources, événements (application et
+ressource), projet. `argocdBaseUrl` est refusé, aussi sur la route `engineering`, par précaution :
+l'appelant ne choisit pas l'adresse jointe par le serveur. Sans la garde, le serveur refusait déjà une adresse sans
+jeton enregistré (essai du 23/12/2026 par le portail, une seule adresse) ; aucune fuite de jeton constatée.
+Restent exclus les journaux applicatifs (limite de D-2026-12-21-03) et les manifestes vivants (`get_resources`, `get_application_managed_resources`).
+
+Preuve d'exécution du 23/12/2026, agentgateway 1.8.1 (image épinglée du déploiement), configuration de cette route et de
+`engineering`, amonts factices. Écarts avec la production : clé de test, et JWT Authentik de `engineering` non simulé.
+
+- `argocdBaseUrl` (adresse, vide ou nul) : refusé sur les deux routes, aucun appel n'atteint l'amont ;
+- même appel sans la garde : il atteint l'amont, donc le test distingue les deux cas ;
+- six outils Argo CD listés, les quatre nouveaux transmis ; journaux et manifestes vivants refusés ;
+- schéma amont : les 11 outils du serveur déclarent `argocdBaseUrl` sous ce seul nom, à la racine des arguments.
+
+En production (23/12/2026, 22:45 UTC, par le portail) : `argocdBaseUrl` refusé par la passerelle, `list_applications` répond.
+
+`NOT_TESTED` : appel réel des quatre nouveaux outils par le portail.
+
 `NOT_TESTED` : refus d'une mauvaise clé depuis un pod admis.
 
 ## Contrat
@@ -24,7 +42,7 @@ Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 14 outils, seu
 | Sujet | Valeur |
 |---|---|
 | Authentification | clé statique du portail, `keyHash` SHA-256 seul dans Git, mode `strict` ; l'identité de Paul est vérifiée avant, par Access |
-| Outils | Argo CD (2), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation |
+| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation |
 | Réseau | entrée depuis les pods `cloudflared` du homelab, port 3000 ; aucun hostname public ; Service port 80 vers le même port |
 | Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH et la clé API de Postmill (`APP_POSTMILL_MCP_KEY`, compte admin) |
 | Listes vides | `prompts/list`, `resources/list` et `resources/templates/list` répondent une liste vide (voir ci-dessous) |

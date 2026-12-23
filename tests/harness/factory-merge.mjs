@@ -8,6 +8,7 @@ const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKe
 const HEAD = "a".repeat(40);
 const MAIN = "c".repeat(40);
 const REPO = POLICY.repo;
+const NOW = Date.parse("2026-12-23T00:00:00Z"); // horloge fixe, avant la fin d'admission de SmadjaPaul
 const doc = { filename: "docs/architecture/note.md", removed: false, mode: "100644", binary: false, additions: 2, deletions: 1 };
 
 function world() {
@@ -15,13 +16,13 @@ function world() {
   return {
     permissions: { contents: "write", pull_requests: "write", checks: "read", metadata: "read" },
     pull: { number: 7, state: "open", merged: false, draft: false, title: "docs: note [skip ci]", body: null, changed_files: 1,
-      mergeable: true, mergeable_state: "blocked", user: { ...POLICY.worker }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
+      mergeable: true, mergeable_state: "blocked", user: { ...POLICY.workers[0] }, head: { sha: HEAD, ref: "optio/task-1", repo: { full_name: REPO } },
       base: { ref: "main", sha: MAIN, repo: { full_name: REPO } } },
     main: MAIN,
     files: [doc], // pulls/7/files : suit la base courante de la PR
     merge: { files: [doc], overlap: false }, // git merge-tree(main, tête) : contenu réellement mergé
     commits: [{ sha: HEAD, parents: [{ sha: MAIN }] }], closed: [{ number: 7 }], queries: [] /* la PR jugée est dans la recherche */, merges: [],
-    reviews: [], events: [],
+    reviews: [], events: [], comments: [],
     checks: required.map((c) => ({ id: 10, name: c.context, head_sha: HEAD, app: { id: c.integration_id }, check_suite: { id: c.integration_id },
       status: "completed", conclusion: "success", output: { title: `${c.context}: pass` } })),
     rules: [{ type: "update", ruleset_id: 3 }, { type: "pull_request", ruleset_id: 1 }, { type: "non_fast_forward", ruleset_id: 2 },
@@ -50,6 +51,7 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     if (pathname.endsWith("/git/ref/heads/main")) return reply({ object: { sha: w.main } });
     if (pathname.endsWith("/pulls/6/reviews")) return reply(w.closedReviews);
     if (pathname.endsWith("/reviews")) return reply(w.reviews);
+    if (/\/pulls\/\d+\/comments$/.test(pathname)) return reply(w.comments);
     if (pathname.endsWith("/timeline")) return reply(pathname.includes("/issues/6/") ? [] : w.events);
     if (pathname === "/search/issues") {
       w.queries.push(searchParams.get("q"));
@@ -71,7 +73,7 @@ async function pass(w, { mode = "enabled", appId = POLICY.mergerAppId, at = {} }
     return w.merge;
   };
   // kube-ops seul : les autres dépôts activés (PLT-639) ont leurs tests dans factory-merge-all-repos.mjs.
-  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl, repos: [REPO] });
+  const done = await run({ mode, appId, pem, fetchImpl, mergeTreeImpl, repos: [REPO], clock: () => w.now ?? NOW });
   return { done, writes, grants };
 }
 
@@ -79,7 +81,7 @@ test("positif : un seul merge, SHA attendu, message fixé, jeton borné au dép�
   const { done, writes, grants } = await pass(world());
   assert.equal(done[0].decision, "merged", JSON.stringify(done));
   assert.deepEqual(writes, [{ method: "PUT", pathname: `/repos/${REPO}/pulls/7/merge`, body: { sha: HEAD, merge_method: "squash",
-    commit_title: "docs(factory): PR #7 mergée par factory-merge (PLT-694)", commit_message: `PR #7, tête ${HEAD}.\n\nMerged-By-Agent: factory-merge\nWorker: ${POLICY.worker.login}\nPR: ${REPO}#7\nHead: ${HEAD}` } }]);
+    commit_title: "docs(factory): PR #7 mergée par factory-merge (PLT-694)", commit_message: `PR #7, tête ${HEAD}.\n\nMerged-By-Agent: factory-merge\nWorker: ${POLICY.workers[0].login}\nPR: ${REPO}#7\nHead: ${HEAD}` } }]);
   assert.deepEqual(grants[0], { repositories: ["kube-ops"], permissions: { checks: "read", contents: "write", pull_requests: "write" } });
 });
 test("base changée pendant la lecture des fichiers : le contenu face à main est jugé", async () => {
@@ -100,6 +102,8 @@ test("commit de merge fabriqué (2e page), conflit, git en panne, base changée,
   broken.merge = "broken";
   const retargeted = world();
   retargeted.events = [{ event: "base_ref_changed" }];
+  const onDiff = world();
+  onDiff.comments = [{ body: "Ne pas merger.", user: { type: "User" } }];
   const reopened = world();
   reopened.closed = [{ number: 6 }, { number: 7 }];
   reopened.closedReviews = [{ id: 1, state: "CHANGES_REQUESTED", user: { login: "x" } }];
@@ -108,7 +112,7 @@ test("commit de merge fabriqué (2e page), conflit, git en panne, base changée,
   const partial = world();
   partial.partial = true;
   for (const [w, code] of [[crafted, "merge_commit_in_branch"], [cut, "list_incomplete"], [conflict, "merge_conflict,files_missing"], [broken, "git_failed"],
-    [retargeted, "base_changed"], [reopened, "changes_requested_elsewhere"], [partial, "list_incomplete"], [unindexed, "pr_not_in_search"]]) {
+    [retargeted, "base_changed"], [onDiff, "owner_reserved"], [reopened, "changes_requested_elsewhere"], [partial, "list_incomplete"], [unindexed, "pr_not_in_search"]]) {
     const { done, writes } = await pass(w);
     assert.deepEqual([done[0].reasons.join(), writes.length], [code, 0], code);
   }
@@ -127,6 +131,12 @@ test("changement juste avant le merge : aucune écriture", async () => {
     [{ 3: (w) => { w.pull.base.sha = "d".repeat(40); } }, "changed_before_merge"],
     [{ 3: (w) => { w.pull.head.sha = "b".repeat(40); } }, "changed_before_merge"],
     [{ 3: (w) => { w.main = "d".repeat(40); } }, "changed_before_merge"],
+    // Retenue ou refus arrivé après le second instantané.
+    ...[(w) => { w.pull.title = "docs: ne pas merger"; }, (w) => { w.pull.body = "Merge réservé à Paul : x"; }, (w) => { w.pull.draft = true; },
+      (w) => { w.events = [{ event: "commented", body: "MANDAT requis", user: { type: "User" } }]; },
+      (w) => { w.comments = [{ body: "Ne pas merger.", user: { type: "User" } }]; },
+      (w) => { w.reviews = [{ id: 1, state: "CHANGES_REQUESTED", user: { login: "x" } }]; },
+      (w) => { w.checks[0].conclusion = "failure"; }].map((late) => [{ 3: late }, "changed_before_merge"]),
   ];
   for (const [at, code] of cases) {
     const { done, writes } = await pass(world(), { at });
@@ -144,8 +154,19 @@ test("refus écarté par un bot (événements lus) et liste de checks tronquée 
     assert.deepEqual([done[0].reasons, writes.length], [[code], 0]);
   }
 });
-test("hors candidats : autre auteur, brouillon, autre branche", async () => {
-  for (const mutate of [(w) => { w.pull.user.login = "SmadjaPaul"; }, (w) => { w.pull.draft = true; }, (w) => { w.pull.head.ref = "claude/x"; }]) {
+const agent = (w) => { w.pull.user = { login: "SmadjaPaul", id: 42036416 }; w.pull.head.ref = "claude/x"; return w; }; // PR d'un agent : compte SmadjaPaul, branche claude/
+test("PR d'un agent sur claude/ : mergée aux mêmes conditions, refusée si la tête change", async () => {
+  const { done, writes } = await pass(agent(world()));
+  assert.equal(done[0].decision, "merged", JSON.stringify(done));
+  assert.match(writes[0].body.commit_message, /^Worker: SmadjaPaul$/m);
+  for (const [read, code, now] of [[2, "head_moved"], [3, "changed_before_merge"], [3, "author_expired", Date.parse("2027-01-31T22:59:00Z")]]) { // dernier cas : `until` franchi après le jugement, avant le PUT
+    const moved = await pass(agent(world()), { at: { [read]: (w) => { if (now) w.now = now; else w.pull.head.sha = "b".repeat(40); } } });
+    assert.deepEqual([moved.done[0].reasons, moved.writes.length], [[code], 0]);
+  }
+});
+test("hors candidats : autre auteur, brouillon, branche d'un autre auteur", async () => {
+  for (const mutate of [(w) => { w.pull.user.login = "SmadjaPaul"; }, (w) => { w.pull.draft = true; }, (w) => { w.pull.head.ref = "claude/x"; },
+    (w) => { agent(w).pull.draft = true; }, (w) => { agent(w).pull.head.ref = "optio/x"; }, (w) => { agent(w).pull.user.login = "someone"; }]) {
     const w = world();
     mutate(w);
     const { done, writes } = await pass(w);

@@ -477,8 +477,12 @@ binds:
                     metadata: {name: claude-cloud-portal, owner: paul}
               mcpAuthorization:
                 rules:
+                  # Argo CD, read: state, resource tree, events, project. Never listed: workload logs (excluded
+                  # by D-2026-12-21-03), get_resources and get_application_managed_resources (live manifests).
                   - allow: >-
-                      mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
+                      mcp.tool.target == "argo" && mcp.tool.name in [
+                      "list_applications", "get_application", "get_application_resource_tree",
+                      "get_application_events", "get_resource_events", "get_appproject"]
                   - allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
                   - allow: >-
@@ -524,6 +528,24 @@ binds:
                       mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
                       !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))
                     reject: give a public https url, and nothing else
+                  # Argo CD arguments: application and project names have the Kubernetes form, 253 characters at most.
+                  - &argo_names_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      has(mcp.params.arguments) && (
+                      (has(mcp.params.arguments.applicationName) && (size(string(mcp.params.arguments.applicationName)) > 253 ||
+                      !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
+                      (has(mcp.params.arguments.projectName) && (size(string(mcp.params.arguments.projectName)) > 253 ||
+                      !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))
+                    reject: applicationName and projectName must be Kubernetes names
+                  # The Argo CD server sends its own token to this address: only its default is admitted.
+                  - &argo_base_url_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)
+                    reject: argocdBaseUrl is not admitted
               # agentgateway 1.8.1 always advertises prompts and resources, but no upstream here has any:
               # it then relays their "Method not found" (-32601), and the portal sync fails with 0 tools.
               # Answer these three listings with an empty list; any other answer stays unchanged.
@@ -697,6 +719,8 @@ binds:
                       !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
                         int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
                     reject: list_comments needs a limit between 1 and 10
+                  - *argo_names_guard
+                  - *argo_base_url_guard
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
