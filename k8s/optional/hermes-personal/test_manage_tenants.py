@@ -130,6 +130,10 @@ class TenantContractTest(unittest.TestCase):
             "url": "https://mcp.smadja.dev/paul-hermes/mcp",
             "auth": "oauth", "oauth": {"client_id": "mcp-paul-hermes"},
             "timeout": 60, "connect_timeout": 30})
+        self.assertEqual(config["mcp_servers"]["postmill"], {
+            "url": "https://mcp.smadja.dev/paul-hermes-postmill/mcp",
+            "auth": "oauth", "oauth": {"client_id": "mcp-paul-hermes-postmill"},
+            "timeout": 180, "connect_timeout": 30})
         self.assertEqual(config["web"]["backend"], "searxng")
         self.assertFalse(config["web"]["keyless_fallback"])
         self.assertFalse(config["web"]["keyless_rescue"])

@@ -29,7 +29,7 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
   # Routes of the other agents, each with its own identity. Any other route is held to the allowlist.
-  ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
+  ["paul-claude-code", "paul-hermes", "paul-hermes-postmill", "optio", "claude-cloud", "engineering"] as $others
   | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys

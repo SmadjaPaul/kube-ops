@@ -31,6 +31,7 @@ application	mcp-engineering
 application	mcp-paul-agent
 application	mcp-paul-claude-code
 application	mcp-paul-hermes
+application	mcp-paul-hermes-postmill
 application	mealie
 application	messages
 application	metabase
@@ -93,6 +94,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineerin
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes-postmill
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/polyfin

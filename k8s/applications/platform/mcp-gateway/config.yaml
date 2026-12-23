@@ -347,6 +347,86 @@ binds:
               requestHeaderModifier: *headers
               timeout: *timeouts
             backends: *paul_backends
+          # PLT-1075: Postmill for the Personal Hermes agent, its own identity and its own route: no other
+          # profile reaches Postmill, and this one reaches nothing else. Postmill refuses nothing to its
+          # key (role admin, needed to write), so this closed list is the only limit. Never listed:
+          # deletion, approveDraft, reschedulePost, comments, campaigns, paid media studio, and the
+          # `ask_*` sub-agents, which hold those tools and would bypass the list.
+          - name: paul-hermes-postmill
+            matches:
+              - path: {exact: /paul-hermes-postmill/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/paul-hermes-postmill/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/paul-hermes-postmill/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-paul-hermes-postmill/
+                audiences: [mcp-paul-hermes-postmill]
+                clientId: mcp-paul-hermes-postmill
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/paul-hermes-postmill/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  # Read: channels, posts, statistics, media library.
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in [
+                      "integrationList", "integrationSchema", "listPosts", "getPost",
+                      "analyticsOverview", "analyticsPost", "bestTime", "recommendations",
+                      "watchlist", "filesSearch"]
+                  # Write: generate, upload, create a post (draft only, guard below).
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in [
+                      "generatePostContent", "generateImageTool", "uploadFromUrlTool",
+                      "integrationSchedulePostTool"]
+              mcpGuardrails:
+                processors:
+                  # Draft only. A draft starts no publishing workflow (posts.service.ts, v2.0.0).
+                  # To allow direct publication, Paul widens this list of types, in review.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("chedulePostTool") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
+                      size(mcp.params.arguments.socialPost) > 0 &&
+                      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))
+                    reject: only drafts are admitted, set type to draft on every post
+                  # Postmill may reach the internal Gateway (its SSRF allowlist): public https names
+                  # only, no address, no user info, no port, never smadja.dev. No paid stock import.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("uploadFromUrlTool") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.url) &&
+                      mcp.params.arguments.all(k, k == "url") &&
+                      mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
+                      !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))
+                    reject: give a public https url, and nothing else
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              # Image generation is slower than a read.
+              timeout: {requestTimeout: 180s}
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets:
+                    # Native MCP of Postmill (nginx strips /api). Service port 80, pod port 5000.
+                    # The key is an API key of the dedicated agent account.
+                    - name: postmill
+                      mcp:
+                        host: http://postmill.postmill.svc.cluster.local/api/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/postmill/api-key}
+                        http:
+                          requestTimeout: 170s
           # PLT-796 (D-2026-12-22-09): Paul's new personal agent, its own identity. Home Assistant
           # only. Mail, finance and health (SparkyFitness, Paperless) are closed for this agent:
           # neither their rules nor their upstreams are on this route.

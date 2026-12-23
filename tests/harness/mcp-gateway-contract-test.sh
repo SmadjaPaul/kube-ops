@@ -155,6 +155,10 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "http://127.0.0.1:8457/callback"},
         {"matching_mode": "strict", "url": "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant"},
     ],
+    "mcp-paul-hermes-postmill": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8460/callback"},
+        {"matching_mode": "strict", "url": "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/postmill"},
+    ],
     "mcp-engineering": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
         {"matching_mode": "strict", "url": "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering"},
@@ -205,6 +209,33 @@ PAUL_AGENT_HA = set((
     "script__maison_musique_volume").split())
 # D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
 PAUL_AGENT_HA.add("calendar__get_events")
+# PLT-1075 : Postmill pour Hermes seul. Ni suppression, ni approbation, ni replanification, ni
+# reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
+POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
+                "recommendations watchlist filesSearch generatePostContent generateImageTool uploadFromUrlTool "
+                "integrationSchedulePostTool").split())
+for tool in sorted(POSTMILL):
+    if tool.startswith("ask_") or tool in {"deletePost", "approveDraft", "reschedulePost", "commentReply", "triggerTool"}:
+        errors.append(f"paul-hermes-postmill: outil interdit admis ({tool})")
+POSTMILL_GUARDS = [" ".join(g.split()) for g in (
+    """mcp.params.name.endsWith("chedulePostTool") &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
+      size(mcp.params.arguments.socialPost) > 0 &&
+      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))""",
+    r"""mcp.params.name.endsWith("uploadFromUrlTool") &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.url) &&
+      mcp.params.arguments.all(k, k == "url") &&
+      mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
+      !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))""")]
+# Miroir Python des motifs d'URL (le CEL n'est pas evalue ici ; preuve reelle : a l'execution).
+def upload_admitted(url):
+    return bool(re.search(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$", url)) \
+        and not re.search(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)", url)
+if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_admitted(u) for u in (
+        "http://example.com/a.png", "https://auth.smadja.dev/x", "https://SMADJA.dev", "https://10.0.20.192/x",
+        "https://user@auth.smadja.dev/x", "https://auth.smadja.dev./x", "https://auth.smadja.dev:443/x",
+        "https://auth%2esmadja.dev/x")):
+    errors.append("paul-hermes-postmill: filtre d'URL de televersement trop large")
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -257,6 +288,8 @@ for route in routes:
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS}
                       if name == "claude-cloud" else
+                      {"postmill": POSTMILL}
+                      if name == "paul-hermes-postmill" else
                       {"ha": PAUL_AGENT_HA}
                       if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
@@ -276,7 +309,8 @@ for route in routes:
     ]
     expected_guards = (engineering_guards if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] if name == "claude-cloud" else GUARDRAILS)
+                       else [engineering_guards[-2]] if name == "claude-cloud"
+                       else POSTMILL_GUARDS if name == "paul-hermes-postmill" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -376,6 +410,14 @@ for route in routes:
                 {"exact": "/.well-known/oauth-protected-resource/paul-agent/mcp"},
                 {"pathPrefix": "/.well-known/oauth-authorization-server/paul-agent/mcp"})]:
             errors.append("paul-agent: chemins differents")
+    if name == "paul-hermes-postmill":
+        expected = [{"name": "postmill", "mcp": {"host": "http://postmill.postmill.svc.cluster.local/api/mcp"},
+                     "policies": {"backendAuth": {"key": {"value": {"file": "/secrets/postmill/api-key"}}},
+                                  "http": {"requestTimeout": "170s"}}}]
+        if targets != expected:
+            errors.append(f"{name}: seul amont Postmill admis, avec sa propre cle")
+    elif any(t["name"] == "postmill" for t in targets):
+        errors.append(f"{name}: Postmill reserve a la route paul-hermes-postmill")
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
