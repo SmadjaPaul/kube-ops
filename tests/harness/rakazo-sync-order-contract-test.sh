@@ -36,4 +36,20 @@ jq -e '[.[] | select(.kind == "CiliumNetworkPolicy" and .metadata.name == "rakaz
   | any(.[]; any(.toCIDRSet[]?; .cidr == "10.0.20.192/32") and any(.toPorts[].ports[]; .port == "443"))
     and any(.[]; any(.toEndpoints[]?; .matchLabels["app.kubernetes.io/name"] == "authentik") and any(.toPorts[].ports[]; .port == "9000"))' \
   <<<"$objects" >/dev/null || { echo "RAKAZO_SYNC_ORDER=FAIL rakazo-api lost its egress to the OIDC issuer"; exit 1; }
+# PLT-988: the optional OIDC copy syncs after the three Deployments, so a missing source holds none of them.
+oidc_after_app() {
+  jq -e '
+    def wave: .metadata.annotations["argocd.argoproj.io/sync-wave"] // "0" | tonumber;
+    (map(select(.kind == "ExternalSecret" and .metadata.name == "rakazo-oidc"))) as $oidc
+    | map(select(.kind == "Deployment" and (.metadata.name | IN("rakazo-api", "rakazo-web", "rakazo-worker")))) as $apps
+    | ($oidc | length) == 1 and ($apps | length) == 3 and all($apps[]; wave < ($oidc[0] | wave))
+  ' <<<"$1" >/dev/null
+}
+oidc_after_app "$objects" || { echo "RAKAZO_SYNC_ORDER=FAIL rakazo-oidc does not sync after the Deployments"; exit 1; }
+mutated=$(jq -c 'map(if .kind == "ExternalSecret" and .metadata.name == "rakazo-oidc"
+  then .metadata.annotations["argocd.argoproj.io/sync-wave"] = "-2" else . end)' <<<"$objects")
+if oidc_after_app "$mutated"; then
+  echo "RAKAZO_SYNC_ORDER=FAIL self-test: accepted rakazo-oidc in wave -2"
+  exit 1
+fi
 echo "RAKAZO_SYNC_ORDER=PASS"

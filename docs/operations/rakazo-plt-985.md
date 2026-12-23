@@ -54,9 +54,14 @@ et routines se créent dans Rakazo (PLT-983), jamais par PostgreSQL.
 Le blueprint `apps-rakazo.yaml` déclare le client confidentiel `rakazo`, réservé à `authentik-admins`. Le secret client
 naît dans le cluster (`auth/oidc-rakazo`, ESO) ; `rakazo/rakazo-oidc` le copie avec l'émetteur et l'identifiant. Aucune
 clé Doppler. Le mot de passe du propriétaire reste actif. Sans le Secret `rakazo-oidc`, l'API démarre sans SSO.
-Reloader ne redémarre pas sur la création d'un Secret (`reloadOnCreate: false`) : la vague -2 attend le Secret avant
-l'API. Si l'application Argo Rakazo passe avant Authentik, sa synchronisation peut échouer à la vague -2 (trois reprises
-automatiques) ; les pods en place restent. La relancer quand Authentik est synchronisé. Ordre réel : NOT_TESTED.
+`rakazo/rakazo-oidc` est en vague 1, après l'API, le web et le worker : si la source manque, seule cette copie reste en
+erreur et l'API démarre sans SSO. Le Job PostSync `rakazo-bootstrap` attend alors une synchronisation réussie. Si Argo a
+épuisé ses trois reprises, relancer la synchronisation Rakazo une fois Authentik synchronisé.
+
+Au premier déploiement, l'API démarre avant le Secret, et Reloader ne redémarre pas sur sa création
+(`reloadOnCreate: false`, réglage du cluster, inchangé). Une seule fois, quand `rakazo-oidc` existe, redémarrer l'API
+depuis homelab-infra : `just kubectl -n rakazo rollout restart deployment/rakazo-api`. Sans cela, le bouton SSO
+n'apparaît pas. Ensuite, Reloader suit les modifications du Secret. Ordre réel : NOT_TESTED.
 
 Rakazo ne rattache jamais un compte par l'adresse seule. Une fois : se connecter avec le mot de passe, puis réglages
 du compte, « Link Authentik ». L'adresse du compte Authentik doit être égale à `OWNER_EMAIL`. Avant ce rattachement, le
