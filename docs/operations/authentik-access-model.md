@@ -30,7 +30,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | La Suite Docs/Drive | `family`, `professional` | L'accès reste ouvert aux deux populations pendant la phase de transition. |
 | OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
 | Backstage | `professional`, `authentik-admins` | Les opérations d'administration restent séparées dans Backstage/Kubernetes. |
-| Postmill | `professional`, `authentik-admins` | Content factory. Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. |
+| Postmill | `professional`, `authentik-admins` | Content factory. Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. Depuis Internet, Cloudflare Access passe avant (D-2026-12-23-02). |
 | Argo CD, Kubernetes API, Grafana | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
@@ -125,6 +125,6 @@ Aucun compte d'amorçage permanent. Si plus aucun administrateur ne peut se conn
 
 `OpenCode Users` et `Immich Users` ont 0 membre : le remplacement du binding OpenCode par `professional` ne retire l'accès à aucun compte existant. `Immich Users` est conservé tant qu'il reste vide de sens : retrait à décider dans un ticket séparé, avec un nouvel inventaire des membres au moment du retrait (critère : 0 membre actif hors `family`). Les comptes administrateurs gardent l'accès par le binding `authentik-admins`.
 
-## Hors périmètre de cette PR
+## Hors périmètre de la PR d'origine de ce document
 
-Aucun changement runtime, aucune rotation de secret, aucun déploiement ni modification de route réseau. L'application des blueprints et la preuve des parcours OIDC doivent suivre après revue et merge, avec tests positifs et négatifs.
+Cette limite vaut pour la première version du document, pas pour les changements suivants. Aucun changement runtime, aucune rotation de secret, aucun déploiement ni modification de route réseau. L'application des blueprints et la preuve des parcours OIDC doivent suivre après revue et merge, avec tests positifs et négatifs.
