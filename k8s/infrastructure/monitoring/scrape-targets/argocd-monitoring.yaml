@@ -66,6 +66,9 @@ spec:
         - alert: ArgoCDOrphanedResourcesGrowing
           expr: delta(kube_ops:argocd_orphaned_resources_unique[30m]) > 0
           for: 15m
+          # PLT-995 : le compte oscille (objets de CronJob) ; une seule alerte
+          # pour des hausses a moins d'une heure d'intervalle.
+          keep_firing_for: 1h
           labels:
             severity: warning
             automation: investigate
@@ -93,7 +96,8 @@ spec:
       rules:
         - alert: ArgoCDApplicationDegraded
           expr: max by (name, project) (argocd_app_info{health_status="Degraded", project!="previews"}) > 0
-          for: 5m
+          # PLT-995 : les bascules breves d'un deploiement ne sont pas signalees.
+          for: 15m
           labels:
             severity: warning
             automation: investigate
@@ -101,10 +105,12 @@ spec:
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#argocdapplicationdegraded
             summary: "Argo CD application Degraded"
-            description: "Application {{ $labels.name }} (project {{ $labels.project }}) has been Degraded for 5 minutes."
+            description: "Application {{ $labels.name }} (project {{ $labels.project }}) has been Degraded for 15 minutes."
         - alert: ArgoCDApplicationOutOfSync
           expr: max by (name, project) (argocd_app_info{sync_status="OutOfSync", project!="previews"}) > 0
           for: 15m
+          # PLT-995 : un trou de collecte court ne rouvre pas le meme ecart.
+          keep_firing_for: 30m
           labels:
             severity: warning
             automation: investigate
