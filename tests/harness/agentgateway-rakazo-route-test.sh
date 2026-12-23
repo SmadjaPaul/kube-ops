@@ -8,8 +8,10 @@
 #   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
-#   - toute cible MCP hors de la liste relue de l'agent personnel, quel que soit le nom de la route. Seules
-#     les routes des autres agents, listees plus bas, y echappent ; une nouvelle s'y ajoute apres relecture.
+#   - sur une route MCP de Rakazo, toute cible non declaree plus bas ($mine) : la route plateforme ne sert aucun
+#     service personnel, la route personnelle aucun outil de plateforme (D-2026-12-23-05) ;
+#   - une route MCP inconnue : une nouvelle route s'ajoute ici apres relecture ;
+#   - l'identite d'un agent de Rakazo sur la route d'un autre agent, ou d'un autre domaine.
 # La bascule elle-meme s'essaie avec scripts/agentgateway-failover-drill.sh.
 #
 # Statique : aucun reseau, aucune ecriture dans le depot.
@@ -27,12 +29,20 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
-  # Routes of the other agents, each with its own identity. The only other route is paul-agent, held to the allowlist.
+  # Routes of the other agents, each with its own identity. The only other routes are those of $mine, by exact name.
   ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
-  # Upstreams of the personal agent (D-2026-12-23-05): no platform upstream.
-  | [["ha", "http://10.0.20.60:8123/api/mcp/assist"],
-     ["sf", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"],
-     ["pl", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"]] as $personal
+  # Routes of Rakazo: OAuth client and admitted upstreams. An upstream belongs to one domain only.
+  | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
+  | {"paul-agent": {client: "mcp-paul-agent", targets: [$ha,
+       ["sf", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"],
+       ["pl", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"]]},
+     "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
+       ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
+       ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
+       ["github", "https://api.githubcopilot.com/mcp/"],
+       ["ghactions", "https://api.githubcopilot.com/mcp/x/actions/readonly"],
+       ["optio", "http://optio-api.optio.svc.cluster.local:4000/api/mcp"],
+       ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"]]}} as $mine
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
@@ -64,20 +74,19 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
       "the retry must use the codes 429, 402 and 400 only, for the rakazo key only"),
     check([$c.policies[]? | tostring | select(contains("response.body"))] == [];
       "a shared policy must not read the response body: it would hold back the streams of every key"),
-    ( if ($targets | any(.model == "personal/rakazo-minimax")) then
-        check($mcp[0] | has("mcp") | not; "MCP targets must be declared on a named route"),
-        ( $mcp[0] | .. | objects | select(has("backends")) | .name as $route
-        | if ($others | index($route)) != null then
-            select(tostring | test("mcp-paul-agent|rakazo"; "i"))
-            | "the MCP route \($route) must not admit the identity of the personal agent"
-          elif $route != "paul-agent" then
-            "the MCP route \($route) is not reviewed: only paul-agent may serve the personal services here"
-          else
-            .backends[] | if .mcp.targets then .mcp.targets[] else . end
-            | select([.name, .mcp.host] as $t | $personal | index([$t]) == null)
-            | "the MCP route \($route) serves \(.name // "another backend"): only the reviewed personal services are admitted"
-          end )
-      else empty end )
+    check($mcp[0] | has("mcp") | not; "MCP targets must be declared on a named route"),
+    ( $mcp[0] | .. | objects | select(has("backends")) | . as $r | .name as $route
+    | if ($others | index($route)) != null then
+        select(tostring | test("mcp-paul-agent|rakazo"; "i"))
+        | "the MCP route \($route) must not admit the identity of a Rakazo agent"
+      elif ($mine | has($route)) then
+        check($r.policies.mcpAuthentication.audiences == [$mine[$route].client];
+          "the MCP route \($route) must admit the client \($mine[$route].client) only"),
+        ( .backends[] | if .mcp.targets then .mcp.targets[] else . end
+        | [.name, .mcp.host] as $target
+        | select($mine[$route].targets | index([$target]) == null)
+        | "the MCP route \($route) serves \(.name // "another backend"): not declared for this route" )
+      else "the MCP route \($route) is unknown: declare it in this test" end )
 ' >"$work/errors.txt"
 
 if [[ -s "$work/errors.txt" ]]; then

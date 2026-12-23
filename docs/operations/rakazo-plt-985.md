@@ -155,6 +155,25 @@ blueprint Authentik `apps-mcp-gateway.yaml`. Vérifier que le blueprint est appl
 
 Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La connexion de bout en bout est NOT_TESTED.
 
+## Agent plateforme
+
+L'agent de l'organisation « Platform » de Rakazo a sa propre adresse et son propre client OAuth. Un jeton de l'agent
+personnel y est refusé, et l'inverse. Même procédure d'ajout que ci-dessus, dans l'organisation « Platform » seulement :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/plateforme/rakazo/mcp` |
+| OAuth client ID | `mcp-plateforme-rakazo` (client public avec PKCE, aucun secret) |
+
+Il observe Linear, Argo CD (état, événements, manifestes, journaux des espaces de la plateforme), GitHub (code, PR,
+versions, exécutions Actions et leurs journaux), Optio et RHDH. Il crée des tickets Linear dans Platform ou Products,
+avec les deux étiquettes `Needs-operator` et `Attend:décision` : le tri et le dispatch les laissent à Paul. Il ne modifie
+aucun ticket. Linear affiche comme auteur le détenteur de la clé d'écriture, partagée avec `engineering`.
+
+Refusés par la passerelle : service personnel, manifeste de type `Secret`, vidage de toutes les ressources d'une
+application, journaux d'un espace qui n'est pas de la plateforme, écriture sur Argo CD, GitHub ou Optio.
+Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN` pour jouer les gardes).
+
 ## Prérequis et preuves restantes
 
 - `pg-shared-homelab` : restauration Barman prouvée (registre des opérations d'Atlas, OP-012 : D1b PASS RUNTIME le
