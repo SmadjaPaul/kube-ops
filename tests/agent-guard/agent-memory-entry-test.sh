@@ -45,7 +45,7 @@ expect_ok() { # expect_ok NAME TEXT
 
 expect_refused() { # expect_refused NAME TEXT RULE_SUBSTRING
   run_check "$2"
-  if [ "$RC" = 1 ] && printf '%s' "$OUT" | grep -q -- "$3"; then
+  if [ "$RC" = 1 ] && grep -q -- "$3" <<<"$OUT"; then
     ok "refuse : $1"
   else
     ko "laisse passer ou mauvaise regle : $1 (rc=$RC) -> $OUT"
@@ -54,7 +54,7 @@ expect_refused() { # expect_refused NAME TEXT RULE_SUBSTRING
 
 expect_no_leak() { # expect_no_leak NAME TEXT SECRET
   run_check "$2"
-  if printf '%s' "$OUT" | grep -q -F -- "$3"; then ko "la sortie affiche la valeur : $1"; else ok "sortie sans valeur : $1"; fi
+  if grep -q -F -- "$3" <<<"$OUT"; then ko "la sortie affiche la valeur : $1"; else ok "sortie sans valeur : $1"; fi
 }
 
 # --- 1. entrees valides

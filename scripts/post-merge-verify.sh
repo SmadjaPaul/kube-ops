@@ -15,10 +15,14 @@
 #               only the tip (multi-commit push, PLT-398). Unknown or all-zero BASE: tip only.
 #   --timeout   global budget for all revision waits (one wait per Argo Application, shared by its apps).
 #   --dry-run  read-only checks still run; prints the decision and the revert plan, creates no PR, sends no ntfy.
-# Output: per-app CHECK lines, DECISION=NONE|NOTIFY|REVERT|ESCALATE, REASON=.., then POST_MERGE=PASS|FAIL|BLOCKED.
-# Exit: 0 nothing to revert (PASS or notified), 1 REVERT or ESCALATE needed, 2 BLOCKED (usage).
+# Output: per-app CHECK lines, DECISION=NONE|NOTIFY|REVERT|ESCALATE|NOT_TESTED, REASON=.., then
+#         POST_MERGE=PASS|FAIL|BLOCKED|NOT_TESTED.
+# Exit: 0 nothing to revert (PASS or notified), 1 REVERT or ESCALATE needed, 2 BLOCKED (usage) or NOT_TESTED.
+# NOT_TESTED: the Kubernetes API did not answer within five minutes, even when no app is touched
+# (with --only-cluster; without it and without an app, no cluster is concerned and the API is not probed). Nothing was checked, so there is no
+# revert and no `decision` output: the workflow job fails and its `alert` job notifies (a green would be false).
 # Writes decision/reason/stateful/sha to $GITHUB_OUTPUT when set.
-# Test seams: JUST_BIN, GH_BIN, VERIFY_REVISION_BIN, PM_MAIN_REF (default origin/main).
+# Test seams: JUST_BIN, GH_BIN, VERIFY_REVISION_BIN, KUBECTL_RO_SCRIPT, PM_API_MAX_WAIT, PM_API_RETRY_DELAY, PM_MAIN_REF (default origin/main).
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$here/.." || exit 2
@@ -40,6 +44,7 @@ done
 sha=$(git rev-parse --verify "${sha:-HEAD}^{commit}" 2>/dev/null) || { echo "ERROR: unknown commit" >&2; exit 2; }
 JUST=${JUST_BIN:-just}; GH=${GH_BIN:-gh}; main_ref=${PM_MAIN_REF:-origin/main}
 VREV=${VERIFY_REVISION_BIN:-bash scripts/verify-revision.sh}
+KRO=${KUBECTL_RO_SCRIPT:-scripts/kubectl-ro.sh}
 
 echo "COMMIT=$sha"
 echo "SUBJECT=$(git log -1 --format=%s "$sha")"
@@ -52,6 +57,26 @@ if [[ -n $only ]]; then
   app_lines=("${kept[@]:-}"); [[ -n ${app_lines[0]:-} ]] || { app_lines=(); PM_CLASS=none; }
   echo "ONLY_CLUSTER=$only apps=${#app_lines[@]}"
 fi
+
+# --- the API must answer. `auth whoami` is no proof: in a pod it falls back to the ServiceAccount token claim.
+# A kube-apiserver restart lasts about four minutes: wait up to five in total (all clusters) before NOT_TESTED.
+api_start=$SECONDS
+api_answers() { # cluster
+  local out
+  while :; do
+    out=$(bash "$KRO" --cluster "$1" version -o json --request-timeout=10s 2>/dev/null) && grep -q '"serverVersion"' <<<"$out" && return 0
+    (( SECONDS - api_start < ${PM_API_MAX_WAIT:-300} )) || return 1
+    sleep "${PM_API_RETRY_DELAY:-10}"
+  done
+}
+mapfile -t api_clusters < <(if [[ -n $only ]]; then echo "$only"; else sed -n 's/^AFFECTED_APP .* cluster=\([^ ]*\).*/\1/p' <<<"$aff" | sort -u; fi)
+for c in "${api_clusters[@]}"; do
+  if api_answers "$c"; then echo "CHECK api cluster=$c API=PASS"; continue; fi
+  echo "CHECK api cluster=$c API=NOT_TESTED"
+  echo "DECISION=NOT_TESTED"; echo "REASON=cluster_api_unreachable"
+  [[ ${GITHUB_ACTIONS:-} != true ]] || echo "::error title=Post-merge NOT_TESTED::${sha:0:12}: API Kubernetes de $c injoignable, rien n'est verifie, aucun revert"
+  echo "POST_MERGE=NOT_TESTED"; exit 2
+done
 
 # --- facts for the guards
 subject=$(git log -1 --format=%s "$sha"); body=$(git log -1 --format=%B "$sha")

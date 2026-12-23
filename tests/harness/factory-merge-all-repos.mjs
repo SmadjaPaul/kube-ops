@@ -112,6 +112,10 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
     "renovate.json5", "factory/contracts/a.json", "factory/harnesses/pi/role-envelope.mjs", "plugins/harness-core/bin/mcp-secret.py",
     "factory/role-release.json", "factory/scripts/measure-review.sh", "factory/scripts/review-eval.mjs",
     "agents/eval/skillopt/loop.py", "agents/eval/corpus/alerts.json", "evals/scenarios/friction-add.json", "evals/run.py",
+    "plugins/harness-core/agents/a/b/reviewer.md", "factory/harnesses/pi/verification-result.mjs",
+    "scripts/run-all-tests.sh", "scripts/test_sandbox.py", "plugins/harness-core/agents/reviewer.md", "plugins/factory-worker/agents/reviewer.md", "verify.yaml",
+    "plugins/harness-core/bin/verify", "plugins/harness-core/bin/verify-hook", "plugins/harness-core/scripts/verify_hook.py",
+    "scripts/verify_affected_tests.py", "tests/test_verify.py", "tests/test_verify_hook.py",
     "scripts/verify_adoption.py", "tests/test_skillopt_loop.py", "tests/test_verify_adoption.py", "tests/test_budget.py",
     "tests/budget.test.sh", "tests/test_evals_runner.py", "tests/evals-runner.test.sh", "tests/git-guard.test.sh",
     "tests/secret-output-guard.test.sh", "tests/test_ha_guard.py", "tests/test_policy.py", "tests/policy.test.sh",
@@ -131,6 +135,15 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
     assert.equal(allowedPath(f, harness), true, f);
   }
   assert.equal(allowedPath("terraform/github/kube-ops-main-ruleset.tf", policyFor("SmadjaPaul/homelab-infra").paths), false);
+  // PLT-1039 : homelab-infra réserve à Paul .github/, scripts/, terraform/, tools/ et mise.* ; le reste inchangé.
+  const infra = policyFor("SmadjaPaul/homelab-infra").paths;
+  for (const f of [".github/workflows/x.yml", ".github/dependabot.yml", "scripts/deploy.sh", "scripts/sub/tool.py",
+    "terraform/main.tf", "terraform/github/kube-ops-main-ruleset.tf", "tools/gen.rs", "tools", "mise.toml", "mise.lock", "mise.toml.bak"]) {
+    assert.equal(allowedPath(f, infra), false, f);
+  }
+  for (const f of ["docs/note.md", "k8s/app/values.yaml", "README.md", "main.tf", "src/tools/gen.rs", "mise-en-place.md", "scripts.md"]) {
+    assert.equal(allowedPath(f, infra), true, f);
+  }
   assert.equal(allowedPath("apps/partner/app/page.tsx", policyFor("SmadjaPaul/website").paths), false);
   // R2 : manifestes de mes-mots réservés à la racine ET imbriqués.
   const mots = policyFor("SmadjaPaul/mes-mots").paths;
@@ -141,6 +154,14 @@ test("chemins réservés du dépôt : refus path_outside_mandate ; policy-check 
   const { done, writes } = await pass([world("SmadjaPaul/agent-harness", { files: [hook] })], { repos: ["SmadjaPaul/agent-harness"] });
   assert.deepEqual([done[0].decision, done[0].reasons.includes("path_outside_mandate")], ["refuse", true]);
   assert.equal(writes.length, 0);
+  // PLT-1039 : chaque famille de chemins sensibles de homelab-infra est refusée sans accord de Paul (aucune écriture).
+  for (const filename of [".github/workflows/ci.yml", "scripts/verify-main-protection.py", "terraform/main.tf", "tools/tool.py", "mise.toml"]) {
+    const { done, writes: w2 } = await pass([world("SmadjaPaul/homelab-infra", { files: [{ ...doc, filename }] })], { repos: ["SmadjaPaul/homelab-infra"] });
+    assert.deepEqual([done[0].decision, done[0].reasons.includes("path_outside_mandate"), w2.length], ["refuse", true, 0], filename);
+  }
+  // Les autres chemins de homelab-infra restent fusionnables comme avant.
+  const { done: okInfra } = await pass([world("SmadjaPaul/homelab-infra")], { repos: ["SmadjaPaul/homelab-infra"] });
+  assert.deepEqual([okInfra[0].decision, okInfra[0].reasons], ["merged", []]);
   // La porte du dépôt n'est jamais contournée : policy-check rouge (approbation de Paul absente) = refus.
   const w = world("SmadjaPaul/agent-harness");
   w.checks.find((c) => c.name === "policy-check").conclusion = "failure";

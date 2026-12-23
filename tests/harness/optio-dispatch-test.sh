@@ -31,6 +31,13 @@ script="$repo_root/scripts/optio/dispatch.sh"
 test_file="$repo_root/tests/harness/optio-dispatch-test.sh"
 fixture_dir="$repo_root/tests/fixtures/optio-dispatch"
 bash_list="$repo_root/scripts/check-bash-tests.list"
+ci_list="$repo_root/scripts/check-bash-tests-ci.list"
+
+# Trois parties jouées en parallèle par la porte : 1 (défaut, ce fichier), 2 (optio-dispatch-quota-test.sh),
+# 3 (optio-dispatch-verify-test.sh). `all` joue tout. Chaque partie vérifie que le dépôt n'a pas changé.
+part="${1:-1}"
+case "$part" in 1 | 2 | 3 | all) ;; *) echo "usage: $0 [1|2|3|all]" >&2; exit 2 ;; esac
+in_part() { [[ "$part" == all || "$part" == "$1" ]]; }
 intake="$repo_root/docs/operations/optio-intake.md"
 
 # PLT-867 : chaque section publie sa duree ; la porte en fait son bilan.
@@ -61,9 +68,12 @@ fail() {
 [[ -f "$script" ]] || fail "reason=missing_script path=$script"
 [[ -r "$intake" ]] || fail "reason=missing_intake path=$intake"
 
-# Le test doit tourner dans la porte locale canonique.
-grep -qx 'tests/harness/optio-dispatch-test.sh' "$bash_list" ||
-  fail "reason=not_listed file=scripts/check-bash-tests.list"
+# Les trois parties doivent tourner dans la porte locale et dans la CI : une partie oubliée perdrait ses cas.
+for listed in optio-dispatch-test optio-dispatch-quota-test optio-dispatch-verify-test; do
+  for list in "$bash_list" "$ci_list"; do
+    grep -qx "tests/harness/$listed.sh" "$list" || fail "reason=not_listed test=$listed file=$list"
+  done
+done
 
 # Le travail de commande n'a ni dépôt cloné ni authentification GitHub : le
 # script ne doit appeler que curl, jamais gh, wget ni un shell réseau.
@@ -484,6 +494,147 @@ expect_output_shape() {
 
 cases=0
 
+# --- helpers partagés par plusieurs parties ------------------------------------
+# Travaux fabriqués pour un cas : write_tasks <dossier> <programme jq>.
+KUBE="https://github.com/smadjapaul/kube-ops"
+
+HARNESS="https://github.com/smadjapaul/agent-harness"
+
+write_tasks() {
+  jq -n --arg kube "$KUBE" --arg harness "$HARNESS" --arg weekly_error "${3:-}" '
+    def task($id; $title; $state): {id: $id, title: $title, state: $state, repoUrl: $kube,
+      prUrl: "", prNumber: null, prChecksStatus: "", retryCount: 0};
+    def with_pr($n): . + {prNumber: $n, prUrl: (.repoUrl + "/pull/" + ($n | tostring)),
+      prChecksStatus: "passing"};
+    '"$2" >"$1/optio-tasks.json"
+}
+
+# Un ticket du dépôt demandé, à la place du ticket kube-ops de la fixture.
+set_repo() {
+  jq --arg repo "$2" '.data.issues.nodes[0].description |= gsub("Dépôt: kube-ops"; "Dépôt: " + $repo)' \
+    "$1/linear.json" >"$1/linear.tmp"
+  mv "$1/linear.tmp" "$1/linear.json"
+  grep -Fq "Dépôt: $2" "$1/linear.json" || fail "reason=fixture_without_repo_line case=$1"
+}
+
+history() {
+  jq -n --argjson n "$2" '{events: [range(0; $n) | {trigger: "user_retry"}]}' >"$1/optio-events.json"
+}
+
+quota_skip() {
+  jq -e --arg text "$1" 'any(.skipped[]; .id == "quota" and (.reason | test($text)))' \
+    <<<"$(actions_of "$dir")" >/dev/null || fail "reason=missing_quota_skip text=$1 actions=$(actions_of "$dir")"
+}
+
+journal() { grep -Fq "régulation : $1" "$dir/err" || fail "reason=missing_journal_line text=$1 err=$(cat "$dir/err")"; }
+
+# add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
+add_route() {
+  printf 'GET %s %s\n' "$2" "$3" | cat - "$1/routes.tsv" >"$1/routes.tmp"
+  mv "$1/routes.tmp" "$1/routes.tsv"
+}
+
+# open_pr <dossier> <numéro> <titre> <brouillon> : une PR ouverte d'agent-harness.
+open_pr() {
+  jq --arg repo "$HARNESS" --argjson n "$2" --arg title "$3" --argjson draft "$4" \
+    '.pullRequests += [{number: $n, title: $title, draft: $draft,
+       url: ("https://github.com/SmadjaPaul/agent-harness/pull/" + ($n | tostring)),
+       headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
+       repo: {repoUrl: $repo}}]' "$1/optio-prs.json" >"$1/optio-prs.tmp"
+  mv "$1/optio-prs.tmp" "$1/optio-prs.json"
+}
+
+# status_of <dossier> <numéro> <état> <checks> [mergeable]
+status_of() {
+  jq -n --arg state "$3" --arg checks "$4" --argjson mergeable "${5:-true}" \
+    '{prState: $state, checksStatus: $checks, mergeable: $mergeable, headSha: "cccc3333dddd"}' \
+    >"$1/status-$2.json"
+  add_route "$1" "agent-harness%2Fpull%2F$2" "status-$2.json"
+}
+
+# harness_tasks <dossier> <programme jq> : travaux d'agent-harness.
+harness_tasks() {
+  write_tasks "$1" 'def h($id; $title; $state): task($id; $title; $state)
+    + {repoUrl: $harness, createdAt: "2026-01-01T01:00:00.000Z",
+       completedAt: "2026-01-01T01:30:00.000Z"};
+    def own($n): . + {prNumber: $n,
+      prUrl: ("https://github.com/SmadjaPaul/agent-harness/pull/" + ($n | tostring))};
+    def nopr: . + {errorMessage: "Agent completed successfully but did not open a pull request."};
+    '"$2"
+}
+
+# followup <dossier> <état du ticket> <linkKind|none> [commentaire] [numéro de PR]
+followup() {
+  jq -n --arg state "$2" --arg kind "$3" --arg comment "${4:-}" --argjson n "${5:-99}" '
+    {data: {issues: {nodes: [{id: "uuid-552", identifier: "PLT-552", state: {type: $state},
+      team: {states: {nodes: [{id: "st-review", name: "In Review", type: "started"},
+        {id: "st-done", name: "Done", type: "completed"}]}},
+      attachments: {nodes: [{url: ("https://github.com/SmadjaPaul/agent-harness/pull/" + ($n | tostring)),
+        title: "feat: travail (PLT-552)", createdAt: "2026-01-01T01:10:00.000Z",
+        metadata: (if $kind == "none" then {} else {linkKind: $kind} end)}]},
+      comments: {nodes: (if $comment == "" then [] else [{body: $comment}] end)}}]}}}' \
+    >"$1/linear-followup.json"
+  printf '{"data":{"commentCreate":{"success":true},"issueUpdate":{"success":true}}}\n' \
+    >"$1/linear-write.json"
+}
+
+count_bodies() {
+  { grep -l -- "$2" "$1"/body.[0-9]* 2>/dev/null || true; } | wc -l | tr -d ' '
+}
+
+expect_writes() {
+  local dir=$1 notes=$2 dones=$3 name=$4
+  [[ "$(count_bodies "$dir" 'mutation OptioNote')" == "$notes" ]] ||
+    fail "reason=unexpected_comments case=$name want=$notes"
+  [[ "$(count_bodies "$dir" 'mutation OptioDone')" == "$dones" ]] ||
+    fail "reason=unexpected_done case=$name want=$dones"
+}
+
+new_case() {
+  setup_case "$1" linear-empty.json optio-tasks-empty.json github-pulls-empty.json
+}
+
+# PLT-639 (D-2026-12-01-01) : dans un dépôt admis sur Pi, aucune tâche LLM ne reçoit la consigne
+# REPRISE qui merge, même si l'admission est retirée pour ce passage (preuve absente). La reprise
+# reçoit la consigne sans merge et la clause faible risque, suspendue depuis PLT-1027 : aucun merge.
+pi_harness_release() {
+  jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
+    --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" \
+    --argjson roles "${3:-[]}" '
+    {owner: "SmadjaPaul", repos: [
+      {name: "agent-harness", factory_profile: "harness", factory_merge: "policy", entrypoint: "README.md"},
+      {name: "kube-ops", factory_profile: "harness", factory_merge: "policy", entrypoint: "AGENTS.md"}
+    ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit], roles: $roles}}' >"$1/release.json"
+}
+
+# Corps de la première écriture de commentaire Linear.
+note_of() {
+  grep -l 'mutation OptioNote' "$1"/body.[0-9]* | head -n 1 | xargs cat
+}
+
+# Aides des cas de budget de tours, communes aux parties 2 et 3.
+# D-2026-12-17-01 : seul un arrêt réel sur le budget de tours compte. Optio efface errorMessage à chaque
+# reprise ; la cause de chaque exécution reste dans le message de ses événements de fin.
+# runs <cause>… : historique d'une tâche, une exécution par cause (turns, quota, none), une reprise entre deux.
+runs() {
+  jq -n --args '{turns: "max_turns: Pi turn limit reached (150) (error_max_turns)",
+      quota: "rate_limited: gateway 429\n\nAgent stderr (last 8 KB):\ngrep error_max_turns", none: null,
+      infra: "Timed out waiting for pod"} as $m
+    | {events: ([$ARGS.positional[] | [{trigger: "user_retry", toState: "queued"},
+        {trigger: "agent_failure", toState: "failed", message: $m[.]}]] | add // [] | .[1:])}' "$@"
+}
+todo_case() {
+  local d
+  d="$(setup_case "$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq '.data.issues.nodes[0].state = {type: "unstarted", name: "Todo"}' "$d/linear.json" >"$d/linear-retry.json"
+  printf '%s' "$d"
+}
+pi_turns_task='task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+  + {agentType: "pi", completedAt: "2026-01-01T01:30:00.000Z",
+     errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+
+if in_part 1; then
+
 # --- 1. file vide : aucune écriture ------------------------------------------
 gate_case_begin "1. file vide : aucune écriture"
 
@@ -899,25 +1050,6 @@ cases=$((cases + 1))
 # --- 18. PLT-542 : plusieurs dépôts et places ---------------------------------
 gate_case_begin "18. PLT-542 : plusieurs dépôts et places"
 
-# Travaux fabriqués pour un cas : write_tasks <dossier> <programme jq>.
-KUBE="https://github.com/smadjapaul/kube-ops"
-HARNESS="https://github.com/smadjapaul/agent-harness"
-write_tasks() {
-  jq -n --arg kube "$KUBE" --arg harness "$HARNESS" --arg weekly_error "${3:-}" '
-    def task($id; $title; $state): {id: $id, title: $title, state: $state, repoUrl: $kube,
-      prUrl: "", prNumber: null, prChecksStatus: "", retryCount: 0};
-    def with_pr($n): . + {prNumber: $n, prUrl: (.repoUrl + "/pull/" + ($n | tostring)),
-      prChecksStatus: "passing"};
-    '"$2" >"$1/optio-tasks.json"
-}
-
-# Un ticket du dépôt demandé, à la place du ticket kube-ops de la fixture.
-set_repo() {
-  jq --arg repo "$2" '.data.issues.nodes[0].description |= gsub("Dépôt: kube-ops"; "Dépôt: " + $repo)' \
-    "$1/linear.json" >"$1/linear.tmp"
-  mv "$1/linear.tmp" "$1/linear.json"
-  grep -Fq "Dépôt: $2" "$1/linear.json" || fail "reason=fixture_without_repo_line case=$1"
-}
 
 # Dix PR en attente (le seuil de la file de revue, PLT-993) ne prennent aucune place : le ticket est créé, aucune REVUE (PLT-915).
 dir="$(setup_case waiting-prs linear-one-ticket.json optio-tasks-empty.json github-pulls-new-head.json)"
@@ -1304,10 +1436,6 @@ expect_posts "$dir" "/cancel" 0 foreign-pr
 expect_posts "$dir" "/retry" 0 foreign-pr
 cases=$((cases + 1))
 
-history() {
-  jq -n --argjson n "$2" '{events: [range(0; $n) | {trigger: "user_retry"}]}' >"$1/optio-events.json"
-}
-
 
 # retryCount reste à 0 dans Optio : le plafond vient de l'historique.
 dir="$(setup_case ticket-history-ceiling linear-empty.json optio-tasks-failed.json github-pulls-empty.json)"
@@ -1325,6 +1453,9 @@ expect_rc "$dir" 1 history-error
 expect_posts "$dir" "/retry" 0 history-error
 cases=$((cases + 1))
 
+
+fi
+if in_part 2; then
 
 # --- 18 bis. PLT-603 : garde quota ---------------------------------------------
 gate_case_begin "18 bis. PLT-603 : garde quota"
@@ -1359,11 +1490,6 @@ check_quota() {
   expect_counter "$dir" retried "$3" "$1"
   expect_posts "$dir" "/api/tasks" "$2" "$1"
   expect_posts "$dir" "/retry" "$3" "$1"
-}
-
-quota_skip() {
-  jq -e --arg text "$1" 'any(.skipped[]; .id == "quota" and (.reason | test($text)))' \
-    <<<"$(actions_of "$dir")" >/dev/null || fail "reason=missing_quota_skip text=$1 actions=$(actions_of "$dir")"
 }
 
 no_quota_skip() {
@@ -1688,7 +1814,6 @@ three() {
         title: (["Travail A", "Preuve de restauration", "Vérifier le tableau"][$i])}]' "$1/linear.json" >"$1/linear.tmp"
   mv "$1/linear.tmp" "$1/linear.json"
 }
-journal() { grep -Fq "régulation : $1" "$dir/err" || fail "reason=missing_journal_line text=$1 err=$(cat "$dir/err")"; }
 regulated() { # <nom> <% 5h> <% hebdo> <créations> <ligne de journal>
   dir="$(prom_case "$1" 0 1 "$2" 1 "$3")"
   three "$dir"
@@ -1812,72 +1937,6 @@ cases=$((cases + 1))
 # --- 19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub -----
 gate_case_begin "19. PLT-560 : reprises de PR, clôtures, pannes de pod, appels GitHub"
 
-# add_route <dossier> <fragment> <fichier> : la route passe devant les autres.
-add_route() {
-  printf 'GET %s %s\n' "$2" "$3" | cat - "$1/routes.tsv" >"$1/routes.tmp"
-  mv "$1/routes.tmp" "$1/routes.tsv"
-}
-
-# open_pr <dossier> <numéro> <titre> <brouillon> : une PR ouverte d'agent-harness.
-open_pr() {
-  jq --arg repo "$HARNESS" --argjson n "$2" --arg title "$3" --argjson draft "$4" \
-    '.pullRequests += [{number: $n, title: $title, draft: $draft,
-       url: ("https://github.com/SmadjaPaul/agent-harness/pull/" + ($n | tostring)),
-       headSha: "cccc3333dddd", createdAt: "2026-01-01T01:10:00Z",
-       repo: {repoUrl: $repo}}]' "$1/optio-prs.json" >"$1/optio-prs.tmp"
-  mv "$1/optio-prs.tmp" "$1/optio-prs.json"
-}
-
-# status_of <dossier> <numéro> <état> <checks> [mergeable]
-status_of() {
-  jq -n --arg state "$3" --arg checks "$4" --argjson mergeable "${5:-true}" \
-    '{prState: $state, checksStatus: $checks, mergeable: $mergeable, headSha: "cccc3333dddd"}' \
-    >"$1/status-$2.json"
-  add_route "$1" "agent-harness%2Fpull%2F$2" "status-$2.json"
-}
-
-# harness_tasks <dossier> <programme jq> : travaux d'agent-harness.
-harness_tasks() {
-  write_tasks "$1" 'def h($id; $title; $state): task($id; $title; $state)
-    + {repoUrl: $harness, createdAt: "2026-01-01T01:00:00.000Z",
-       completedAt: "2026-01-01T01:30:00.000Z"};
-    def own($n): . + {prNumber: $n,
-      prUrl: ("https://github.com/SmadjaPaul/agent-harness/pull/" + ($n | tostring))};
-    def nopr: . + {errorMessage: "Agent completed successfully but did not open a pull request."};
-    '"$2"
-}
-
-# followup <dossier> <état du ticket> <linkKind|none> [commentaire] [numéro de PR]
-followup() {
-  jq -n --arg state "$2" --arg kind "$3" --arg comment "${4:-}" --argjson n "${5:-99}" '
-    {data: {issues: {nodes: [{id: "uuid-552", identifier: "PLT-552", state: {type: $state},
-      team: {states: {nodes: [{id: "st-review", name: "In Review", type: "started"},
-        {id: "st-done", name: "Done", type: "completed"}]}},
-      attachments: {nodes: [{url: ("https://github.com/SmadjaPaul/agent-harness/pull/" + ($n | tostring)),
-        title: "feat: travail (PLT-552)", createdAt: "2026-01-01T01:10:00.000Z",
-        metadata: (if $kind == "none" then {} else {linkKind: $kind} end)}]},
-      comments: {nodes: (if $comment == "" then [] else [{body: $comment}] end)}}]}}}' \
-    >"$1/linear-followup.json"
-  printf '{"data":{"commentCreate":{"success":true},"issueUpdate":{"success":true}}}\n' \
-    >"$1/linear-write.json"
-}
-
-count_bodies() {
-  { grep -l -- "$2" "$1"/body.[0-9]* 2>/dev/null || true; } | wc -l | tr -d ' '
-}
-
-expect_writes() {
-  local dir=$1 notes=$2 dones=$3 name=$4
-  [[ "$(count_bodies "$dir" 'mutation OptioNote')" == "$notes" ]] ||
-    fail "reason=unexpected_comments case=$name want=$notes"
-  [[ "$(count_bodies "$dir" 'mutation OptioDone')" == "$dones" ]] ||
-    fail "reason=unexpected_done case=$name want=$dones"
-}
-
-new_case() {
-  setup_case "$1" linear-empty.json optio-tasks-empty.json github-pulls-empty.json
-}
-
 pr98='[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98)]'
 
 # PR verte restée ouverte : une tâche de reprise, dans le dépôt de la PR.
@@ -1914,18 +1973,6 @@ expect_counter "$dir" resumed 0 resume-active
 expect_posts "$dir" "/api/tasks" 1 resume-active
 cases=$((cases + 1))
 
-# PLT-639 (D-2026-12-01-01) : dans un dépôt admis sur Pi, aucune tâche LLM ne reçoit la consigne
-# REPRISE qui merge, même si l'admission est retirée pour ce passage (preuve absente). La reprise
-# reçoit la consigne sans merge et la clause faible risque, suspendue depuis PLT-1027 : aucun merge.
-pi_harness_release() {
-  jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
-    --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" \
-    --argjson roles "${3:-[]}" '
-    {owner: "SmadjaPaul", repos: [
-      {name: "agent-harness", factory_profile: "harness", factory_merge: "policy", entrypoint: "README.md"},
-      {name: "kube-ops", factory_profile: "harness", factory_merge: "policy", entrypoint: "AGENTS.md"}
-    ], pi: {image: $image, bundles: {harness: $bundle}, admit: [$admit], roles: $roles}}' >"$1/release.json"
-}
 low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
   and (.prompt | contains("suspendue (PLT-1027)")) and (.prompt | contains("sans commentaire ni autre écriture"))
   and (.prompt | contains("gh pr merge") | not) and (.prompt | contains("Jamais de merge ni de passage en prête par toi"))'
@@ -2436,11 +2483,6 @@ reject_case() {
   printf '%s' "$d"
 }
 
-# Corps de la première écriture de commentaire Linear.
-note_of() {
-  grep -l 'mutation OptioNote' "$1"/body.[0-9]* | head -n 1 | xargs cat
-}
-
 # La description demande un apply sur le serveur. Essai : rien n'est écrit, le commentaire
 # est seulement prévu. Exécution : un commentaire, avec la règle et le terme, sans extrait.
 apply_desc=$'Lancer tofu apply sur Proxmox avec hote.tf.\n\nDépôt: kube-ops\n'
@@ -2547,6 +2589,211 @@ run_dispatch "$dir" --apply
 expect_counter "$dir" resumed 0 turns-resume
 expect_posts "$dir" "/api/tasks" 0 turns-resume
 expect_counter "$dir" notices 1 turns-resume
+cases=$((cases + 1))
+
+# D-2026-12-17-01, chaîne dispatch puis sélecteur, ticket rendu par le triage : la tâche Pi est relancée
+# sur place une fois, jamais doublée d'une « tentative 2 », avant comme après ce second échec.
+for retries in 0 1; do
+  dir="$(setup_case "turns-pi-$retries" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq '.data.issues.nodes[0].state = {type: "unstarted", name: "Todo"}' "$dir/linear.json" >"$dir/linear-retry.json"
+  jq -n --argjson n "$retries" '{events: [range(0; $n) | {trigger: "user_retry"}]}' >"$dir/optio-events.json"
+  write_tasks "$dir" '[task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+    + {agentType: "pi", completedAt: "2026-01-01T01:30:00.000Z",
+       errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}]'
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-pi-$retries"
+  expect_counter "$dir" retried "$((1 - retries))" "turns-pi-$retries"
+  expect_counter "$dir" created 0 "turns-pi-$retries"
+  expect_posts "$dir" "/api/tasks" 0 "turns-pi-$retries"
+  cases=$((cases + 1))
+done
+
+# Budget compté par ticket : après une tâche déjà arrêtée par le budget, la « tentative 2 » Pi arrêtée de même
+# n'est ni relancée sur place ni doublée. Dispatch avant le triage (In Progress, Todo), puis après lui.
+turns_two='def m: {completedAt: "2026-01-01T01:30:00.000Z",
+    errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"};
+  [task("t1"; "[PLT-900] Reprise du graphique de latence"; "needs_attention") + m,
+   task("t2"; "[PLT-900] Reprise du graphique de latence (tentative 2)"; "failed") + m + {agentType: "pi"}]'
+for order in started todo triaged; do
+  dir="$(setup_case "turns-ticket-$order" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq --arg o "$order" '.data.issues.nodes[0] |= (
+      .state = (if $o == "started" then {type: "started", name: "In Progress"}
+                else {type: "unstarted", name: "Todo"} end)
+      | if $o == "triaged" then .labels.nodes += [{name: "Needs-operator"}] else . end)' \
+    "$dir/linear.json" >"$dir/linear-retry.json"
+  [ "$order" != triaged ] || cp "$dir/linear-retry.json" "$dir/linear.json"
+  write_tasks "$dir" "$turns_two"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-ticket-$order"
+  expect_counter "$dir" retried 0 "turns-ticket-$order"
+  expect_counter "$dir" created 0 "turns-ticket-$order"
+  expect_posts "$dir" "/retry" 0 "turns-ticket-$order"
+  cases=$((cases + 1))
+done
+
+# Reprises ou historique illisibles : ni relance, ni tâche neuve.
+for unread in linear-retry.json optio-events.json; do
+  dir="$(setup_case "turns-unread-${unread%.json}" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  jq '.data.issues.nodes[0].state = {type: "unstarted", name: "Todo"}' "$dir/linear.json" >"$dir/linear-retry.json"
+  printf '500\n' >"$dir/$unread.status"
+  write_tasks "$dir" '[task("p1"; "[PLT-900] Reprise du graphique de latence"; "failed")
+    + {agentType: "pi", completedAt: "2026-01-01T01:30:00.000Z",
+       errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}]'
+  run_dispatch "$dir" --apply
+  expect_counter "$dir" retried 0 "turns-unread-$unread"
+  expect_counter "$dir" created 0 "turns-unread-$unread"
+  expect_posts "$dir" "/api/tasks" 0 "turns-unread-$unread"
+  cases=$((cases + 1))
+done
+
+# étiquette ; exécutions ; relances sur place ; tâches neuves
+for variant in "outage-then-turns;quota turns;1;0" "turns-then-turns;turns turns;0;0" \
+  "outages-then-turns;quota quota turns;0;1" "cause-unknown;none turns;0;0"; do
+  IFS=';' read -r label causes retried created <<<"$variant"
+  dir="$(todo_case "turns-history-$label")"
+  # shellcheck disable=SC2086
+  runs $causes >"$dir/optio-events.json"
+  write_tasks "$dir" "[$pi_turns_task]"
+  followup "$dir" unstarted none
+  sed -i.bak 's/PLT-552/PLT-900/g' "$dir/linear-followup.json"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-history-$label"
+  expect_counter "$dir" retried "$retried" "turns-history-$label"
+  expect_counter "$dir" created "$created" "turns-history-$label"
+  # Commentaire seulement quand rien ne repart : une tâche neuve partie n'est pas annoncée comme un arrêt.
+  noticed=0
+  case "$label" in turns-then-turns | cause-unknown) noticed=1 ;; esac
+  expect_counter "$dir" notices "$noticed" "turns-history-$label"
+  cases=$((cases + 1))
+done
+
+# Historique long (1000 reprises sur panne) : le filtre tient, la relance reste due (tâche neuve, plafond sur place).
+dir="$(todo_case turns-history-long)"
+read -r -a long <<<"$(printf 'quota %.0s' {1..1000})"
+runs "${long[@]}" turns >"$dir/optio-events.json"
+write_tasks "$dir" "[$pi_turns_task]"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 turns-history-long
+expect_counter "$dir" created 1 turns-history-long
+cases=$((cases + 1))
+
+# Budget compté par ticket, historique des autres tâches compris : t1 (arrêt sur le budget, puis reprise finie
+# sans PR) a consommé un budget. La « tentative 2 » arrêtée sur le budget n'est pas relancée. Historique de t1
+# illisible : ni relance, ni tâche neuve.
+for t1 in read unread; do
+  dir="$(todo_case "turns-sibling-$t1")"
+  runs turns none | jq '.events[-1] |= (.toState = "needs_attention" | .message = "no pull request")' \
+    >"$dir/t1-events.json"
+  [ "$t1" = read ] || printf '500\n' >"$dir/t1-events.json.status"
+  sed -i.bak 's|^GET /events |GET /api/tasks/t1/events t1-events.json\n&|' "$dir/routes.tsv"
+  runs turns >"$dir/optio-events.json"
+  write_tasks "$dir" "[task(\"t1\"; \"[PLT-900] Reprise du graphique de latence\"; \"needs_attention\")
+      + {errorMessage: \"no pull request\", completedAt: \"2026-01-01T01:00:00.000Z\"},
+    $pi_turns_task + {id: \"t2\", title: \"[PLT-900] Reprise du graphique de latence (tentative 2)\"}]"
+  run_dispatch "$dir" --apply
+  # L'erreur d'API est comptée : code de retour non nul.
+  expect_rc "$dir" "$([ "$t1" = read ] && echo 0 || echo 1)" "turns-sibling-$t1"
+  expect_counter "$dir" retried 0 "turns-sibling-$t1"
+  expect_counter "$dir" created 0 "turns-sibling-$t1"
+  cases=$((cases + 1))
+done
+
+# Deux arrêts sur le budget interdisent toute reprise sur place, quelle que soit la cause du dernier échec ;
+# un seul arrêt laisse la reprise d'une panne de pod ou d'une limite.
+for variant in "turns-turns-infra;turns turns infra;0" "turns-turns-limit;turns turns quota;0" \
+  "turns-infra;turns infra;1" "turns-limit;turns quota;1"; do
+  IFS=';' read -r label causes retried <<<"$variant"
+  dir="$(todo_case "turns-last-$label")"
+  # shellcheck disable=SC2086
+  runs $causes >"$dir/optio-events.json"
+  write_tasks "$dir" "[$pi_turns_task
+    + {errorMessage: $(jq '.events[-1].message' "$dir/optio-events.json")}]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-last-$label"
+  expect_counter "$dir" retried "$retried" "turns-last-$label"
+  expect_counter "$dir" created 0 "turns-last-$label"
+  cases=$((cases + 1))
+done
+
+# Une tâche finie « completed » sans PR garde ses exécutions passées : son historique est lu. Illisible : rien.
+for t0 in read unread; do
+  dir="$(todo_case "turns-completed-$t0")"
+  runs turns turns >"$dir/t0-events.json"
+  [ "$t0" = read ] || printf '500\n' >"$dir/t0-events.json.status"
+  sed -i.bak 's|^GET /events |GET /api/tasks/t0/events t0-events.json\n&|' "$dir/routes.tsv"
+  runs infra >"$dir/optio-events.json"
+  write_tasks "$dir" "[task(\"t0\"; \"[PLT-900] Reprise du graphique de latence\"; \"completed\"),
+    $pi_turns_task + {errorMessage: \"Timed out waiting for pod\"}]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" "$([ "$t0" = read ] && echo 0 || echo 1)" "turns-completed-$t0"
+  expect_counter "$dir" retried 0 "turns-completed-$t0"
+  expect_counter "$dir" created 0 "turns-completed-$t0"
+  cases=$((cases + 1))
+done
+
+# Historique vide ou partiel : un arrêt sur le budget reste compté d après la tâche, une seule relance.
+for variant in "empty;0;1" "empty;1;0" "partial;0;0"; do
+  IFS=';' read -r shape retries retried <<<"$variant"
+  dir="$(todo_case "turns-history-$shape-$retries")"
+  if [ "$shape" = empty ]; then
+    printf '{"events":[]}\n' >"$dir/optio-events.json"
+  else
+    # Une reprise enregistrée sans la fin de l exécution précédente.
+    runs turns turns | jq '.events |= .[1:]' >"$dir/optio-events.json"
+  fi
+  write_tasks "$dir" "[$pi_turns_task + {retryCount: $retries}]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-history-$shape-$retries"
+  expect_counter "$dir" retried "$retried" "turns-history-$shape-$retries"
+  expect_counter "$dir" created 0 "turns-history-$shape-$retries"
+  cases=$((cases + 1))
+done
+
+# Une autre tâche du ticket est active : la tâche arrêtée une fois n est pas reprise sur place.
+for other in running queued completed; do
+  dir="$(todo_case "turns-busy-$other")"
+  printf '{"events":[]}\n' >"$dir/t2-events.json"
+  sed -i.bak 's|^GET /events |GET /api/tasks/t2/events t2-events.json\n&|' "$dir/routes.tsv"
+  runs turns >"$dir/optio-events.json"
+  write_tasks "$dir" "[$pi_turns_task,
+    task(\"t2\"; \"[PLT-900] Reprise du graphique de latence (tentative 2)\"; \"$other\")]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-busy-$other"
+  expect_counter "$dir" retried "$([ "$other" = completed ] && echo 1 || echo 0)" "turns-busy-$other"
+  cases=$((cases + 1))
+done
+
+# La vérification garde son propre compteur : les arrêts du ticket ne la bloquent pas, les siens la bloquent.
+for variant in "own-stops;turns turns infra;0" "ticket-stops;infra;1"; do
+  IFS=';' read -r label causes retried <<<"$variant"
+  dir="$(todo_case "turns-verify-$label")"
+  jq '.data.issues.nodes[0].labels.nodes = []' "$dir/linear-retry.json" >"$dir/linear.tmp"
+  mv "$dir/linear.tmp" "$dir/linear-retry.json"
+  runs turns turns >"$dir/t0-events.json"
+  sed -i.bak 's|^GET /events |GET /api/tasks/t0/events t0-events.json\n&|' "$dir/routes.tsv"
+  # shellcheck disable=SC2086
+  runs $causes >"$dir/optio-events.json"
+  write_tasks "$dir" "[task(\"t0\"; \"[PLT-900] Reprise du graphique de latence\"; \"completed\"),
+    $pi_turns_task + {title: \"[PLT-900] vérification RUNTIME\", errorMessage: \"Timed out waiting for pod\"}]"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "turns-verify-$label"
+  expect_counter "$dir" retried "$retried" "turns-verify-$label"
+  cases=$((cases + 1))
+done
+
+# Décision des commentaires en échec : erreur comptée, le passage va au bout.
+dir="$(todo_case turns-settle-failed)"
+runs turns turns >"$dir/optio-events.json"
+write_tasks "$dir" "[$pi_turns_task]"
+# Le faux jq ne casse que le programme de settle_relaunch_blocks, seul à porter cette définition.
+printf '#!/usr/bin/env bash\ncase "$*" in *"def ticket: (.name"*) exit 5 ;; esac\nexec "%s" "$@"\n' \
+  "$real_jq" >"$dir/bin/jq"
+chmod +x "$dir/bin/jq"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 1 turns-settle-failed
+expect_counter "$dir" errors 1 turns-settle-failed
+grep -Fq "the relaunch comments could not be decided" "$dir/err" || fail "reason=settle_branch_not_reached"
+expect_counter "$dir" notices 0 turns-settle-failed
 cases=$((cases + 1))
 
 # PR d'un autre dépôt laissée en brouillon : ni reprise ni silence.
@@ -2675,6 +2922,9 @@ for passage in '/puis :/,/ouvre pas de PR\./' '/^Consigne AUTRE-DEPOT :/,/^>>>/'
   fi
 done
 cases=$((cases + 1))
+
+fi
+if in_part 3; then
 
 # --- 19 bis. vérification RUNTIME (PLT-580) ------------------------------------
 gate_case_begin "19 bis. vérification RUNTIME (PLT-580)"
@@ -3822,6 +4072,91 @@ jq -e '.title == "[PLT-642] Suite (tranche 2)"' <<<"$(body_of "$dir" "/api/tasks
   fail "reason=unexpected_tranche_title body=$(body_of "$dir" "/api/tasks")"
 cases=$((cases + 1))
 
+# D-2026-12-17-01, tranche suivante : tranche 1 livrée. Un arrêt de la tranche 2 donne une relance ; au second,
+# aucune relance ni tâche neuve. Un arrêt d'une tranche livrée depuis ne compte plus.
+delivered='task("t1"; "[PLT-642] Suite"; "completed") + {createdAt: "2026-01-02T00:00:00.000Z",
+  prNumber: 440, prUrl: "https://github.com/SmadjaPaul/kube-ops/pull/440"}'
+stopped='task("t2"; "[PLT-642] Suite (tranche 2)"; "failed") + {agentType: "pi",
+  createdAt: "2026-01-03T00:00:00.000Z", completedAt: "2026-01-03T01:00:00.000Z",
+  errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+old_stop='task("t0"; "[PLT-642] Suite"; "needs_attention") + {createdAt: "2026-01-01T00:00:00.000Z",
+  errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+# étiquette | tâches | exécutions de t2 | relances sur place | tâches neuves
+for variant in "first-stop|$delivered, $stopped|turns|1|0" "second-stop|$delivered, $stopped|turns turns|0|0" \
+  "stop-before-delivery|$old_stop, $delivered, $stopped|turns|1|0" \
+  "two-stops-before-delivery|$old_stop, $old_stop + {id: \"t9\"}, $delivered, $stopped|turns|1|0" \
+  "outages-then-turns|$delivered, $stopped|quota quota turns|0|1" \
+  "normal|$delivered|turns|0|1"; do
+  IFS='|' read -r label list causes retried created <<<"${variant//$'\n'/ }"
+  dir="$(tranche_case "tranche-turns-$label" "$partial" true)"
+  write_tasks "$dir" "[$list]"
+  # shellcheck disable=SC2086
+  runs $causes >"$dir/optio-events.json"
+  jq '.data.issues.nodes[0] | {data: {issues: {nodes: [{identifier, priority, archivedAt: null, assignee: null,
+    state: {type: "unstarted", name: "Todo"}, labels: {nodes: [{name: "wip:optio"}]}, relations: {nodes: []},
+    inverseRelations: {nodes: []}}]}}}' "$dir/linear.json" >"$dir/linear-retry.json"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "tranche-turns-$label"
+  expect_counter "$dir" retried "$retried" "tranche-turns-$label"
+  expect_posts "$dir" "/api/tasks" "$created" "tranche-turns-$label"
+  cases=$((cases + 1))
+done
+
+# Un ticket que la reprise écarte (vérification sur un ticket réservé, ticket rendu sans wip:optio par le triage) :
+# son arrêt sur le budget ne bloque pas la tranche suivante.
+verify_stop='task("t3"; "[PLT-642] vérification RUNTIME"; "failed") + {agentType: "pi",
+  createdAt: "2026-01-02T12:00:00.000Z", completedAt: "2026-01-02T13:00:00.000Z",
+  errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+for variant in "verify-turns|$delivered, $verify_stop|wip:optio" "released-turns|$delivered, $stopped|"; do
+  IFS='|' read -r label list wip <<<"${variant//$'\n'/ }"
+  dir="$(tranche_case "tranche-$label" "$partial" true)"
+  write_tasks "$dir" "[$list]"
+  runs turns >"$dir/optio-events.json"
+  jq --arg wip "$wip" '.data.issues.nodes[0] | {data: {issues: {nodes: [{identifier, priority, archivedAt: null,
+    assignee: null, state: {type: "unstarted", name: "Todo"}, relations: {nodes: []}, inverseRelations: {nodes: []},
+    labels: {nodes: [$wip | select(. != "") | {name: .}]}}]}}}' "$dir/linear.json" >"$dir/linear-retry.json"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "tranche-$label"
+  expect_counter "$dir" retried 0 "tranche-$label"
+  expect_posts "$dir" "/api/tasks" 1 "tranche-$label"
+  cases=$((cases + 1))
+done
+
+# Plafond sur place atteint après des pannes, puis budget, et aucune tâche neuve possible : le commentaire de
+# plafond reste. Deux cas : tentatives épuisées (deux tâches hors quota), et ticket avec PR sans tranche à suivre.
+dir="$(todo_case turns-ceiling-exhausted)"
+runs quota quota turns >"$dir/optio-events.json"
+write_tasks "$dir" "[task(\"t0\"; \"[PLT-900] Reprise du graphique de latence\"; \"needs_attention\")
+    + {errorMessage: \"no pull request\", completedAt: \"2026-01-01T01:00:00.000Z\"},
+  $pi_turns_task + {id: \"t2\", title: \"[PLT-900] Reprise du graphique de latence (tentative 2)\"}]"
+printf '{"events":[]}\n' >"$dir/t0-events.json"
+sed -i.bak 's|^GET /events |GET /api/tasks/t0/events t0-events.json\n&|' "$dir/routes.tsv"
+followup "$dir" unstarted none
+sed -i.bak 's/PLT-552/PLT-900/g' "$dir/linear-followup.json"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 turns-ceiling-exhausted
+expect_counter "$dir" retried 0 turns-ceiling-exhausted
+expect_counter "$dir" created 0 turns-ceiling-exhausted
+expect_counter "$dir" notices 1 turns-ceiling-exhausted
+cases=$((cases + 1))
+
+dir="$(tranche_case turns-ceiling-pr "$partial" false)"
+write_tasks "$dir" "[task(\"t1\"; \"[PLT-642] Suite\"; \"completed\") + {createdAt: \"2026-01-02T00:00:00.000Z\",
+    prNumber: 440, prUrl: \"https://github.com/SmadjaPaul/kube-ops/pull/440\"},
+  $pi_turns_task + {id: \"t2\", title: \"[PLT-642] Suite (tranche 2)\", createdAt: \"2026-01-03T00:00:00.000Z\"}]"
+runs quota quota turns >"$dir/optio-events.json"
+jq '.data.issues.nodes[0] | {data: {issues: {nodes: [{identifier, priority, archivedAt: null, assignee: null,
+  state: {type: "unstarted", name: "Todo"}, labels: {nodes: [{name: "wip:optio"}]}, relations: {nodes: []},
+  inverseRelations: {nodes: []}}]}}}' "$dir/linear.json" >"$dir/linear-retry.json"
+followup "$dir" unstarted none
+sed -i.bak 's/PLT-552/PLT-642/g' "$dir/linear-followup.json"
+run_dispatch "$dir" --apply
+expect_rc "$dir" 0 turns-ceiling-pr
+expect_counter "$dir" retried 0 turns-ceiling-pr
+expect_posts "$dir" "/api/tasks" 0 turns-ceiling-pr
+expect_counter "$dir" notices 1 turns-ceiling-pr
+cases=$((cases + 1))
+
 # Refus : « Fixes », pas de « Reste : », PR non mergée, ticket en cours, autre claim,
 # deuxième PR jointe illisible ou attachments paginés (échec fermé).
 while IFS='|' read -r name body merged state label extra fresh_label fresh_assignee fresh_more; do
@@ -3869,6 +4204,8 @@ grep -Fq "/repos/smadjapaul/kube-ops/pulls/441" "$dir/calls.log" ||
   fail "reason=attachment_read_failure_not_exercised"
 cases=$((cases + 1))
 
+fi
+
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------
 gate_case_begin "20. le script n'écrit pas dans le dépôt"
 
@@ -3881,11 +4218,11 @@ if [[ "$snapshot_after" != "$snapshot_before" ]]; then
 fi
 cases=$((cases + 1))
 
-if command -v shellcheck >/dev/null; then
+if in_part 1 && command -v shellcheck >/dev/null; then
   shellcheck -s bash "$script" "$test_file" || fail "reason=shellcheck_failed"
 fi
 
 gate_case_end
 gate_cases
 
-echo "OPTIO_DISPATCH=PASS cases=$cases"
+echo "OPTIO_DISPATCH=PASS part=$part cases=$cases"

@@ -103,6 +103,9 @@ echo "WATCHDOG_PROMTOOL=PASS"
 # PLT-622 : appele ici car c'est l'etape CI qui dispose de promtool.
 PROMTOOL="$promtool" bash tests/harness/velero-backup-alerts-promtool-test.sh
 
+# PLT-1030 : meme raison pour les alertes de fail-open de Kyverno.
+PROMTOOL="$promtool" bash tests/harness/kyverno-fail-open-promtool-test.sh
+
 # PRD-137 : meme raison : le test promtool de l'echeance du jeton Home
 # Assistant n'a pas d'autre etape CI ou promtool est installe.
 PROMTOOL="$promtool" bash tests/harness/ha-token-expiry-promtool-test.sh
@@ -114,3 +117,7 @@ PROMTOOL="$promtool" bash tests/harness/velero-backup-without-pod-volumes-promto
 # PLT-1013 : meme raison : le test promtool des alertes du pipeline Orilue n'a
 # pas d'autre etape CI ou promtool est installe.
 PROMTOOL="$promtool" bash tests/harness/orilue-pipeline-alerts-promtool-test.sh
+
+# Même raison : le test promtool des alertes Authentik n'a pas d'autre étape CI
+# où promtool est installé.
+PROMTOOL="$promtool" bash tests/harness/authentik-alerts-promtool-test.sh

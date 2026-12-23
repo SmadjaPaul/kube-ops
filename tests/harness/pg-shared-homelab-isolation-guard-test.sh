@@ -19,6 +19,11 @@ command -v python3 >/dev/null || { echo "ERROR: python3 is required" >&2; exit 1
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+# Charts Helm téléchargés par les rendus des autres contrôles : ignorés par Git, donc pas du dépôt.
+drop_ignored() {
+  grep -vxFf <(git -C "$repo_root" ls-files --others --ignored --exclude-standard -- k8s 2>/dev/null | sed "s#^#$repo_root/#") || true
+}
+
 # scan DIR -> lines "DB <name> <file>" for each Database on pg-shared-homelab,
 # and "JOB <job name> <db> <file>" for each PostSync Job revoking CONNECT from
 # PUBLIC on <db>. Any parse error exits non-zero (fail closed, never silent).
@@ -30,7 +35,7 @@ scan() {
   local list="$tmp/pp.list" rel="$tmp/pp.rel" idx="$tmp/pp.idx" tl="$tmp/pp.tmpl" n f
   local helm_re='\{\{-|\.Values|include |toYaml|\{\{ *(if|range|with|define|end|template|block) '
   rm -rf "$tmp/pp"; mkdir -p "$tmp/pp"
-  find "$1" \( -name '*.yaml' -o -name '*.yml' \) -type f | LC_ALL=C sort > "$list"
+  find "$1" \( -name '*.yaml' -o -name '*.yml' \) -type f | drop_ignored | LC_ALL=C sort > "$list"
   awk '{print FNR"\t"$0}' "$list" > "$idx"
   : > "$tl"; if [ -s "$list" ]; then tr '\n' '\0' < "$list" | xargs -0 grep -lE "$helm_re" > "$tl" 2>/dev/null || true; fi
   awk -F'\t' 'NR==FNR{t[$0]=1; next} ($2 in t)' "$tl" "$idx" > "$tmp/pp.tidx"

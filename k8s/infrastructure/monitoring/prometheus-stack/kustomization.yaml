@@ -37,6 +37,8 @@ resources:
   - home-assistant-token-rules.yaml
   # PRD-205 : rappels des echeances declarees (source de verite : token-deadlines.json).
   - token-deadlines-rules.yaml
+  # Alertes Authentik, à la place de celles du chart.
+  - authentik-rules.yaml
 
 # PRD-205 : le registre des echeances est publie dans le cluster (lecture sans Git).
 configMapGenerator:

@@ -18,14 +18,12 @@ spec:
         githubConfigUrl: https://github.com/SmadjaPaul/agent-harness
         # Used only by the controller and listener; never mounted in the runner.
         githubConfigSecret: arc-github-app
-        # Ephemeral runner pods, none idle. PLT-607: three concurrent CI jobs (a single runner
-        # queued every pull request job); each pod has its own scratch volumes, nothing shared.
-        # TEMPORARY (PLT-637, 2026-12-01): five, because 8 runs of 5 jobs each queued behind three
-        # runners (node homeops-01: 58 % CPU, 68 % memory, runners use ~0.5 CPU / 0.4 GiB each).
-        # Return to 3 (and the quota in runner-quota.yaml to 5 pods) when the CI queue stays under
-        # 5 minutes for a week at maxRunners 3, or when the batch of PRs is merged; review by 2026-12-15.
+        # Ephemeral runner pods, none idle; nothing is shared between them. Three at a time (PLT-607),
+        # back from a temporary five (PLT-637): over 14 days the control-plane restarts follow the
+        # number of CI runner volumes. Correlation, not a proven cause. This limits the peak, not the
+        # total. Change it together with runner-quota.yaml and arc-gitops-contract-test.sh.
         minRunners: 0
-        maxRunners: 5
+        maxRunners: 3
         controllerServiceAccount:
           namespace: arc-systems
           name: arc-gha-rs-controller
@@ -58,7 +56,7 @@ spec:
             containers:
               - name: runner
                 # Common tooled runner (images/arc-ci-runner); rollback: official runner digest in github-actions-arc/README.md.
-                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-8c92d83@sha256:cae8e21a222d67682c5d3d18e50adcc53d6bf84941244073cdf5e4241ca91c5f
+                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-27b431c@sha256:e02f688fafc04e69158811f071d07d07dbfbf3dd4bc55bc2f7c30eeffe564d4d
                 command: ["/home/runner/run.sh"]
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work, subPath: work}

@@ -19,7 +19,17 @@ if [[ -z ${NTFY_PUBLISH_URL:-} && ${KUBECTL_RO_IN_CLUSTER:-} == 1 ]]; then
   # shellcheck source=lib/in-cluster-kubeconfig.sh
   . "$here/lib/in-cluster-kubeconfig.sh"
   kcfg=$(in_cluster_kubeconfig "${KUBECTL_RO_SA_DIR:-/var/run/secrets/kubernetes.io/serviceaccount}") || kcfg=""
-  NTFY_PUBLISH_URL=$(KUBECONFIG=${kcfg:-/nonexistent} kubectl -n "${PM_NTFY_SECRET_NS:-monitoring}" get secret "${PM_NTFY_SECRET_NAME:-alertmanager-ntfy-url}" -o jsonpath='{.data.url}' 2>/dev/null | base64 -d 2>/dev/null) || true
+  # The URL lives in the cluster: during an API outage, retry for about four minutes (the `alert` job has five).
+  # A refusal (RBAC, missing Secret) is final. Only stderr is inspected: the value is never printed.
+  nerr=$(mktemp "${TMPDIR:-/tmp}/ntfy-read.XXXXXX"); read_start=$SECONDS
+  while :; do
+    NTFY_PUBLISH_URL=$(KUBECONFIG=${kcfg:-/nonexistent} kubectl --request-timeout=10s -n "${PM_NTFY_SECRET_NS:-monitoring}" get secret "${PM_NTFY_SECRET_NAME:-alertmanager-ntfy-url}" -o jsonpath='{.data.url}' 2>"$nerr" | base64 -d 2>/dev/null) || NTFY_PUBLISH_URL=""
+    [[ -z $NTFY_PUBLISH_URL && -n $kcfg ]] || break
+    ! grep -qE 'Forbidden|NotFound|Unauthorized' "$nerr" || break
+    (( SECONDS - read_start < ${PM_NTFY_MAX_WAIT:-230} )) || break
+    sleep "${PM_NTFY_RETRY_DELAY:-10}"
+  done
+  rm -f "$nerr"
   [[ -z $kcfg ]] || rm -f "$kcfg"
   [[ -n $NTFY_PUBLISH_URL ]] || { echo "NOTIFY=BLOCKED reason=ntfy_secret_unreadable"; exit 2; }
   [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::add-mask::$NTFY_PUBLISH_URL"

@@ -3,4 +3,3 @@ kind: Kustomization
 resources:
   - platform-baseline.yaml
   - eso-k8s-store-guard.yaml
-  - falco-custom-rules.yaml

@@ -1,6 +1,6 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `a8ece6fd` (#2783, moteur multi-dépôts, 7 dépôts de plus : l'App est installée sur les 8 dépôts le 18/12/2026), porte sur `749223ff`.
+État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `40573b29` (#2926, liste réservée d'agent-harness ; avant : `aba2e032`, #2931, chemins réservés de homelab-infra et garde-fous de l'improver ; `a8ece6fd`, #2783, 7 dépôts de plus : l'App est installée sur les 8 dépôts le 18/12/2026), porte sur `749223ff`.
 Extension aux autres dépôts (18/12/2026, décision de Paul, sans les durcissements reportés à PLT-921) : registre activé
 pour agent-harness, website, homelab-infra, mes-mots, ha-config et les deux providers ; Atlas refusé (aucun check).
 Effective après l'épinglage de `MERGE_COMMIT` (PR séparée) et l'installation de l'App sur chaque dépôt ; d'ici là
@@ -111,8 +111,9 @@ Limites :
 - `metrics/` d'agent-harness n'est pas réservé : des passages automatiques y écrivent leurs mesures ;
 - la revue contradictoire ci-dessous est une règle, aucun contrôle ne la vérifie.
 
-La liste `reserved` d'agent-harness a une jumelle, `policy.yml` de ce dépôt. Tout ajout ici demande une PR jumelle
-là-bas, réservée à Paul elle aussi. Ces règles prennent effet quand `MERGE_COMMIT`
+La liste `reserved` d'agent-harness est volontairement plus large que `policy.yml` de ce dépôt : ce moteur merge sans
+humain, alors que `policy.yml` suit le verrou étroit de PLT-609. `scripts/verify_adoption.py`, par exemple, est réservé
+ici depuis PLT-982 et libre là-bas. Tout chemin réservé là-bas doit l'être ici. Ces règles prennent effet quand `MERGE_COMMIT`
 (`k8s/optional/factory-review/merge-cronjob.yaml`) avance sur un commit qui les porte.
 
 Avant le merge de Paul d'une PR qui touche un garde-fou, une revue contradictoire est exigée : un relecteur
@@ -184,7 +185,7 @@ la tête jugée, chemins réservés du dépôt et socle, une PR par passage, tra
 |---|---|---|---|
 | agent-harness | privé | `validate`, `gitleaks`, `semgrep`, `osv-scanner`, `harness-score`, `policy-check` | liste de `policy.yml` ; `policy-check` rouge (approbation de Paul absente) = refus |
 | website | privé | `validate` | `apps/partner/`, `apps/partner-studio/`, `design-systems/partner/`, `content/partner/` (AGENTS.md : changement visuel Partner = accord de Maureen) |
-| homelab-infra | privé | `Markdown links and hygiene` | `terraform/github/`, `scripts/verify-main-protection.py` (règles de merge = Paul) |
+| homelab-infra | privé | `Markdown links and hygiene` | `.github/`, `scripts/`, `terraform/`, `tools/`, `mise.*` (PLT-1039 : outillage, CI et IaC = Paul) |
 | mes-mots | privé | `check`, `browser`, `scan` | `CODEOWNERS` étendu aux occurrences imbriquées : `**/wrangler.jsonc`, `**/wrangler.toml`, `**/package.json`, `**/package-lock.json` |
 | ha-config | privé | `yamllint`, `shell-and-bootstrap`, `check-config (2026.11.2)`, `template-tests (2026.11.2)` | aucun (socle) ; renommer ces deux checks à chaque montée de HA |
 | terraform-provider-polyfin | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) |

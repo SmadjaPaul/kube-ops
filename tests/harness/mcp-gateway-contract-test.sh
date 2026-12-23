@@ -144,6 +144,9 @@ RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mc
               "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"}
 RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1", {"file": "/secrets/rhdh/token"})
 REDIRECTS = {
+    "mcp-paul-agent": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
+    ],
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
@@ -174,7 +177,10 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"result": {{"prompts/list": "prompts", "resources/list": "resources", '
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
-if {f"mcp-{r['name']}" for r in routes if r["name"] not in STATIC_KEY_ROUTES} != set(REDIRECTS):
+# PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
+IDENTITIES_FIRST = []
+oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
+if {f"mcp-{n}" for n in oauth_names} != set(REDIRECTS):
     errors.append("profils MCP differents des clients OAuth declares")
 def occurrences(node, key):
     if isinstance(node, dict):
@@ -184,6 +190,18 @@ def occurrences(node, key):
 if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
+if "paul-agent" not in [r["name"] for r in routes]:
+    errors.append("paul-agent: route de l'agent personnel absente")
+# PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
+PAUL_AGENT_HA = set((
+    "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
+    "intent__HassTurnOn intent__HassTurnOff light__HassLightSet todo__HassListAddItem todo__HassListCompleteItem "
+    "media_player__HassMediaPause media_player__HassMediaUnpause media_player__HassMediaNext "
+    "media_player__HassMediaPrevious media_player__HassSetVolume media_player__HassSetVolumeRelative "
+    "media_player__HassMediaPlayerMute media_player__HassMediaPlayerUnmute vacuum__HassVacuumStart "
+    "vacuum__HassVacuumReturnToBase vacuum__HassVacuumCleanArea script__maison_musique_jouer "
+    "script__maison_musique_pause script__maison_musique_reprendre script__maison_musique_transferer "
+    "script__maison_musique_volume").split())
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -235,7 +253,9 @@ for route in routes:
                       {"argo": {"list_applications", "get_application"},
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS}
-                      if name == "claude-cloud" else {t: READ[t] | WRITE[t] for t in READ})
+                      if name == "claude-cloud" else
+                      {"ha": PAUL_AGENT_HA}
+                      if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     # Seule reecriture admise : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare).
@@ -336,6 +356,23 @@ for route in routes:
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
             errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
+    # PLT-796 (D-2026-12-22-09): health and documents stay closed to Paul's new agent.
+    if name == "paul-agent" and [t["name"] for t in targets] != ["ha"]:
+        errors.append("paul-agent: seul Home Assistant admis, ni SparkyFitness ni Paperless")
+    if name == "paul-agent":
+        meta = auth.get("resourceMetadata") or {}
+        if set(claims) != {"exp", "sub", "aud", "iss"}:
+            errors.append("paul-agent: claims exp, sub, aud et iss exiges sur chaque appel")
+        if pol.get("localRateLimit") != [{"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]:
+            errors.append("paul-agent: limite de debit differente")
+        if meta.get("resource") != "https://mcp.smadja.dev/paul-agent/mcp" \
+                or meta.get("scopesSupported") != ["openid", "offline_access"] \
+                or meta.get("bearerMethodsSupported") != ["header"]:
+            errors.append("paul-agent: metadonnees de ressource differentes")
+        if route["matches"] != [{"path": p} for p in ({"exact": "/paul-agent/mcp"},
+                {"exact": "/.well-known/oauth-protected-resource/paul-agent/mcp"},
+                {"pathPrefix": "/.well-known/oauth-authorization-server/paul-agent/mcp"})]:
+            errors.append("paul-agent: chemins differents")
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -380,10 +417,8 @@ if len(audiences) != len(set(audiences)):
     errors.append("audience partagee entre profils")
 
 entries = blueprint["entries"]
-for route in routes:
-    if route["name"] in STATIC_KEY_ROUTES:
-        continue
-    client = f"mcp-{route['name']}"
+for name in oauth_names:
+    client = f"mcp-{name}"
     providers = [e for e in entries if e["model"].endswith("oauth2provider") and e["attrs"].get("client_id") == client]
     apps = [e for e in entries if e["model"] == "authentik_core.application" and e["identifiers"].get("slug") == client]
     if len(providers) != 1 or len(apps) != 1:

@@ -163,6 +163,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `logs --previous` du pod.
 - **Action** : traiter la cause (lease perdue, etcd lent). Vérifier les webhooks en fail-open.
 
+### FalcoCritical
+- **Signal** : Falco a vu un événement de priorité critical ou plus dans un conteneur ou sur le nœud. La notification donne la règle, le namespace et le pod : un message par règle et par pod, puis au plus un par heure pour le même pod. Tous les événements et le détail (commande, utilisateur, connexion) restent dans Loki. Envoyée par falcosidekick, sans règle Prometheus (PLT-1030).
+- **Première vérification** : lire l'événement complet dans Loki (`{namespace="falco"}` avec le nom de la règle), puis `describe pod` et `logs`. Chercher un déploiement, une session d'administration ou une tâche connue à la même heure. Un script qui teste un port avec `echo > /dev/tcp/hôte/port` déclenche aussi la règle « Redirect STDOUT/STDIN » : c'est un faux positif connu.
+- **Action** : si l'événement est attendu, exclure ce cas précis dans `customRules` (`k8s/infrastructure/security/falco/falco-values.yaml`), jamais la règle entière. Pour « Redirect STDOUT/STDIN », ajouter un cas limité au conteneur, au processus, à son parent et à la destination : il passe en NOTICE sous « Known container stream on network socket » et reste dans Loki. S'il est inexpliqué, isoler l'application (NetworkPolicy ou zéro réplica par Git), garder les journaux, renouveler ses secrets.
+
 ### KyvernoWebhookCertExpiring
 - **Signal** : le certificat TLS du webhook Kyverno (`kyverno-svc`) expire dans moins de 7 jours (sonde blackbox, PLT-470).
 - **Première vérification** : `get pods -n kyverno` ; les contrôleurs Kyverno renouvellent ce certificat seuls : vérifier que le contrôleur d'admission tourne et que ses journaux ne montrent pas d'erreur de renouvellement.
@@ -177,6 +182,16 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Signal** : un webhook Kyverno est en fail-open : les politiques ne sont pas appliquées.
 - **Première vérification** : `get validatingwebhookconfigurations` et l'état des pods admission.
 - **Action** : rétablir les pods admission. Pendant la panne, aucune création de ressource n'est contrôlée : traiter en priorité.
+
+### KyvernoWebhookFailOpenSustained
+- **Signal** : des appels aux webhooks Kyverno passent en fail-open depuis au moins 10 min, en continu ou à répétition (écarts de moins de 15 min). Critical : notification téléphone. Une coupure brève (redémarrage d'un pod) reste dans le warning `KyvernoWebhookFailOpen`.
+- **Première vérification** : `get pods -n kyverno` et `events -n kyverno`. Si `kube-scheduler`, `kube-controller-manager` et les contrôleurs CSI redémarrent aux mêmes heures, la cause est l'API ou etcd, pas Kyverno : lire `etcd_server_slow_apply_total`, `etcd_disk_wal_fsync_duration_seconds` et la charge du nœud.
+- **Action** : réduire la charge du nœud, ou rétablir les pods admission si eux seuls sont en cause. Après le retour, contrôler les ressources créées pendant la coupure (rapports des politiques).
+
+### KyvernoWebhookFailOpenRepeated
+- **Signal** : au moins trois épisodes de fail-open des webhooks Kyverno sont terminés dans les 2 dernières heures, même brefs. Deux échecs séparés de moins de 5 min comptent pour un seul épisode. Critical : notification téléphone. L'alerte se ferme quand il reste moins de trois épisodes dans la fenêtre.
+- **Première vérification** : vérifier d'abord si la mesure a été coupée (Prometheus redémarré ou cible API absente). Ensuite, la même que `KyvernoWebhookFailOpenSustained`. Comparer les heures des épisodes aux redémarrages de `kube-scheduler`, `kube-controller-manager` et Kyverno.
+- **Action** : la même que `KyvernoWebhookFailOpenSustained`.
 
 ### KyvernoWebhookLatencyHigh
 - **Signal** : p99 du webhook Kyverno au-dessus de 2 s pendant 15 min ; chaque création de pod est ralentie.
@@ -316,16 +331,6 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `get cronjob optio-secret-sync -n optio -o yaml` (`lastScheduleTime`, `suspend`), `get jobs -n optio`, puis `logs job/<job> -n optio`.
 - **Action** : relancer le CronJob et corriger la cause : c'est la cause amont des deux alertes ci-dessus. Détail : [optio-alerts.md](optio-alerts.md).
 
-### OptioTriageUnhealthy
-- **Signal** : le dernier passage fini du triage horaire est `failed`, ou aucun passage n'a réussi depuis 150 minutes (travail désactivé compris). Propriétaire : Paul.
-- **Première vérification** : `logs job/<job optio-triage-watch> -n optio` (`TRIAGE_WATCH=FAIL reason=…` ou `BLOCKED`), puis le travail « Triage des tickets (triage.py) » dans Optio et le journal de son dernier passage. Après un arrêt du homelab, l'alerte se résout au premier passage réussi (:05).
-- **Action** : corriger la cause (revert du commit de `scripts/optio/triage.py` si besoin). Arrêt voulu du triage : poser un silence. Détail : [optio-triage.md](optio-triage.md).
-
-### OptioTriageWatchAbsent
-- **Signal** : la veille du triage (`optio-triage-watch`) n'a aucun succès visible depuis 30 minutes : le triage n'est pas surveillé. Propriétaire : Paul.
-- **Première vérification** : `get cronjob,jobs -n optio`, puis `logs job/<job optio-triage-watch> -n optio`.
-- **Action** : corriger la cause (base, politique réseau, image) dans `k8s/applications/platform/optio/triage-watch.yaml`.
-
 ### MiniMaxQuotaWindowExhausted
 - **Signal** : l'API officielle du forfait MiniMax Token Plan donne le statut 2 (épuisé) pour la fenêtre `window` (`5h` ou `weekly`) de la clé partagée de la Factory. L'heure de reset est dans l'annotation.
 - **Première vérification** : [docs/operations/minimax-quota.md](minimax-quota.md) ; `minimax_quota_status`, `minimax_quota_end_time_ms` et `minimax_quota_usage_info` dans Prometheus.
@@ -340,3 +345,18 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Signal** : `json_exporter` ne lit plus l'API `remains_percent` (scrape en échec 15 min, ou `base_resp.status_code` différent de 0 : 1016 clé invalide, 1003 refus).
 - **Première vérification** : `bash scripts/kubectl-ro.sh -n agentgateway logs deploy/minimax-quota-exporter` ; la clé est `MINIMAX_API_KEY` du Secret `agentgateway-runtime` (ne jamais l'afficher).
 - **Action** : 1016 : la clé Doppler `APP_MINIMAX_TOKEN_PLAN_API_KEY` est invalide, geste de Paul. Sinon vérifier la politique Cilium `minimax-quota-exporter` (egress `api.minimax.io:443`).
+
+### NoWorkersConnected
+- **Signal** : Authentik ne voit aucun worker depuis 10 min ; les tâches de fond (synchronisations, e-mails, blueprints) sont arrêtées.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get pods -n auth`, puis `logs` et `describe` du pod `authentik-worker`.
+- **Action** : corriger la cause du pod arrêté dans Git (image, ressources, configuration) ou rétablir la base `authentik-postgresql-restored` s'il ne la joint pas.
+
+### DisconnectedOutposts
+- **Signal** : un outpost Authentik n'a aucune instance connectée depuis 30 min ; les applications protégées par cet outpost peuvent refuser l'accès.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get pods -n auth`, puis les `logs` de l'outpost nommé dans l'alerte et de `authentik-server`.
+- **Action** : rétablir le pod ou sa liaison avec `authentik-server` par Git. Un outpost retiré volontairement se supprime aussi dans la configuration d'Authentik.
+
+### FailedSystemTasks
+- **Signal** : une tâche Authentik a échoué dans les 30 dernières minutes et déjà dans les 90 minutes d'avant. L'alerte s'éteint 30 min après la dernière erreur. Une tâche qui échoue une seule fois ne sonne pas ; une tâche qui échoue à tous ses essais peut sonner brièvement environ 30 min après le premier.
+- **Première vérification** : `bash scripts/kubectl-ro.sh logs -n auth deploy/authentik-worker --since=2h`, en cherchant le nom `actor_name` de l'alerte.
+- **Action** : corriger la cause de l'erreur (blueprint, source distante, envoi d'e-mail) dans Git, puis vérifier que la tâche réussit au passage suivant.
