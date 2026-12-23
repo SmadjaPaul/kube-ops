@@ -256,7 +256,7 @@ has 'def dest: [.spec.egress[] | del(.toPorts) + {ports: [.toPorts[].ports[] | "
     [dns, {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": "agentgateway", app: "agentgateway"}}], ports: ["4000/TCP"]}]]' control-destinations
 gate='.[] | select(.kind == "CronJob" and .metadata.name == "factory-review-gate") | .spec.jobTemplate.spec.template.spec'
 image='ghcr.io/smadjapaul/factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a'
-gate_commit='38e963f4caa75360d7f8f832d316d91866c065c1'
+gate_commit='32739def415e15ed4b076121c1d7345a9f261224'
 has "[$gate | (.initContainers + .containers)[] | [.name, .image]] == [[\"fetch-scripts\", \"$image\"], [\"gate\", \"$image\"]]" gate-image
 has "[$gate | .initContainers[].env[] | select(.name == \"GATE_COMMIT\") | .value] == [\"$gate_commit\"]" gate-commit
 digest=${image##*:}
@@ -274,7 +274,7 @@ has '[.[] | select(.kind == "ExternalSecret" and .spec.target.name == "factory-r
 # PLT-694 : mergeur actif sur la documentation seule, code épinglé ; sa clé n'est montée que dans son pod.
 merge='.[] | select(.kind == "CronJob" and .metadata.name == "factory-merge") | .spec.jobTemplate.spec.template.spec'
 has "[$merge | .containers[].env[] | select(.name == \"FACTORY_MERGE\") | .value] == [\"enabled\"]" merge-enabled
-has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"38e963f4caa75360d7f8f832d316d91866c065c1\"]" merge-commit
+has "[$merge | .initContainers[].env[] | select(.name == \"MERGE_COMMIT\") | .value] == [\"32739def415e15ed4b076121c1d7345a9f261224\"]" merge-commit
 has "[$merge | .containers[].command] == [[\"node\", \"/work/kube-ops/scripts/optio/factory-merge.mjs\"]]" merge-command
 # Le pod clone le dépôt sous /tmp : trop petit, une grosse PR le fait évincer à chaque passage.
 has "[$merge | .volumes[] | select(.name == \"tmp\") | .emptyDir.sizeLimit] == [\"1Gi\"]" merge-tmp
