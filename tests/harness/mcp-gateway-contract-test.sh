@@ -233,6 +233,12 @@ if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_adm
         "https://auth%2esmadja.dev/x")):
     errors.append("postmill: filtre d'URL de televersement trop large")
 # Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
+# Portail Cloudflare : lecture Argo CD. Jamais `get_application_workload_logs` (D-2026-12-21-03, aucun journal
+# applicatif) ni `get_resources` (manifeste entier de tout objet vivant).
+CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_tree", "get_application_events",
+              "get_resource_events", "get_application_managed_resources", "get_appproject"}
+# Le serveur Argo CD envoie son jeton a cette adresse : jamais choisie par l'appelant.
+ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
 ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
   (has(mcp.params.arguments.applicationName) &&
   !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")) ||
@@ -286,7 +292,7 @@ for route in routes:
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
                        "rhdh": RHDH_TOOLS}
                       if name == "optio" else
-                      {"argo": {"list_applications", "get_application"},
+                      {"argo": CLOUD_ARGO,
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
@@ -309,7 +315,7 @@ for route in routes:
     ]
     expected_guards = (engineering_guards + [ARGO_NAMES_GUARD] if name == "engineering"
                        else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD] if name == "claude-cloud" else GUARDRAILS)
+                       else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):

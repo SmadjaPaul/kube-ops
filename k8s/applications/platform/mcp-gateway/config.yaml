@@ -477,8 +477,13 @@ binds:
                     metadata: {name: claude-cloud-portal, owner: paul}
               mcpAuthorization:
                 rules:
+                  # Argo CD, read: state, events, declared and live manifests. Never listed: workload logs
+                  # (excluded by D-2026-12-21-03) and get_resources (whole manifests of any live object).
                   - allow: >-
-                      mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
+                      mcp.tool.target == "argo" && mcp.tool.name in [
+                      "list_applications", "get_application", "get_application_resource_tree",
+                      "get_application_events", "get_resource_events",
+                      "get_application_managed_resources", "get_appproject"]
                   - allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
                   - allow: >-
@@ -535,6 +540,12 @@ binds:
                       (has(mcp.params.arguments.projectName) &&
                       !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$")))
                     reject: applicationName and projectName must be Kubernetes names
+                  # The Argo CD server sends its own token to this address: only its default is admitted.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)
+                    reject: argocdBaseUrl is not admitted
               # agentgateway 1.8.1 always advertises prompts and resources, but no upstream here has any:
               # it then relays their "Method not found" (-32601), and the portal sync fails with 0 tools.
               # Answer these three listings with an empty list; any other answer stays unchanged.
