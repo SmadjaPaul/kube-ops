@@ -33,7 +33,7 @@ tr '\n' '\0' <"$work/manifests" >"$work/manifests0"
 xargs -0 iconv -f UTF-8 -t UTF-8 <"$work/manifests0" >"$work/bytes" 2>/dev/null || die "not_utf8"
 [ "$(tr -dc '\0' <"$work/bytes" | wc -c)" -eq 0 ] || die "not_utf8=nul_byte"
 # Retour chariot, U+0085, U+2028, U+2029 : les lecteurs YAML ne coupent pas ces lignes au même endroit.
-! grep -qE $'\r|\xc2\x85|\xe2\x80[\xa8\xa9]' "$work/bytes" || die "line_separator"
+if grep -qE $'\r|\xc2\x85|\xe2\x80[\xa8\xa9]' "$work/bytes"; then die "line_separator"; fi
 
 known="$work/known"
 : >"$known"
@@ -63,7 +63,7 @@ done <"$work/paths" >"$work/deployed"
 { grep -E '(^|/)kustomization\.ya?ml$' "$work/manifests" || true; } >"$work/kustomizations"
 while IFS= read -r file; do
   dir=$(dirname "$file")
-  ! grep -qxF "$dir" "$work/exceptions" || continue
+  if grep -qxF "$dir" "$work/exceptions"; then continue; fi
   refs=$(yq '(.resources[], .bases[], .components[]) | select(. != null)' "$file") || die "unreadable_kustomization=$file"
   while IFS= read -r ref; do
     [ -z "$ref" ] || [ ! -d "$dir/$ref" ] || (cd "$dir/$ref" && pwd -P) | sed "s,^$repo/,," >>"$work/included"
