@@ -24,12 +24,16 @@ Renovate l'ouvre, sans fusion automatique.
 ## Juste avant le merge
 
 Vérifier la dernière sauvegarde réussie (moins de 24 h) des bases `postmill` et `postmillinngest`
-(dump logique de 04:20, Europe/Paris) et des volumes (Velero, 05:20) :
+(dump logique de 04:20, Europe/Paris) et des volumes (Velero, 05:20 UTC) :
 
 ```bash
-bash scripts/kubectl-ro.sh get cronjob -n databases pg-shared-homelab-dump
-bash scripts/kubectl-ro.sh get backups.velero.io -n velero -l velero.io/schedule-name=velero-daily-postmill
+bash scripts/kubectl-ro.sh get cronjob -n databases pg-shared-homelab-dump \
+  -o jsonpath='{.status.lastSuccessfulTime}{"\n"}'
+bash scripts/kubectl-ro.sh get backups.velero.io -n velero -l velero.io/schedule-name=velero-daily-postmill \
+  -o custom-columns=NOM:.metadata.name,PHASE:.status.phase,FIN:.status.completionTimestamp
 ```
+
+Attendu : heure du dump de moins de 24 h, et dernière ligne Velero `Completed`. Sinon, ne pas merger.
 
 Noter dans la PR l'heure du dump et le digest en service. Tout ce qui est écrit après le dump est
 perdu si l'on restaure ce dump. S'il y a des migrations, ne pas merger avec des publications prévues

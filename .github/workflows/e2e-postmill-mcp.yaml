@@ -8,6 +8,7 @@ on:
       - 'k8s/applications/platform/mcp-gateway/deployment.yaml'
       - 'k8s/applications/catalog/postmill/deployment.yaml'
       - 'k8s/applications/catalog/postmill/patch-bluesky.cjs'
+      - 'k8s/applications/catalog/postmill/nginx.conf'
       - '.github/workflows/e2e-postmill-mcp.yaml'
 
 permissions:
