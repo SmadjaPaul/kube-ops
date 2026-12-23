@@ -24,8 +24,11 @@ tests/harness/optio-pr-scope-preflight-test.sh
 # PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
 tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-select-actions-test.sh
+# PLT-979 : garde de la sortie bornée du passage hebdomadaire /harness-triage.
+tests/harness/optio-harness-triage-guard-test.sh
 tests/harness/optio-ticket-quality-audit-test.sh
 tests/harness/optio-triage-test.sh
+tests/harness/optio-next-ticket-test.sh
 # PLT-658 : le jeton de tache (.optio-run-token) doit rester hors du depot et
 # la consigne de tache doit en interdire l'usage : la CI joue ce contrat.
 tests/harness/optio-run-token-ignore-test.sh
@@ -69,6 +72,7 @@ tests/harness/backup-audit-contract-test.sh
 tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/agentgateway-code-standard-route-test.sh
+tests/harness/agentgateway-rakazo-route-test.sh
 tests/harness/vikunja-mcp-fixture-contract-test.sh
 tests/harness/miniflux-agent-fixture-contract-test.sh
 tests/harness/mealie-agentgateway-openapi-fixture-test.sh
@@ -282,5 +286,7 @@ tests/harness/runtime-inventory-test.sh
 tests/harness/runtime-smoke-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/v1-contract-scope-test.sh
+# PLT-1030 : Falco vers Alertmanager (sortie, route, regles locales chargees), lu dans le rendu des charts.
+tests/harness/falco-alerting-contract-test.sh
 # PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
 tests/harness/grep-q-pipe-form-test.sh

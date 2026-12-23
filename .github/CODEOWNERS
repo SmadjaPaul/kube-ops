@@ -67,9 +67,9 @@
 /k8s/clusters/*/cloudflared/ @SmadjaPaul
 
 # --- Chemins reserves du merge automatique (PLT-1064) ----------------------------------------------
-# Miroir de RESERVED_PATHS et RESERVED_FILE_PATTERNS (scripts/optio/pr-scope-check.sh) ; un test verifie
-# que chaque entree de RESERVED_PATHS figure ici. Non exige : aucun ruleset ne demande la revue des code
-# owners.
+# Aide a la lecture, pas la regle : la regle qui fait foi est scripts/optio/pr-scope-check.sh
+# (GitHub est ici sensible a la casse, le script ne l'est pas sur les noms). Un test verifie que chaque
+# entree de RESERVED_PATHS figure ici. Non exige : aucun ruleset ne demande la revue des code owners.
 /renovate.json* @SmadjaPaul
 /.renovaterc* @SmadjaPaul
 /k8s/clusters/*/argocd-root/ @SmadjaPaul
@@ -141,6 +141,11 @@
 /k8s/applications/platform/optio/networkpolicy.yaml @SmadjaPaul
 /k8s/applications/platform/optio/argocd-app.yaml @SmadjaPaul
 /k8s/applications/platform/optio/values.yaml @SmadjaPaul
+/k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml @SmadjaPaul
+/k8s/applications/media/immich/immich-server/serviceaccount.yaml @SmadjaPaul
+/k8s/applications/platform/agent-operator-access/cronjob-run.yaml @SmadjaPaul
+/k8s/optional/lasuite/office-secret.yaml @SmadjaPaul
+/k8s/applications/platform/rhdh-poc/smoke.yaml @SmadjaPaul
 /tests/harness/factory-review* @SmadjaPaul
 /tests/harness/factory-merge* @SmadjaPaul
 /tests/harness/optio-review* @SmadjaPaul
@@ -165,5 +170,15 @@
 *policyexception*.yml @SmadjaPaul
 *admissionpolicy*.yaml @SmadjaPaul
 *admissionpolicy*.yml @SmadjaPaul
+*admission-policy*.yaml @SmadjaPaul
+*admission-policy*.yml @SmadjaPaul
+*admission_policy*.yaml @SmadjaPaul
+*admission_policy*.yml @SmadjaPaul
+*policy_exception*.yaml @SmadjaPaul
+*policy_exception*.yml @SmadjaPaul
+*-admission.yaml @SmadjaPaul
+*-admission.yml @SmadjaPaul
+*exception*.yaml @SmadjaPaul
+*exception*.yml @SmadjaPaul
 *app-test*.yaml @SmadjaPaul
 *app-test*.yml @SmadjaPaul

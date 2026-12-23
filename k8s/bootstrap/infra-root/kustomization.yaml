@@ -18,3 +18,4 @@ resources:
   - infra-monitoring-alloy.yaml
   - infra-monitoring-tempo.yaml
   - infra-monitoring-proxmox-updates-backlog.yaml
+  - infra-monitoring-factory-dora.yaml

@@ -56,7 +56,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    Authorization égal à la variable LINEAR_API_KEY (sans préfixe Bearer). Requête de lecture seule, filtrée
    côté serveur, celle-ci mot pour mot :
    issues(filter: { labels: { name: { eq: "wip:optio" } }, state: { type: { in: ["backlog", "unstarted"] } } }, first: 50)
-   Champs demandés : identifier, title, description, priority, url, labels, assignee, et les relations qui les
+   Champs demandés : identifier, title, description, priority, sortOrder, createdAt, url, labels, assignee, et les relations qui les
    bloquent avec le statut du ticket bloquant. Toute autre requête Linear est interdite, et aucune pagination
    au-delà de 50.
 2. Écarte un ticket si : il a un assigné ; il est bloqué par un ticket non terminé ; il porte Needs-operator,
@@ -66,8 +66,9 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    pour lequel un travail dont le nom commence par "[IDENTIFIANT]" existe déjà, quel que soit son état.
 4. Compte les tâches de dépôt en file, en préparation ou en cours (pas celles dont la PR est ouverte ou qui
    attendent une intervention). Places libres = 5 moins ce nombre.
-5. Prends au plus 5 tickets par passage, sans dépasser les places libres : la priorité la plus haute d'abord
-   (1 avant 4, 0 en dernier), puis le palier (P0, J1 à J7), le nombre de tickets débloqués et le plus ancien. N'en prends pas deux qui modifient les mêmes fichiers.
+5. Prends au plus 5 tickets par passage, sans dépasser les places libres : les Urgent d'abord, puis les tickets
+   au label `Rangé` dans l'ordre manuel de Linear (`sortOrder`), puis les autres par priorité (1 avant 4, 0 en dernier),
+   palier (P0, J1 à J7), nombre de tickets débloqués et ancienneté. N'en prends pas deux qui modifient les mêmes fichiers.
 6. Pour chacun, crée une tâche avec optio_create_work :
    - name : "[IDENTIFIANT] titre du ticket" ;
    - when : manual ;
@@ -143,7 +144,11 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    k8s/infrastructure/security/agent-operator/, k8s/infrastructure/security/rhdh-readonly/, k8s/clusters/*/agent-operator/,
    k8s/clusters/*/agent-token-renewer/, k8s/clusters/*/guardrails/,
    k8s/applications/platform/optio/networkpolicy.yaml, k8s/applications/platform/optio/argocd-app.yaml,
-   k8s/applications/platform/optio/values.yaml, tests/harness/factory-review*, tests/harness/factory-merge*,
+   k8s/applications/platform/optio/values.yaml, k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml,
+   k8s/applications/media/immich/immich-server/serviceaccount.yaml,
+   k8s/applications/platform/agent-operator-access/cronjob-run.yaml, k8s/optional/lasuite/office-secret.yaml,
+   k8s/applications/platform/rhdh-poc/smoke.yaml,
+   tests/harness/factory-review*, tests/harness/factory-merge*,
    tests/harness/optio-review*, tests/harness/local-review*, tests/harness/review-runner*,
    tests/harness/optio-pi-merge*, tests/harness/optio-pi-breaker-test.sh, tests/harness/optio-pr-scope*,
    tests/agent-guard/, tests/policies/,

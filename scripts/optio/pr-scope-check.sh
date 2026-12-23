@@ -195,6 +195,12 @@ readonly RESERVED_PATHS=(
   'k8s/applications/platform/optio/networkpolicy.yaml'
   'k8s/applications/platform/optio/argocd-app.yaml'
   'k8s/applications/platform/optio/values.yaml'
+  # Manifestes signalés par le contrôle statique de optio-pr-scope-check-test.sh.
+  'k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml'
+  'k8s/applications/media/immich/immich-server/serviceaccount.yaml'
+  'k8s/applications/platform/agent-operator-access/cronjob-run.yaml'
+  'k8s/optional/lasuite/office-secret.yaml'
+  'k8s/applications/platform/rhdh-poc/smoke.yaml'
   # Garde-fous de l’improver (PLT-982) : les tests qui gardent juges, mergeur et garde-fous
   # d’agents sont réservés au merge humain, comme les garde-fous eux-mêmes.
   # Les évals, juges, seuils d’adoption, hooks, permissions et budgets le sont déjà plus haut.
@@ -210,6 +216,14 @@ readonly RESERVED_PATHS=(
   'tests/policies/'
 )
 
+# Listes de tests bash jouées par la CI : ajouter des lignes reste libre (chaque nouveau test doit s'y inscrire) ;
+# tout autre changement est réservé. Un renommage arrive à 0/0 et un compteur absent vaut 0 : réservés.
+# Le fichier des exemptions reste réservé en bloc (RESERVED_PATHS).
+readonly APPEND_ONLY_PATHS=(
+  'scripts/check-bash-tests.list'
+  'scripts/check-bash-tests-ci.list'
+)
+
 # Même consigne REVUE, dernière entrée : « any rbac, role, rolebinding,
 # policy exception, admission policy, app-test.yaml or secret store file ».
 # Ces catégories n'ont pas de chemin fixe : le seul signal déterministe dans ce dépôt est
@@ -223,8 +237,13 @@ readonly RESERVED_FILE_PATTERNS=(
   'secret-store'
   # Exceptions aux contrôles (PLT-1064) et politiques d'admission, à côté des applications.
   'exception'
+  'policy-exception'
+  'policyexception'
+  'policy_exception'
   'admissionpolicy'
   'admission-policy'
+  'admission_policy'
+  '-admission.'
   'app-test.yaml'
   'app-test.yml'
 )
@@ -264,12 +283,21 @@ reserved_path_rule() {
   return 1
 }
 
+# Liste de APPEND_ONLY_PATHS dont le diff n'est pas un ajout de lignes seul.
+rewritten_list() {
+  local path=$1 additions=$2 deletions=$3 known=$4 entry
+  for entry in "${APPEND_ONLY_PATHS[@]}"; do
+    [[ "$path" == "$entry" ]] || continue
+    [ "$known" = true ] && [ "$additions" -gt 0 ] && [ "$deletions" -eq 0 ] && return 1
+    return 0
+  done
+  return 1
+}
+
 # Fichier réservé trouvé (rbac, role, store de secrets) : écrit le motif correspondant, sinon code 1.
 reserved_file_rule() {
-  local path=$1
-  local base=${path##*/}
+  local base=${1##*/} # chemin déjà en minuscules : Kustomize accepte un nom en majuscules.
   local pattern
-  base=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]') # Kustomize accepte un nom en majuscules (bash 3.2 compris).
   case "$base" in
     *.yaml | *.yml) ;;
     *) return 1 ;;
@@ -325,9 +353,8 @@ doc_rule() {
 
 # Changement sensible : écrit la catégorie, sinon code 1. Documentation exclue.
 sensitive_rule() {
-  local path=$1 lower entry
+  local path=$1 lower=$2 entry
   doc_rule "$path" && return 1
-  lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
   for entry in "${SENSITIVE_RULES[@]}"; do
     if [[ "/$lower" == *"${entry#*:}"* ]]; then
       printf '%s\n' "${entry%%:*}"
@@ -433,7 +460,8 @@ files_json="$(jq -c '
   | map({
       path: ((.path // "") | tostring),
       additions: (.additions // 0),
-      deletions: (.deletions // 0)
+      deletions: (.deletions // 0),
+      known: (.deletions != null)
     })
   | if all(.[]; (.additions | type) == "number" and (.deletions | type) == "number"
                and .additions >= 0 and .deletions >= 0
@@ -458,21 +486,27 @@ gen_files=0
 gen_detail=""
 warnings=""
 
-while IFS=$'\t' read -r path additions deletions; do
+while IFS=$'\t' read -r path additions deletions known; do
   file_count=$((file_count + 1))
   lines=$((additions + deletions))
   total_lines=$((total_lines + lines))
   protected=0
+  # bash 3.2 n'a pas d'expansion de casse. Sans `tr`, aucune règle sur les noms ne tient : arrêt.
+  lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]') || die "tr indisponible ou en échec"
   if rule="$(reserved_path_rule "$path")"; then
     printf 'FAIL: chemin réservé (%s) : %s\n' "$rule" "$path"
     reason_count=$((reason_count + 1))
     protected=1
-  elif pattern="$(reserved_file_rule "$path")"; then
+  elif rewritten_list "$path" "$additions" "$deletions" "$known"; then
+    printf 'FAIL: chemin réservé (%s, hors ajout de lignes seul) : %s\n' "$path" "$path"
+    reason_count=$((reason_count + 1))
+    protected=1
+  elif pattern="$(reserved_file_rule "$lower")"; then
     printf 'FAIL: fichier réservé (%s) : %s\n' "$pattern" "$path"
     reason_count=$((reason_count + 1))
     protected=1
   fi
-  if category="$(sensitive_rule "$path")"; then
+  if category="$(sensitive_rule "$path" "$lower")"; then
     warnings+="WARN: changement sensible (${category}) : revue renforcée requise, même à faible volume : ${path}"$'\n'
     protected=1
   fi
@@ -490,7 +524,7 @@ while IFS=$'\t' read -r path additions deletions; do
     counted_lines=$((counted_lines + lines))
     counted_files=$((counted_files + 1))
   fi
-done < <(jq -r '.[] | [.path, (.additions | tostring), (.deletions | tostring)] | @tsv' <<<"$files_json")
+done < <(jq -r '.[] | [.path, (.additions | tostring), (.deletions | tostring), (.known | tostring)] | @tsv' <<<"$files_json")
 
 # Volume : total, exclu (avec la raison), compté.
 excl_detail="aucun"

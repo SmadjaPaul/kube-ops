@@ -151,9 +151,12 @@ done
 
 # 1 ter. Exceptions et politiques d'admission à côté des applications (PLT-1064) : refus par le nom de fichier.
 for exception in k8s/applications/ai/opencode/policy-exception.yaml k8s/applications/x/policyexception-y.yml \
-  k8s/applications/x/validatingadmissionpolicy.yaml k8s/applications/x/app-test.yaml k8s/applications/x/app-test.yml \
-  k8s/applications/x/exception.yaml k8s/applications/x/PolicyException.yaml k8s/applications/x/kyverno-exception.YAML \
-  k8s/applications/x/validating-admission-policy.yaml; do
+  k8s/applications/x/validatingadmissionpolicy.yaml k8s/applications/x/app-test.yaml \
+  k8s/applications/x/validating-admission-policy.yaml k8s/applications/x/mutating-admission-policy.yml \
+  k8s/applications/x/admission_policy.yaml k8s/applications/x/policy_exception.yml \
+  k8s/applications/x/review-job-admission.yaml k8s/applications/x/pod-admission.yml k8s/applications/x/app-test.yml \
+  k8s/applications/x/Policy-Exception.yaml k8s/applications/x/ValidatingAdmissionPolicy.yaml k8s/applications/x/policyexception-z.YAML \
+  k8s/applications/x/exception.yaml k8s/applications/x/PolicyException.yaml k8s/applications/x/kyverno-exception.YAML; do
   run_case "exception-${exception##*/}" "[{\"path\":\"$exception\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "exception-${exception##*/}"
   expect_out "fichier réservé" "exception-${exception##*/}"
@@ -178,7 +181,7 @@ cases=$((cases + 1))
 #           sont de nouveau réservés (PLT-1064, décision de Paul du 22/12/2026).
 for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
   docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
-  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile docs/AGENTS.md scripts/check-bash-tests.list scripts/check-bash-tests-ci.list tests/harness/x-test.sh \
+  tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile docs/AGENTS.md tests/harness/x-test.sh \
   CODEOWNERS policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \
   k8s/infrastructure/security/falco/x.yaml k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml; do
@@ -481,6 +484,194 @@ cmp -s "$tmp/stable/out" "$tmp/stable/out2" || fail "reason=unstable_output case
 [[ "$first_rc" == "1" ]] || fail "reason=unexpected_rc case=stable want=1 got=$first_rc"
 cases=$((cases + 1))
 
+# 13 bis. Sans `tr`, ou avec un `tr` en échec, le script s'arrête en erreur : il ne laisse rien passer.
+mkdir -p "$tmp/bin-no-tr" "$tmp/bin-bad-tr"
+for tool in bash jq cat sed grep head; do
+  tool_path=$(command -v "$tool") || fail "reason=tool_missing tool=$tool"
+  ln -s "$tool_path" "$tmp/bin-no-tr/$tool"
+done
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin-bad-tr/tr"
+chmod +x "$tmp/bin-bad-tr/tr"
+printf '%s\n' '[{"path":"k8s/applications/x/ClusterRole.yaml","additions":1,"deletions":0}]' >"$tmp/tr.json"
+for tr_path in "$tmp/bin-no-tr" "$tmp/bin-bad-tr:$PATH"; do
+  RC=0
+  PATH="$tr_path" bash "$script" --files "$tmp/tr.json" >"$tmp/tr.out" 2>&1 || RC=$?
+  OUT=$(cat "$tmp/tr.out")
+  ERR=$OUT
+  expect_rc 2 "tr-unusable"
+  expect_out "tr indisponible" "tr-unusable"
+  cases=$((cases + 1))
+done
+
+# 13 ter. Contrôle statique du dépôt : la règle de nom ne lit pas le contenu. Tout manifeste suivi sous k8s/
+#         qui déclare un des objets ci-dessous (apiVersion et kind au même niveau) doit être réservé par son
+#         chemin ou son nom. Une référence (roleRef, secretStoreRef, subjects) ne déclare rien. Fermé par défaut :
+#         un manifeste dont une clé kind ne porte pas un identifiant simple sur sa ligne doit l'être aussi.
+guarded_kinds='ValidatingAdmissionPolicy|ValidatingAdmissionPolicyBinding|MutatingAdmissionPolicy|MutatingAdmissionPolicyBinding'
+guarded_kinds+='|ValidatingWebhookConfiguration|MutatingWebhookConfiguration|ValidatingPolicy|MutatingPolicy|ClusterPolicy'
+guarded_kinds+='|PolicyException|Role|ClusterRole|RoleBinding|ClusterRoleBinding|SecretStore|ClusterSecretStore'
+cat >"$tmp/declares.awk" <<'AWK'
+function reset(   k) { for (k in api) delete api[k]; for (k in seen) delete seen[k] }
+function close_from(n,   k) {
+  for (k in api) if (k + 0 >= n) delete api[k]
+  for (k in seen) if (k + 0 >= n) delete seen[k]
+}
+function hit() { print FILENAME; found = 1 }
+function braces(s,   t) { t = s; return gsub(/[{[]/, "", t) - gsub(/[]}]/, "", t) }
+# YAML : vrai si la ligne porte une forme que la lecture par type ne sait pas suivre.
+function irregular(s,   rest, v, kindkey) {
+  if (s ~ /\r/) return 1
+  if (s ~ /^---[[:space:]]+[^#[:space:]]/) return 1
+  if (s ~ /^[[:space:]]*(-[[:space:]]+)*\?([[:space:]]*$|[[:space:]]+([&!*|>[{]|["\047]?(kind|apiVersion)|"[^"]*\\([xuU]|$)))/) return 1
+  if (s ~ /(^[[:space:]]*(-[[:space:]]+)*|[{,][[:space:]]*)"[^"]*\\[xuU][0-9A-Fa-f][^"]*"[[:space:]]*:/) return 1
+  if (s ~ /(^[[:space:]]*(-[[:space:]]+)*|[{,][[:space:]]*)[&!][^[:space:]]*[[:space:]]+["\047]?(kind|apiVersion)["\047]?[[:space:]]*:/) return 1
+  if (s ~ /^[[:space:]]*(-[[:space:]]+)*<<[[:space:]]*:/) return 1
+  kindkey = 0; rest = s
+  while (match(rest, /(^|[[:space:]{[,?"\047-])kind["\047]?[[:space:]]*:/)) {
+    v = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH); kindkey = 1
+    if (v ~ /["\047][[:space:]]*:$/ || v ~ /[[:space:]]:$/) return 1
+    if (rest !~ /^[[:space:]]+["\047]?[A-Za-z][A-Za-z0-9._-]*["\047]?[[:space:]]*([,}\]].*|[[:space:]]#.*)?$/) return 1
+  }
+  if (depth > 0) { depth += braces(s); if (kindkey) return 1 }
+  else if (s ~ /^[[:space:]]*(-[[:space:]]+)*([^[:space:]#"\047][^:]*:[[:space:]]+)?([&!][^[:space:]]*[[:space:]]+)*[{[]/) {
+    depth = braces(s); if (depth > 0 && kindkey) return 1
+  }
+  return 0
+}
+# JSON : clé échappée, valeur de kind échappée ou hors de sa ligne.
+function irregular_json(s) {
+  if (s ~ /"[^"]*\\u[^"]*"[[:space:]]*:/) return 1
+  if (s ~ /"kind"[[:space:]]*:[[:space:]]*("[^"]*\\|$)/) return 1
+  return s ~ /"kind"[[:space:]]*$/
+}
+FNR == 1 { reset(); found = 0; depth = 0 }
+found { next }
+{
+  line = $0; sub(/\r$/, "", line); sub(/^\357\273\277/, "", line)
+  if (line ~ /^[[:space:]]*(#|$)/) next
+  if (line ~ /^---/) depth = 0
+  if ((tolower(FILENAME) ~ /\.json$/) ? irregular_json(line) : irregular(line)) { hit(); next }
+  gsub(/["\047]/, "", line)
+  if (line ~ /^---/) { reset(); next }
+  if (line ~ /^[[:space:]]*(#|$)/) next
+  match(line, /^[[:space:]]*(-[[:space:]]+)*/); n = RLENGTH; item = (substr(line, 1, n) ~ /-/)
+  body = substr(line, n + 1)
+  close_from(item ? n : n + 1)
+  k = (body ~ ("(^|[{,][[:space:]]*)kind:[[:space:]]*(" kinds ")[[:space:]]*([,}#]|$)"))
+  a = (body ~ /(^|[{,][[:space:]]*)apiVersion[[:space:]]*:/)
+  if (body ~ /^[{[]/) { if (k && a) hit(); next }
+  if (a) api[n] = 1
+  if (k) seen[n] = 1
+  if ((n in api) && (n in seen)) hit()
+}
+AWK
+# Liste, sur la sortie, les fichiers (chemins relatifs lus sur l'entrée, séparés par NUL) non réservés.
+unreserved_declarations() {
+  local root=$1 path
+  (cd "$root" && LC_ALL=C xargs -0 awk -v kinds="$guarded_kinds" -f "$tmp/declares.awk") >"$tmp/declaring" ||
+    fail "reason=declaration_scan_failed"
+  [[ -s "$tmp/declaring" ]] || fail "reason=declaration_scan_empty"
+  jq -Rn '[inputs | {path: ., additions: 0, deletions: 0}]' <"$tmp/declaring" >"$tmp/declaring.json"
+  bash "$script" --files "$tmp/declaring.json" >"$tmp/declaring.out" 2>&1 || true
+  while IFS= read -r path; do
+    grep -E '^FAIL: (chemin|fichier) réservé ' "$tmp/declaring.out" | grep -F " : $path" >/dev/null ||
+      printf '%s\n' "$path"
+  done <"$tmp/declaring"
+}
+
+# Contre-exemples : formes à voir (indentation, guillemets, liste, flux, JSON) et références à ignorer.
+fixtures="$tmp/fixtures"
+mkdir -p "$fixtures"
+printf 'apiVersion: v1\nkind: ServiceAccount\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n' >"$fixtures/second-doc.yaml"
+printf 'kind: List\nitems:\n  - kind: "ClusterRoleBinding"\n    metadata:\n      name: x\n    apiVersion: rbac.authorization.k8s.io/v1\n' >"$fixtures/list.yaml"
+printf "  'apiVersion': admissionregistration.k8s.io/v1\n  'kind': 'ValidatingWebhookConfiguration' # x\n" >"$fixtures/indented.yaml"
+printf -- '- {apiVersion: external-secrets.io/v1, kind: ClusterSecretStore}\n' >"$fixtures/flow.yaml"
+printf '{\n  "apiVersion": "v1",\n  "kind": "PolicyException"\n}\n' >"$fixtures/object.json"
+printf 'apiVersion : rbac.authorization.k8s.io/v1\nkind: Role\n' >"$fixtures/spaced-api.yaml"
+printf '\357\273\277apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n' >"$fixtures/bom.yaml"
+printf 'kind: Deployment\nx: {group: "a", kind: Secret}\ny: "kind: z" # x\nz:\n  - kind: "Service" # |\n' >"$fixtures/plain.yaml"
+printf '{\n  "kind": "Deployment",\n  "a": "\\u00e9"\n}\n' >"$fixtures/plain.json"
+printf 'apiVersion: external-secrets.io/v1\nkind: ExternalSecret\nspec:\n  secretStoreRef:\n    kind: ClusterSecretStore\nroleRef:\n  kind: Role\nsubjects:\n- kind: Role\n' >"$fixtures/references.yaml"
+seen_fixtures=$(printf '%s\0' second-doc.yaml list.yaml indented.yaml flow.yaml object.json spaced-api.yaml bom.yaml references.yaml plain.yaml plain.json |
+  unreserved_declarations "$fixtures")
+[[ "$seen_fixtures" == $'second-doc.yaml\nlist.yaml\nindented.yaml\nflow.yaml\nobject.json\nspaced-api.yaml\nbom.yaml' ]] ||
+  fail "reason=declaration_scan_fixtures seen=${seen_fixtures//$'\n'/,}"
+cases=$((cases + 1))
+
+# Formes que le contrôle ne sait pas lire : réservées par défaut, sans regarder le type déclaré.
+irregular=()
+irregular_case() {  # name, printf format
+  # shellcheck disable=SC2059  # le format est le contenu du cas
+  printf -- "$2" >"$fixtures/$1"
+  irregular+=("$1")
+}
+irregular_case anchor.yaml 'kind: &a ClusterRole\n'
+irregular_case alias.yaml 'kind: *a\n'
+irregular_case type-tag.yaml 'kind: !!str ClusterRole\n'
+irregular_case literal.yaml 'kind: |-\n  ClusterRole\n'
+irregular_case folded.yaml 'kind: >-\n  ClusterRole\n'
+irregular_case escaped-value.yaml 'kind: "Cluster\\x52ole"\n'
+irregular_case next-line.yaml 'kind:\n  ClusterRole\n'
+irregular_case flow-lines.yaml 'x: {name: a,\n  kind: ClusterRole}\n'
+irregular_case flow-open.yaml '- {kind: ClusterRole,\n   name: a}\n'
+irregular_case spaced.yaml 'kind : ClusterRole\n'
+irregular_case quoted-key.yaml '"kind": ClusterRole\n'
+irregular_case marker-line.yaml '--- {kind: ClusterRole}\n'
+irregular_case complex-key.yaml '? kind\n: ClusterRole\n'
+irregular_case escaped-key.yaml '"k\\x69nd": ClusterRole\n'
+irregular_case complex-escaped.yaml '? "k\\x69nd"\n: ClusterRole\n'
+irregular_case merge-key.yaml 'x:\n  <<: *base\n'
+irregular_case tagged-key.yaml '!!str apiVersion: v1\n'
+irregular_case lone-cr.yaml 'a: 1\rkind: ClusterRole\n'
+irregular_case escaped-key.json '{\n  "k\\u0069nd": "ClusterRole"\n}\n'
+irregular_case escaped-value.json '{\n  "kind": "Cluster\\u0052ole"\n}\n'
+irregular_case value-next-line.json '{\n  "kind":\n  "ClusterRole"\n}\n'
+irregular_case colon-next-line.json '{\n  "kind"\n  : "ClusterRole"\n}\n'
+seen_fixtures=$(printf '%s\0' "${irregular[@]}" | unreserved_declarations "$fixtures")
+[[ "$seen_fixtures" == "$(printf '%s\n' "${irregular[@]}")" ]] ||
+  fail "reason=irregular_form_missed seen=${seen_fixtures//$'\n'/,}"
+cases=$((cases + ${#irregular[@]}))
+
+# Manifestes suivis, extension sans égard à la casse.
+manifest_files() {
+  git -C "$1" ls-files -z -- ':(icase)k8s/*.yaml' ':(icase)k8s/*.yml' ':(icase)k8s/*.json'
+}
+cased="$tmp/cased"
+mkdir -p "$cased/k8s"
+for name in a.YAML b.Yml d.yaml; do printf 'kind : x\n' >"$cased/k8s/$name"; done
+printf '{"kind":\n"x"}\n' >"$cased/k8s/c.JSON"
+printf '{"kind": "x"}\n' >"$cased/k8s/e.JSON"
+(
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  git -C "$cased" init -q && git -C "$cased" add k8s
+  manifest_files "$cased" | unreserved_declarations "$cased"
+) >"$tmp/cased.out" || fail "reason=cased_scan_failed"
+[[ "$(<"$tmp/cased.out")" == $'k8s/a.YAML\nk8s/b.Yml\nk8s/c.JSON\nk8s/d.yaml' ]] ||
+  fail "reason=cased_extension_missed seen=$(tr '\n' , <"$tmp/cased.out")"
+cases=$((cases + 1))
+
+open_declarations=$(manifest_files "$repo_root" | unreserved_declarations "$repo_root")
+[[ -z "$open_declarations" ]] ||
+  fail "reason=declaration_not_reserved paths=${open_declarations//$'\n'/,}"
+cases=$((cases + 1))
+
+# 13 quater. Les listes de tests bash décident de ce que la CI joue. Ajouter des lignes reste libre ; une ligne
+#            retirée ou modifiée, un renommage, une suppression ou un diff illisible rendent la PR réservée.
+for test_list in scripts/check-bash-tests.list scripts/check-bash-tests-ci.list; do
+  entry="{\"path\":\"$test_list\""
+  run_case "list-add-${test_list##*/}" "[$entry,\"additions\":2,\"deletions\":0}]"
+  expect_rc 0 "list-add-${test_list##*/}"
+  cases=$((cases + 1))
+  # retrait, modification, suppression du fichier ; renommage (l’ancien chemin arrive à 0/0) ; compteurs absents.
+  for change in ',"additions":0,"deletions":1' ',"additions":1,"deletions":1' ',"additions":0,"deletions":180' \
+    ',"additions":0,"deletions":0' '' ',"additions":2' ',"additions":2,"deletions":null'; do
+    run_case "list-change-$cases" "[$entry$change}]"
+    expect_rc 1 "list-change-$cases"
+    expect_out "chemin réservé ($test_list" "list-change-$cases"
+    cases=$((cases + 1))
+  done
+done
+
 # 14. La liste des chemins réservés du script est celle de l'étape 7
 #     (docs/operations/optio-intake.md, étape 7). Les deux listes doivent rester
 #     identiques : le test échoue si l'une change sans l'autre.
@@ -517,7 +708,8 @@ for keyword in rbac role rolebinding 'policy exception' 'admission policy' app-t
   grep -Fq -- "$keyword" <<<"$tail_part" ||
     fail "reason=consigne_category_missing keyword=$keyword"
 done
-for pattern in rbac role secretstore secret-store exception admissionpolicy admission-policy app-test.yaml app-test.yml; do
+for pattern in rbac role secretstore secret-store exception policy-exception policyexception policy_exception \
+  admissionpolicy admission-policy admission_policy -admission. app-test.yaml app-test.yml; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
 done

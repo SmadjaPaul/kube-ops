@@ -163,6 +163,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `logs --previous` du pod.
 - **Action** : traiter la cause (lease perdue, etcd lent). Vérifier les webhooks en fail-open.
 
+### FalcoCritical
+- **Signal** : Falco a vu un événement de priorité critical ou plus dans un conteneur ou sur le nœud. La notification donne la règle, le namespace et le pod : un message par règle et par pod, puis au plus un par heure pour le même pod. Tous les événements et le détail (commande, utilisateur, connexion) restent dans Loki. Envoyée par falcosidekick, sans règle Prometheus (PLT-1030).
+- **Première vérification** : lire l'événement complet dans Loki (`{namespace="falco"}` avec le nom de la règle), puis `describe pod` et `logs`. Chercher un déploiement, une session d'administration ou une tâche connue à la même heure. Un script qui teste un port avec `echo > /dev/tcp/hôte/port` déclenche aussi la règle « Redirect STDOUT/STDIN » : c'est un faux positif connu.
+- **Action** : si l'événement est attendu, exclure ce cas précis dans `customRules` (`k8s/infrastructure/security/falco/falco-values.yaml`), jamais la règle entière. Pour « Redirect STDOUT/STDIN », ajouter un cas limité au conteneur, au processus, à son parent et à la destination : il passe en NOTICE sous « Known container stream on network socket » et reste dans Loki. S'il est inexpliqué, isoler l'application (NetworkPolicy ou zéro réplica par Git), garder les journaux, renouveler ses secrets.
+
 ### KyvernoWebhookCertExpiring
 - **Signal** : le certificat TLS du webhook Kyverno (`kyverno-svc`) expire dans moins de 7 jours (sonde blackbox, PLT-470).
 - **Première vérification** : `get pods -n kyverno` ; les contrôleurs Kyverno renouvellent ce certificat seuls : vérifier que le contrôleur d'admission tourne et que ses journaux ne montrent pas d'erreur de renouvellement.
@@ -325,16 +330,6 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Signal** : la maintenance Optio (`optio-secret-sync`) n'a pas réussi depuis plus d'une heure : ni la clef de la passerelle ni le nettoyage des volumes ne sont rafraîchis.
 - **Première vérification** : `get cronjob optio-secret-sync -n optio -o yaml` (`lastScheduleTime`, `suspend`), `get jobs -n optio`, puis `logs job/<job> -n optio`.
 - **Action** : relancer le CronJob et corriger la cause : c'est la cause amont des deux alertes ci-dessus. Détail : [optio-alerts.md](optio-alerts.md).
-
-### OptioTriageUnhealthy
-- **Signal** : le dernier passage fini du triage horaire est `failed`, ou aucun passage n'a réussi depuis 150 minutes (travail désactivé compris). Propriétaire : Paul.
-- **Première vérification** : `logs job/<job optio-triage-watch> -n optio` (`TRIAGE_WATCH=FAIL reason=…` ou `BLOCKED`), puis le travail « Triage des tickets (triage.py) » dans Optio et le journal de son dernier passage. Après un arrêt du homelab, l'alerte se résout au premier passage réussi (:05).
-- **Action** : corriger la cause (revert du commit de `scripts/optio/triage.py` si besoin). Arrêt voulu du triage : poser un silence. Détail : [optio-triage.md](optio-triage.md).
-
-### OptioTriageWatchAbsent
-- **Signal** : la veille du triage (`optio-triage-watch`) n'a aucun succès visible depuis 30 minutes : le triage n'est pas surveillé. Propriétaire : Paul.
-- **Première vérification** : `get cronjob,jobs -n optio`, puis `logs job/<job optio-triage-watch> -n optio`.
-- **Action** : corriger la cause (base, politique réseau, image) dans `k8s/applications/platform/optio/triage-watch.yaml`.
 
 ### MiniMaxQuotaWindowExhausted
 - **Signal** : l'API officielle du forfait MiniMax Token Plan donne le statut 2 (épuisé) pour la fenêtre `window` (`5h` ou `weekly`) de la clé partagée de la Factory. L'heure de reset est dans l'annotation.

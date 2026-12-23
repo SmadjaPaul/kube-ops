@@ -1,7 +1,8 @@
 # PLT-759: the hourly triage is a shell work of Optio, not a Kubernetes object, so no metric shows that
 # it fails or stops. This CronJob reads its runs (read only) and succeeds only when the last finished
 # run is not `failed` and one run created in the last 150 minutes (two periods and a half) completed.
-# Alert OptioTriageUnhealthy reads the age of its last success (prometheus-stack/optio-rules.yaml).
+# Suspended for the January 2027 trial: the triage has no schedule, it runs on demand. Its alerts
+# (OptioTriageUnhealthy, OptioTriageWatchAbsent) are removed with it; bring the three back together.
 # Relies on the internal db module and the table `workflow_runs` of the pinned image (re-check on
 # every Optio upgrade). TRIAGE_WORK_ID is the Optio work "Triage des tickets (triage.py)".
 apiVersion: batch/v1
@@ -11,6 +12,7 @@ metadata:
   labels: {app.kubernetes.io/name: optio-triage-watch}
 spec:
   schedule: "*/3 * * * *"
+  suspend: true
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 120
   successfulJobsHistoryLimit: 1
