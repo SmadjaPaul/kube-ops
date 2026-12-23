@@ -253,6 +253,14 @@ PLATFORM = {
               "optio_get_task_activity optio_get_pr_status optio_list_repos optio_list_triggers optio_get_models",
               "http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token"),
     "rhdh": (" ".join(sorted(RHDH_TOOLS)), RHDH_TARGET[0], RHDH_TARGET[1]["file"]),
+    "graf": ("list_datasources get_datasource check_datasources_health query_prometheus query_prometheus_histogram "
+             "list_prometheus_metric_names list_prometheus_metric_metadata list_prometheus_label_names "
+             "list_prometheus_label_values query_loki_logs query_loki_stats query_loki_patterns list_loki_label_names "
+             "list_loki_label_values analyze_loki_labels alerting_rules_read alerting_silences_read "
+             "alerting_manage_routing search_dashboards search_folders get_dashboard_by_uid get_dashboard_summary "
+             "get_dashboard_property get_dashboard_panel_queries list_dashboard_versions get_annotations "
+             "get_annotation_tags generate_deeplink",
+             "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp", "/secrets/grafana/token"),
 }
 # Les journaux d'une application peuvent porter des donnees de ses utilisateurs : espaces de la plateforme seulement.
 LOG_NAMESPACES = ("agent-observers agentgateway arc-systems argocd cert-manager cnpg-system csi-proxmox external-dns-private "
@@ -282,7 +290,29 @@ PLATFORM_GUARDS = [" ".join(g.split()) for g in (
       !string(mcp.params.arguments.kind).matches("(?i)^secret$"))""",
     f"""mcp.params.name.endsWith("get_application_workload_logs") && !(has(mcp.params.arguments) &&
       has(mcp.params.arguments.resourceRef) && has(mcp.params.arguments.resourceRef.namespace) &&
-      mcp.params.arguments.resourceRef.namespace in {cel_list(LOG_NAMESPACES)})""")]
+      mcp.params.arguments.resourceRef.namespace in {cel_list(LOG_NAMESPACES)})""",
+    """(mcp.params.name.endsWith("get_dashboard_by_uid") || mcp.params.name.endsWith("get_dashboard_summary") ||
+      mcp.params.name.endsWith("get_dashboard_property") || mcp.params.name.endsWith("get_dashboard_panel_queries") ||
+      mcp.params.name.endsWith("list_dashboard_versions")) &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.uid) &&
+      mcp.params.arguments.all(k, k == "uid" || !k.matches("(?i)^uid$")) &&
+      type(mcp.params.arguments.uid) == string && string(mcp.params.arguments.uid).matches("^[A-Za-z0-9_-]{1,40}$") &&
+      !string(mcp.params.arguments.uid).matches("(?i)^homelab-mam$"))""",
+    """mcp.params.name.endsWith("alerting_manage_routing") &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.operation) &&
+      mcp.params.arguments.all(k, k == "operation" || !k.matches("(?i)^operation$")) &&
+      mcp.params.arguments.operation in ["get_notification_policies", "get_contact_points",
+      "get_time_intervals", "get_time_interval"])""")]
+# Reponses de Grafana : les lignes du domaine ferme sont retirees des listes, puis ce qui reste est refuse.
+CLOSED = r'matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")'
+GRAFANA = f'mcp.tool.target == "graf" && toJson(mcp.result).{CLOSED}'
+PLATFORM_RESPONSES = [
+    (GRAFANA + r""" && mcp.result.content.all(c, c.type == "text" && c.text.matches(r"^\s*[\[{]"))""",
+     f"""mcp.result.with(r, r.merge({{"content": r.content.map(c, c.merge({{"text": toJson(json(c.text).with(v,
+      type(v) == list ? v.filter(i, !toJson(i).{CLOSED}) :
+      v.mapValues(f, type(f) == list ? f.filter(i, !toJson(i).{CLOSED}) : f) ))}}))}}))"""),
+    (GRAFANA, None),
+]
 # Routes d'un agent de Rakazo : chemin, client OAuth et cibles exactes. Un meme client ne sert que des routes
 # du meme domaine : un jeton de l'agent personnel est refuse sur la route plateforme, et l'inverse.
 RAKAZO = {
@@ -374,6 +404,13 @@ for route in routes:
     if pol.get("transformations") != (EMPTY_LISTINGS if name == "claude-cloud" else None):
         errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
+    if name == "plateforme-rakazo":
+        responses, processors = processors[-2:], processors[:-2]
+        if [(g.get("kind"), g.get("methods"), " ".join(g.get("condition", "").split()),
+             " ".join(g.get("transform", "").split()), bool(g.get("reject"))) for g in responses] != [
+                ("expression", {"tools/call": "response"}, c, " ".join((t or "").split()), t is None)
+                for c, t in PLATFORM_RESPONSES]:
+            errors.append(f"{name}: filtre des reponses de Grafana absent ou modifie")
     engineering_guards = [
         "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && mcp.params.arguments.all(k, k in [\"id\", \"state\", \"priority\", \"milestone\", \"project\", \"dueDate\", \"addLabels\", \"removeLabels\", \"blocks\", \"blockedBy\", \"removeBlocks\", \"removeBlockedBy\", \"patch\"]))))",
         "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.removeLabels) && (type(mcp.params.arguments.removeLabels) != list || !mcp.params.arguments.removeLabels.all(l, l.matches(r\"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$\")))",
@@ -619,6 +656,36 @@ argo = load("k8s/infrastructure/controllers/argocd-mcp/deployment.yaml")[0]
 if not any(e.get("name") == "MCP_READ_ONLY" and str(e.get("value")).lower() == "true" for e in argo["spec"]["template"]["spec"]["containers"][0]["env"]):
     errors.append("engineering: Argo MCP read-only requis")
 
+# Grafana : serveur en lecture, filtre des journaux impose par le serveur, sans voie de contournement.
+grafana = load("k8s/infrastructure/controllers/grafana-mcp/deployment.yaml")[0]["spec"]["template"]["spec"]["containers"][0]
+if grafana["args"] != ["-t", "streamable-http", "--address", ":8000", "--enabled-tools",
+                       "search,datasource,prometheus,loki,alerting,dashboard,navigation,annotations",
+                       "--disable-write", "--disable-api", "--disable-rendering", "--allowed-hosts",
+                       "grafana-mcp.agent-observers.svc.cluster.local:8000", "--loki-enforced-matchers",
+                       'namespace=~"' + "|".join(LOG_NAMESPACES.split()) + '"', "--usage-stats=disabled"]:
+    errors.append("plateforme-rakazo: serveur Grafana sans lecture seule ou sans filtre des journaux")
+# Une seule cle, en lecture ; la passerelle ne recoit que son empreinte, la meme que celle exigee par le serveur.
+GRAFANA_HASH = '{{ printf "grafana-mcp-inbound:%s" .token | sha256sum }}'
+for file, secret, data in (
+        ("k8s/infrastructure/controllers/grafana-mcp/externalsecret.yaml", "grafana-mcp",
+         {"GRAFANA_SERVICE_ACCOUNT_TOKEN": "{{ .token }}", "MCP_GRAFANA_SERVER_TOKEN": GRAFANA_HASH}),
+        (f"{app}/external-secrets.yaml", "mcp-gateway-grafana", {"token": GRAFANA_HASH})):
+    spec = next((d["spec"] for d in load(file) if d["metadata"]["name"] == secret), {})
+    if spec.get("data") != [{"secretKey": "token", "remoteRef": {"key": "GRAFANA_AGENT_READ_TOKEN"}}] \
+            or spec["target"].get("template", {}).get("data") != data:
+        errors.append(f"plateforme-rakazo: jeton Grafana different ({secret})")
+if {"name": "grafana", "secret": {"secretName": "mcp-gateway-grafana", "defaultMode": 288}} not in deployment["volumes"] \
+        or {"name": "grafana", "mountPath": "/secrets/grafana", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+    errors.append("plateforme-rakazo: montage du jeton Grafana absent ou facultatif")
+grafana_policy = load("k8s/infrastructure/controllers/grafana-mcp/networkpolicy.yaml")[1]["spec"]
+if grafana_policy["ingress"] != [{"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway",
+        "app": "mcp-gateway"}}], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}]:
+    errors.append("plateforme-rakazo: entree du serveur Grafana differente")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "agent-observers",
+        "app.kubernetes.io/name": "grafana-mcp"}}], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]} \
+        not in load(f"{app}/network-policy.yaml")[0]["spec"]["egress"]:
+    errors.append("plateforme-rakazo: sortie vers le serveur Grafana absente")
+
 # GitHub App scope and rotation: never mount its private key.
 docs = load(f"{app}/external-secrets.yaml")
 generators = [d for d in docs if d["kind"] == "GithubAccessToken"]
@@ -770,6 +837,9 @@ ARGO_NAMES = [
 LONG = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
 LIMITED = ("argo_list_applications", "linear_list_comments")
 KINDS_REFUSED = ("", "K" * 64, "1Pod", "v1/Pod", "Secret ", "SECRET", ["Pod"], 1, True, None)
+GRAFANA_DASHBOARD = [f"graf_{tool}" for tool in (
+    "get_dashboard_by_uid", "get_dashboard_summary", "get_dashboard_property", "get_dashboard_panel_queries",
+    "list_dashboard_versions")]
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
 light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
 CASES = {
@@ -809,6 +879,11 @@ CASES = {
         ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "CiliumL2AnnouncementPolicy"}),
         ("argo_get_resources", {"applicationName": "a", "resourceRefs": [{**pod, "kind": "K" * 63}]}),
         ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": pod}),
+        ("graf_query_prometheus", {"datasourceUid": "p", "expr": "up", "endTime": "now"}),
+        ("graf_query_loki_logs", {"datasourceUid": "l", "logql": '{namespace="argocd"}'}),
+        ("graf_alerting_manage_routing", {"operation": "get_contact_points"}),
+        *[(tool, {"uid": "homelab-platform"}) for tool in GRAFANA_DASHBOARD],
+        ("graf_get_dashboard_by_uid", {"uid": "u" * 40}),
     ], [
         # Ticket : creation retenue pour Paul, jamais une modification.
         (save, {k: v for k, v in ticket.items() if k != "labels"}),
@@ -850,6 +925,18 @@ CASES = {
         # Journaux : espaces de la plateforme seulement.
         ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": {**pod, "namespace": "media"}}),
         ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": {"name": "x"}}),
+        # Grafana : le tableau ferme, sous toutes ses ecritures ; reglages d'un point de contact ; ecritures.
+        *[(tool, arguments) for tool in GRAFANA_DASHBOARD for arguments in (
+            {"uid": "homelab-mam"}, {"uid": "Homelab-MAM"}, {"UID": "homelab-mam"}, {}, {"uid": ""},
+            {"uid": "homelab-platform", "UID": "homelab-mam"}, {"uid": "a/../homelab-mam"}, {"uid": "homelab%2Dmam"})],
+        ("graf_alerting_manage_routing", {"operation": "get_contact_point", "contact_point_title": "x"}),
+        ("graf_alerting_manage_routing", {"operation": "get_contact_points", "Operation": "get_contact_point"}),
+        ("graf_alerting_manage_routing", {}),
+        ("graf_alerting_silences_write", {}), ("graf_alerting_rules_write", {}), ("graf_alerting_routing_write", {}),
+        ("graf_update_dashboard", {}), ("graf_create_annotation", {}), ("graf_update_datasource", {}),
+        ("graf_grafana_api_request", {}), ("graf_get_panel_image", {}),
+        # Identifiant de tableau : texte de 1 a 40 caracteres.
+        *[(tool, {"uid": value}) for tool in GRAFANA_DASHBOARD for value in ("", "u" * 41, "a/b", 1, True, None)],
         # Ecritures non accordees, puis outils personnels.
         ("argo_sync_application", {}), ("github_merge_pull_request", {}), ("ghactions_actions_run_trigger", {}),
         ("optio_optio_create_work", {}),
@@ -859,6 +946,29 @@ CASES = {
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
+# (outil, reponse de l'amont, reponse attendue par l'agent ; None = refusee). Donnees fictives.
+OPEN_RULE = {"uid": "a", "title": "Node NotReady", "rule_group": "infrastructure", "for": 1.5}
+RESPONSES = [
+    ("graf_alerting_rules_read", [OPEN_RULE, {"uid": "b", "title": "x", "rule_group": "mam"},
+                                  {"uid": "c", "title": "MAM : x", "rule_group": "y"}], [OPEN_RULE]),
+    ("graf_alerting_rules_read", [OPEN_RULE], [OPEN_RULE]),
+    ("graf_alerting_rules_read", {"uid": "b", "title": "x", "rule_group": "mam"}, None),
+    ("graf_alerting_rules_read", {"uid": "c", "title": "MAM\u00a0: x"}, None),
+    ("graf_search_dashboards", {"dashboards": [{"uid": "homelab-platform"}, {"uid": "homelab-mam"}], "total": 2},
+     {"dashboards": [{"uid": "homelab-platform"}], "total": 2}),
+    ("graf_get_annotations", {"Payload": [{"id": 1, "text": "deploy"}, {"id": 2, "alertName": "MAM : x"}]},
+     {"Payload": [{"id": 1, "text": "deploy"}]}),
+    ("graf_alerting_silences_read", [{"id": "s", "comment": "MAM : x"}], []),
+    ("graf_query_prometheus", {"data": [{"metric": {"rule_group": "mam"}}, {"metric": {"namespace": "optio"}}]},
+     {"data": [{"metric": {"namespace": "optio"}}]}),
+    ("graf_query_loki_logs", {"data": [{"line": "[mam.x] y"}, {"line": "ready"}]}, {"data": [{"line": "ready"}]}),
+    ("graf_get_dashboard_property", "MyAnonaMouse", None),
+    ("graf_query_prometheus", "error: \"MAM : x\"", None),
+    ("graf_get_annotation_tags", ["mammoth", "dynamam", "a"], ["mammoth", "dynamam", "a"]),
+    # Une autre cible n'est pas filtree par ces deux gardes.
+    ("linear_list_issues", {"title": "MAM : x"}, {"title": "MAM : x"}),
+]
+ANSWER = ["ok"]  # texte rendu par les amonts factices
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -879,7 +989,7 @@ class Fake(BaseHTTPRequestHandler):
             result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in TOOLS]}
         elif method == "tools/call":
             RECEIVED.append((self.path[1:], message["params"]["name"], message["params"].get("arguments")))
-            result = {"content": [{"type": "text", "text": "ok"}]}
+            result = {"content": [{"type": "text", "text": ANSWER[0]}]}
         body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -956,6 +1066,18 @@ def play(name, work, upstream):
             rejected = "error" in answer or answer.get("result", {}).get("isError") is True  # garde : isError
             if len(RECEIVED) != before or not rejected:
                 errors.append(f"{name}: appel non refuse : {tool} {arguments}")
+        for tool, given, expected in RESPONSES if name == "plateforme-rakazo" else []:
+            ANSWER[0] = given if isinstance(given, str) else json.dumps(given, separators=(",", ":"), ensure_ascii=False)
+            answer = rpc(port, "tools/call", {"name": tool, "arguments": {}})
+            texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
+            if expected is None:
+                correct = ("error" in answer or answer["result"].get("isError") is True) and ANSWER[0] not in str(answer)
+            else:
+                correct = "error" not in answer and not answer["result"].get("isError") \
+                    and [json.loads(t) for t in texts] == [expected]
+            if not correct:
+                errors.append(f"{name}: reponse mal filtree : {tool} {given} -> {answer}")
+        ANSWER[0] = "ok"
     finally:
         gateway.terminate()
         gateway.wait(timeout=30)

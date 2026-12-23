@@ -845,6 +845,18 @@ binds:
                       "optio_context", "optio_list_agents", "optio_get_run_logs", "optio_get_task_activity",
                       "optio_get_pr_status", "optio_list_repos", "optio_list_triggers", "optio_get_models"]
                   - *rhdh_read
+                  # Grafana Cloud, read-only server: metrics, logs of the platform, alerts and dashboards.
+                  - allow: >-
+                      mcp.tool.target == "graf" && mcp.tool.name in [
+                      "list_datasources", "get_datasource", "check_datasources_health",
+                      "query_prometheus", "query_prometheus_histogram", "list_prometheus_metric_names",
+                      "list_prometheus_metric_metadata", "list_prometheus_label_names", "list_prometheus_label_values",
+                      "query_loki_logs", "query_loki_stats", "query_loki_patterns", "list_loki_label_names",
+                      "list_loki_label_values", "analyze_loki_labels",
+                      "alerting_rules_read", "alerting_silences_read", "alerting_manage_routing",
+                      "search_dashboards", "search_folders", "get_dashboard_by_uid", "get_dashboard_summary",
+                      "get_dashboard_property", "get_dashboard_panel_queries", "list_dashboard_versions",
+                      "get_annotations", "get_annotation_tags", "generate_deeplink"]
               mcpGuardrails:
                 processors:
                   # A ticket is created, never changed. The two labels hold it for Paul: the triage and the
@@ -905,6 +917,47 @@ binds:
                         "monitoring", "optio", "reloader", "rhdh-poc", "trivy-system", "velero",
                         "vertical-pod-autoscaler"])
                     reject: container logs are admitted for platform namespaces only
+                  # Dashboards: one argument "uid" (the server ignores its case), and one dashboard is closed.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("get_dashboard_by_uid") ||
+                      mcp.params.name.endsWith("get_dashboard_summary") ||
+                      mcp.params.name.endsWith("get_dashboard_property") ||
+                      mcp.params.name.endsWith("get_dashboard_panel_queries") ||
+                      mcp.params.name.endsWith("list_dashboard_versions")) &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.uid) &&
+                        mcp.params.arguments.all(k, k == "uid" || !k.matches("(?i)^uid$")) &&
+                        type(mcp.params.arguments.uid) == string && string(mcp.params.arguments.uid).matches("^[A-Za-z0-9_-]{1,40}$") &&
+                        !string(mcp.params.arguments.uid).matches("(?i)^homelab-mam$"))
+                    reject: a dashboard needs its uid, and this dashboard must be a platform one
+                  # Contact points: names and types only. The full settings can hold an address or a key.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("alerting_manage_routing") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.operation) &&
+                        mcp.params.arguments.all(k, k == "operation" || !k.matches("(?i)^operation$")) &&
+                        mcp.params.arguments.operation in ["get_notification_policies", "get_contact_points",
+                        "get_time_intervals", "get_time_interval"])
+                    reject: the settings of a contact point are closed, use get_contact_points
+                  # Answers of Grafana. Rows of the closed media domain (rules, dashboards, annotations,
+                  # silences, series) are removed from the lists. The next guard refuses what is left.
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: >-
+                      mcp.tool.target == "graf" && toJson(mcp.result).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)") &&
+                      mcp.result.content.all(c, c.type == "text" && c.text.matches(r"^\s*[\[{]"))
+                    transform: >-
+                      mcp.result.with(r, r.merge({"content": r.content.map(c, c.merge({"text": toJson(json(c.text).with(v,
+                      type(v) == list ? v.filter(i, !toJson(i).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")) :
+                      v.mapValues(f, type(f) == list ? f.filter(i, !toJson(i).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")) : f)
+                      ))}))}))
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: >-
+                      mcp.tool.target == "graf" && toJson(mcp.result).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")
+                    reject: this answer holds data that is closed to the platform agent
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -930,3 +983,13 @@ binds:
                           requestTimeout: 30s
                     - *optio_target
                     - *rhdh_target
+                    # Read-only Grafana server; its log filter and its flags are in grafana-mcp/deployment.yaml.
+                    - name: graf
+                      mcp:
+                        host: http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/grafana/token}
+                        http:
+                          requestTimeout: 30s

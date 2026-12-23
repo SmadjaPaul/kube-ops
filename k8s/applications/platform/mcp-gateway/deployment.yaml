@@ -58,6 +58,7 @@ spec:
             - {name: engineering-github, mountPath: /secrets/engineering-github, readOnly: true}
             - {name: engineering-optio, mountPath: /secrets/engineering-optio, readOnly: true}
             - {name: rhdh, mountPath: /secrets/rhdh, readOnly: true}
+            - {name: grafana, mountPath: /secrets/grafana, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -90,5 +91,8 @@ spec:
         # Required: the ExternalSecret mcp-gateway-rhdh (store k8s-rhdh-poc) must be Ready before rollout.
         - name: rhdh
           secret: {secretName: mcp-gateway-rhdh, defaultMode: 0440}
+        # Never optional: the gateway does not start when a key file is absent. The new pod waits, the old one serves.
+        - name: grafana
+          secret: {secretName: mcp-gateway-grafana, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
