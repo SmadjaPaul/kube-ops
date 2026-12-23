@@ -1,0 +1,5 @@
+# PLT-1075 : Postmill a un OIDC generique (Authentik) ; la racine redirige vers la page de connexion.
+auth: oidc
+auth_probe: /api/user/self
+exceptions:
+  observability: "Postmill n'expose pas de /metrics ; couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

@@ -347,27 +347,27 @@ binds:
               requestHeaderModifier: *headers
               timeout: *timeouts
             backends: *paul_backends
-          # PLT-1075: Postmill for the Personal Hermes agent, its own identity and its own route: no other
+          # PLT-1075: Postmill for Paul's personal agent (Rakazo), its own identity and its own route: no other
           # profile reaches Postmill, and this one reaches nothing else. Postmill refuses nothing to its
           # key (role admin, needed to write), so this closed list is the only limit. Never listed:
           # deletion, approveDraft, reschedulePost, comments, campaigns, paid media studio, and the
           # `ask_*` sub-agents, which hold those tools and would bypass the list.
-          - name: paul-hermes-postmill
+          - name: paul-agent-postmill
             matches:
-              - path: {exact: /paul-hermes-postmill/mcp}
-              - path: {exact: /.well-known/oauth-protected-resource/paul-hermes-postmill/mcp}
-              - path: {pathPrefix: /.well-known/oauth-authorization-server/paul-hermes-postmill/mcp}
+              - path: {exact: /paul-agent-postmill/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/paul-agent-postmill/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/paul-agent-postmill/mcp}
             policies:
               mcpAuthentication:
                 mode: strict
                 provider: {authentik: {}}
-                issuer: https://auth.smadja.dev/application/o/mcp-paul-hermes-postmill/
-                audiences: [mcp-paul-hermes-postmill]
-                clientId: mcp-paul-hermes-postmill
+                issuer: https://auth.smadja.dev/application/o/mcp-paul-agent-postmill/
+                audiences: [mcp-paul-agent-postmill]
+                clientId: mcp-paul-agent-postmill
                 jwtValidationOptions:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
-                  resource: https://mcp.smadja.dev/paul-hermes-postmill/mcp
+                  resource: https://mcp.smadja.dev/paul-agent-postmill/mcp
                   scopesSupported: [openid, offline_access]
                   bearerMethodsSupported: [header]
               mcpAuthorization:

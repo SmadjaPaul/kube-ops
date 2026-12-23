@@ -89,37 +89,37 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_paul_hermes_application, group: !KeyOf mcp_owner_paul}
     attrs: {order: 10}
-  # PLT-1075: Postmill for the same Hermes agent, a second identity limited to Postmill.
-  - id: mcp_paul_hermes_postmill_provider
+  # PLT-1075: Postmill for Rakazo, Paul's personal agent: a second identity limited to Postmill.
+  - id: mcp_paul_agent_postmill_provider
     model: authentik_providers_oauth2.oauth2provider
-    identifiers: {name: k8s.smadja.dev/mcp/paul-hermes-postmill}
+    identifiers: {name: k8s.smadja.dev/mcp/paul-agent-postmill}
     attrs:
       authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
       invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
       client_type: public
-      client_id: mcp-paul-hermes-postmill
+      client_id: mcp-paul-agent-postmill
       grant_types: [authorization_code, refresh_token]
       redirect_uris:
         - {url: "http://127.0.0.1:8460/callback", matching_mode: strict}
-        - {url: "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/postmill", matching_mode: strict}
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
       sub_mode: hashed_user_id
       access_token_validity: minutes=5
       refresh_token_validity: days=30
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
-  - id: mcp_paul_hermes_postmill_application
+  - id: mcp_paul_agent_postmill_application
     model: authentik_core.application
-    identifiers: {slug: mcp-paul-hermes-postmill}
+    identifiers: {slug: mcp-paul-agent-postmill}
     attrs:
-      name: Agent Hermes (Paul) - Postmill
+      name: Agent personnel (Paul) - Postmill
       group: Personal Agents
-      provider: !KeyOf mcp_paul_hermes_postmill_provider
+      provider: !KeyOf mcp_paul_agent_postmill_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf mcp_paul_hermes_postmill_application, group: !KeyOf mcp_owner_paul}
+    identifiers: {target: !KeyOf mcp_paul_agent_postmill_application, group: !KeyOf mcp_owner_paul}
     attrs: {order: 10}
   - id: mcp_paul_agent_provider
     model: authentik_providers_oauth2.oauth2provider
