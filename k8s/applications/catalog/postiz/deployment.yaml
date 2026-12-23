@@ -79,7 +79,7 @@ spec:
         - name: db-push
           image: ghcr.io/gitroomhq/postiz-app:v2.30.1@sha256:4c5e1c1e76aeaddb4ce15361267ea992115201a602a65dad8e6858ecba23b9ab
           workingDir: /app
-          command: ["/app/node_modules/.bin/prisma"]
+          command: ["node", "/app/node_modules/prisma/build/index.js"]
           args: ["db", "push", "--skip-generate", "--schema", "./libraries/nestjs-libraries/src/database/prisma/schema.prisma"]
           env:
             - { name: PRISMA_SCHEMA_ENGINE_BINARY, value: /engine/schema-engine }
