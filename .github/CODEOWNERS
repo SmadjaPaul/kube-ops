@@ -83,6 +83,9 @@
 /k8s/infrastructure/controllers/velero-ha-restore-drill/admission.yaml @SmadjaPaul
 /package.json @SmadjaPaul
 /scripts/policy-check.sh @SmadjaPaul
+/scripts/gitleaks-scan.sh @SmadjaPaul
+/tests/harness/gitleaks-scan* @SmadjaPaul
+/k8s/infrastructure/security/kyverno/ @SmadjaPaul
 /scripts/app-test* @SmadjaPaul
 /scripts/check-*.sh @SmadjaPaul
 /scripts/check-*.mjs @SmadjaPaul
@@ -175,5 +178,7 @@
 *policy_exception*.yml @SmadjaPaul
 *-admission.yaml @SmadjaPaul
 *-admission.yml @SmadjaPaul
+*exception*.yaml @SmadjaPaul
+*exception*.yml @SmadjaPaul
 *app-test*.yaml @SmadjaPaul
 *app-test*.yml @SmadjaPaul

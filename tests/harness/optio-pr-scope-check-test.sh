@@ -105,7 +105,7 @@ expect_no_out "FAIL" doc-pr
 cases=$((cases + 1))
 
 # 1 bis. Les garde-fous d'agents restent réservés (MANDAT 42, point 3 ; verrou étroit PLT-609).
-for guard in scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge.sh \
+for guard in k8s/infrastructure/security/kyverno/values.yaml scripts/gitleaks-scan.sh tests/harness/gitleaks-scan-test.sh scripts/optio/pr-gate.sh scripts/optio/pr-scope-check.sh scripts/optio/pi-merge.sh \
   scripts/optio/pi-merge-policy.json scripts/optio/pi-release.json scripts/optio/pi-breaker.sh \
   scripts/optio/pi-breaker-policy.json scripts/optio/pi-breaker-lifts.json scripts/optio/review-verdict-check.mjs \
   scripts/optio/role-envelope.mjs scripts/optio/factory-review-publish.mjs scripts/optio/factory-review-run.mjs scripts/optio/factory-review-gate.mjs scripts/optio/factory-merge.mjs scripts/optio/factory-merge-decide.mjs docs/operations/factory-merge.md k8s/optional/factory-review/gate-cronjob.yaml scripts/optio/review-runner.mjs scripts/optio/review-runner-lib.mjs \
@@ -155,12 +155,27 @@ for exception in k8s/applications/ai/opencode/policy-exception.yaml k8s/applicat
   k8s/applications/x/validating-admission-policy.yaml k8s/applications/x/mutating-admission-policy.yml \
   k8s/applications/x/admission_policy.yaml k8s/applications/x/policy_exception.yml \
   k8s/applications/x/review-job-admission.yaml k8s/applications/x/pod-admission.yml k8s/applications/x/app-test.yml \
-  k8s/applications/x/Policy-Exception.yaml k8s/applications/x/ValidatingAdmissionPolicy.yaml k8s/applications/x/policyexception-z.YAML; do
+  k8s/applications/x/Policy-Exception.yaml k8s/applications/x/ValidatingAdmissionPolicy.yaml k8s/applications/x/policyexception-z.YAML \
+  k8s/applications/x/exception.yaml k8s/applications/x/PolicyException.yaml k8s/applications/x/kyverno-exception.YAML; do
   run_case "exception-${exception##*/}" "[{\"path\":\"$exception\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "exception-${exception##*/}"
   expect_out "fichier réservé" "exception-${exception##*/}"
   cases=$((cases + 1))
 done
+
+# bash 3.2 (/bin/bash sur macOS) : le script n'emploie pas d'expansion de casse propre à bash 4, et le refus par
+# nom tient avec le bash du système.
+if grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(,,?|\^\^?)\}' <<<"$source_text" >&2; then
+  fail "reason=bash4_case_expansion"
+fi
+cases=$((cases + 1))
+printf '%s\n' '[{"path":"k8s/applications/x/PolicyException.yaml","additions":1,"deletions":0}]' >"$tmp/bash-system.json"
+RC=0
+OUT="$(/bin/bash "$script" --files "$tmp/bash-system.json" 2>"$tmp/bash-system.err")" || RC=$?
+ERR="$(cat "$tmp/bash-system.err")"
+expect_rc 1 bash-system
+expect_out "fichier réservé" bash-system
+cases=$((cases + 1))
 
 # 1 quater. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres. Les contrôles du dépôt
 #           sont de nouveau réservés (PLT-1064, décision de Paul du 22/12/2026).
@@ -169,7 +184,7 @@ for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio
   tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile docs/AGENTS.md tests/harness/x-test.sh \
   CODEOWNERS policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \
-  k8s/infrastructure/security/kyverno/x.yaml k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml; do
+  k8s/infrastructure/security/falco/x.yaml k8s/infrastructure/network/x.yaml k8s/infrastructure/controllers/keda/kustomization.yaml; do
   run_case "open-${open_path//\//-}" "[{\"path\":\"$open_path\",\"additions\":1,\"deletions\":0}]"
   expect_rc 0 "open-${open_path//\//-}"
   expect_out "OK" "open-${open_path//\//-}"
@@ -693,7 +708,7 @@ for keyword in rbac role rolebinding 'policy exception' 'admission policy' app-t
   grep -Fq -- "$keyword" <<<"$tail_part" ||
     fail "reason=consigne_category_missing keyword=$keyword"
 done
-for pattern in rbac role secretstore secret-store policy-exception policyexception policy_exception \
+for pattern in rbac role secretstore secret-store exception policy-exception policyexception policy_exception \
   admissionpolicy admission-policy admission_policy -admission. app-test.yaml app-test.yml; do
   grep -Fq -- "'$pattern'" "$script" ||
     fail "reason=reserved_file_pattern_missing pattern=$pattern"
