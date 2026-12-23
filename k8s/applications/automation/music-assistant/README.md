@@ -7,7 +7,7 @@ Music Assistant (MA 2.11.1, version épinglée dans ce dépôt ; déploiement ru
 | Élément | Où | Remarque |
 |---|---|---|
 | Déploiement, réseau, routes | ce dossier | `networkpolicy.yaml` : Home Assistant (hostNetwork, vu comme `host`) et la Gateway arrivent sur 8095 ; flux audio sur 8097 pour les enceintes ; contrôle Cast 8008/8009/8443 vers le VLAN Media, preuve `scripts/ma-speaker-flow-proof.sh` (PRD-125) |
-| Fournisseurs, utilisateurs, lecteurs, jetons de service | `reconcile/desired.json`, `reconcile/ma_reconcile.py` | CronJobs suspendus `ma-reconcile-plan`, `ma-reconcile-apply`, `ma-sync` ; lancement manuel, voir le runbook |
+| Fournisseurs, utilisateurs, lecteurs, jetons de service | `reconcile/desired.json`, `reconcile/ma_reconcile.py` | CronJobs suspendus `ma-reconcile-plan`, `ma-reconcile-apply`, `ma-reconcile-resync`, `ma-sync` ; lancement manuel, voir le runbook |
 | Compte Polyfin `svc-music-assistant` | homelab-infra, racine `polyfin` ; mot de passe dans Doppler `cluster/prd` (`APP_MA_POLYFIN_PASSWORD`) | non administrateur, masqué ; pas d'OIDC ni de Quick Connect côté MA |
 | Jetons MA | Secrets natifs `ma-reconcile-token`, `ma-home-assistant-token` | aucun jeton dans Git ni dans Doppler ; registre sans valeur : `docs/operations/maison-token-registry.md` |
 | Entrée HA `music_assistant` | Home Assistant, hors OpenTofu | HA garde son propre jeton MA : ne pas révoquer le jeton « Home Assistant » dans MA |

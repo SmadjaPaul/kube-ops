@@ -8,9 +8,9 @@ python3 -I "$ROOT/tests/harness/ma-reconcile-test.py"
 
 if command -v kustomize >/dev/null 2>&1; then
   out="$(kustomize build "$APP")"
-  # Aucun declenchement automatique : les trois CronJobs (plan, apply, sync) sont suspendus.
-  [ "$(grep -c 'suspend: true' <<<"$out")" -eq 3 ] || {
-    echo "FAIL: les CronJobs ma-reconcile (plan, apply) et ma-sync doivent etre suspendus" >&2
+  # Aucun declenchement automatique : les quatre CronJobs (plan, apply, resync, sync) sont suspendus.
+  [ "$(grep -c 'suspend: true' <<<"$out")" -eq 4 ] || {
+    echo "FAIL: les CronJobs ma-reconcile (plan, apply, resync) et ma-sync doivent etre suspendus" >&2
     exit 1
   }
   grep -q 'name: ma-reconcile-script' <<<"$out"

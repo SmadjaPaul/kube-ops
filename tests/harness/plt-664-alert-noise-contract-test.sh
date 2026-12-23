@@ -105,6 +105,7 @@ grep -q 'kube_ops:argocd_orphaned_resources_unique' "$argocd" ||
 cronjobs=(
   "k8s/applications/automation/music-assistant/reconcile/cronjobs.yaml|ma-reconcile-plan|86400"
   "k8s/applications/automation/music-assistant/reconcile/cronjobs.yaml|ma-reconcile-apply|86400"
+  "k8s/applications/automation/music-assistant/reconcile/cronjobs.yaml|ma-reconcile-resync|86400"
   "k8s/applications/automation/music-assistant/reconcile/cronjobs.yaml|ma-sync|86400"
   "k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml|ha-mcp-token-rotate|86400"
   "k8s/infrastructure/previews/sweeper.yaml|preview-sweeper|86400"
