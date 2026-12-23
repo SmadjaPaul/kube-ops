@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { gate } from "../../scripts/optio/factory-review-gate.mjs";
+import { gate, passes, passFailed } from "../../scripts/optio/factory-review-gate.mjs";
 import { failureDetail, tokens } from "../../scripts/optio/factory-review-run.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-review-gate-test-"));
@@ -22,7 +22,7 @@ const required = (...contexts) => [{ type: "deletion" }, { type: "required_statu
 
 // `runs`, `rules` et `now` (état de la PR relu avant la dépense) : une fonction reçoit l'URL ou le numéro ; null = HTTP 403.
 async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pulls = [pull], git = () => {}, max, revision, rechecks, arrivals = {},
-  rules = required("v1-contract", "factory-review"), runs = [ci("v1-contract")], now, overlapping = () => false }) {
+  rules = required("v1-contract", "factory-review"), runs = [ci("v1-contract")], now, floor, budget, overlapping = () => false }) {
   const writes = [];
   let reviews = 0;
   const reply = (body) => new Response(JSON.stringify(body));
@@ -57,7 +57,7 @@ async function pass({ appId = 4242, reviewed, existing = [], attempts = [], pull
     return reply(pull);
   };
   const review = () => { reviews += 1; return { out: reviewed }; };
-  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, fetchImpl, git, review, localKeys: [], overlapping });
+  const done = await gate({ repo: "o/r", appId, pem, env: { FACTORY_REVIEW_REVISION: revision }, tmp, max, floor, budget, fetchImpl, git, review, localKeys: [], overlapping });
   // Les marques d'essai : leur création (name) et leur mise à jour (titre).
   const verdicts = writes.filter((write) => write.name !== "factory-review-attempt" && !write.output?.title?.startsWith("factory-review-attempt"));
   return { done, writes: verdicts, marks: writes.filter((write) => write.name === "factory-review-attempt").length, reviews, all: writes };
@@ -303,4 +303,89 @@ test("git bloqué : le fetch est interrompu par son délai", async () => {
   } finally {
     process.env.PATH = before;
   }
+});
+
+// PLT-1027 : plusieurs dépôts, un seul moteur.
+const FLOOR = { validate: 15368, gitleaks: 15368 };
+test("dépôt sans règle serveur : le plancher du registre décide, jamais une revue avant qu'il soit vert", async () => {
+  const green = [ci("validate"), ci("gitleaks")];
+  assert.equal((await pass({ floor: FLOOR, rules: null, runs: green, reviewed: silent })).reviews, 1);
+  for (const [runs, reason] of [[[ci("validate")], "checks_missing"], [[ci("validate"), ci("gitleaks", "failure")], "checks_failed"],
+    [[ci("validate"), ci("gitleaks", "success", { app: { id: 1 } })], "checks_missing"]]) {
+    const result = await pass({ floor: FLOOR, rules: null, runs, reviewed: approve });
+    quiet(result);
+    assert.deepEqual([result.done[0].reason, result.done[0].checks], [reason, ["gitleaks"]]);
+  }
+  // Plancher vide, ou réduit au check de la porte : fermé.
+  for (const floor of [{}, { "factory-review": 4242 }]) {
+    const result = await pass({ floor, rules: null, reviewed: approve });
+    quiet(result);
+    assert.equal(result.done[0].error, "no_required_checks");
+  }
+});
+test("jeton passé à git pour un dépôt privé seulement", async () => {
+  for (const [value, expected] of [[true, "test-token"], [false, undefined], [undefined, undefined]]) {
+    const seen = [];
+    const at = { ...pull, base: { ...pull.base, repo: { ...pull.base.repo, private: value } } };
+    await pass({ pulls: [at], reviewed: silent, git: (...args) => seen.push(args[4]) });
+    assert.deepEqual(seen, [expected]);
+  }
+});
+test("fetchGit : le jeton va dans l'environnement de git, jamais dans ses arguments", async () => {
+  const { fetchGit } = await import("../../scripts/optio/factory-review-gate.mjs");
+  const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
+  const log = path.join(bin, "log");
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "args $* env $GIT_CONFIG_VALUE_0" >> "${log}"\n`, { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    fetchGit(path.join(tmp, "private.git"), "o/r", [HEAD], 5_000, "fixture-token");
+    fetchGit(path.join(tmp, "public.git"), "o/r", [HEAD], 5_000);
+  } finally {
+    process.env.PATH = before;
+  }
+  const encoded = Buffer.from("x-access-token:fixture-token").toString("base64");
+  const lines = fs.readFileSync(log, "utf8").trim().split("\n").filter((line) => line.includes("fetch"));
+  assert.equal(lines.length, 2);
+  const [args, environment] = lines[0].split(" env ");
+  assert.ok(!args.includes("fixture-token") && !args.includes(encoded) && environment.includes(encoded));
+  assert.ok(lines[1].endsWith(" env"));
+});
+const registry = { entries: new Map([["o/a", { protection: "rulesets" }], ["o/b", { protection: "none", checks: FLOOR }], ["o/c", { protection: "none" }]]) };
+const visit = (options) => passes({ registry, tmp: fs.mkdtempSync(path.join(tmp, "passes-")), ...options });
+test("plusieurs dépôts : règles serveur ou plancher selon le registre, dossiers séparés, budget commun, dépôt sur chaque ligne", async () => {
+  const seen = [];
+  const run = async (options) => { seen.push(options); options.budget.left -= 1; return [{ pr: 1, reason: "pass" }]; };
+  const done = await visit({ repos: ["o/a", "O/B", "o/c"], run });
+  assert.deepEqual(done.map((line) => line.repo), ["o/a", "O/B", "o/c"]);
+  assert.deepEqual(seen.map((o) => [o.floor, o.localKeys]), [[undefined, undefined], [FLOOR, []], [{}, []]]);
+  assert.equal(new Set(seen.map((o) => o.tmp)).size, 3);
+  assert.ok(seen.every((o) => o.budget === seen[0].budget) && seen[0].budget.left === 0);
+  assert.equal(passFailed(done), false);
+});
+test("budget commun épuisé ou fournisseur indisponible : aucune revue dans le dépôt suivant", async () => {
+  for (const [cause, max, count] of [["model_timeout", 1, 1], ["quota_exhausted", 3, 1], ["model_timeout", 3, 2]]) {
+    let reviews = 0;
+    const run = async ({ budget }) => {
+      const result = await pass({ budget, reviewed: { ...silent, cause } });
+      reviews += result.reviews;
+      return result.done;
+    };
+    await visit({ repos: ["o/a", "o/b"], max, run });
+    assert.equal(reviews, count);
+  }
+});
+test("dépôt hors registre : aucun appel ; dépôt en panne : les suivants passent ; les deux rendent le passage en erreur", async () => {
+  const calls = [];
+  const run = async ({ repo }) => {
+    calls.push(repo);
+    if (repo === "o/a") throw new Error("http_404");
+    if (repo === "o/b") throw new Error("texte libre à ne pas recopier");
+    return [];
+  };
+  const done = await visit({ repos: ["x/y", "o/a", "o/b", "o/c"], run });
+  assert.deepEqual(calls, ["o/a", "o/b", "o/c"]);
+  assert.deepEqual(done, [{ repo: "x/y", reason: "repo_not_qualified" }, { repo: "o/a", reason: "repo_failed", error: "http_404" },
+    { repo: "o/b", reason: "repo_failed", error: "gate_failed" }]);
+  for (const line of done) assert.equal(passFailed([line]), true);
 });
