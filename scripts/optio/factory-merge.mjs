@@ -119,7 +119,7 @@ async function postMerge(api, { root }, number, mergeSha) {
 }
 
 // Une App, un jeton limité au dépôt, une passe sur ses PR. Retourne { done, merged } (merged : une PR mergée, stop).
-async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) {
+async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl, clock }) {
   const ctx = { policy, root: `/repos/${policy.repo}` };
   const { root } = ctx;
   let installation;
@@ -147,11 +147,11 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
     try {
       judged = await snapshot(api, ctx, number, mergeTreeImpl);
       const sha = judged.pull.head.sha;
-      let reasons = evaluate(judged, policy);
+      let reasons = evaluate(judged, policy, clock());
       // Seconde lecture complète puis relecture de la PR juste avant d'écrire.
       if (!reasons.length && mode === "enabled") {
         judged = await snapshot(api, ctx, number, mergeTreeImpl);
-        reasons = judged.pull.head.sha === sha ? evaluate(judged, policy) : ["head_moved"];
+        reasons = judged.pull.head.sha === sha ? evaluate(judged, policy, clock()) : ["head_moved"];
         if (!reasons.length && !(await unchanged(api, ctx, number, judged))) reasons = ["changed_before_merge"];
       }
       if (reasons.length || mode !== "enabled") {
@@ -180,7 +180,7 @@ async function passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl }) 
 
 // `repos` : dépôts demandés (sinon tous les dépôts activés). Un dépôt absent du registre ou non activé est refusé
 // sans aucun appel. Au plus une PR mergée par passage, tous dépôts confondus.
-export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl = mergeTree, registry = REGISTRY, repos }) {
+export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl = mergeTree, registry = REGISTRY, repos, clock = Date.now }) {
   if (!["dry-run", "enabled"].includes(mode)) return [{ reason: "disabled" }];
   if (appId !== registry.mergerAppId) throw new Error("merger_app_refused");
   const done = [];
@@ -200,7 +200,7 @@ export async function run({ mode, appId, pem, fetchImpl = fetch, mergeTreeImpl =
   for (const policy of targets) {
     let result;
     try {
-      result = await passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl });
+      result = await passOn(policy, { mode, appId, asApp, fetchImpl, mergeTreeImpl, clock });
     } catch (error) {
       // Erreur fatale d'un dépôt : journalisée, les autres dépôts continuent, les lignes déjà produites sont conservées.
       done.push(trace(policy, null, null, { decision: "error", reasons: [/^[a-z0-9_]+$/.test(error.message) ? error.message : "repo_pass_failed"] }));

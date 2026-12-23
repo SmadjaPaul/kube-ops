@@ -1,17 +1,20 @@
 // PLT-694 : preuves négatives de la décision du mergeur, hors réseau (instantanés construits à la main).
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { allowedPath, evaluate, POLICY } from "../../scripts/optio/factory-merge-decide.mjs";
+import { allowedPath, evaluate as judge, POLICY, REGISTRY } from "../../scripts/optio/factory-merge-decide.mjs";
 import { mergeTree } from "../../scripts/optio/factory-merge-git.mjs";
 import { publish } from "../../scripts/optio/factory-review-publish.mjs";
 
 const HEAD = "a".repeat(40);
 const MAIN = "c".repeat(40);
 const REPO = POLICY.repo;
+// Horloge fixe, avant la fin d'admission de SmadjaPaul : ces tests ne dépendent pas de la date du jour.
+const NOW = Date.parse("2026-12-23T00:00:00Z");
+const evaluate = (w, policy = POLICY, now = NOW) => judge(w, policy, now);
 const check = (name, app, extra = {}) => ({ id: 10, name, head_sha: HEAD, app: { id: app }, check_suite: { id: app }, status: "completed",
   conclusion: "success", output: { title: `${name}: pass` }, ...extra });
 
@@ -44,7 +47,7 @@ const verdict = (w) => w.checks.find((c) => c.name === "factory-review");
 const required = (w, name) => w.checks.find((c) => c.name === name);
 
 test("positif : auteurs admis de kube-ops, chacun sur sa branche", () => {
-  assert.deepEqual(POLICY.workers, [{ login: "homelab-optio-factory[bot]", id: 361336813, prefix: "optio/" }, { login: "SmadjaPaul", id: 42036416, prefix: "claude/" }]);
+  assert.deepEqual(POLICY.workers, [{ login: "homelab-optio-factory[bot]", id: 361336813, prefix: "optio/" }, { login: "SmadjaPaul", id: 42036416, prefix: "claude/", until: "2027-01-31T22:59:00Z" }]);
   for (const author of POLICY.workers) {
     const w = world(author);
     assert.deepEqual(evaluate(w), []);
@@ -230,6 +233,43 @@ test("une demande de changement levée par son auteur ou écartée par un humain
     [[review(1, "DISMISSED")], [dismissed(1, "changes_requested", "User")]]]) {
     assert.deepEqual(evaluate({ ...world(), reviews, events }), []);
   }
+});
+test("fin d'admission : SmadjaPaul admis avant, refusé dès l'instant et après ; date illisible refusée ; Optio inchangé", () => {
+  const end = Date.parse("2027-01-31T23:59:00+01:00"); // 23:59 Europe/Paris (D-2026-12-22-08)
+  for (const [now, expected] of [[end - 1, []], [end, ["author_expired"]], [end + 86400000, ["author_expired"]], [NaN, ["author_expired"]]]) {
+    assert.deepEqual(evaluate(world(AGENT), POLICY, now), expected, String(now));
+    assert.deepEqual(evaluate(world(WORKER), POLICY, now), [], String(now));
+  }
+  // Vide, nulle, texte, nombre, sans fuseau, jour seul, jour inexistant : jamais lues comme « sans limite ».
+  for (const until of ["", null, undefined, "bientôt", end, "2027-01-31T22:59:00", "2027-01-31", "2027-02-31T22:59:00Z"]) {
+    const policy = { ...POLICY, workers: [WORKER, { ...AGENT, until }] };
+    assert.deepEqual(evaluate(world(AGENT), policy), ["author_expired"], String(until));
+    assert.deepEqual(evaluate(world(WORKER), policy), [], String(until));
+  }
+  // Même fin dans les huit dépôts ; aucune pour Optio.
+  const active = [...REGISTRY.entries.values()].filter((e) => e.enabled);
+  assert.equal(active.length, 8);
+  for (const e of active) assert.deepEqual(e.workers.map((w) => [w.login, w.until]), [[WORKER.login, undefined], [AGENT.login, AGENT.until]], e.repo);
+});
+test("contrat de pr-gate.sh --strict lu par le mergeur : 0 admise, 1 refusée (RBAC, patch absent), 2 entrée invalide", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-contract-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const [pull, list] = ["pull.json", "files.json"].map((name) => path.join(dir, name));
+  fs.writeFileSync(pull, JSON.stringify({ user: { login: "factory-merge" }, head: { ref: "optio/factory-merge" } }));
+  const gate = (content) => {
+    fs.writeFileSync(list, content);
+    const { status, stdout, stderr } = spawnSync("bash", ["scripts/optio/pr-gate.sh", "--strict", "--pull", pull, "--files", list],
+      { cwd: new URL("../../", import.meta.url), encoding: "utf8" });
+    return { status, output: stdout + stderr };
+  };
+  const manifest = (patch) => JSON.stringify([{ filename: "k8s/applications/x/app.yaml", additions: 1, deletions: 0, patch }]);
+  assert.equal(gate(manifest("+kind: Deployment")).status, 0);
+  for (const [patch, reason] of [["+kind: ClusterRoleBinding", /rbac par contenu\)/], [undefined, /rbac par contenu, patch absent/]]) {
+    const { status, output } = gate(manifest(patch));
+    assert.equal(status, 1);
+    assert.match(output, reason);
+  }
+  assert.equal(gate("pas du JSON").status, 2);
 });
 test("une note d'architecture reste dans le mandat", () => {
   assert.equal(allowedPath("docs/architecture/note.md"), true);

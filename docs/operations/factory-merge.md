@@ -63,9 +63,10 @@ Un seul moteur pour tous les dépôts du registre (section suivante). Une PR par
 
 - auteur et branche, du dépôt, base `main`, prête, sans conflit, sans `MANDAT` : `homelab-optio-factory[bot]` sur `optio/`, ou
   `SmadjaPaul` (id 42036416, agents de Paul) sur `claude/`. Mêmes conditions pour les deux. Autorisation : homelab-infra
-  `docs/decisions.md`, D-2026-12-22-06 (ACTÉE), qui confirme aussi les sept autres dépôts tels quels. Fin : 31/01/2027 à
-  23:59 Europe/Paris (D-2026-12-22-08) ; une PR retire alors `SmadjaPaul` du registre pour les huit dépôts, aucun code
-  ne le fait seul. Une PR
+  `docs/decisions.md`, D-2026-12-22-06 (ACTÉE) : sur `kube-ops`, les PR prêtes de `SmadjaPaul` sur les branches `claude/` ;
+  elle confirme aussi les sept autres dépôts tels quels. Fin : 31/01/2027 à 23:59 Europe/Paris (D-2026-12-22-08), soit
+  `until: 2027-01-31T22:59:00Z` dans le registre. Dès cet instant, ou si la date est illisible, le mergeur refuse ce
+  compte (`author_expired`) dans les huit dépôts ; Optio n'est pas concerné. Une PR retire ensuite `SmadjaPaul` du registre. Une PR
   d'agent prête est donc candidate au merge : la garder en brouillon jusqu'au GO de sa relecture, ou réserver le merge à
   Paul dans son titre, sa description, un commentaire (sur le diff aussi) ou une revue : ligne « Merge réservé à Paul : <raison> »
   (forme officielle, en début de ligne ; variantes acceptées, dont « Fusion réservée à Paul »), `MANDAT`, « ne pas merger », « ne pas fusionner » ou « do not merge ». Les

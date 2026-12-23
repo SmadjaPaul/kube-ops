@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 const positive = (n) => Number.isInteger(n) && n > 0;
 // PLT-639 (18/12/2026, décision de Paul) : extension aux autres dépôts. Champs propres à une entrée :
 // - `workers` : auteurs admis, chacun avec son préfixe de branche ; à défaut `worker` + `prefix` (forme historique) ;
+//   `until` (facultatif) : fin d'admission de cet auteur, instant UTC `AAAA-MM-JJTHH:MM:SSZ` (voir `expired`) ;
 // - `protection` : `rulesets` (défaut, verrou `update` et rulesets lus) ou `none` (dépôt privé d'un compte gratuit ou
 //   public sans ruleset : rien n'est lu, seul le plancher `checks` compte ; perte du verrou atomique, voir la doc) ;
 // - `review` : `factory-review` (défaut, check de la porte exigé) ou `none` (la porte ne juge pas ce dépôt).
@@ -137,6 +138,14 @@ export function allowedPath(file, paths = { mode: "kube-ops-scope" }) {
   return true;
 }
 
+// Auteur sans `until` : admis sans limite. Avec `until` : admis strictement avant cet instant ; une date illisible
+// refuse cet auteur, sans arrêter les autres. La relecture en ISO écarte les formes sans fuseau et les jours inexistants.
+function expired(worker, now) {
+  if (!("until" in worker)) return false;
+  const end = typeof worker.until === "string" ? Date.parse(worker.until) : NaN;
+  return Number.isNaN(end) || new Date(end).toISOString().replace(".000Z", "Z") !== worker.until || !(now < end);
+}
+
 function inScope(files, paths) {
   if (paths.mode === "reserved-list") {
     return files.length <= paths.maxFiles && files.reduce((n, f) => n + f.additions + f.deletions, 0) <= paths.maxLines;
@@ -144,6 +153,8 @@ function inScope(files, paths) {
   // Porte pr-gate.sh, donc pr-scope-check.sh --strict puis RBAC par contenu. Auteur et branche fixés : tout auteur du
   // registre est jugé comme une PR factory, sans revue transmise, donc sans dérogation. Le `patch` vient du merge réel ;
   // absent sur un manifeste, la porte tient le fichier pour réservé.
+  // Codes de pr-gate.sh : 0 admise, 1 refusée, 2 entrée invalide. Seul 0 admet ; un arrêt par signal (null) refuse aussi.
+  // Contrat vérifié sur la vraie porte, RBAC compris : tests/harness/factory-merge-decide.mjs.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-merge-"));
   try {
     const [pull, list] = ["pull.json", "files.json"].map((name) => path.join(dir, name));
@@ -228,7 +239,8 @@ function held(pull, events, comments) {
     .some(({ event, body, user }) => holds(event === "reviewed" ? body ?? "" : body, user?.type === "Bot" ? BOT_MANDATE : [MANDATE]));
 }
 
-export function evaluate(snapshot, policy = POLICY) {
+// `now` : instant du jugement en millisecondes UTC, comparé à `until`.
+export function evaluate(snapshot, policy = POLICY, now = Date.now()) {
   const { pull, main, compare, merge, reviews, events, comments, others, checks, rules, rulesets } = snapshot;
   const { reasons, required } = protections(rules, rulesets, policy);
   const no = (code) => reasons.push(code);
@@ -239,6 +251,7 @@ export function evaluate(snapshot, policy = POLICY) {
   // Auteur admis (login et id) et branche au préfixe de CET auteur : un humain sur `optio/` n'est pas un worker.
   if (!policy.workers.some((w) => w.login === pull.user?.login && pull.head?.ref?.startsWith(w.prefix))) no("not_factory_branch");
   if (!policy.workers.some((w) => w.login === pull.user?.login && w.id === pull.user?.id)) no("not_factory_author");
+  if (policy.workers.some((w) => w.login === pull.user?.login && expired(w, now))) no("author_expired");
   if (held(pull, events, comments)) no("owner_reserved");
   // « blocked » est attendu : le verrou `update` s'affiche ainsi ; GitHub applique les autres règles au merge.
   if (pull.mergeable !== true || !["clean", "blocked"].includes(pull.mergeable_state)) no("not_mergeable");
