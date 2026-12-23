@@ -885,9 +885,11 @@ class Triage:
         found = REST_LINE.search(str(data.get("body") or "")) if status == 200 else None
         return re.sub(r"https://github\.com/", "github.com/", clean(found.group(1), 400), flags=re.I) if found else ""
 
-    def seen(self, issue, key, also=""):
-        """A comment of the triage holds the key (…/pull/1 is not …/pull/12) and the text « also »."""
+    def seen(self, issue, key, also="", before=None):
+        """A comment of the triage holds the key (…/pull/1 is not …/pull/12) and the text « also »,
+        and was written before « before » when that date is given."""
         return any(re.search(re.escape(key) + r"(?!\d)", c["body"]) and also in c["body"]
+                   and (before is None or (parse_time(c.get("createdAt")) or before) < before)
                    for c in triage_comments(issue))
 
     def start(self, issue):
@@ -1114,7 +1116,7 @@ class Triage:
         if sum(stops) < 2:
             return False
         key = f"tentatives épuisées {clean(current[-1].get('id'), 40)}"
-        # Retours : None = historique illisible, rien n est écrit, relu au passage suivant ; True = arrêt posé ;
+        # Retours : None = rien n est écrit (historique illisible ou ticket repris) ; True = arrêt posé ;
         # False = la suite du passage (vérification ou reliquat) s applique. Ordre : commentaire, label, état.
         # Une écriture refusée arrête ce ticket pour ce passage. Ticket « started » avec le commentaire mais sans le
         # label : écriture interrompue, reprise sans second commentaire. Pas « started » : le label vient d abord,
@@ -1124,6 +1126,13 @@ class Triage:
         noted = self.seen(issue, key)
         if noted and not started:
             return False
+        # Linear vide startedAt au retour en Todo et le repose au redémarrage : démarré après la note, le ticket
+        # a été repris une fois le label retiré. Rien à terminer, aucun retour en Todo
+        # (test_ticket_restarted_after_the_next_slice_stop_is_left_alone).
+        since = parse_time(issue.get("startedAt"))
+        if started and since and self.seen(issue, key, before=since):
+            self.log(identifier, "repris après l'arrêt sur le budget : rien n'est écrit")
+            return None
         said = (f"{key} : budget de requêtes épuisé deux fois (error_max_turns) sur la tranche suivante. "
                 "Geste attendu : lire la dernière session Optio, puis préciser le critère de fin ou découper le "
                 "ticket, et retirer Needs-operator ; le dispatch ne crée plus de tâche pour cette tranche.")

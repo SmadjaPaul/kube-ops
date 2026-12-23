@@ -1503,6 +1503,34 @@ class TriageTest(unittest.TestCase):
                 self.run_pass(again)
                 self.assertEqual(then, self.names(again))
 
+    def test_ticket_restarted_after_the_next_slice_stop_is_left_alone(self):
+        # The label was removed (retake granted) and the ticket restarted : Linear sets startedAt again, after
+        # the note. The stop is not written a second time, whoever restarted the ticket.
+        delivered = dict(task("PLT-1"), id="t0", createdAt="2026-11-02T00:00:00.000Z")
+        tasks = [delivered] + [dict(self.dead("PLT-1", n, "failed", error=self.TURNS),
+                                    createdAt=f"2026-11-0{n + 1}T00:00:00.000Z") for n in (2, 3)]
+        entries = {
+            "dispatch": (["wip:optio"], None),
+            "human assignee": (["wip:optio"], {"id": "u"}),
+            "local session": (["wip:optio", "wip:claude-abc"], None),
+        }
+        for stopped_in in ("unstarted", "started"):
+            for name, (labels, assignee) in entries.items():
+                with self.subTest(name, stopped_in=stopped_in):
+                    attachments = {"nodes": [pr("PLT-1", kind="contributes")]}
+                    ticket = issue("PLT-1", state=stopped_in, labels=["wip:optio"], attachments=attachments)
+                    world = World([ticket], tasks=tasks, prs={"1": "merged"})
+                    self.run_pass(world)
+                    notes = [{"body": v["input"]["body"], "createdAt": "2026-11-26T09:00:00.000Z"}
+                             for n, v in world.writes if n == "commentCreate"]
+                    self.assertEqual(1, len(notes))
+                    again = issue("PLT-1", state="started", labels=labels, assignee=assignee,
+                                  startedAt="2026-11-26T10:00:00.000Z", attachments=attachments,
+                                  comments={"nodes": notes})
+                    world = World([again], tasks=tasks, prs={"1": "merged"})
+                    self.run_pass(world)
+                    self.assertEqual([], self.names(world))
+
     def test_turn_budget_only_counts_tasks_named_after_the_ticket(self):
         # Same rule as dispatch.sh and select-actions.sh : a task that only cites the ticket neither spends its
         # turn budget nor closes its slice.
