@@ -4070,6 +4070,26 @@ for variant in "first-stop|$delivered, $stopped|turns|1|0" "second-stop|$deliver
   cases=$((cases + 1))
 done
 
+# Un ticket que la reprise écarte (vérification sur un ticket réservé, ticket rendu sans wip:optio par le triage) :
+# son arrêt sur le budget ne bloque pas la tranche suivante.
+verify_stop='task("t3"; "[PLT-642] vérification RUNTIME"; "failed") + {agentType: "pi",
+  createdAt: "2026-01-02T12:00:00.000Z", completedAt: "2026-01-02T13:00:00.000Z",
+  errorMessage: "max_turns: Pi turn limit reached (150) (error_max_turns)"}'
+for variant in "verify-turns|$delivered, $verify_stop|wip:optio" "released-turns|$delivered, $stopped|"; do
+  IFS='|' read -r label list wip <<<"${variant//$'\n'/ }"
+  dir="$(tranche_case "tranche-$label" "$partial" true)"
+  write_tasks "$dir" "[$list]"
+  runs turns >"$dir/optio-events.json"
+  jq --arg wip "$wip" '.data.issues.nodes[0] | {data: {issues: {nodes: [{identifier, priority, archivedAt: null,
+    assignee: null, state: {type: "unstarted", name: "Todo"}, relations: {nodes: []}, inverseRelations: {nodes: []},
+    labels: {nodes: [$wip | select(. != "") | {name: .}]}}]}}}' "$dir/linear.json" >"$dir/linear-retry.json"
+  run_dispatch "$dir" --apply
+  expect_rc "$dir" 0 "tranche-$label"
+  expect_counter "$dir" retried 0 "tranche-$label"
+  expect_posts "$dir" "/api/tasks" 1 "tranche-$label"
+  cases=$((cases + 1))
+done
+
 # Plafond sur place atteint après des pannes, puis budget, et aucune tâche neuve possible : le commentaire de
 # plafond reste. Deux cas : tentatives épuisées (deux tâches hors quota), et ticket avec PR sans tranche à suivre.
 dir="$(todo_case turns-ceiling-exhausted)"

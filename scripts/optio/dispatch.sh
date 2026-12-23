@@ -88,8 +88,8 @@ readonly MAX_RETRIES=2
 readonly MAX_LIMIT_RETRIES=6
 readonly LIMIT_RETRY_DELAY=3600
 readonly WEEKLY_LIMIT_UNKNOWN_DELAY=604800
-# PLT-603 : le budget de requêtes de la tâche est épuisé. Une reprise repartirait à
-# neuf et dépenserait le même budget : aucune reprise, un humain découpe le ticket.
+# PLT-603, D-2026-12-17-01 : budget de requêtes d une tâche épuisé. Une seule relance ; au second arrêt,
+# aucune reprise, un humain découpe le ticket.
 readonly TURNS_ERROR_PATTERN='error_max_turns'
 readonly TURNS_REASON='budget de requêtes épuisé deux fois (error_max_turns) : ticket à découper'
 # Une panne de pod (CPU saturé) ne se répare pas en quelques secondes : reprise
@@ -1516,10 +1516,10 @@ plan_retries() {
        skipped: map(select(.skip != null) | {id: .name, reason: .skip}),
        # Le sélecteur compte les mêmes exécutions, par tâche.
        turnStops: (reduce $all[] as $a ({}; .[$a.id] = (if $a.counted then $a.stops else 0 end))),
-       # Historique illisible, ou tâche arrêtée sur ce budget dont le ticket n a pas pu être vérifié : le ticket
-       # attend le passage suivant, sans tâche neuve.
+       # Historique ou ticket illisible : le ticket attend le passage suivant, sans tâche neuve. Une tâche que la
+       # reprise écarte sur l état de son ticket n attend rien : son budget est compté par turnStops.
        pending: (map(select((.ticket == null and (.again | not) and (.noretry | not) and (.events < 0 or .count < .ceiling))
-                            or (.turns and .events < 0))
+                            or (.turns and .ticket == "ticket absent du résultat Linear"))
                      | .name) + [$all[] | select(.unread) | .name] | unique),
        blocked: map(select(.kind == "ticket" and .ticket == null and (.noretry or .again or (.events >= 0 and .count >= .ceiling)))
                     | ([.name | match("^\\[([A-Za-z][A-Za-z0-9]*-[0-9]+)\\]")] | .[0].captures[0].string) as $i
