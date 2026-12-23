@@ -2945,7 +2945,7 @@ verify_issue() {
                               {id: "st-done", name: "Done", type: "completed"}]},
              labels: {nodes: [{id: "lab-op", name: "Needs-operator"}]}},
       labels: {nodes: ($labels | map({name: .}))}, assignee: null,
-      comments: {nodes: (map({body: ., createdAt: "2026-11-29T15:00:00.000Z"}))}}]}}}' \
+      comments: {nodes: (map({body: ., createdAt: "2026-11-29T15:00:00.000Z", user: {isMe: true}}))}}]}}}' \
     >"$dir/linear-verify.json"
   printf '{"data":{"commentCreate":{"success":true},"issueUpdate":{"success":true},"issueAddLabel":{"success":true}}}\n' \
     >"$dir/linear-write.json"
@@ -3038,7 +3038,8 @@ unreadable="$said verif-02 : la tâche de vérification verif-02 s est terminée
 for variant in 'lost-failed|failed|1' 'lost-cancelled|cancelled|1' "unproven|cancelled|1|$unproven" \
   "unreadable|completed|1|$unreadable" "unproven-twice|cancelled|0|$unproven|$unreadable" \
   "operator|cancelled|0|$said verif-03 : Preuve RUNTIME non faite, geste humain requis : x" \
-  "new-merge|cancelled|1|$unproven|$unreadable|reste"; do
+  "new-merge|cancelled|1|$unproven|$unreadable|reste" \
+  "other-author|cancelled|1|$unproven|$unreadable" "no-author|cancelled|1|$said verif-03 : Preuve RUNTIME : x"; do
   IFS='|' read -r label state want first second third <<<"$variant"
   dir="$(new_case "verify-merge-$label")"
   notes=("$RESTE")
@@ -3049,7 +3050,10 @@ for variant in 'lost-failed|failed|1' 'lost-cancelled|cancelled|1' "unproven|can
   verify_issue "$dir" '[]' "${notes[@]}"
   jq '.data.issues.nodes[0].comments.nodes |= (to_entries | map(.value + {createdAt: "2026-11-29T1\(5 + .key):00:00.000Z"}))' \
     "$dir/linear-verify.json" >"$dir/verify.tmp"
-  mv "$dir/verify.tmp" "$dir/linear-verify.json"
+  # Verdicts d un autre compte, ou sans auteur : ils ne comptent pas.
+  case "$label" in other-author) author='{isMe: false}' ;; no-author) author=null ;; *) author= ;; esac
+  [ -z "$author" ] || jq ".data.issues.nodes[0].comments.nodes[1:][].user = $author" "$dir/verify.tmp" >"$dir/linear-verify.json"
+  [ -n "$author" ] || mv "$dir/verify.tmp" "$dir/linear-verify.json"
   merged_pr "$dir" merged
   vtasks "$dir" "[v(\"v1\"; \"$state\"; \"2026-11-29T15:40:00.000Z\") + {createdAt: \"2026-11-29T15:30:00.000Z\"}]"
   run_dispatch "$dir" --apply

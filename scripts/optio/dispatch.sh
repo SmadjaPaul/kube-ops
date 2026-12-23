@@ -2287,7 +2287,7 @@ linear_verify_query='query OptioVerify {
       }
       labels { nodes { name } }
       assignee { id }
-      comments(first: 50, filter: { or: [{ body: { contains: "Reste : preuve RUNTIME" } }, { body: { contains: "optio-dispatch, preuve RUNTIME" } }] }) { nodes { body createdAt } }
+      comments(first: 50, filter: { or: [{ body: { contains: "Reste : preuve RUNTIME" } }, { body: { contains: "optio-dispatch, preuve RUNTIME" } }] }) { nodes { body createdAt user { isMe } } }
     }
   }
 }'
@@ -2400,8 +2400,9 @@ build_verify_candidates() {
            | (.createdAt // "") | epoch | select(. != null)] | max) as $since
        # PLT-956 : un verdict posté depuis le dernier reste noté par le triage (donc pour ce merge) arrête ; un
        # verdict non concluant (not_proven, illisible) laisse une seconde tentative, après 24 h. Une tâche perdue
-       # sans verdict (failed, cancelled) ne compte pas. Un nouveau reste rouvre la voie.
-       | select(([($i.comments.nodes // [])[]
+       # sans verdict (failed, cancelled) ne compte pas. Un nouveau reste rouvre la voie. Seuls comptent les
+       # commentaires du compte de la clé Linear du dispatch (user.isMe).
+       | select(([($i.comments.nodes // [])[] | select(.user.isMe == true)
                   | select((.createdAt // "") | epoch | . == null or $since == null or . >= $since)
                   | (.body // "") | select(test("^optio-dispatch, preuve RUNTIME [^ ]+ : "))
                   | if test("^[^:]+ : (Preuve RUNTIME non faite : |la tâche de vérification )") then 1 else 2 end]
