@@ -400,6 +400,10 @@ binds:
                       "romm_browse_roms", "romm_search_roms", "romm_get_rom", "romm_get_collection_roms",
                       "romm_list_firmware", "romm_manage_saves", "romm_manage_states", "romm_play_history",
                       "romm_recommendations"]
+                  # Immich, read. The adapter holds its own read key (namespace immich).
+                  - allow: >-
+                      mcp.tool.target == "immich" && mcp.tool.name in ["search_photos", "search_photo_metadata",
+                      "get_photo", "list_albums"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -431,6 +435,12 @@ binds:
                     - name: romm
                       mcp:
                         host: http://romm-mcp.romm.svc.cluster.local:8000/mcp
+                      policies:
+                        http:
+                          requestTimeout: 20s
+                    - name: immich
+                      mcp:
+                        host: http://immich-mcp.immich.svc.cluster.local:3000/mcp
                       policies:
                         http:
                           requestTimeout: 20s

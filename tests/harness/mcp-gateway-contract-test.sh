@@ -220,6 +220,8 @@ PAUL_AGENT_ADAPTERS = {
         "/secrets/calendar/token", "list_calendars list_events"),
     "romm": ("http://romm-mcp.romm.svc.cluster.local:8000/mcp",
         None, "romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states romm_play_history romm_recommendations"),
+    "immich": ("http://immich-mcp.immich.svc.cluster.local:3000/mcp",
+        None, "search_photos search_photo_metadata get_photo list_albums"),
 }
 PAUL_AGENT_TARGETS.update({n: (host, key) for n, (host, key, _) in PAUL_AGENT_ADAPTERS.items()})
 # PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
@@ -773,6 +775,30 @@ if {"toEndpoints": [rm_to], "toPorts": [{"ports": [{"port": "8000", "protocol": 
 if "romm-mcp" not in [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
                       if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
     errors.append("romm-mcp herite de la sortie clusterwide 10.0.0.0/8")
+# PLT-797 : adaptateur Immich. Image par digest, cle de lecture par ExternalSecret, reseau ferme.
+immich_docs = {d["kind"]: d for d in load("k8s/applications/media/immich/mcp.yaml")}
+immich_pod = immich_docs["Deployment"]["spec"]["template"]["spec"]
+immich_box = immich_pod["containers"][0]
+if not re.fullmatch(r"ghcr\.io/miguelarios/immich-mcp:[0-9.]+@sha256:[0-9a-f]{64}", immich_box["image"]):
+    errors.append("immich-mcp: image revue et epinglee par digest exigee")
+if [e for e in immich_box["env"] if "value" not in e] != [
+        {"name": "IMMICH_API_KEY", "valueFrom": {"secretKeyRef": {"name": "immich-mcp", "key": "api-key"}}}] \
+        or immich_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-key", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_IMMICH_API_KEY"}}]:
+    errors.append("immich-mcp: cle lue du seul ExternalSecret dedie")
+def only(namespace, labels, port):
+    return {"matchLabels": {"k8s:io.kubernetes.pod.namespace": namespace, **labels}}, [{"ports": [{"port": port, "protocol": "TCP"}]}]
+from_gateway, gateway_port = only("mcp-gateway", {"app": "mcp-gateway"}, "3000")
+immich_net = immich_docs["CiliumNetworkPolicy"]["spec"]
+if immich_net["ingress"] != [{"fromEndpoints": [from_gateway], "toPorts": gateway_port}] or len(immich_net["egress"]) != 2:
+    errors.append("immich-mcp: entree de la seule passerelle, sortie DNS et serveur Immich")
+to_adapter, adapter_port = only("immich", {"app.kubernetes.io/name": "immich-mcp"}, "3000")
+if {"toEndpoints": [to_adapter], "toPorts": adapter_port} not in gateway_egress:
+    errors.append("immich-mcp: egress exact de la passerelle absent")
+essentials = [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+              if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]
+if "immich-mcp" not in essentials:
+    errors.append("immich-mcp herite de la sortie clusterwide 10.0.0.0/8")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else

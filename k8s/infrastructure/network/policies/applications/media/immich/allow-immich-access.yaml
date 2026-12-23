@@ -21,6 +21,15 @@ spec:
         protocol: TCP
       - port: "8081"
         protocol: TCP
+  # PLT-797: the read-only MCP adapter (k8s/applications/media/immich/mcp.yaml).
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: immich
+        app.kubernetes.io/name: immich-mcp
+    toPorts:
+    - ports:
+      - port: "2283"
+        protocol: TCP
   egress:
   - toEndpoints:
     - matchLabels:

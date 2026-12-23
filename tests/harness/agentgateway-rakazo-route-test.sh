@@ -35,7 +35,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
      ["pl", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"],
      ["bookorbit", "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp"],
      ["calendar", "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp"],
-     ["romm", "http://romm-mcp.romm.svc.cluster.local:8000/mcp"]] as $personal
+     ["romm", "http://romm-mcp.romm.svc.cluster.local:8000/mcp"],
+     ["immich", "http://immich-mcp.immich.svc.cluster.local:3000/mcp"]] as $personal
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
