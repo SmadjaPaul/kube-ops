@@ -1,0 +1,4 @@
+name: postmill
+namespace: postmill
+postMerge: notify
+preview: false

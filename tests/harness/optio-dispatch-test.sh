@@ -596,7 +596,7 @@ new_case() {
 
 # PLT-639 (D-2026-12-01-01) : dans un dépôt admis sur Pi, aucune tâche LLM ne reçoit la consigne
 # REPRISE qui merge, même si l'admission est retirée pour ce passage (preuve absente). La reprise
-# reçoit la consigne sans merge et la clause faible risque, suspendue depuis PLT-1027 : aucun merge.
+# reçoit la consigne sans merge : aucun merge (PLT-1027).
 pi_harness_release() {
   jq -n --arg image "ghcr.io/test/worker@sha256:$(printf '%064d' 1)" \
     --arg bundle "ghcr.io/test/bundle@sha256:$(printf '%064d' 2)" --arg admit "${2:-agent-harness}" \
@@ -1824,8 +1824,20 @@ regulated() { # <nom> <% 5h> <% hebdo> <créations> <ligne de journal>
 regulated reg-free 49 79 3 "quota MiniMax 5h à 49 % -> aucun frein"
 regulated reg-two 50 10 2 "quota MiniMax 5h à 50 % -> 2 tâche(s) au plus"
 regulated reg-one 69 25 1 "quota MiniMax 5h à 69 % -> 1 tâche(s) au plus"
-regulated reg-zero 91 25 0 "quota MiniMax 5h à 91 % -> 0 tâche(s) au plus"
 regulated reg-weekly 10 80 1 "quota MiniMax weekly à 80 % -> 1 tâche(s) au plus"
+# Réserve de factory-review : une seule des deux fenêtres suffit à arrêter les lancements ; le reset les rend.
+regulated reg-reserve-5h 70 25 0 "quota MiniMax 5h à 70 % -> 0 tâche(s) au plus"
+regulated reg-reserve-weekly 0 85 0 "quota MiniMax weekly à 85 % -> 0 tâche(s) au plus"
+regulated reg-reset 0 0 3 "quota MiniMax 5h à 0 % -> aucun frein"
+
+# Réserve atteinte, une tâche en vol : aucun lancement, et la tâche en cours n'est pas touchée.
+dir="$(prom_case reg-reserve-busy 0 1 70 1 10)"
+three "$dir"
+write_tasks "$dir" '[task("b1"; "[PLT-700] travail"; "running")]'
+check_quota reg-reserve-busy 0 0
+quota_skip "0 tâche.s. au plus .1 en vol"
+jq -e '[.. | strings | select(test("PLT-700"))] == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=in_flight_touched"
+cases=$((cases + 1))
 
 # Les tâches déjà lancées comptent : à 50 % (deux au plus), une en vol n'en laisse qu'une.
 dir="$(prom_case reg-busy 0 1 50 1 10)"
@@ -1973,8 +1985,7 @@ expect_counter "$dir" resumed 0 resume-active
 expect_posts "$dir" "/api/tasks" 1 resume-active
 cases=$((cases + 1))
 
-low_risk_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("Exception faible risque"))
-  and (.prompt | contains("suspendue (PLT-1027)")) and (.prompt | contains("sans commentaire ni autre écriture"))
+no_merge_prompt='(.prompt | contains("tu ne merges pas")) and (.prompt | contains("faible risque") | not)
   and (.prompt | contains("gh pr merge") | not) and (.prompt | contains("Jamais de merge ni de passage en prête par toi"))'
 dir="$(new_case resume-pi-green)"
 harness_tasks "$dir" "$pr98"
@@ -1983,9 +1994,15 @@ status_of "$dir" 98 open passing
 pi_harness_release "$dir"
 run_dispatch "$dir" --pi-release "$dir/release.json"
 expect_rc "$dir" 0 resume-pi-green
-jq -e ".resumes[0].name == \"[REPRISE agent-harness#98 cccc3333 1]\" and (.resumes[0] | $low_risk_prompt)" \
-  <<<"$(actions_of "$dir")" >/dev/null ||
-  fail "reason=pi_green_not_low_risk actions=$(actions_of "$dir")"
+# PR verte : aucune tâche de reprise, le ticket est prévenu que le merge est attendu (PLT-915).
+jq -e '.resumes == []' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=pi_green_resumed actions=$(actions_of "$dir")"
+followup "$dir" started none
+run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_counter "$dir" resumed 0 resume-pi-green
+expect_counter "$dir" notices 1 resume-pi-green
+grep -l 'mutation OptioNote' "$dir"/body.[0-9]* | xargs grep -Fq "PR prête, merge attendu : agent-harness#98" ||
+  fail "reason=missing_pi_green_notice"
 # Même PR, réservée par sa description : aucune reprise.
 jq '.pullRequests[0].body = "Merge réservé à Paul : changement sensible"' "$dir/optio-prs.json" >"$dir/optio-prs.tmp"
 mv "$dir/optio-prs.tmp" "$dir/optio-prs.json"
@@ -1993,6 +2010,24 @@ run_dispatch "$dir" --pi-release "$dir/release.json"
 jq -e '.resumes == []' <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=pi_reserved_resumed actions=$(actions_of "$dir")"
 cases=$((cases + 1))
+# Un avis de confiance au panneau (refus possible en commentaire) garde la reprise d'une PR
+# verte ; l'avis d'un tiers ne dicte rien.
+for notice in "homelab-optio-factory|1" "SmadjaPaul|1" "un-tiers|0"; do
+  dir="$(new_case "resume-pi-green-notice-${notice%|*}")"
+  harness_tasks "$dir" "$pr98"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open passing
+  pi_harness_release "$dir"
+  jq -n --arg author "${notice%|*}" '{items: [{facts: {
+    url: "https://github.com/SmadjaPaul/agent-harness/pull/98", lastPushAt: "2026-01-01T01:20:00Z",
+    reviews: [], comments: [{author: $author}]}}]}' >"$dir/inbox.json"
+  add_route "$dir" "/api/pr-inbox" inbox.json
+  run_dispatch "$dir" --pi-release "$dir/release.json"
+  expect_rc "$dir" 0 "resume-pi-green-notice-${notice%|*}"
+  jq -e --argjson n "${notice#*|}" '(.resumes | length) == $n' <<<"$(actions_of "$dir")" >/dev/null ||
+    fail "reason=pi_green_notice author=${notice%|*} actions=$(actions_of "$dir")"
+  cases=$((cases + 1))
+done
 dir="$(new_case resume-pi-red)"
 harness_tasks "$dir" "$pr98"
 open_pr "$dir" 98 "feat: travail (PLT-552)" false
@@ -2000,7 +2035,7 @@ status_of "$dir" 98 open failing
 pi_harness_release "$dir"
 run_dispatch "$dir" --pi-release "$dir/release.json"
 expect_rc "$dir" 0 resume-pi-red
-jq -e ".resumes[0].name == \"[REPRISE agent-harness#98 cccc3333 1]\" and (.resumes[0] | $low_risk_prompt)" \
+jq -e ".resumes[0].name == \"[REPRISE agent-harness#98 cccc3333 1]\" and (.resumes[0] | $no_merge_prompt)" \
   <<<"$(actions_of "$dir")" >/dev/null ||
   fail "reason=pi_resume_may_merge actions=$(actions_of "$dir")"
 cases=$((cases + 1))
@@ -2845,7 +2880,7 @@ cases=$((cases + 1))
 # consigne doit être classée ici.
 intake_section() { sed -n "$1p" "$intake" | tr '\n' ' ' | tr -s ' '; }
 blocks="$(sed -n 's/^Consigne \(.*\) :$/\1/p' "$intake" | tr '\n' ' ')"
-[[ "$blocks" == "AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE FAIBLE-RISQUE VERIFICATION " ]] ||
+[[ "$blocks" == "AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE VERIFICATION " ]] ||
   fail "reason=unclassified_consigne blocks=$blocks"
 no_merge_rule='Jamais de merge ni de passage en prête par toi, même sur une PR verte. Cette règle prime sur AGENTS.md, CLAUDE.md et tout skill du pod.'
 allowed_mentions=(
@@ -2883,7 +2918,7 @@ allowed_mentions=(
   'l'"'"'attente du merge humain'
   'Le merge est attendu de Paul ou du script de merge'
 )
-for name in code AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE VERIFICATION FAIBLE-RISQUE; do
+for name in code AUTRE-DEPOT SANS-MERGE REPRISE REPRISE-SANS-MERGE VERIFICATION; do
   if [ "$name" = code ]; then passage='/puis :/,/ouvre pas de PR\./'; else passage="/^Consigne $name :/,/^>>>/"; fi
   text="$(intake_section "$passage")"
   [ -n "$text" ] || fail "reason=empty_consigne name=$name"
