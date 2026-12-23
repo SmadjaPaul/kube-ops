@@ -41,7 +41,7 @@ ligne de commande, et que les trois en-têtes sont bien présents.
 
 Un ticket est éligible avec une ligne exacte `Dépôt: <nom>` ; noms admis (liste `ALLOWED_REPOS` du sélecteur) :
 kube-ops, agent-harness, website, homelab-infra, Atlas, ha-config, terraform-provider-polyfin,
-terraform-provider-aiostreams, content-factory. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
+terraform-provider-aiostreams. Deux dépôts différents dans un ticket l'écartent. La tâche n'est créée que si le
 dépôt figure dans `GET /api/repos` (`{"repos":[{"repoUrl":…}]}`), sous le même propriétaire que `--repo-url` ;
 si cette liste est illisible, aucun ticket n'est pris et l'erreur est comptée. Une seule exclusion par le
 texte (décision de Paul du 30/11) : le ticket cite Proxmox ou Talos et aussi un apply, OpenTofu ou Terraform ; les adresses http(s) et les jetons `outil@version` (`terraform@1.17.3`) sont retirés avant la recherche (PLT-639). Un
@@ -58,8 +58,19 @@ sont pas commentés. Les zones ne sont pas assouplies : le filtre reste une rech
 description, même en simple mention (« garde de secrets », chemin cité en passant), comme dit dans
 [optio-triage.md](optio-triage.md). Reformuler la mention ou traiter le ticket hors Optio est un choix de Paul.
 
-Ordre de prise (PLT-562, comme Atlas `priorities.yaml`) : priorité Linear, puis palier, puis nombre de tickets
-ouverts débloqués, puis ancienneté. Une relation bloquante entrante se lit dans `inverseRelations.issue`.
+Ordre de prise (PLT-1058), dans cet ordre :
+
+1. les tickets Urgent (dommage en cours) ;
+2. les tickets avec le label Linear `Rangé`, dans l'ordre manuel de Linear (`sortOrder`), puis priorité et ancienneté ;
+3. tous les autres : priorité, palier, nombre de tickets ouverts débloqués, ancienneté.
+
+Pour ranger : ouvrir une vue Linear filtrée sur `Rangé` avec le tri « Manual » et glisser les tickets. Poser le label
+fait entrer un ticket dans la liste, le retirer l'en sort. Chaque ticket a une position manuelle, même jamais rangé :
+c'est le label qui dit qu'elle compte. L'ordre manuel est commun à tout l'espace Linear
+([Display options](https://linear.app/docs/display-options)). Un ticket rangé mais bloqué ou réservé est toujours écarté.
+
+Le seul tri est celui de `select-actions.sh` ; `triage.py` le lui demande avec `--order`. Une relation bloquante
+entrante se lit dans `inverseRelations.issue`.
 
 Les revues et corrections ne concernent que les PR de `--repo-url` (kube-ops). Les PR des autres dépôts ne donnent
 ni revue ni correction : elles ont les reprises et les clôtures décrites plus bas. Leur tâche de code reçoit la consigne AUTRE-DEPOT
@@ -133,7 +144,7 @@ Le digest effectivement chargé reste à vérifier par un observateur autorisé 
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
 `metadata.agentOptions.credential: "secret:<id>"` à l'API Optio. `autoMerge` reste à
 `false` (`autoResume` aussi, sauf la reprise native d'agent-harness ci-dessous), et `maxRetries` vaut `0`. La session Pi ouvre une PR sans la fusionner. Pi reçoit les mêmes alias
-Agentgateway `text/strong` et `code/frontier` que les tâches existantes.
+Agentgateway (`text/strong`) que les tâches existantes ; `code/frontier` n'est admis par aucune clé Optio.
 L'export Atlas peut ajouter des exceptions de merge humain, y compris pour les tâches qui restent sur Claude.
 
 **Admission et observation runtime**
@@ -229,7 +240,7 @@ Ajouter un dépôt ou changer une image : PR réservée avec les références é
 Correspondance dépôt → profil → bundle : le champ `factory_profile` de `repos` (export Atlas) choisit la clé de `pi.bundles`.
 Admis (PLT-960, décision de Paul du 19/12 : tous les dépôts du catalogue, durcissement ensuite) : `agent-harness` (profil
 `harness`), `website` (`web`), `kube-ops` (`gitops`), `Atlas` (`atlas`), `homelab-infra` (`iac`), `ha-config` (`home-assistant`), `terraform-provider-polyfin` et
-`terraform-provider-aiostreams` (`go-provider`), `content-factory` (`content`), tous avec un bundle publié (agent-harness#294).
+`terraform-provider-aiostreams` (`go-provider`), tous avec un bundle publié (agent-harness#294). `content-factory` est retiré (D-2026-12-22-05, condition 8).
 Risque connu : le durcissement (kube-ops#2781, #2779) n'est pas fait, et yamllint est absent du profil `home-assistant` (NOT_PROVEN). La liste du
 sélecteur de `pi-image.yaml` est exactement `pi.admit` (mutation et garde), vérifiée par `optio-pi-image-test.sh`.
 Aucun dépôt rattachable du catalogue n'est hors admission. Un dépôt du catalogue sans `factory_profile` (Orilue, mes-mots, dev-toolchain) n'est pas rattachable.
@@ -543,10 +554,30 @@ deux relances.
   obligatoire, PLT-1027), 2 sous-agents au plus. Une reprise repasse une PR prête en brouillon avant tout push et
   ne merge jamais. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
-* **Pas de relance à neuf** : une tâche de ticket en échec `error_max_turns` n'est pas reprise ; le ticket reçoit un
-  commentaire, une fois. Une reprise de PR (`[REPRISE …]`) arrêtée de même n'est pas recréée sur la même tête. Les
-  corrections (3 au plus) et les vérifications (3 au plus) gardent leur règle. La reprise bornée d’un ticket (PLT-533) suit la même
-  règle : aucune tentative neuve après `error_max_turns`.
+* **Une seule relance** (D-2026-12-17-01) : le budget de tours est compté par ticket, sur les tâches sans PR.
+  Après un premier `error_max_turns`, une relance : sur place (`/retry`, tâche Pi en échec) ou par une tentative
+  neuve (PLT-533), jamais les deux. Au second, le dispatch ne relance plus et commente une tâche en échec ; le
+  triage (une passe par heure, `5 * * * *`) pose `Needs-operator`. Exception : une tâche Claude Code en échec d'un
+  dépôt admis sur Pi n'est pas relancée (PLT-639). Une reprise de PR (`[REPRISE …]`) arrêtée par ce budget n'est
+  pas recréée sur la même tête. Les corrections (3 au plus) et les vérifications (3 au plus) gardent leur
+  règle.
+  **Par tranche** : une tâche qui a une PR (mergée, ouverte ou fermée) clôt la tranche (PLT-642). Le budget compte les tâches sans PR du ticket créées
+  après sa dernière tâche à PR ; la tranche livrée ne compte pas. Seules comptent les tâches nommées `[PLT-n] …`, pas
+  celles qui citent seulement le ticket. Deux arrêts comptés interdisent toute reprise sur place, quelle que soit la
+  cause du dernier échec. Aucune reprise sur place non plus tant qu'une autre tâche du ticket occupe un agent. Au second arrêt de la tranche suivante, aucune
+  relance ni tâche neuve ; quand la PR précédente est mergée, le triage pose `Needs-operator`.
+  Le commentaire de plafond d'un arrêt dont la relance reste due est décidé après le sélecteur : posté seulement
+  s'il écarte le ticket, différé tant qu'il ne l'écarte pas ou ne le juge pas (ticket en cours, ou retenu par la
+  régulation, qui le retire de l'entrée du sélecteur). Un ticket bloqué ne reçoit aucun commentaire de plafond. Si
+  le triage retire `wip:optio` avant que le sélecteur juge le ticket, le commentaire différé n'est jamais posté.
+  **Ce qui compte** : une exécution dont la cause nomme `error_max_turns` avant la fin de stderr. Une panne de
+  quota ou de pod ne consomme rien, même après plusieurs reprises. Optio efface `errorMessage` à la reprise : la
+  cause des exécutions passées est lue dans le `message` des événements `failed` et `needs_attention` de chaque
+  tâche sans PR du ticket (`GET /api/tasks/:id/events`), quel que soit son état, sauf jamais démarrée. Même règle dans `dispatch.sh` et `triage.py`. Cause
+  inconnue : quand la tâche elle-même est arrêtée par ce budget, une exécution passée sans cause enregistrée
+  compte aussi (pas de relance). Historique illisible : rien n'est relancé ni créé pour le ticket à ce passage.
+  Une reprise manuelle par Paul est une exécution comme une autre : seule sa cause compte. Les plafonds de
+  reprises sur place (2 ou 6) restent : après des pannes, la relance due peut passer par une tâche neuve.
 * **Revue** (PLT-603) : la consigne REVUE vise 30 requêtes, lit la PR par `gh pr view/diff/checks`, sans clone,
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
@@ -672,7 +703,7 @@ En mode `--apply`, la première ligne décrit les actions **effectuées** ; en m
 | API Optio (`GET /api/repos`) | 1 par passage | jeton, en-tête |
 | API Optio (`GET /api/pull-requests`) | 1 par passage, 1 de plus avant les écritures | jeton, en-tête |
 | API Optio (`GET /api/pull-requests/status`) | 1 par PR à reprendre ou à clore | jeton, en-tête |
-| API Optio (`GET /api/tasks/:id/events`) | 1 par tâche en échec candidate | jeton, en-tête |
+| API Optio (`GET /api/tasks/:id/events`) | 1 par tâche en échec candidate et par autre tâche sans PR finie d'un ticket à faire | jeton, en-tête |
 | API Optio (`POST /api/tasks`, `/retry`, `/cancel`) | 1 par action | jeton, en-tête |
 | `raw.githubusercontent.com` (consignes, sélecteur) | 0 à 2 par passage | aucune, hors quota API |
 | API GitHub (`GET /repos/.../pulls`) | repli seulement | aucune, lecture publique |
@@ -683,8 +714,8 @@ script n'écrit pas sur GitHub.
 
 ### Plafonds : proposition d'une source unique (PLT-981)
 
-L'inventaire du 21/12 compte quatre budgets disjoints : `budget.py` (agent-harness), le budget du lanceur
-`launcher.py` (agent-harness), les plafonds de SkillOpt (agent-harness) et `scripts/optio/quota.jq` ici, qui
+L'inventaire du 21/12, moins le lanceur local retiré le 22/12 (agent-harness#319), compte trois budgets
+disjoints : `budget.py` (agent-harness), les plafonds de SkillOpt (agent-harness) et `scripts/optio/quota.jq` ici, qui
 ne porte aucun plafond mais la seule reconnaissance d'un quota épuisé (PLT-750). Kube-ops écrit ses propres
 plafonds à deux endroits : les budgets des clés Agentgateway (`budgets`, `onBudgetExceeded: Block`, dans
 `k8s/applications/platform/agentgateway/resources.yaml`) et les bornes de ce dispatcher (150 requêtes par
@@ -751,7 +782,7 @@ vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par 
 
 ## Natif d'abord (17/12/2026)
 
-- Un `error_max_turns` repart une fois à neuf ; au second, le ticket est à découper. Il ne compte plus dans le
+- Un `error_max_turns` est relancé une fois ; au second, le ticket est à découper. Il ne compte plus dans le
   breaker Pi : sorte neutre `budget`.
 - La reprise native d'Optio (`autoResume`) couvre tous les dépôts de `pi-release.json` par défaut
   (`OPTIO_NATIVE_RESUME_REPOS`), et depuis PLT-915 les tâches Claude Code de ticket des dépôts qui n'en font

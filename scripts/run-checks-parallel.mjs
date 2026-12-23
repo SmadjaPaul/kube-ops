@@ -152,16 +152,18 @@ const slowestCases = checks
 if (slowestCases.length) console.log(`GATE_SLOWEST_CASES ${slowestCases.map((s) => `${s.name}=${(s.duration_ms / 1000).toFixed(1)}s`).join(" ")}`);
 for (const c of inconsistent) console.log(`GATE_CASES_INCONSISTENT check=${c.name} cases=${c.cases ?? "absent"} case_timings=${c.case_timings.length}`);
 const manifestPath = process.env.GATE_MANIFEST;
+let manifestFailed = false;
 if (manifestPath) {
   try {
     mkdirSync(dirname(resolve(manifestPath)), { recursive: true });
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   } catch (err) {
     console.error(`GATE_MANIFEST=FAIL reason=write_failed path=${manifestPath}`);
-    process.exit(1);
+    manifestFailed = true;
   }
 }
 console.log("\n::group::GATE_MANIFEST");
 console.log(JSON.stringify(manifest, null, 2));
 console.log("::endgroup::");
-process.exit(failed || inconsistent.length ? 1 : 0);
+// Jamais process.exit() ici : il couperait la sortie encore en attente dans un tube (journal de CI).
+process.exitCode = failed || inconsistent.length || manifestFailed ? 1 : 0;

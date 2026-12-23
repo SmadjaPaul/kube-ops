@@ -42,7 +42,6 @@ OWNER = "smadjapaul"
 ALLOWED_REPOS = (
     "kube-ops", "agent-harness", "website", "homelab-infra", "Atlas", "ha-config",
     "terraform-provider-polyfin", "terraform-provider-aiostreams",
-    "content-factory",
 )
 MODEL = "text/strong"
 STOCK = 15
@@ -150,10 +149,10 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
       state: { type: { in: ["backlog", "unstarted", "started"] } } }) {
     pageInfo { hasNextPage endCursor }
     nodes {
-      id identifier title description priority createdAt startedAt url
+      id identifier title description priority sortOrder createdAt startedAt url
       team { id key }
       state { id type name }
-      labels(first: 20) { nodes { id name } }
+      labels(first: 50) { nodes { id name } }
       assignee { id }
       parent { identifier }
       children(first: 20) { nodes { identifier state { type } } }
@@ -304,30 +303,6 @@ def open_blockers(issue):
     return found
 
 
-def unblocks(issue):
-    return sum(
-        1 for relation in nodes(issue.get("relations"))
-        if relation.get("type") == "blocks"
-        and ((relation.get("relatedIssue") or {}).get("state") or {}).get("type") in OPEN_TYPES
-    )
-
-
-def palier_rank(issue):
-    for name in label_names(issue):
-        if name == "P0":
-            return 0
-        if re.fullmatch(r"J[1-7]", name):
-            return int(name[1])
-    return 8
-
-
-def order_key(issue):
-    """Atlas priorities.yaml: priority, palier, number of tickets unblocked, age."""
-    priority = issue.get("priority") or 0
-    return (priority if priority in (1, 2, 3, 4) else 5, palier_rank(issue),
-            -unblocks(issue), issue.get("createdAt") or "", issue["identifier"])
-
-
 def pi_quota(message):
     """True when the runner itself reports the Pi quota cause (PLT-680)."""
     if PI_QUOTA_HEAD.match(message.split("Agent stderr")[0]):
@@ -360,6 +335,24 @@ def trusted_cause(task):
         return head
     separator = " " if not head or head.endswith("\n") else "\n "
     return head + separator + PI_QUOTA_CAUSE.pattern
+
+
+def stopped_on_turns(message):
+    """D-2026-12-17-01 : a run stopped on the turn budget names it in its cause, before the untrusted stderr tail."""
+    return bool(TURNS_ERROR.search(str(message or "").split("Agent stderr")[0]))
+
+
+def turn_stops(task, events):
+    """Runs of one task stopped on the turn budget. If the task itself is stopped on it, an earlier run with no
+    recorded cause counts too : unknown never earns a relaunch."""
+    ends = [e for e in events if e.get("toState") == "cancelled"
+            or (e.get("toState") in ("failed", "needs_attention") and e.get("message"))]
+    stops = sum(1 for e in ends if e.get("toState") != "cancelled" and stopped_on_turns(e.get("message")))
+    if not stopped_on_turns(task.get("errorMessage")):
+        return stops
+    retries = sum(1 for e in events if e.get("trigger") == "user_retry")
+    retries = max(retries, int(task.get("retryCount") or 0))
+    return max(stops, 1) + max(0, retries + 1 - max(len(ends), 1))
 
 
 def failure_cause(task):
@@ -507,6 +500,8 @@ def already_triaged(issue, now=None):
 
 
 class Triage:
+    rank = {}  # PLT-1058: ticket -> place in the selector order
+
     def __init__(self, args, env, transport=http, now=None):
         self.args = args
         self.env = env
@@ -602,6 +597,28 @@ class Triage:
         with open(target, "w", encoding="utf-8") as handle:
             handle.write(text)
         return target
+
+    def read_order(self):
+        """PLT-1058: the only sort is the selector's (select-actions.sh --order). A failure is a visible error and
+        keeps the order Linear returned."""
+        linear_file, work_file = (os.path.join(self.work, name) for name in ("order.json", "order-work.json"))
+        with open(linear_file, "w", encoding="utf-8") as handle:
+            json.dump({"data": {"issues": {"nodes": self.issues}}}, handle)
+        with open(work_file, "w", encoding="utf-8") as handle:
+            handle.write("[]")
+        try:
+            result = subprocess.run(
+                ["bash", self.selector, "--linear", linear_file, "--work", work_file, "--order"],
+                capture_output=True, text=True, timeout=120, env={"PATH": self.env.get("PATH", os.defpath)})
+            if result.returncode != 0:
+                raise ValueError(result.stderr)
+            self.rank = {identifier: place for place, identifier in enumerate(json.loads(result.stdout)["order"])}
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+            self.counts["errors"] += 1
+            self.journal.append(f"ordre de prise illisible, ordre de Linear gardé : {clean(str(error), 200)}")
+
+    def order(self, issue):
+        return self.rank.get(issue["identifier"], len(self.rank))
 
     def select(self, issues):
         """Runs the dispatch selector: what it would refuse is never labelled. {id: reason}."""
@@ -875,9 +892,11 @@ class Triage:
         found = REST_LINE.search(str(data.get("body") or "")) if status == 200 else None
         return re.sub(r"https://github\.com/", "github.com/", clean(found.group(1), 400), flags=re.I) if found else ""
 
-    def seen(self, issue, key, also=""):
-        """A comment of the triage holds the key (…/pull/1 is not …/pull/12) and the text « also »."""
+    def seen(self, issue, key, also="", before=None):
+        """A comment of the triage holds the key (…/pull/1 is not …/pull/12) and the text « also »,
+        and was written before « before » when that date is given."""
         return any(re.search(re.escape(key) + r"(?!\d)", c["body"]) and also in c["body"]
+                   and (before is None or (parse_time(c.get("createdAt")) or before) < before)
                    for c in triage_comments(issue))
 
     def start(self, issue):
@@ -909,7 +928,7 @@ class Triage:
 
     def reconcile(self):
         written = 0
-        for issue in sorted(self.issues, key=order_key):
+        for issue in sorted(self.issues, key=self.order):
             identifier, names = issue["identifier"], label_names(issue)
             started = issue["state"]["type"] == "started"
             if not started and "wip:optio" not in names:
@@ -1010,6 +1029,12 @@ class Triage:
                 self.touched.add(identifier)
                 self.log(identifier, f"Done, {proof}")
                 return True
+            spent = self.slice_budget_spent(issue, started)
+            if spent is None:
+                # Unreadable : nothing is written on this ticket at this pass, so the next one can still decide.
+                return wrote
+            if spent:
+                return True
             if verdict in ("blocked", "said", "transient"):
                 return self.unreadable_proof(issue, attachment, verdict, detail) or wrote
             if self.verifying(tasks, identifier):
@@ -1055,10 +1080,92 @@ class Triage:
         self.log(identifier, "orphelin remis en Todo")
         return True
 
+    def turn_stops(self, tasks):
+        """For each task of a ticket, the number of its runs stopped on the turn budget. The dispatch retries a
+        failed task in place (/retry), which clears errorMessage : each run end keeps its cause in the message of
+        its event. Same rule as dispatch.sh (turn_stops). None when a history is unreadable."""
+        stops = []
+        for task in tasks:
+            try:
+                events = self.optio(f"/api/tasks/{urllib.parse.quote(str(task.get('id')), safe='')}/events")["events"]
+                if not isinstance(events, list):
+                    return None
+                stops.append(turn_stops(task, events))
+            except (TriageError, ValueError, KeyError, TypeError, AttributeError):
+                return None
+        return stops
+
+    def named_tasks(self, identifier):
+        """Tasks named « [ID]… » : the only ones that spend the turn budget (same rule as dispatch.sh and
+        select-actions.sh). ticket_tasks also returns those that merely cite the ticket."""
+        return [t for t in self.ticket_tasks(identifier)
+                if (t.get("title") or "").upper().startswith(f"[{identifier}]".upper())]
+
+    def slice_budget_spent(self, issue, started):
+        """D-2026-12-17-01, next slice (PLT-642) : the pull request is merged and does not close the ticket. The
+        turn budget is counted on the ticket tasks without a pull request created after its last task with one ;
+        a second stop waits for Paul. True when the ticket was written, False when the budget is not spent,
+        None when a history is unreadable."""
+        identifier = issue["identifier"]
+        if "wip:optio" not in label_names(issue):
+            return False
+        own = self.named_tasks(identifier)
+        # Raw Optio tasks : prUrl and prNumber stay after the pull request is closed or merged. hadPr does not exist
+        # here ; dispatch.sh computes it from these two fields, for the selector input only.
+        delivered = max((t.get("createdAt") or "" for t in own if t.get("prUrl") or t.get("prNumber")), default="")
+        current = [t for t in own if not t.get("prUrl") and not t.get("prNumber")
+                   and not (t.get("title") or "").startswith(f"[{identifier}]{VERIFY_SUFFIX}")
+                   and not (t.get("createdAt") and t["createdAt"] < delivered)]
+        current.sort(key=lambda t: t.get("completedAt") or t.get("updatedAt") or "")
+        stops = self.turn_stops(current)
+        if stops is None:
+            self.counts["errors"] += 1
+            self.log(identifier, "historique des reprises illisible : relu au prochain passage")
+            return None
+        if sum(stops) < 2:
+            return False
+        key = f"tentatives épuisées {clean(current[-1].get('id'), 40)}"
+        # Retours : None = rien n est écrit (historique illisible ou ticket repris) ; True = arrêt posé ;
+        # False = la suite du passage (vérification ou reliquat) s applique. Ordre : commentaire, label, état.
+        # Une écriture refusée arrête ce ticket pour ce passage. Ticket « started » avec le commentaire mais sans le
+        # label : écriture interrompue, reprise sans second commentaire. Pas « started » : le label vient d abord,
+        # un commentaire présent sans label veut donc dire que Paul l a retiré. Label posé puis état refusé : le
+        # ticket est retenu par le label.
+        # Cas : test_interrupted_next_slice_stop_is_finished_at_the_next_pass.
+        noted = self.seen(issue, key)
+        if noted and not started:
+            return False
+        # Linear vide startedAt au retour en Todo et le repose au redémarrage : démarré après la note, le ticket
+        # a été repris une fois le label retiré. Rien à terminer, aucun retour en Todo
+        # (test_ticket_restarted_after_the_next_slice_stop_is_left_alone).
+        since = parse_time(issue.get("startedAt"))
+        if started and since and self.seen(issue, key, before=since):
+            self.log(identifier, "repris après l'arrêt sur le budget : rien n'est écrit")
+            return None
+        said = (f"{key} : budget de requêtes épuisé deux fois (error_max_turns) sur la tranche suivante. "
+                "Geste attendu : lire la dernière session Optio, puis préciser le critère de fin ou découper le "
+                "ticket, et retirer Needs-operator ; le dispatch ne crée plus de tâche pour cette tranche.")
+        if started and not noted:
+            self.comment(issue, said, "block")
+        self.add_label(issue, "Needs-operator")
+        if not started and not noted:
+            self.comment(issue, said, "block")
+        todo = self.state_id(issue, "unstarted", "Todo")
+        if started and todo:
+            self.update(issue, {"stateId": todo, "assigneeId": None})
+            for label in nodes(issue.get("labels")):
+                if label["name"].startswith("wip:") and label["name"] != "wip:optio":
+                    self.remove_label(issue, label["id"])
+        self.counts["blocked"] += 1
+        self.touched.add(identifier)
+        self.log(identifier, "budget de tours épuisé sur la tranche suivante : attend Paul")
+        return True
+
     def bounded_retry(self, issue, started):
         """PLT-533: every task of the ticket ended without a pull request. The ticket is released with a dated
         comment (cause category only) and the dispatch makes a new attempt « (tentative N) »; after 2 attempts
         outside quota failures (6 tasks in all) it waits for Paul: Needs-operator and the expected action.
+        D-2026-12-17-01 : a spent turn budget gets one relaunch, the second one waits for Paul.
         None when the rule does not apply; each comment is posted once (key = task id)."""
         identifier, names = issue["identifier"], label_names(issue)
         own = self.ticket_tasks(identifier)
@@ -1078,15 +1185,28 @@ class Triage:
         causes = ", ".join(sorted({failure_cause(t) for t in own}))
         todo = self.state_id(issue, "unstarted", "Todo")
         wrote = False
-        # PLT-603: a spent turn budget is never restarted from scratch, the selector refuses it too.
-        spent = any(TURNS_ERROR.search(str(t.get("errorMessage") or "")) for t in own)
-        if spent or attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS:
+        # D-2026-12-17-01 : one relaunch after a spent turn budget (dispatch /retry or a new attempt), never two.
+        named = self.named_tasks(identifier)
+        stops = self.turn_stops([t for t in own if t in named])
+        exhausted = attempts >= MAX_TICKET_ATTEMPTS or len(own) >= MAX_TICKET_TASKS
+        in_place = 0
+        if stops is None:
+            self.counts["errors"] += 1
+            self.log(identifier, "historique des reprises illisible : relu au prochain passage")
+            if not exhausted:
+                return False
+        else:
+            spent = sum(stops)
+            in_place = sum(n - 1 for n in stops if n > 1)
+            exhausted = exhausted or spent >= 2
+        if exhausted:
             key = f"tentatives épuisées {task_id}"
             if self.seen(issue, key):
                 self.log(identifier, "tentatives épuisées, Needs-operator retiré : le dispatch ne crée plus de "
                          "tentative ; découper le ticket ou en créer un nouveau")
                 return False
-            self.comment(issue, f"{key} : {len(own)} tâches finies sans PR ({attempts} hors quota), la dernière "
+            retried = f", {in_place} relance(s) sur place" if in_place else ""
+            self.comment(issue, f"{key} : {len(own)} tâches finies sans PR ({attempts} hors quota{retried}), la dernière "
                          f"le {when}. Causes : {causes}. Geste attendu : lire la dernière session Optio, puis "
                          "préciser le critère de fin ou découper le ticket, et retirer Needs-operator ; le "
                          "dispatch ne crée plus de tentative pour ce ticket.", "block")
@@ -1097,9 +1217,11 @@ class Triage:
         else:
             key = f"reprise {task_id}"
             if not self.seen(issue, key):
+                follow = ("une seule relance au prochain passage du dispatch ; un second error_max_turns attend Paul."
+                          if stops and sum(stops) else f"tentative {len(own) + 1} au prochain passage du dispatch "
+                          f"({MAX_TICKET_ATTEMPTS} tentatives au plus hors quota).")
                 self.comment(issue, f"{key} : tâche « {clean(last.get('title'), 120)} » finie sans PR le {when}. "
-                             f"Cause : {failure_cause(last)}. Ticket libéré : tentative {len(own) + 1} au "
-                             f"prochain passage du dispatch ({MAX_TICKET_ATTEMPTS} tentatives au plus hors quota).")
+                             f"Cause : {failure_cause(last)}. Ticket libéré : {follow}")
                 self.counts["noted"] += 1
                 wrote = True
         if started and todo:
@@ -1255,7 +1377,7 @@ class Triage:
                 excluded["already_triaged"] += 1
                 continue
             pool.append(issue)
-        pool.sort(key=order_key)
+        pool.sort(key=self.order)
         self.journal.append("triage_candidate_filters=" + json.dumps({
             "mode": "rejudge" if rejudge else "new", "total": len(self.issues),
             "excluded": excluded, "eligible": len(pool), "linked_task_tickets": linked_task_tickets},
@@ -1555,7 +1677,7 @@ class Triage:
             if self.pr_live(issue):
                 continue
             pool.append(issue)
-        pool.sort(key=order_key)
+        pool.sort(key=self.order)
         return pool[:MAX_SUPERVISE]
 
     def pr_live(self, issue):
@@ -1681,7 +1803,7 @@ class Triage:
         """PLT-659: one notice on a parent in progress, or split by the triage, whose sub-tickets are all finished.
         Before reconcile(), which puts an old parent back to Todo as an orphan. Never a closure: the native Linear setting « Parent auto-close » is the only automatic one."""
         sent = 0
-        for issue in sorted(self.issues, key=order_key):
+        for issue in sorted(self.issues, key=self.order):
             kinds = [c["state"]["type"] for c in nodes(issue.get("children"))]
             split = any(verdict_of(m) == "split" for m in triage_comments(issue))
             if (not kinds or len(kinds) >= 20 or "completed" not in kinds or sent >= MAX_PARENT_NOTICES  # 20: one page
@@ -1713,6 +1835,7 @@ class Triage:
         with open(instructions_file, encoding="utf-8") as handle:
             supervisor = re.search(r"Consigne SUPERVISEUR :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
         self.fetch()
+        self.read_order()
         self.finished_parents()
         self.reconcile()
         self.quota_hold = self.read_quota()

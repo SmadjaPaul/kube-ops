@@ -33,9 +33,6 @@ metadata:
   namespace: romm
   annotations:
     argocd.argoproj.io/sync-wave: "1"
-    # PLT-935 : un replica fixe pendant la montee de version, pour que la migration de base se
-    # termine sans mise en veille. A retirer par une PR dediee apres controle.
-    autoscaling.keda.sh/paused-replicas: "1"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1

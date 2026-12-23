@@ -16,7 +16,8 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 - Une connexion Optio privée exporte l'URL et la clé dans le pod d'agent.
 - Travail dont le propriétaire est l'organisation : connexion de l'instance, inchangée.
 - Alias de modèle de la passerelle (`k8s/applications/platform/agentgateway/resources.yaml`) :
-  `text/strong` et `code/frontier`, choisis à chaque exécution, avec la fenêtre de contexte 200k ;
+  `text/strong`, choisi à chaque exécution, avec la fenêtre de contexte 200k ; `code/frontier` (API payante) est
+  refusé à la clé `optio` (403), Claude passe par l'abonnement ;
   `text/fast` (MiniMax-M3.1-Flash) pour la boucle hebdomadaire SkillOpt-Sleep (PLT-699).
 - Alias `text/strongest` (MiniMax-M4, PLT-739) : route **ajoutée, pas activée**. Même abonnement MiniMax
   (même clé `$MINIMAX_API_KEY`, aucun achat, aucun PAYG), admise par la clé `optio` seule. Aucun défaut ne

@@ -51,7 +51,8 @@
 #
 # Variables : APP_TEST_ROOT (racine du depot, tests hors ligne), APP_TEST_RESTART_MAX (3),
 # APP_TEST_BACKUP_MAX_AGE_H (26), APP_TEST_PUBLIC_PROBE (commande de test : prend un hostname,
-# affiche "CODE LOCATION" ou "nodns"), KUBECTL_RO_SCRIPT / KUBECTL_RW_SCRIPT (wrappers factices), APP_TEST_WAKE_MAX (120 s : attente
+# affiche "CODE LOCATION", "nodns" ou "nodoh"), APP_TEST_DNS_TRIES (3 essais du resolveur public),
+# APP_TEST_DNS_INTERVAL (2 s entre deux essais), KUBECTL_RO_SCRIPT / KUBECTL_RW_SCRIPT (wrappers factices), APP_TEST_WAKE_MAX (120 s : attente
 # maximale du reveil d'une app KEDA a zero pod au depart), APP_TEST_WAKE_INTERVAL (5 s entre deux lectures),
 # APP_TEST_READY_MAX (60 s : attente maximale de l'etat Ready, puis des cibles Prometheus, apres un reveil).
 set -o pipefail
@@ -394,11 +395,20 @@ if [[ $PHASE != static ]]; then
 
   # Sonde HTTP publique. La resolution passe par DNS-over-HTTPS (Cloudflare) : le LAN intercepte le
   # DNS UDP (split-DNS UniFi) et renverrait le VIP interne, donc le chemin public ne serait pas teste.
-  public_probe() { # public_probe HOST [PATH] -> "CODE LOCATION" | nodns
+  public_probe() { # public_probe HOST [PATH] -> "CODE LOCATION" | nodns (adresse absente) | nodoh (resolveur injoignable)
     if [[ -n ${APP_TEST_PUBLIC_PROBE:-} ]]; then "$APP_TEST_PUBLIC_PROBE" "$@"; return; fi
-    local ip
-    ip="$(curl -sS --max-time 8 -H 'accept: application/dns-json' "https://cloudflare-dns.com/dns-query?name=$1&type=A" 2>/dev/null \
-      | jq -r '[.Answer[]? | select(.type == 1) | .data][0] // empty' 2>/dev/null)"
+    local ip="" reply status="" try=0 tries="${PROBE_DNS_TRIES:-${APP_TEST_DNS_TRIES:-3}}"
+    # Seuls NOERROR (0) et NXDOMAIN (3) disent si l'adresse existe. Tout autre resultat (delai, erreur
+    # HTTP, SERVFAIL) ne dit rien de l'app : nouvel essai, puis nodoh.
+    while :; do
+      try=$((try + 1))
+      reply="$(curl -sS --max-time 8 -H 'accept: application/dns-json' "https://cloudflare-dns.com/dns-query?name=$1&type=A" 2>/dev/null)"
+      status="$(jq -r '.Status // empty' <<<"$reply" 2>/dev/null)"
+      [[ $status == 0 || $status == 3 ]] && break
+      ((try < tries)) || { echo nodoh; return; }
+      sleep "${APP_TEST_DNS_INTERVAL:-2}"
+    done
+    ip="$(jq -r '[.Answer[]? | select(.type == 1) | .data][0] // empty' <<<"$reply" 2>/dev/null)"
     [[ -n $ip ]] || { echo nodns; return; }
     curl -sS -o /dev/null --max-time "${PROBE_MAX_TIME:-10}" --resolve "$1:443:$ip" -w '%{http_code} %{redirect_url}' "https://$1${2:-/}" 2>/dev/null || echo "000 curl-error"
   }
@@ -497,7 +507,7 @@ if [[ $PHASE != static ]]; then
     elif [[ $auth_mode == none ]]; then rr oidc SKIP "exception auth none: $(exc_reason auth)"
     elif [[ $PROBE_OK == no ]]; then rr oidc BLOCKED "curl absent: sonde publique impossible"
     else
-      bad=(); okn=0; unk=(); wake_start=$SECONDS
+      bad=(); okn=0; unk=(); nodoh=(); wake_start=$SECONDS
       for h in $ext_hosts; do
         # Seul un hostname route vers l'intercepteur KEDA attend un reveil : un serveur toujours allume garde une
         # seule sonde, meme si une annexe de l'app (ex. immich-machine-learning) est a zero.
@@ -507,9 +517,9 @@ if [[ $PHASE != static ]]; then
           while no_answer "$code" && ((SECONDS - wake_start < wake_max)); do
             sleep "$wake_step"
             left=$((wake_max - SECONDS + wake_start)); ((left > 0)) || break
-            out="$(PROBE_MAX_TIME=$((left < 10 ? left : 10)) public_probe "$h" "$auth_probe")"
+            out="$(PROBE_DNS_TRIES=1 PROBE_MAX_TIME=$((left < 10 ? left : 10)) public_probe "$h" "$auth_probe")"
             # une resolution DNS manquee pendant le reveil est une absence de reponse : le dernier code reste
-            [[ $out == nodns ]] || { code="${out%% *}"; loc="${out#* }"; }
+            [[ $out == nodns || $out == nodoh ]] || { code="${out%% *}"; loc="${out#* }"; }
           done
           if no_answer "$code"; then wake=" (KEDA a zero: aucune reponse en $((SECONDS - wake_start)) s)"
           else wake=" (reveil KEDA: $((SECONDS - wake_start)) s)"; fi
@@ -519,10 +529,12 @@ if [[ $PHASE != static ]]; then
           401|403) okn=$((okn + 1)) ;;
           200|204) bad+=("$h${auth_probe} repond $code sans cookie$([[ $auth_probe == / && $auth_mode == oidc ]] && echo ' (OIDC natif: declarer auth_probe)')") ;;
           nodns) unk+=("$h sans DNS public") ;;
+          nodoh) nodoh+=("$h") ;;
           *) bad+=("$h $code inattendu") ;;
         esac
       done
       if ((${#bad[@]} > 0)); then rr oidc FAIL "$(printf '%s; ' "${bad[@]}" | sed 's/; $//' | cut -c1-200)$wake"
+      elif ((${#nodoh[@]} > 0)); then rr oidc BLOCKED "resolveur DNS public injoignable, ${nodoh[0]} non verifie"
       elif ((${#unk[@]} > 0 && okn == 0)); then rr oidc BLOCKED "${unk[0]}"
       else rr oidc PASS "$okn hostname(s): 302 Authentik ou 401/403$wake"; fi
     fi
@@ -549,12 +561,13 @@ if [[ $PHASE != static ]]; then
     elif [[ $(jq -r '.admin // false' "$EXC") == true && -n $all_hosts ]]; then
       if [[ $PROBE_OK == no ]]; then rr exposure BLOCKED "curl absent: sonde publique impossible"
       else
-        leak=()
+        leak=(); nodoh=()
         for h in $all_hosts; do
           out="$(public_probe "$h")"; code="${out%% *}"
-          case "$code" in 2*|3*|401|403) leak+=("$h repond $code publiquement") ;; esac
+          case "$code" in 2*|3*|401|403) leak+=("$h repond $code publiquement") ;; nodoh) nodoh+=("$h") ;; esac
         done
         if ((${#leak[@]} > 0)); then rr_fail exposure "$(printf '%s; ' "${leak[@]}" | sed 's/; $//' | cut -c1-200)"
+        elif ((${#nodoh[@]} > 0)); then rr exposure BLOCKED "resolveur DNS public injoignable, ${nodoh[0]} non verifie"
         else rr exposure PASS "app admin: aucun hostname public ne repond"; fi
       fi
     else rr exposure PASS "aucun Service LoadBalancer/NodePort"; fi
