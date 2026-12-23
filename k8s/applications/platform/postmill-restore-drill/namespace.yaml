@@ -2,6 +2,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: postmill-restore-drill
+  annotations:
+    # Argo ne supprime pas la copie : retrait décrit dans pg-shared-app-restore-drill.md.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     backup.smadja.dev/restore-drill: "true"
     homelab/expires-at: "2026-12-31"

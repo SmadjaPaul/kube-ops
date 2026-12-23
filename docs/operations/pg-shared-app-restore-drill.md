@@ -313,15 +313,19 @@ Les comptes sont dans le journal du Job et dans le message de fin du conteneur (
 Pod : `status.containerStatuses[].state.terminated.message`). Vérifier aussi que `Degraded` vient du
 Job, pas du Cluster.
 
-**Retrait, dès la preuve faite, succès ou échec** (l'Application Argo seule ne supprime rien) :
+**Retrait, dès la preuve faite, succès ou échec.** `Prune=false` protège le Cluster et le namespace :
+Argo ne les supprime pas. Lancer l'essai quand Paul est disponible, pour que la copie vive peu.
 
-1. **PR 1** : `kustomization.yaml` réduite à `resources: [namespace.yaml]` (garder `argocd-app.yaml`
-   et `app-test.yaml`) ; `prune: true` supprime le reste. Retirer le dossier de `active_drill_roots`,
-   la ligne `postmill-restore` de `cnpg-cluster-inventory.md` et la section PLT-1088 de
-   `tests/harness/orilue-restore-drill-logs-test.sh`.
-2. Vérifier en lecture seule que Cluster, PVC, PV et volume Longhorn ont disparu.
-3. **PR 2** : retirer le dossier, sa ligne dans la kustomization `platform` et l'exclusion réseau.
-4. Le namespace vide reste ; sa suppression est un geste de Paul.
+1. **PR 1** : retirer `cluster.yaml`, `objectstore.yaml` et `verify-job.yaml` de `kustomization.yaml`.
+   **Garder `namespace.yaml` et `networkpolicy.yaml`** : le namespace est exclu de la politique
+   générale, donc sans sa propre politique la copie aurait un accès réseau ouvert. Retirer le dossier
+   de `active_drill_roots`, la ligne `postmill-restore` de `cnpg-cluster-inventory.md` et la section
+   PLT-1088 de `tests/harness/orilue-restore-drill-logs-test.sh`.
+2. Geste de Paul : supprimer le Cluster `postmill-restore` du namespace `postmill-restore-drill`.
+3. Vérifier en lecture seule que Cluster, PVC, PV et volume Longhorn ont disparu.
+4. **PR 2**, seulement après l'étape 3 : retirer le dossier, sa ligne dans la kustomization
+   `platform` et l'exclusion réseau.
+5. Le namespace vide reste ; sa suppression est un geste de Paul.
 
 ## Preuves
 
