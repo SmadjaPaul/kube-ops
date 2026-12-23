@@ -162,5 +162,13 @@
 *policyexception*.yml @SmadjaPaul
 *admissionpolicy*.yaml @SmadjaPaul
 *admissionpolicy*.yml @SmadjaPaul
+*admission-policy*.yaml @SmadjaPaul
+*admission-policy*.yml @SmadjaPaul
+*admission_policy*.yaml @SmadjaPaul
+*admission_policy*.yml @SmadjaPaul
+*policy_exception*.yaml @SmadjaPaul
+*policy_exception*.yml @SmadjaPaul
+*-admission.yaml @SmadjaPaul
+*-admission.yml @SmadjaPaul
 *app-test*.yaml @SmadjaPaul
 *app-test*.yml @SmadjaPaul

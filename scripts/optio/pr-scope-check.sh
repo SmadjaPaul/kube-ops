@@ -221,7 +221,11 @@ readonly RESERVED_FILE_PATTERNS=(
   # Exceptions aux contrôles (PLT-1064) et politiques d'admission, à côté des applications.
   'policy-exception'
   'policyexception'
+  'policy_exception'
   'admissionpolicy'
+  'admission-policy'
+  'admission_policy'
+  '-admission.'
   'app-test.yaml'
 )
 
