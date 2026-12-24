@@ -43,7 +43,7 @@
 #
 # Ordre de prise (PLT-1058) : Urgent d'abord ; puis les tickets que Paul a rangés (label Linear
 # « Rangé »), dans l'ordre manuel de Linear (sortOrder, le plus petit d'abord), puis priorité et
-# ancienneté ; puis tous les autres par priorité, palier, tickets débloqués et ancienneté.
+# ancienneté ; puis tous les autres par priorité, tickets débloqués et ancienneté.
 # sortOrder existe pour chaque ticket : sans le label, il ne dit rien d'un choix de Paul.
 #
 # Sortie (stdout, une ligne JSON) :
@@ -346,11 +346,7 @@ def blockers_of:
   | map(select(type == "object"))
   | map({identifier: ((.identifier // .id // "") | tostring), state: (.state | norm_state)});
 
-# PLT-562 : palier (P0, J1 à J7) puis nombre de tickets ouverts débloqués,
-# comme Atlas priorities.yaml.
-def palier_rank:
-  ([.[] | if . == "P0" then 0 elif test("^J[1-7]$") then (.[1:] | tonumber) else empty end] | min) // 8;
-
+# PLT-562 : nombre de tickets ouverts débloqués, comme Atlas priorities.yaml.
 def unblocks_count:
   [(((.relations? // {}) | (.nodes? // [])) | if type == "array" then . else [] end)[]
    | select(((.type // "") | rel_type) == "blocks")
@@ -364,7 +360,6 @@ def order_key:
   | [(if .priority == 1 then 0 else 1 end),
      (if $ranked then 0 else 1 end), (if $ranked then .sortOrder else 0 end),
      (.priority | prio_rank),
-     (if $ranked then 0 else (.labels | palier_rank) end),
      (if $ranked then 0 else (- .unblocks) end), .createdAt, .identifier];
 
 def norm_issue:

@@ -463,9 +463,9 @@ TAG = re.compile(r"^" + MARKER + r" \[[0-9a-f]+\] \(([A-Z0-9-]*)\|(\d)\|([a-z]*)
 
 
 def marker_tag(issue, verdict=""):
-    """Palier, priority, state and verdict seen at judgement time (read back by already_triaged)."""
-    palier = next((n for n in label_names(issue) if n == "P0" or re.fullmatch(r"J[1-7]", n)), "")
-    return f"({palier}|{issue.get('priority') or 0}|{issue['state']['type']}|{verdict})"
+    """Priority, state and verdict seen at judgement time (read back by already_triaged).
+    The first slot stays empty: old markers hold a Palier there, ignored since PLT-1058."""
+    return f"(|{issue.get('priority') or 0}|{issue['state']['type']}|{verdict})"
 
 
 def blocking_comment(issue):
@@ -507,7 +507,7 @@ def rejudgeable(issue, now):
 
 def already_triaged(issue, now=None):
     """Not judged again, unless: the text changed, someone commented, or (verdict later, block or
-    rejected) the palier, the priority or the state changed, or 7 days passed. At most 3 judgements
+    rejected) the priority or the state changed, or 7 days passed. At most 3 judgements
     in 21 days; markers without tag (old format) only follow the text and comment rules."""
     now = now or dt.datetime.now(dt.timezone.utc)
     markers = triage_comments(issue)
@@ -529,7 +529,7 @@ def already_triaged(issue, now=None):
     if not tag or tag.group(4) not in RETRYABLE:
         return True
     current = marker_tag(issue)[1:-1].split("|")
-    if current[:3] != list(tag.groups()[:3]):
+    if current[1:3] != list(tag.groups()[1:3]):
         return False
     stamp = parse_time(last.get("createdAt"))
     return not (stamp and now - stamp >= REJUDGE_AFTER)

@@ -55,7 +55,7 @@ spec:
     - toEntities: [kube-apiserver]
     - toCIDRSet: [{cidr: 10.0.0.0/8, except: [10.0.20.192/32]}]
 ---
-# PLT-825 : Grist Community, autorite des saisies. Mono-replica, bases SQLite sur un PVC (/persist),
+# PLT-825 : Grist, autorite des saisies. Mono-replica, bases SQLite sur un PVC (/persist),
 # sans Redis (comme l'exemple officiel). Sandbox pyodide (WASM dans le processus) : ni gVisor ni
 # namespace utilisateur, compatible avec la baseline PSA.
 apiVersion: v1
@@ -79,7 +79,7 @@ kind: Deployment
 metadata:
   name: grist
   namespace: grist
-  annotations: {secret.reloader.stakater.com/reload: grist-oidc}
+  annotations: {secret.reloader.stakater.com/reload: "grist-oidc,grist-activation"}
 spec:
   # Le nombre de replicas appartient a KEDA (interceptorroute.yaml).
   strategy: {type: Recreate}
@@ -105,7 +105,16 @@ spec:
             - {name: GRIST_FORCE_LOGIN, value: "true"}
             # La recherche de version sortante est bloquee par la CiliumNetworkPolicy.
             - {name: GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING, value: "false"}
-            # OIDC natif Authentik, inclus dans l'edition Community (defaut de l'image).
+            # PLT-970 : edition complete, deja dans l'image (aucun telechargement). La cle est verifiee sur place,
+            # sans sortie reseau. Facultative : sans elle, Grist demarre en essai de 30 jours. Cle echue ou essai
+            # fini : documents en lecture seule. Retour : retirer ces variables (edition Community, donnees intactes).
+            - {name: GRIST_SERVER_EDITION, value: full}
+            - {name: GRIST_ACTIVATION, valueFrom: {secretKeyRef: {name: grist-activation, key: GRIST_ACTIVATION, optional: true}}}
+            # Serveur MCP integre (/api/mcp), par cle API ; le serveur OAuth de Grist reste eteint.
+            - {name: GRIST_MCP_ENABLED, value: "true"}
+            # Comptes de service Grist : identite de l'agent personnel, limitee aux documents partages avec elle.
+            - {name: GRIST_ENABLE_SERVICE_ACCOUNTS, value: "true"}
+            # OIDC natif Authentik, inclus dans l'image.
             - {name: GRIST_OIDC_IDP_ISSUER, value: "https://auth.smadja.dev/application/o/grist/"}
             - {name: GRIST_OIDC_IDP_CLIENT_ID, value: grist}
             - {name: GRIST_OIDC_IDP_SCOPES, value: "openid email profile"}
@@ -116,9 +125,10 @@ spec:
             # Sans lui, Grist signe les sessions avec une valeur publique de son code.
             - {name: GRIST_SESSION_SECRET, valueFrom: {secretKeyRef: {name: grist-session, key: GRIST_SESSION_SECRET}}}
           ports: [{name: http, containerPort: 8484}]
-          # Sonde TCP (pas de sante sans session) ; preuve : `just app-test grist grist --phase runtime`.
-          startupProbe: {tcpSocket: {port: http}, periodSeconds: 5, failureThreshold: 60}
-          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10}
+          # /status?ready=1 repond 200, sans session, une fois Grist pret. Une sonde TCP passait trop tot : la premiere visite apres un
+          # reveil KEDA recevait 503 (PLT-1074) ; preuve : `just app-test grist grist --phase runtime`.
+          startupProbe: {httpGet: {path: "/status?ready=1", port: http}, timeoutSeconds: 3, periodSeconds: 5, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: "/status?ready=1", port: http}, timeoutSeconds: 3, periodSeconds: 10}
           livenessProbe: {tcpSocket: {port: http}, periodSeconds: 20, failureThreshold: 3}
           securityContext:
             allowPrivilegeEscalation: false
@@ -172,6 +182,17 @@ spec:
   data:
     - {secretKey: OIDC_CLIENT_SECRET, remoteRef: {key: APP_GRIST_OIDC_CLIENT_SECRET}}
     - {secretKey: ADMIN_EMAIL, remoteRef: {key: APP_GRIST_ADMIN_EMAIL}}
+---
+# PLT-970 : cle d'activation, separee de grist-oidc : absente de Doppler, elle ne bloque pas la connexion.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: grist-activation, namespace: grist}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: doppler-cluster, kind: ClusterSecretStore}
+  target: {name: grist-activation, creationPolicy: Owner}
+  data:
+    - {secretKey: GRIST_ACTIVATION, remoteRef: {key: APP_GRIST_ACTIVATION}}
 ---
 # Cle de session nee dans le cluster (aucun consommateur externe, rien de persiste chiffre avec).
 apiVersion: generators.external-secrets.io/v1alpha1

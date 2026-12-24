@@ -8,7 +8,7 @@ metadata:
   namespace: rakazo
   annotations:
     configmap.reloader.stakater.com/reload: "rakazo-config"
-    secret.reloader.stakater.com/reload: "rakazo-secrets,rakazo-screen-proxy,rakazo-db-runtime,rakazo-llm,rakazo-oidc"
+    secret.reloader.stakater.com/reload: "rakazo-secrets,rakazo-screen-proxy,rakazo-db-runtime,rakazo-llm-famille,rakazo-oidc"
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -51,7 +51,7 @@ spec:
             - secretRef: {name: rakazo-secrets}
             - secretRef: {name: rakazo-screen-proxy}
             - secretRef: {name: rakazo-db-runtime}
-            - secretRef: {name: rakazo-llm}
+            - secretRef: {name: rakazo-llm-famille}
             # PLT-988 : optionnel, le mot de passe du proprietaire suffit a demarrer sans OIDC.
             - secretRef: {name: rakazo-oidc, optional: true}
           ports:

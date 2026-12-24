@@ -142,6 +142,17 @@ serviceMonitor:
         release: kube-prometheus-stack
         qa_level: l2
         postmill_ready: "true"
+    # PLT-1088 : sonde interne de l'atelier vidéo (Service). /sante répond sans jeton « ok »
+    # ou 503 (données non inscriptibles, modèle absent) ; ne prouve ni /mcp ni le dépôt.
+    - name: atelier-video-sante
+      url: http://atelier-video.atelier-video.svc:8000/sante
+      module: http_ui
+      additionalMetricsRelabels:
+        atelier_video_ready: "true"
+      labels:
+        release: kube-prometheus-stack
+        qa_level: l2
+        atelier_video_ready: "true"
     - name: authentik-argocd-discovery
       url: https://auth.smadja.dev/application/o/argocd/.well-known/openid-configuration
       module: http_oidc
@@ -229,3 +240,31 @@ prometheusRule:
         runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#postmillreadinessprobefailed
         summary: "Postmill n'est pas prêt depuis 10 min"
         description: "/api/health/ready échoue : backend, base ou Valkey injoignable."
+    # for: 10m avec une sonde toutes les 5 min : la coupure d'un déploiement (Recreate, 2 à
+    # 3 min) fait au plus un échec et n'alerte pas.
+    - alert: AtelierVideoReadinessProbeFailed
+      expr: probe_success{atelier_video_ready="true"} == 0
+      for: 10m
+      labels:
+        severity: warning
+        automation: investigate
+        service: atelier-video
+      annotations:
+        runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#ateliervideoreadinessprobefailed
+        summary: "L'atelier vidéo n'est pas prêt depuis 10 min"
+        description: "/sante échoue : pod absent, données non inscriptibles, modèle absent ou flux réseau coupé."
+    # KubePodCrashLooping ne voit que le CrashLoopBackOff : des OOMKill espacés (un par rendu)
+    # n'y entrent pas.
+    - alert: AtelierVideoRestarted
+      expr: >-
+        (increase(kube_pod_container_status_restarts_total{namespace="atelier-video",container="atelier"}[1h]) > 0
+        and on (namespace, pod, container) kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1)
+        or increase(kube_pod_container_status_restarts_total{namespace="atelier-video",container="atelier"}[1h]) > 1.5
+      labels:
+        severity: warning
+        automation: investigate
+        service: atelier-video
+      annotations:
+        runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#ateliervideorestarted
+        summary: "L'atelier vidéo a été tué faute de mémoire ou redémarre en série"
+        description: "Un OOMKill, ou au moins 2 redémarrages, en 1 h : un rendu en cours est perdu."

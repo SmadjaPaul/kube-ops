@@ -1,6 +1,6 @@
-# Sauvegarde — quel mécanisme, et comment prouver
+# Golden path : sauvegarder un volume ou une base
 
-Retour à la [page d'entrée](../golden-paths.md). On sauvegarde selon l'irremplaçabilité de la donnée (D-2026-11-11-05) ; un contenu reconstructible est exclu (D-2026-12-07-10).
+Sauvegarde : quel mécanisme choisir, et comment le prouver. Retour à la [page d'entrée](../golden-paths.md). On sauvegarde selon l'irremplaçabilité de la donnée (D-2026-11-11-05) ; un contenu reconstructible est exclu (D-2026-12-07-10).
 
 ## Choisir
 
