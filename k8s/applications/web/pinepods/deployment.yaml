@@ -20,7 +20,9 @@ spec:
         app.kubernetes.io/component: web
       annotations:
         # Downloads and generated backups are reproducible from the feed data.
-        backup.velero.io/backup-volumes-excludes: downloads,backups
+        # Les emptyDir de service sont vides à chaque redémarrage, et chacun
+        # coûte un pod de sauvegarde sur le node. local-media reste copié.
+        backup.velero.io/backup-volumes-excludes: downloads,backups,certs,cache,var-log-pinepods,var-log-nginx,var-lib-nginx,run,var-run-horust,etc-horust-services
     spec:
       hostIPC: false
       hostPID: false

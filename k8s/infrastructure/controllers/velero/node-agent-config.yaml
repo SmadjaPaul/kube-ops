@@ -1,0 +1,18 @@
+# Lu par le node-agent au démarrage seulement (--node-agent-configmap).
+# Chaque volume sauvegardé passe par un pod posé avec `nodeName`, sans
+# ordonnanceur : sur un node plein, le kubelet le rejette (OutOfpods) et le
+# volume n'est pas sauvegardé. prepareQueueLength: 1 évite de créer d'un coup
+# un pod par volume. Ce n'est pas une réserve : avec zéro place, l'échec reste.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: velero-node-agent-config
+  namespace: velero
+data:
+  config.json: |
+    {
+      "loadConcurrency": {
+        "globalConfig": 1,
+        "prepareQueueLength": 1
+      }
+    }
