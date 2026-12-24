@@ -10,7 +10,7 @@ bash scripts/factory-cost-report.sh --hours 24 --requests   # jour, avec les req
 bash scripts/factory-cost-report.sh --input tasks.json      # relecture locale
 ```
 
-Variables : `OPTIO_REPORT_TOKEN` (jeton dédié au reporting, prioritaire) ou `OPTIO_API_TOKEN`, `OPTIO_API_URL`,
+Variables : `OPTIO_REPORT_TOKEN` (jeton dédié au reporting, prioritaire) ou `OPTIO_API_TOKEN`, `OPTIO_API_URL` (service Optio du cluster ou port-forward local, sinon code 2),
 `OPTIO_WORKSPACE_ID`. `--dump FILE` garde la liste lue : une seule collecte sert les deux rapports (voir
 « Planification »).
 

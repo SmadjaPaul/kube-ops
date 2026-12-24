@@ -308,3 +308,5 @@ tests/harness/falco-alerting-contract-test.sh
 tests/harness/grep-q-pipe-form-test.sh
 # PLT-1044 : releve des jobs passes de rouge a vert sur un meme commit (donnees fictives).
 tests/harness/flaky-jobs-report-test.sh
+# kube-ops#3008 : les noms internes de Paperless restent admis (PAPERLESS_ALLOWED_HOSTS).
+tests/harness/paperless-allowed-hosts-test.sh
