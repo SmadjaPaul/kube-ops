@@ -12,7 +12,8 @@ spec:
       recurring-job.longhorn.io/source: enabled
       recurring-job-group.longhorn.io/default: enabled
       recurring-job-group.longhorn.io/offsite: enabled
-  instances: 1
+  # PLT-1074 lot 2 : la 2e instance naît sur le NVMe ; le volume de la 1re ne change pas.
+  instances: 2
   bootstrap:
     initdb:
       database: sparkyfitness
@@ -44,7 +45,7 @@ spec:
       parameters:
         barmanObjectName: sparkyfitness-r2-store
   storage:
-    storageClass: longhorn-bulk
+    storageClass: longhorn-fast
     size: 5Gi
   resources:
     requests:
