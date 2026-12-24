@@ -304,6 +304,7 @@ tests/harness/arc-runners-network-contract-test.sh
 tests/harness/invoice-restore-isolation-test.sh
 tests/harness/pg-shared-homelab-isolation-guard-test.sh
 tests/harness/rakazo-access-contract-test.sh
+tests/harness/rakazo-owner-model-test.sh
 tests/harness/rakazo-route-contract-test.sh
 tests/harness/rakazo-sync-order-contract-test.sh
 # PLT-1030 : Falco vers Alertmanager (sortie, route, regles locales chargees), lu dans le rendu des charts.

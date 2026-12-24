@@ -1,7 +1,7 @@
-name: Stateful plan (advisory)
+name: Stateful plan
 
 # Garde de plan statique : rendu Kustomize base/head, classes A/B/C, refus ferme si le rendu
-# est impossible. Advisory pendant la premiere semaine (voir continue-on-error). Aucun acces cluster.
+# est impossible. Bloquant ; retrait voulu : scripts/plan/exceptions.tsv. Aucun acces cluster.
 
 on:
   pull_request:
@@ -26,9 +26,6 @@ jobs:
     name: stateful-plan
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    # ADVISORY (semaine 1) : le job reste rouge sans bloquer le merge. Retirer cette ligne
-    # pour rendre le garde bloquant ; ce n'est pas un check requis par la protection de branche.
-    continue-on-error: ${{ github.event_name == 'pull_request' }}
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}

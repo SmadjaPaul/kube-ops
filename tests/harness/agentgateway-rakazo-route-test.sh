@@ -121,7 +121,7 @@ fi
 jq -e '.data | .PI_DEFAULT_MODEL == "personal/famille" and .RAKAZO_LOCAL_MODELS == "personal/famille"
     and .RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS == "agentgateway.agentgateway.svc.cluster.local"' \
   <(yq -o=json '.' k8s/applications/ai/rakazo/configmap.yaml) >/dev/null \
-  || { echo "agentgateway personal/rakazo contract: FAIL: Rakazo default model or private model host changed" >&2; exit 1; }
+  || { echo "agentgateway personal/famille default: FAIL: Rakazo default model must be personal/famille, private model host the gateway only" >&2; exit 1; }
 echo "agentgateway personal/rakazo contract: PASS (Claude then MiniMax, rakazo key only, quota and budget errors only)"
 
 # Les deux cles sur la vraie passerelle : configuration livree, fournisseurs factices, cles jetables.

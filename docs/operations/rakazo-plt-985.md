@@ -70,7 +70,9 @@ SSO ; un autre compte admis est créé à sa première connexion OIDC.
 
 ## Ouverture à `family` (PLT-1057)
 
-Statut RUNTIME et USER : NOT_TESTED. La route reste sur `Gateway/internal` : LAN ou NetBird.
+Statut RUNTIME et USER : NOT_TESTED. La route reste sur `Gateway/internal` : LAN ou NetBird. Cloudflare Access sur
+`ai.smadja.dev` admet la famille et les amis (homelab-infra#1197, fusionnée, apply NOT_PROVEN). Dans Rakazo, la liaison
+Authentik reste limitée à `family` et `authentik-admins`.
 
 | Réglage de `rakazo-config` | Effet (code v0.39.0) |
 |---|---|
@@ -83,10 +85,23 @@ Modèle : un nouveau compte utilise `personal/famille`, avec son propre plafond 
 
 Garde : `tests/harness/rakazo-access-contract-test.sh`.
 
+### Préalable obligatoire, avant la fusion
+
+La connexion propre du propriétaire (« Connexion de modèle du compte propriétaire ») est fusionnée et `app-rakazo` est
+synchronisée avant. Vérifier les quatre points. Un point manquant : ne pas fusionner.
+
+1. Le journal du Job rend `RAKAZO_MODELE_PROPRIETAIRE=CREE` ou `DEJA_PRESENT`. Depuis homelab-infra :
+   `just kubectl -n rakazo logs job/rakazo-owner-model` (Job gardé 24 h ; ensuite, resynchroniser).
+2. Dans Rakazo, réglages, « Models » : la connexion personnelle vers la passerelle (`personal/rakazo`) est le modèle
+   principal ET le modèle d'approbation du compte. `DEJA_PRESENT` ne le prouve pas : le Job garde un choix déjà fait.
+3. Aucun espace ni agent du propriétaire, « Platform » compris, n'est épinglé sur le fournisseur `local`.
+4. Envoyer un message : le tableau de bord Agentgateway le compte sous la clé `rakazo`. Avant la fusion, le défaut de
+   l'instance utilise aussi cette clé : ce point prouve le chemin, les points 2 et 3 prouvent le choix du modèle.
+
 ### Preuve à deux comptes (après la fusion)
 
-Préalables : connexion personnelle du propriétaire faite (voir « Modèle ») ; liaison `family` appliquée dans Authentik
-(au moins 12 minutes après la synchronisation, voir `authentik-access-model.md`) ; pod `rakazo-api` redémarré avec les nouveaux réglages. Prendre deux comptes A et B de
+Préalables : liaison `family` appliquée dans Authentik (au moins 12 minutes après la synchronisation, voir
+`authentik-access-model.md`) ; pod `rakazo-api` redémarré avec les nouveaux réglages. Prendre deux comptes A et B de
 `family`, non administrateurs, chacun dans son profil de navigateur.
 
 1. A et B se connectent par SSO. Chacun arrive dans sa propre organisation ; aucun ne voit l'organisation de l'autre ni
@@ -101,12 +116,16 @@ Préalables : connexion personnelle du propriétaire faite (voir « Modèle ») 
    n'est créé.
 7. Une inscription par mot de passe avec une adresse inconnue est refusée.
 8. A envoie un message à son bot : le tableau de bord Agentgateway le compte sous la clé `rakazo-famille`, modèle
-   `MiniMax-M4`, et rien ne s'ajoute à la clé `rakazo`. Un bot du propriétaire reste compté sous `rakazo`.
+   `MiniMax-M4`, et rien ne s'ajoute à la clé `rakazo`. Un bot du propriétaire reste compté sous `rakazo`. Son
+   approbation automatique suit la même connexion : sans autre activité, faire exécuter par son bot une action approuvée
+   automatiquement ; rien ne s'ajoute à la clé `rakazo-famille`.
 9. Supprimer les objets de test. Noter le résultat de chaque point dans PLT-1057.
 
 Un seul écart : appliquer le retour arrière ci-dessous.
 
 ### Retour arrière de l'ouverture (NOT_TESTED)
+
+Les points 1 à 3 ferment l'ouverture. Le point 4 rend le retour complet.
 
 1. Une PR : `state: absent` sur la liaison `family` de `apps-rakazo.yaml` (retirer seulement l'entrée la laisserait en
    place), `SIGNUPS_ENABLED: "false"`, `OIDC_ALLOW_SIGNUP_BYPASS` retiré. Garder `SIGNUP_ALLOWLIST` et le
@@ -116,14 +135,20 @@ Un seul écart : appliquer le retour arrière ci-dessous.
    `rakazo-api`, dossier `/app/apps/api` :
    `node dist/cli/account-status.js deactivate <adresse>` (`reactivate` l'annule). La suppression
    (`node dist/cli/admin.js account delete <adresse> --confirm`) est définitive : accord de Paul avant.
+4. Seulement quand le groupe `family` est fermé (points 1 à 3 vérifiés), une seconde PR remet `personal/rakazo` par
+   défaut. ConfigMap et Secret changent ensemble : `PI_DEFAULT_MODEL` et `RAKAZO_LOCAL_MODELS` à `personal/rakazo`, et
+   `rakazo-api` et `rakazo-worker` sur le Secret `rakazo-llm`. Chaque clé n'admet que son alias : un seul des deux
+   changements fait refuser tous les appels du défaut. La même PR adapte les gardes qui exigent la clé famille
+   (`rakazo-access-contract-test.sh`, `rakazo-owner-model-test.sh`, `agentgateway-rakazo-route-test.sh`) et
+   `agentgateway-rakazo.md`.
 
 ## Exposition publique : MANDAT requis (non fait ici)
 
 La route de cette PR est sur `Gateway/internal` uniquement. Un wildcard `*.smadja.dev` pointe vers `external` : une
 route externe serait publique dès le merge. Ordre à suivre, une PR par étape :
 
-1. homelab-infra (OpenTofu) : application Cloudflare Access sur `ai.smadja.dev` restreinte à `authentik-admins`,
-   avec un chemin `/novnc/session/*` hors écran de login seulement quand les computers existent ;
+1. homelab-infra (OpenTofu) : application Cloudflare Access sur `ai.smadja.dev`, politique famille et amis
+   (homelab-infra#1197, fusionnée, apply NOT_PROVEN), avec un chemin `/novnc/session/*` hors écran de login seulement quand les computers existent ;
 2. preuve que l'accès anonyme est refusé (RUNTIME) ;
 3. PR kube-ops : lister `http-route-external.dormant.yaml` (renommé) ; **MANDAT de Paul**, inventaire des routes
    publiques de homelab-infra à jour (`harness-core:inventory-guard`).
@@ -172,8 +197,12 @@ Le défaut passe par le fournisseur `local` (API compatible OpenAI), réglé dan
 `rakazo-worker` reçoivent la seule clé `rakazo-famille` (ExternalSecret `rakazo-llm-famille`). Détail des alias :
 `docs/operations/agentgateway-rakazo.md`. Garde : `tests/harness/rakazo-access-contract-test.sh`.
 
-Connexion personnelle du propriétaire, une fois, **avant la fusion de PLT-1057** (sinon ses bots passent au modèle par
-défaut). Dans Rakazo, réglages, « Models », « OpenAI-compatible » :
+L'ExternalSecret `rakazo-llm` copie la clé `rakazo` depuis `agentgateway/llm-rakazo`. Seul le Job
+`rakazo-owner-model` la reçoit, sans accès à la passerelle (section suivante, compte propriétaire). Aucune clé de
+fournisseur n'est à saisir dans l'interface.
+
+Secours, si le Job ne peut pas créer la connexion du propriétaire : dans Rakazo, réglages, « Models »,
+« OpenAI-compatible ».
 
 | Champ | Valeur |
 |---|---|
@@ -181,8 +210,7 @@ défaut). Dans Rakazo, réglages, « Models », « OpenAI-compatible » :
 | Model | `personal/rakazo` |
 | API key | champ `RAKAZO_LOCAL_MODELS_API_KEY` du Secret `rakazo-llm`, par le même geste réservé à Paul que le mot de passe du propriétaire (presse-papiers) |
 
-Choisir ce modèle comme modèle principal dans chaque espace du propriétaire, « Platform » compris, puis envoyer un
-message : le tableau de bord Agentgateway doit le compter sous la clé `rakazo`. NOT_TESTED.
+Choisir ensuite ce modèle comme modèle principal et comme modèle d'approbation du compte.
 
 Taille du défaut : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons
 (`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 27 requêtes pleines par 24 h pour la famille. Ces deux variables ne règlent
@@ -195,6 +223,42 @@ Coût sur Claude, sans cache, pour 64 000 jetons d'entrée et 8 192 de réponse 
 Entrée relue du cache : 0,006 USD. La clé `rakazo` permet environ 138 requêtes de cette taille par 24 h, repli compris.
 Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota Claude est épuisé, elle rend l'erreur
 une fois et la suivante va à MiniMax.
+
+## Connexion de modèle du compte propriétaire (PLT-1057)
+
+Le Job PostSync `rakazo-owner-model` donne au compte `OWNER_EMAIL` sa propre connexion de modèle : fournisseur
+compatible OpenAI, adresse interne de la passerelle, modèle `personal/rakazo`, contexte 64 000, réponse 8 192, nom
+« Claude (passerelle) ». Elle devient son modèle principal et son modèle d'approbation, au niveau du compte. Ses agents
+restent ainsi sur `personal/rakazo` quand le modèle par défaut de l'instance change. Le Job passe par l'API de
+l'application, avec le mot de passe du Secret `rakazo-owner`. Il copie la clé de `rakazo-llm` dans le stockage chiffré
+de Rakazo. Lui seul monte les deux Secrets.
+
+Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur secrète. Depuis homelab-infra :
+`just kubectl -n rakazo logs job/rakazo-owner-model` (le Job est gardé 24 h).
+
+| Ligne `RAKAZO_MODELE_PROPRIETAIRE=` | Sens |
+|---|---|
+| `CREE` | connexion créée et choisie |
+| `DEJA_PRESENT` | connexion déjà là ; seul un rôle sans choix est complété |
+| `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `role-principal` ou `role-approbation` |
+
+**La synchronisation Argo reste verte après un `ECHEC`** : le script sort en 0 pour ne rien bloquer. Lire `CREE` ou
+`DEJA_PRESENT` avant de changer le modèle par défaut. Un essai de connexion par synchronisation, sans reprise
+(l'application limite les essais). Pour rejouer : synchroniser `app-rakazo`. Un Job qui ne démarre pas (image ou Secret
+absent) est arrêté après 7 min et, lui, fait échouer la synchronisation ; les Deployments en place restent.
+
+Changement de mot de passe du propriétaire : le Secret `rakazo-owner` ne suit pas. Le Job rend alors
+`ECHEC connexion` à chaque synchronisation. La connexion déjà créée reste et fonctionne. Seule sa recréation
+automatique est perdue : la créer à la main dans les réglages de modèles, ou retirer le Job de Git.
+
+Limites : le Job ne met pas à jour une connexion existante. Après une rotation de la clé `rakazo` de la passerelle,
+supprimer la connexion dans Rakazo, puis synchroniser. Un Space qui a ses propres réglages de modèles ne suit pas le
+réglage du compte. Une connexion supprimée dans l'interface est recréée à la synchronisation suivante et redevient le
+modèle choisi.
+
+Retour arrière : d'abord annuler le commit (le Job et sa politique réseau), sinon la connexion revient. Vérifier ce qui
+reste avec `just kubectl -n rakazo get job,cm,cnp -o name`. Puis, dans Rakazo, supprimer la connexion
+« Claude (passerelle) » : le compte reprend le modèle par défaut de l'instance (`personal/famille`, plafond famille).
 
 ## Agent personnel
 
@@ -329,7 +393,8 @@ continueraient, et le revert de l'exclusion `clusterwide-dns-kubeapi` leur ouvri
    un pod encore vivant aurait alors un réseau ouvert.
 2. Retrait : PR qui ne laisse que `namespace.yaml` et `pvc.yaml` dans la kustomization. Elle supprime aussi
    `tests/harness/rakazo-route-contract-test.sh`, `tests/harness/rakazo-sync-order-contract-test.sh`,
-   `tests/harness/rakazo-access-contract-test.sh` et leurs
+   `tests/harness/rakazo-access-contract-test.sh`,
+   `tests/harness/rakazo-owner-model-test.sh` (avec `rakazo-owner-model-fake.mjs`) et leurs
    lignes dans `scripts/check-bash-tests.list` et
    `scripts/check-bash-tests-ci.list` : ces tests exigent une route, les politiques réseau et le Job.
 3. Ensuite seulement, revert de la fusion par une PR ordinaire. Il entre en conflit sur les fichiers modifiés aux

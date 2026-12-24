@@ -20,7 +20,8 @@ observation of the platform and no personal service. The same test refuses an up
 The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: MiniMax (`MiniMax-M4`), no
 fallback, 2,000,000 tokens per rolling 24 h. The namespace `rakazo` holds its copy (Secret `rakazo-llm-famille`).
 The API and the worker mount it: `personal/famille` is the default model of the instance, for every account
-without a connection of its own. No Rakazo pod mounts the key `rakazo`.
+without a connection of its own. Only the PostSync Job `rakazo-owner-model` mounts the key `rakazo`, to copy it into
+the personal connection of the owner.
 
 ## What triggers the fallback
 
