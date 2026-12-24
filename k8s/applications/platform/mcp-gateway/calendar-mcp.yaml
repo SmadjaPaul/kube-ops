@@ -1,0 +1,149 @@
+# D-2026-12-23-05: CalDAV MCP adapter for Paul's personal agent (langmail/caldav-mcp, MIT), on RustiCal,
+# called by the MCP gateway only. First lot is read only, enforced by the adapter itself (MCP_ACCESS=read-only:
+# no write tool is offered). Event creation and change come in a later lot.
+# Gateway-to-adapter bearer: born in the cluster, never outside it.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: calendar-mcp-bearer
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [token]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: calendar-mcp-bearer
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"  # the gateway mounts this Secret as required
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: calendar-mcp-bearer
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: calendar-mcp-bearer
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: calendar-mcp-account
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: doppler-cluster
+    kind: ClusterSecretStore
+  target:
+    name: calendar-mcp-account
+    creationPolicy: Owner
+  data:
+    # Stored in Doppler by the owner: the RustiCal user id and an app token made for this agent.
+    - secretKey: user
+      remoteRef: {key: APP_MCP_GATEWAY_PAUL_RUSTICAL_USER}
+    - secretKey: token
+      remoteRef: {key: APP_MCP_GATEWAY_PAUL_RUSTICAL_APP_TOKEN}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: calendar-mcp
+  annotations:
+    secret.reloader.stakater.com/reload: "calendar-mcp-account,calendar-mcp-bearer"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: calendar-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: calendar-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # RustiCal through the internal Gateway, over TLS, without a DNS lookup.
+      hostAliases:
+        - ip: 10.0.20.192
+          hostnames: [calendar.smadja.dev]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: calendar-mcp
+          image: ghcr.io/langmail/caldav-mcp:3.1.1@sha256:7d7f93196c8a5979d61ddad1cec3594aed55d925946c92e86760ea443f04f1f1
+          # Error texts of the adapter can carry event data: nothing is written to the container log,
+          # and Alloy drops this stream. The probes show a dead process.
+          command: [sh, -c, "exec node dist/index.js --http >/dev/null 2>&1"]
+          env:
+            - {name: MCP_HOST, value: 0.0.0.0}
+            - {name: MCP_PORT, value: "3000"}
+            - {name: MCP_ACCESS, value: read-only}
+            - {name: CALDAV_BASE_URL, value: "https://calendar.smadja.dev/caldav"}
+            - name: CALDAV_USERNAME
+              valueFrom:
+                secretKeyRef: {name: calendar-mcp-account, key: user}
+            - name: CALDAV_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: calendar-mcp-account, key: token}
+            - name: MCP_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: {name: calendar-mcp-bearer, key: token}
+          ports: [{name: mcp, containerPort: 3000}]
+          readinessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 5m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: calendar-mcp}
+spec:
+  selector: {app.kubernetes.io/name: calendar-mcp}
+  ports: [{name: mcp, port: 3000, targetPort: mcp}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: calendar-mcp
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: calendar-mcp}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+  egress:
+    # RustiCal only: the internal Gateway address and the backend behind it.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rustical-pilot
+            app.kubernetes.io/name: rustical
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]

@@ -50,6 +50,9 @@ APPS_DIR = "k8s/applications"
 # `argocd-app.yaml` (homelab) ou `argocd-app.<cluster>.yaml` (l'autre cluster).
 DESCRIPTOR = re.compile(r"^argocd-app(\.[a-z0-9-]+)?\.yaml$")
 AGENDA_APP = "rustical-pilot"
+# Client de l'autorite, pas une seconde autorite : chaque CALDAV_BASE_URL declaree doit viser RustiCal.
+AGENDA_CLIENT = "mcp-gateway"
+AGENDA_URL = "https://calendar.smadja.dev/caldav"
 JOURNEY_APPS = ("karakeep", "miniflux", "immich")
 # Sources hors perimetre (PLT-826) : API Engagement, FFRandonnee, RSS-Bridge.
 FORBIDDEN_SOURCES = ("api engagement", "api-engagement", "ffrandonnee", "rss-bridge", "rss_bridge")
@@ -117,6 +120,12 @@ def facts(contract):
     ]
 
 
+def agenda_client(name, text):
+    """Vrai pour le seul client admis, si toutes ses adresses CalDAV sont celle de RustiCal."""
+    urls = re.findall(r"CALDAV_BASE_URL\b[\"']?\s*,?\s*value:\s*[\"']?([^\"'\s}]+)", text)
+    return name == AGENDA_CLIENT and bool(urls) and text.count("CALDAV_BASE_URL") == len(urls) and set(urls) == {AGENDA_URL}
+
+
 def gates(root):
     """Portes d'admission : (id, verdict, detail)."""
     out = []
@@ -129,7 +138,7 @@ def gates(root):
     leaked = sorted(n for n, t in apps.items() if "adventurelog" in t.lower())
     out.append(("deployed_tree", "PASS" if postgis or not leaked else "FAIL",
                 "aucune reference AdventureLog dans l'arbre deploye" if not leaked else "references : " + ",".join(leaked)))
-    agenda = sorted(n for n, t in apps.items() if "caldav" in t.lower())
+    agenda = sorted(n for n, t in apps.items() if "caldav" in t.lower() and not agenda_client(n, t))
     out.append(("agenda_authority", "PASS" if agenda == [AGENDA_APP] else "FAIL",
                 "autorite agenda (CalDAV) : " + (",".join(agenda) if agenda else "aucune")))
     missing = [a for a in JOURNEY_APPS if a not in apps]

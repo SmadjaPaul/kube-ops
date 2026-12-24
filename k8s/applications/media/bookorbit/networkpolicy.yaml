@@ -16,6 +16,15 @@ spec:
         - ports:
             - port: "3000"
               protocol: TCP
+    # Read-only MCP adapter for the personal agent (mcp.yaml).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit-mcp
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:
