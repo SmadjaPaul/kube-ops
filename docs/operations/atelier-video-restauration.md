@@ -52,6 +52,7 @@ L'essai attend l'accord de Paul. Ne rien lancer sans lui.
    ```promql
    count(kube_pod_status_phase{namespace="restore-atelier-video"}) or vector(0)
    count(kube_persistentvolumeclaim_status_phase{namespace="restore-atelier-video"}) or vector(0)
+   count(longhorn_volume_robustness{pvc_namespace="restore-atelier-video"}) or vector(0)
    ```
 
    Témoin : les mêmes avec `namespace="atelier-video"` rendent plus que `0` (sinon la mesure ne dit rien). Si l'îlot n'est pas vide, ne pas lancer : `existingResourcePolicy: none` ignorerait le pod et le volume déjà là, et l'ancien verdict resterait. Vider l'îlot est un geste d'écriture hors Git, avec l'accord de Paul.
@@ -66,7 +67,41 @@ L'essai attend l'accord de Paul. Ne rien lancer sans lui.
    `phase="Succeeded"` = PASS, `phase="Failed"` = FAIL. Aucune série après 30 minutes : pas de verdict pour cet essai (pod bloqué, refusé, ou pod d'un autre essai), l'essai n'est pas réussi.
 5. Détail, dans le Grafana du homelab (Loki local) : `{namespace="restore-atelier-video", container="atelier-video-essai-1"}`. Ces lignes ne partent **pas** vers Grafana Cloud (namespace hors liste, niveau sous `warn`). La ligne porte `essai` (nom du `Restore`) et `sauvegarde` (sauvegarde source) : vérifier que la sauvegarde est la dernière `Completed`.
 6. Réussite : `"resultat": "PASS"`, `productions` et `versions` égaux à ce que rend l'atelier en production, `manquants` et `modifies` vides, `copie_perimee` à `false`. L'âge maximal est **26 heures** (une sauvegarde par jour, plus la marge du contrôle), dans la commande du fichier d'essai. Pour contrôler exprès une sauvegarde plus ancienne, changer ce nombre dans la même PR. Noter la durée entre la fusion et le verdict.
-7. Retour arrière : retirer la ligne. Le namespace `restore-atelier-video` est permanent (`k8s/infrastructure/controllers/atelier-video-restore-island`, homelab seulement, aucun trafic, Pod Security `restricted`). Le pod et son volume (classe `longhorn-drill`) y restent : leur suppression est un geste d'écriture à part.
+7. Retour arrière : retirer la ligne. Le namespace `restore-atelier-video` est permanent (`k8s/infrastructure/controllers/atelier-video-restore-island`, homelab seulement, aucun trafic, Pod Security `restricted`). Retirer la ligne ne supprime rien de ce qui a été restauré : voir le nettoyage.
+
+#### Nettoyage de l'essai (suppression de données : accord de Paul)
+
+L'îlot garde une copie du contenu de l'atelier : pod, PVC `atelier-video-donnees` et son volume, PVC `atelier-video-modeles` (`Pending`, attendu : aucun pod ne le monte, classe `WaitForFirstConsumer`), ConfigMaps. Le volume sort en `Retain` bien que sa classe d'essai soit en `Delete` : Velero 1.18.5 recopie la politique du volume d'origine ([`patchDynamicPVWithVolumeInfo`](https://github.com/vmware-tanzu/velero/blob/v1.18.5/pkg/controller/restore_finalizer_controller.go#L318), source lue). La fonction ne regarde aucun réglage du `Restore`. Supprimer le pod et le PVC seuls laisserait un PV et un volume Longhorn.
+
+Ne **pas** faire ce nettoyage après l'étape B : la production utiliserait ce volume. Les noms des PVC sont les mêmes qu'en production : chaque commande porte le namespace de l'îlot en clair.
+
+```bash
+# 1. Le ou les PV de l'ilot, choisis par leur claimRef. Attendu : une ligne.
+kubectl get pv -o json | jq -r '.items[] | select(.spec.claimRef.namespace == "restore-atelier-video")
+  | [.metadata.name, .spec.claimRef.name, .spec.csi.volumeHandle] | @tsv'
+# 2. Garde : aucun autre PV ne doit viser le meme volume Longhorn. Attendu : aucune ligne. Sinon, arreter.
+kubectl get pv -o json | jq -r '[.items[] | select(.spec.claimRef.namespace == "restore-atelier-video") | .spec.csi.volumeHandle] as $essai
+  | .items[] | select(.spec.claimRef.namespace != "restore-atelier-video" and (.spec.csi.volumeHandle | IN($essai[]))) | .metadata.name'
+# 3. Passer ces PV en Delete, AVANT de supprimer le PVC.
+kubectl get pv -o json | jq -r '.items[] | select(.spec.claimRef.namespace == "restore-atelier-video") | .metadata.name' |
+  while read -r pv; do kubectl patch pv "$pv" --type merge -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'; done
+# 4. Supprimer ce que cet essai a restaure, et rien d'autre.
+kubectl -n restore-atelier-video delete pod,pvc,configmap -l velero.io/restore-name=atelier-video-essai-1
+```
+
+Preuve qu'il ne reste rien, toutes à `0` :
+
+```bash
+kubectl get pv -o json | jq '[.items[] | select(.spec.claimRef.namespace == "restore-atelier-video")] | length'
+```
+
+```promql
+count(longhorn_volume_robustness{pvc_namespace="restore-atelier-video"}) or vector(0)
+count(kube_pod_status_phase{namespace="restore-atelier-video"}) or vector(0)
+count(kube_persistentvolumeclaim_status_phase{namespace="restore-atelier-video"}) or vector(0)
+```
+
+Témoin : `count(longhorn_volume_robustness{pvc_namespace="atelier-video"})` reste au-dessus de `0`.
 
 Le pod restauré n'a plus d'`ownerReferences` : Velero 1.18.5 les retire avant de créer l'objet ([`resetMetadata`](https://github.com/vmware-tanzu/velero/blob/v1.18.5/pkg/restore/restore.go#L2416-L2439)). Le ReplicaSet absent ne le fait donc pas supprimer (source lue, pas encore vu sur le cluster).
 
@@ -78,7 +113,7 @@ Aucun essai n'a montré ce geste. Le qualifier à la suite de l'étape A, avant 
 
 1. Relever le nom du volume restauré : métrique `longhorn_volume_robustness{pvc_namespace="restore-atelier-video"}`, labels `pvc` et `volume`.
 2. PR : déclarer ce `PersistentVolume` avec `claimRef` vers `atelier-video/atelier-video-donnees-r1` et `persistentVolumeReclaimPolicy: Retain` ; ajouter le PVC `atelier-video-donnees-r1` (`volumeName`, classe `longhorn-drill`, mêmes labels de sauvegarde que `storage.yaml`) ; pointer `claimName` du Deployment dessus.
-3. L'ancien PVC reste en place : rien n'est supprimé, et un revert rebranche l'ancien volume.
+3. L'ancien PVC reste en place : rien n'est supprimé, et un revert rebranche l'ancien volume. Après cette étape, ne plus faire le nettoyage de l'étape A.
 4. Vérifier que le projet Argo de l'atelier admet un `PersistentVolume` ; sinon l'ajouter dans la même PR.
 
 ## Secours : Longhorn
