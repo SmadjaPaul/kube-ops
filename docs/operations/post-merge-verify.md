@@ -6,7 +6,7 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 
 ## Chain
 
-1. `scripts/post-merge-affected.sh SHA`: files of the commit to apps. `k8s/applications/<domain>/<app>/**` gives app `<app>`, Argo Application `apps-<domain>` (one Application per domain directory), or `app-<app>` when the app folder has an `argocd-app.yaml` descriptor (PLT-394), namespace from the kustomization. Documentation is ignored. Everything else (domain-level files, `platform`, infrastructure, optional, policy, scripts, tests, workflows) is OTHER.
+1. `scripts/post-merge-affected.sh SHA`: files of the commit to apps. `k8s/applications/<domain>/<app>/**` gives app `<app>`, Argo Application `apps-<domain>` (one Application per domain directory), or `app-<app>` when the app folder has an `argocd-app.yaml` descriptor (PLT-394), namespace from the kustomization. Documentation is ignored. A `platform` folder counts only with a descriptor (`platform=yes`): verified, never reverted (NOTIFY, `platform_notify_only_no_revert`). Everything else (domain-level files, `platform` folders without descriptor, infrastructure, optional, policy, scripts, tests, workflows) is OTHER.
 2. `scripts/verify-revision.sh ARGO_APP SHA`: `status.sync.revision` contains the commit, `Synced`, `Healthy`, last operation not `Running`/`Failed`/`Error`. Evidence level RECONCILED. Timeout at most 600 s, then FAIL. The orchestrator passes `--allow-unhealthy`: it still waits for `Healthy`, but at the deadline a `Synced` Application whose last operation `Succeeded` at the commit proves the revision (`HEALTH=<status>` printed). Argo health is aggregate over the domain Application, so it does not gate the proof; a broken deploy (CrashLoop, bad image) reaches `app-test` runtime, whose FAIL leads to REVERT. A sync failure or a revision never reached stays NOT_PROVEN, hence NOTIFY.
 3. `just app-test` (lot 1): `CHECK ...` lines then `APP_TEST=PASS|FAIL|BLOCKED`. Evidence level RUNTIME. It renders the app; Helm charts come from the GitHub-hosted `charts` job (`scripts/post-merge-charts.sh`, one-day artifact of the same run), because the in-cluster runner has no chart repository in its egress list and must not get one. A NOTIFY leaves the job green but writes a warning and a run summary: green is not a proof. A `verify` that stops without a decision fails its job, so `alert` notifies.
 4. `scripts/lib/post-merge-decision.sh`: `NONE`, `NOTIFY`, `REVERT` or `ESCALATE`.
@@ -18,7 +18,9 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 | Situation | Decision |
 |---|---|
 | the Kubernetes API of the cluster does not answer within 5 min (a `kube-apiserver` restart lasts about 4), app touched or not | NOT_TESTED `cluster_api_unreachable`: the job fails and `alert` notifies, no revert |
-| no app touched | NONE |
+| no app touched | NONE, `POST_MERGE=NOT_TESTED` (exit 0): nothing was checked |
+| a `platform` app fails | NOTIFY, never REVERT |
+| neighbours `DEGRADED` or `NOT_PROVEN`, decision otherwise NONE | NOTIFY, `POST_MERGE=BLOCKED` |
 | revision not proven in 10 min (any verdict) | NOTIFY, no revert |
 | `APP_TEST=PASS` | NONE |
 | `APP_TEST=BLOCKED` or recipe absent | NOTIFY, no revert |
@@ -34,6 +36,12 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 
 The revert restores manifests only. It does not restore data or undo a migration: the PR body and the ntfy message say so.
 
+## Neighbours and reads
+
+- When a homelab app is touched, one Prometheus query (the existing `services/proxy` right) lists the other apps newly `Degraded` since the commit and the CNPG clusters that are down. `NEIGHBOURS=NOT_PROVEN` when Prometheus does not answer or the metrics are absent. It never reverts.
+- `verify-revision.sh` tries a read that times out three times at most.
+- A `302` to the Cloudflare Access login page of the team (host read from `apps-cloudflare.yaml`) gives `oidc BLOCKED ACCESS`: protected, app not probed, not a PASS. Any other `302` outside Authentik stays `FAIL`.
+
 ## Reliability rules (PLT-398)
 
 - `verify-revision.sh` runs `git fetch origin` when the Application revision or the commit is missing from the clone (main moves on during the wait). All waits share one global deadline (`--timeout`, passed as `--deadline`); one wait per Argo Application, shared by the apps of a domain.
@@ -41,7 +49,7 @@ The revert restores manifests only. It does not restore data or undo a migration
 - Files of every commit of the push (`github.event.before..sha`) count, not only the tip (`post-merge-affected.sh SHA BASE`).
 - Job `alert`: ntfy `urgent` when `verify`, `revert` or `announce` failed or was cancelled.
 - `post-merge-notify.sh` retries the read of the ntfy URL for about 4 min. `alert` runs on homelab: if the homelab API stays down longer, the ntfy alert can be missing. The red job on the run page is then the only signal.
-- The API probe needs a cluster: each workflow job passes `--only-cluster`. A local run without `--only-cluster` on a commit that touches no app does not probe the API (`NONE`, `no_app_touched`).
+- The API probe needs a cluster: each workflow job passes `--only-cluster`. A local run without `--only-cluster` on a commit that touches no app does not probe the API (`NONE`, `no_app_touched`, `NOT_TESTED`).
 
 ## Identities and RBAC
 
@@ -58,7 +66,7 @@ Rights (`rbac.yaml`, get/list only; no watch, create, update, patch, delete, exe
 | cluster | `scaledobjects.keda.sh` | get, list | app-test |
 | `argocd` | `applications.argoproj.io` | get | verify-revision |
 | `velero` | `backups.velero.io` | get, list | app-test |
-| `monitoring` | `services/proxy` named `kube-prometheus-stack-prometheus:9090` | get | app-test |
+| `monitoring` | `services/proxy` named `kube-prometheus-stack-prometheus:9090` | get | app-test, neighbours |
 | `monitoring` | `secrets` named `alertmanager-ntfy-url` | get | ntfy |
 
 The only Secret is the ntfy publish URL. ntfy.sh topics have no authentication: the topic in the URL is the secret, so it stays a cluster Secret (External Secrets from Doppler, `alertmanager-secrets.yaml`) readable under one `resourceName`, never a GitHub variable or secret. The runner registers with GitHub through the existing ARC GitHub App (`arc-github-app`, copied by External Secrets from Doppler like the other scale sets); no new registration secret. Tools missing from the stock runner image (kubectl, jq, yq, just) are installed by `scripts/ci-install-tools.sh` with pinned versions and sha256.

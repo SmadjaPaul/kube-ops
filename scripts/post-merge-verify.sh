@@ -21,6 +21,8 @@
 # NOT_TESTED: the Kubernetes API did not answer within five minutes, even when no app is touched
 # (with --only-cluster; without it and without an app, no cluster is concerned and the API is not probed). Nothing was checked, so there is no
 # revert and no `decision` output: the workflow job fails and its `alert` job notifies (a green would be false).
+# No app touched: POST_MERGE=NOT_TESTED too, but exit 0 (nothing to check is not an incident).
+# Neighbours (homelab apps touched): other apps newly Degraded or CNPG down, read from Prometheus: NOTIFY at most.
 # Writes decision/reason/stateful/sha to $GITHUB_OUTPUT when set.
 # Test seams: JUST_BIN, GH_BIN, VERIFY_REVISION_BIN, KUBECTL_RO_SCRIPT, PM_API_MAX_WAIT, PM_API_RETRY_DELAY, PM_MAIN_REF (default origin/main).
 set -uo pipefail
@@ -98,13 +100,14 @@ elif prs=$("$GH" pr list --state all --head "$branch" --json number --jq '.[].nu
   [[ -z $prs ]] || PM_REVERT_ATTEMPTED=yes
 else echo "GUARD_UNKNOWN revert_attempted gh_failed=$(tr '\n' ' ' <<<"$prs" | cut -c1-120)"; PM_REVERT_ATTEMPTED=yes; fi
 
-PM_NEWER_COMMIT=no; PM_STATEFUL=no; PM_OKE=no
+PM_NEWER_COMMIT=no; PM_STATEFUL=no; PM_OKE=no; PM_PLATFORM=no
 dirs=()
 for l in "${app_lines[@]:-}"; do
   [[ -n $l ]] || continue
   app=$(sed -n 's/.* name=\([^ ]*\).*/\1/p' <<<"$l")
   [[ $l == *"stateful=yes"* ]] && PM_STATEFUL=yes
   [[ $l == *"cluster=oracle-a1"* ]] && PM_OKE=yes
+  [[ $l == *" platform=yes"* ]] && PM_PLATFORM=yes
   d=$(find k8s/applications -mindepth 2 -maxdepth 3 -type d -name "$app" 2>/dev/null | head -1)
   [[ -n $d ]] && dirs+=("$d")
 done
@@ -149,9 +152,36 @@ if (( any_fail )); then PM_APP_TEST=FAIL; elif (( any_block )); then PM_APP_TEST
 if (( deploy_fail )); then PM_DEPLOY=FAIL; elif (( deploy_unknown )); then PM_DEPLOY=UNKNOWN; else PM_DEPLOY=PASS; fi
 (( ${#app_lines[@]} )) || PM_DEPLOY=UNKNOWN
 
-export PM_OKE PM_CLASS PM_IS_REVERT PM_REVERT_ATTEMPTED PM_NEWER_COMMIT PM_STATEFUL PM_REVISION PM_APP_TEST PM_DEPLOY
+# --- neighbours: one instant query; `probe` series prove that the metrics exist (an empty answer proves nothing).
+neighbours=SKIP; near=""
+if [[ $(printf '%s\n' "${app_lines[@]:-}") == *"cluster=homelab"* ]]; then
+  neighbours=NOT_PROVEN
+  at=$(git log -1 --format=%ct "$sha"); deg='argocd_app_info{health_status="Degraded"'; up='cnpg_collector_up{namespace!~"pr-.*"}'
+  q="label_replace(count(argocd_app_info),\"probe\",\"argo\",\"\",\"\") or label_replace(count(cnpg_collector_up),\"probe\",\"cnpg\",\"\",\"\")"
+  q+=" or ($deg,project!=\"previews\"} unless on(name) $deg} @ $at) or ($up == 0) or (count by (namespace) ($up @ $at) unless count by (namespace) ($up))"
+  enc=$(jq -rn --arg q "$q" '$q | @uri | gsub("\\("; "%28") | gsub("\\)"; "%29") | gsub("\\*"; "%2A") | gsub("!"; "%21")')
+  bound=(); ! command -v timeout >/dev/null || bound=(timeout 30)
+  touched=$(printf '%s\n' "${app_lines[@]}" | sed -n 's/.* argo=\([^ ]*\).*/\1/p' | jq -Rsc 'split("\n") | map(select(. != ""))')
+  for try in 1 2 3; do
+    if prom=$(${bound[@]+"${bound[@]}"} bash "$KRO" --cluster homelab get --raw "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=$enc" 2>/dev/null) \
+      && near=$(jq -er --argjson touched "$touched" 'select(.status == "success") | [.data.result[].metric]
+        | select([.[].probe // empty] | contains(["argo", "cnpg"]))
+        | [ .[] | select(has("probe") | not) | select((.name // "") | IN($touched[]) | not)
+            | if .name then "app:\(.name)" else "cnpg:\(.namespace)" end ] | unique | join(",")' <<<"$prom" 2>/dev/null); then
+      neighbours=PASS; [[ -z $near ]] || neighbours=DEGRADED; break
+    fi
+    (( try == 3 )) || sleep "${PM_API_RETRY_DELAY:-10}"
+  done
+  echo "CHECK neighbours NEIGHBOURS=$neighbours ${near:+items=$near}"
+fi
+
+export PM_PLATFORM PM_OKE PM_CLASS PM_IS_REVERT PM_REVERT_ATTEMPTED PM_NEWER_COMMIT PM_STATEFUL PM_REVISION PM_APP_TEST PM_DEPLOY
 pm_decide
-echo "FACTS oke=$PM_OKE class=$PM_CLASS is_revert=$PM_IS_REVERT revert_attempted=$PM_REVERT_ATTEMPTED newer_commit=$PM_NEWER_COMMIT stateful=$PM_STATEFUL revision=$PM_REVISION app_test=$PM_APP_TEST deploy=$PM_DEPLOY"
+# Neighbours never revert: they only forbid a silent PASS.
+if [[ $PM_DECISION == NONE && ( $neighbours == DEGRADED || $neighbours == NOT_PROVEN ) ]]; then
+  PM_DECISION=NOTIFY; PM_REASON=neighbours_${neighbours,,}; PM_PRIORITY=high
+fi
+echo "FACTS neighbours=$neighbours platform=$PM_PLATFORM oke=$PM_OKE class=$PM_CLASS is_revert=$PM_IS_REVERT revert_attempted=$PM_REVERT_ATTEMPTED newer_commit=$PM_NEWER_COMMIT stateful=$PM_STATEFUL revision=$PM_REVISION app_test=$PM_APP_TEST deploy=$PM_DEPLOY"
 echo "DECISION=$PM_DECISION"
 echo "REASON=$PM_REASON"
 [[ -z $PM_EXTRA ]] || echo "EXTRA=$PM_EXTRA"
@@ -163,6 +193,7 @@ fi
 short=${sha:0:12}; ndry=(); (( dry )) && ndry=(--dry-run)
 msg="$subject ($short): $PM_REASON"
 [[ -z $failed_ids ]] || msg="$msg (checks FAIL: ${failed_ids:0:200})"
+[[ $neighbours != DEGRADED && $neighbours != NOT_PROVEN ]] || msg="$msg. Voisines: $neighbours ${near:0:200}"
 [[ $PM_EXTRA == verify-migration ]] && msg="$msg. App avec etat : verifier la migration, le revert ne restaure pas les donnees."
 case $PM_DECISION in
   REVERT)
@@ -176,6 +207,11 @@ case $PM_DECISION in
   NOTIFY|ESCALATE) bash scripts/post-merge-notify.sh ${ndry[@]+"${ndry[@]}"} "kube-ops post-merge $PM_DECISION" "$PM_PRIORITY" "$msg" ;;
   NONE) ;;
 esac
+if [[ $PM_REASON == no_app_touched ]]; then
+  echo "SUMMARY rien verifie: aucune application touchee"
+  [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || printf '## Post-merge : rien verifie\n\nCommit `%s` : aucune application touchee.\n' "$short" >>"$GITHUB_STEP_SUMMARY"
+  echo "POST_MERGE=NOT_TESTED"; exit 0
+fi
 if [[ $PM_DECISION == NONE ]]; then echo "POST_MERGE=PASS"; exit 0; fi
 if [[ $PM_DECISION == NOTIFY ]]; then
   # Non prouve n'est pas un succes : le job reste vert (aucun revert), l'avis se voit sur la page du run.

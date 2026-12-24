@@ -9,6 +9,7 @@
 #   PM_NEWER_COMMIT=yes|no                 a more recent commit touches the same app
 #   PM_STATEFUL=yes|no                     an affected app has a PVC or a CNPG Cluster
 #   PM_OKE=yes|no                          an affected app runs on OKE (argocd-app.oracle-a1.yaml, PLT-407): never reverted
+#   PM_PLATFORM=yes|no                     an affected app is in the platform domain: never reverted
 #   pm_decide   -> sets PM_DECISION (NONE|NOTIFY|REVERT|ESCALATE), PM_REASON, PM_PRIORITY, PM_EXTRA
 # Only PM_DEPLOY=FAIL justifies a revert: golden-path debt (oidc, network, backup...) is NOTIFY. Unset = UNKNOWN.
 # NONE: nothing to do. NOTIFY: tell Paul, no revert. REVERT: open one auto-merge revert PR + notify.
@@ -34,6 +35,11 @@ pm_decide() {
   # OKE (PLT-407, `postMerge: notify`): no automatic revert there, whatever the deployment health.
   if [[ ${PM_OKE:-no} == yes ]]; then
     PM_DECISION=NOTIFY; PM_REASON=oke_notify_only_no_revert; PM_PRIORITY=high; return
+  fi
+  if [[ ${PM_PLATFORM:-no} == yes ]]; then
+    PM_DECISION=NOTIFY; PM_REASON=platform_notify_only_no_revert; PM_PRIORITY=high
+    [[ ${PM_DEPLOY:-UNKNOWN} != FAIL ]] || PM_PRIORITY=urgent
+    return
   fi
   # app-test FAIL but the deployment itself is not proven broken: golden-path debt, tell Paul, never revert.
   if [[ ${PM_DEPLOY:-UNKNOWN} != FAIL ]]; then

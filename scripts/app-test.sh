@@ -507,7 +507,10 @@ if [[ $PHASE != static ]]; then
     elif [[ $auth_mode == none ]]; then rr oidc SKIP "exception auth none: $(exc_reason auth)"
     elif [[ $PROBE_OK == no ]]; then rr oidc BLOCKED "curl absent: sonde publique impossible"
     else
-      bad=(); okn=0; unk=(); nodoh=(); wake_start=$SECONDS
+      bad=(); okn=0; unk=(); nodoh=(); access=(); wake_start=$SECONDS
+      # Equipe Cloudflare Access attendue, lue dans le blueprint qui declare son retour ; illisible : aucun Access admis.
+      team="$(grep -ohE '[a-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/callback' "$SELF_DIR/../k8s/infrastructure/auth/authentik/extra/blueprints/apps-cloudflare.yaml" 2>/dev/null | head -1)"
+      team="${team%%/*}"
       for h in $ext_hosts; do
         # Seul un hostname route vers l'intercepteur KEDA attend un reveil : un serveur toujours allume garde une
         # seule sonde, meme si une annexe de l'app (ex. immich-machine-learning) est a zero.
@@ -525,7 +528,9 @@ if [[ $PHASE != static ]]; then
           else wake=" (reveil KEDA: $((SECONDS - wake_start)) s)"; fi
         fi
         case "$code" in
-          301|302|303|307|308) if [[ $loc == *authentik* || $loc == *auth.smadja.dev* || $loc == *"/application/o/"* ]]; then okn=$((okn + 1)); else bad+=("$h $code vers $(printf '%s' "$loc" | cut -c1-40)"); fi ;;
+          301|302|303|307|308) if [[ $code == 302 && -n $team && $loc == "https://$team/cdn-cgi/access/login/"* ]]; then access+=("$h")
+            elif [[ $loc =~ ^https://[^/?#]*\.cloudflareaccess\.com ]]; then bad+=("$h $code vers $(printf '%s' "$loc" | cut -c1-40)")
+            elif [[ $loc == *authentik* || $loc == *auth.smadja.dev* || $loc == *"/application/o/"* ]]; then okn=$((okn + 1)); else bad+=("$h $code vers $(printf '%s' "$loc" | cut -c1-40)"); fi ;;
           401|403) okn=$((okn + 1)) ;;
           200|204) bad+=("$h${auth_probe} repond $code sans cookie$([[ $auth_probe == / && $auth_mode == oidc ]] && echo ' (OIDC natif: declarer auth_probe)')") ;;
           nodns) unk+=("$h sans DNS public") ;;
@@ -535,6 +540,7 @@ if [[ $PHASE != static ]]; then
       done
       if ((${#bad[@]} > 0)); then rr oidc FAIL "$(printf '%s; ' "${bad[@]}" | sed 's/; $//' | cut -c1-200)$wake"
       elif ((${#nodoh[@]} > 0)); then rr oidc BLOCKED "resolveur DNS public injoignable, ${nodoh[0]} non verifie"
+      elif ((${#access[@]} > 0)); then rr oidc BLOCKED "ACCESS protege par Cloudflare Access, app non sondee: ${access[*]}$wake"
       elif ((${#unk[@]} > 0 && okn == 0)); then rr oidc BLOCKED "${unk[0]}"
       else rr oidc PASS "$okn hostname(s): 302 Authentik ou 401/403$wake"; fi
     fi

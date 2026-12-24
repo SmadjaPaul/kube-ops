@@ -246,6 +246,8 @@ APP_TEST_ROOT="$root" bash "$repo_root/scripts/app-test.sh" good 'x;y' --phase s
 # --- runtime avec faux kubectl-ro / kubectl-rw -----------------------------------------------
 cp "$repo_root/scripts/app-test.sh" "$root/scripts/app-test.sh"
 cp "$repo_root/scripts/lib/kube-read.sh" "$repo_root/scripts/lib/output-mode.sh" "$root/scripts/lib/"
+bp=k8s/infrastructure/auth/authentik/extra/blueprints/apps-cloudflare.yaml
+mkdir -p "$root/$(dirname "$bp")"; cp "$repo_root/$bp" "$root/$bp"
 mkdir -p "$tmp/fake"
 cat >"$tmp/fake-ro.sh" <<'FAKE_RO'
 #!/usr/bin/env bash
@@ -320,6 +322,10 @@ grep -q '^CHECK renovate SKIP ' "$tmp/out" || fail "runtime seul: renovate doit 
 rt_setup; FAKE_PROBE="200 " run_rt good; expect "GET sans cookie => 200" oidc FAIL 1
 rt_setup; FAKE_PROBE="302 https://auth.smadja.dev/application/o/authorize/" run_rt good; expect "302 Authentik" oidc PASS 0
 rt_setup; FAKE_PROBE="302 https://evil.example/" run_rt good; expect "302 hors Authentik" oidc FAIL 1
+rt_setup; FAKE_PROBE="302 https://smadja.cloudflareaccess.com/cdn-cgi/access/login/x.smadja.dev?kid=1" run_rt good; expect "302 Access attendu: non sondee" oidc BLOCKED 2
+grep -q '^CHECK oidc BLOCKED ACCESS ' "$tmp/out" || fail "302 Access: raison distincte absente"
+rt_setup; FAKE_PROBE="302 https://other.cloudflareaccess.com/cdn-cgi/access/login/authentik" run_rt good; expect "302 Access autre equipe" oidc FAIL 1
+rt_setup; FAKE_PROBE="302 https://smadja.cloudflareaccess.com.evil.example/cdn-cgi/access/login/x" run_rt good; expect "302 hote prefixe" oidc FAIL 1
 
 # --- reveil KEDA : attente reservee a une app a zero pod au depart --------------------------
 asleep() { # zero pod de l'app (celui de l'autre app du namespace reste) + ScaledObject a zero
