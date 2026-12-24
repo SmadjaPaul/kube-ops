@@ -90,6 +90,7 @@ catalog:
       - chat/strong
       - code/strong
       - personal/rakazo-minimax
+      - personal/famille
     usd_per_million_tokens:
       input: "0.80"
       output: "3.10"
