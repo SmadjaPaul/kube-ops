@@ -48,6 +48,7 @@ metadata:
 spec:
   endpointSelector:
     matchLabels: {app.kubernetes.io/name: atelier-video-modele}
+  # Regle vide : aucune entree admise (`ingress: []` ne fermerait rien, voir freelance).
   ingress:
     - {}
   egress:
