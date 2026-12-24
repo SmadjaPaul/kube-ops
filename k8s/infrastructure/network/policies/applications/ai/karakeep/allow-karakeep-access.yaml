@@ -19,6 +19,15 @@ spec:
     - ports:
       - port: "3000"
         protocol: TCP
+  # PLT-806: the MCP gateway reads the API with a read-only key.
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: mcp-gateway
+        app: mcp-gateway
+    toPorts:
+    - ports:
+      - port: "3000"
+        protocol: TCP
   egress:
   - toEndpoints:
     - matchLabels:

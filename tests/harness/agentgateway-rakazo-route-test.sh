@@ -46,7 +46,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["immich", "http://immich-mcp.immich.svc.cluster.local:3000/mcp"],
        ["mail", "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp"],
        ["sure", "https://sure.smadja.dev/mcp"],
-       ["grist", "https://grist.smadja.dev/api/mcp"]]},
+       ["grist", "https://grist.smadja.dev/api/mcp"],
+       ["karakeep", "http://web.karakeep.svc.cluster.local:3000"]]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
@@ -112,7 +113,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
         check($r.policies.mcpAuthentication.audiences == [$mine[$route].client];
           "the MCP route \($route) must admit the client \($mine[$route].client) only"),
         ( .backends[] | if .mcp.targets then .mcp.targets[] else . end
-        | [.name, .mcp.host] as $target
+        | [.name, (.mcp.host // .openapi.host)] as $target
         | select($mine[$route].targets | index([$target]) == null)
         | "the MCP route \($route) serves \(.name // "another backend"): not declared for this route" )
       else "the MCP route \($route) is unknown: declare it in this test" end )

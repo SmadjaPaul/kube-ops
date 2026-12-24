@@ -496,6 +496,11 @@ binds:
                       mcp.tool.target == "grist" && mcp.tool.name in ["grist_help", "grist_list_docs",
                       "grist_get_doc_info", "grist_get_tables", "grist_get_table_columns", "grist_list_records",
                       "grist_query_document"]
+                  # Karakeep, read (PLT-806). The reduced OpenAPI file holds these four GET operations only,
+                  # and the key of the owner is created with the read scopes only.
+                  - allow: >-
+                      mcp.tool.target == "karakeep" && mcp.tool.name in ["searchBookmarks", "listLists",
+                      "listBookmarksOfList", "readBookmarkContent"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -574,6 +579,17 @@ binds:
                             value: "${GRIST_MCP_TOKEN:-absent}"
                         http:
                           requestTimeout: 6s  # as sure: Grist stays up too
+                    # Karakeep (PLT-806): REST API, turned into tools by the gateway itself. No adapter.
+                    - name: karakeep
+                      openapi:
+                        host: http://web.karakeep.svc.cluster.local:3000
+                        schema: {file: /config/karakeep-openapi.json}
+                      policies:
+                        backendAuth:
+                          key:
+                            value: "${KARAKEEP_MCP_TOKEN:-absent}"
+                        http:
+                          requestTimeout: 15s
           # Requests of the family to Paul: one tool, which creates one Linear ticket held for him. The person is
           # the subject of the token. The caller gives a title and a text; the gateway writes the rest.
           # docs/operations/rakazo-plt-985.md, « Demandes de la famille ».
