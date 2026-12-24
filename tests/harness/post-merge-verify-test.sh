@@ -323,12 +323,16 @@ out=$(bash scripts/post-merge-affected.sh "$plat"); expect "AFFECTED_APP name=pl
 FX_APPTEST=PASS run 0 --dry-run "$plat"; expect "DECISION=NONE"; expect "POST_MERGE=PASS"; expect "NEIGHBOURS=PASS"
 FX_APPTEST=PASS run 0 --dry-run --only-cluster homelab "$plat"; expect "ONLY_CLUSTER=homelab apps=1"
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; expect "platform_notify_only_no_revert"; refute "DRY_RUN git switch"
+echo m >>k8s/applications/platform/plat/d.yaml; echo m >>k8s/applications/tools/it-tools/d.yaml; both=$(commit "fix: plat and it-tools")
+FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$both"; expect "DECISION=ESCALATE"; expect "platform=mixed"; expect "commit_touches_platform_and_apps_no_revert"; refute "DRY_RUN git switch"
 # --- neighbours: NOTIFY at most; a silent or empty Prometheus is NOT_PROVEN, never PASS
 rm -f "$tmp/prom.log"
 FX_PROM_LOG="$tmp/prom.log" FX_PROM_ITEMS=',{"metric":{"name":"other"}},{"metric":{"namespace":"db"}},{"metric":{"name":"app-plat"}}' run 0 --dry-run "$plat"
 expect "NEIGHBOURS=DEGRADED items=app:other,cnpg:db"; expect "DECISION=NOTIFY"; expect "neighbours_degraded"; expect "POST_MERGE=BLOCKED"
 grep -qE '^/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query\?query=([A-Za-z0-9._~-]|%[2-7][0-9A-F])+$' "$tmp/prom.log" \
   || { echo "FAIL: query path not accepted by kubectl-ro"; cat "$tmp/prom.log"; exit 1; }
+enc=$(head -1 "$tmp/prom.log"); enc=${enc#*query=}; query=$(printf '%b' "${enc//%/\\x}")
+up='cnpg_collector_up{namespace!~"pr-.*"}'; [[ $query == *"($up == 0 unless $up @ "*" == 0)"* ]] || { echo "FAIL: CNPG already down is not excluded"; echo "$query"; exit 1; }
 for p in down empty; do
   FX_PROM=$p run 0 --dry-run "$plat"; expect "NEIGHBOURS=NOT_PROVEN"; expect "neighbours_not_proven"; refute "POST_MERGE=PASS"; refute "DECISION=REVERT"
 done

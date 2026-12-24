@@ -279,6 +279,7 @@ echo x >>"$FAKE_DIR/probe.log"
 # FAKE_WAKE_AFTER : les N premieres sondes ne repondent pas (code FAKE_WAKE_CODE, 000 par defaut)
 if [[ -n ${FAKE_WAKE_AFTER:-} ]] && (($(wc -l <"$FAKE_DIR/probe.log") <= FAKE_WAKE_AFTER)); then echo "${FAKE_WAKE_CODE:-000} "; exit 0; fi
 if [[ -n ${FAKE_THEN_NODNS:-} ]]; then echo nodns; exit 0; fi
+if [[ -n ${FAKE_NODNS_HOSTS:-} && " ${FAKE_NODNS_HOSTS} " == *" $1 "* ]]; then echo nodns; exit 0; fi
 # FAKE_PROBE : code pour tout hostname ; FAKE_PROBE_HOSTS : hotnames qui repondent 200 (aucune auth)
 if [[ -n ${FAKE_PROBE_HOSTS:-} && " ${FAKE_PROBE_HOSTS} " == *" $1 "* ]]; then echo "200 "; else echo "${FAKE_PROBE:-401 }"; fi
 FAKE_PROBE_SH
@@ -326,6 +327,9 @@ rt_setup; FAKE_PROBE="302 https://smadja.cloudflareaccess.com/cdn-cgi/access/log
 grep -q '^CHECK oidc BLOCKED ACCESS ' "$tmp/out" || fail "302 Access: raison distincte absente"
 rt_setup; FAKE_PROBE="302 https://other.cloudflareaccess.com/cdn-cgi/access/login/authentik" run_rt good; expect "302 Access autre equipe" oidc FAIL 1
 rt_setup; FAKE_PROBE="302 https://smadja.cloudflareaccess.com.evil.example/cdn-cgi/access/login/x" run_rt good; expect "302 hote prefixe" oidc FAIL 1
+rt_setup; jq '.items[0].spec.hostnames += ["z.example.test"]' "$FAKE_DIR/routes.json" | sponge_to "$FAKE_DIR/routes.json"
+FAKE_NODNS_HOSTS=z.example.test FAKE_PROBE="302 https://smadja.cloudflareaccess.com/cdn-cgi/access/login/x" run_rt good; expect "Access + hostname sans DNS" oidc BLOCKED 2
+grep -q '^CHECK oidc BLOCKED z.example.test sans DNS public; Cloudflare Access' "$tmp/out" || fail "Access + sans DNS: le DNS manquant doit etre cite en premier ($(grep '^CHECK oidc' "$tmp/out"))"
 
 # --- reveil KEDA : attente reservee a une app a zero pod au depart --------------------------
 asleep() { # zero pod de l'app (celui de l'autre app du namespace reste) + ScaledObject a zero

@@ -102,17 +102,18 @@ elif prs=$("$GH" pr list --state all --head "$branch" --json number --jq '.[].nu
   [[ -z $prs ]] || PM_REVERT_ATTEMPTED=yes
 else echo "GUARD_UNKNOWN revert_attempted gh_failed=$(tr '\n' ' ' <<<"$prs" | cut -c1-120)"; PM_REVERT_ATTEMPTED=yes; fi
 
-PM_NEWER_COMMIT=no; PM_STATEFUL=no; PM_OKE=no; PM_PLATFORM=no
+PM_NEWER_COMMIT=no; PM_STATEFUL=no; PM_OKE=no; PM_PLATFORM=no; ordinary=no
 dirs=()
 for l in "${app_lines[@]:-}"; do
   [[ -n $l ]] || continue
   app=$(sed -n 's/.* name=\([^ ]*\).*/\1/p' <<<"$l")
   [[ $l == *"stateful=yes"* ]] && PM_STATEFUL=yes
   [[ $l == *"cluster=oracle-a1"* ]] && PM_OKE=yes
-  [[ $l == *" platform=yes"* ]] && PM_PLATFORM=yes
+  if [[ $l == *" platform=yes"* ]]; then PM_PLATFORM=yes; else ordinary=yes; fi
   d=$(find k8s/applications -mindepth 2 -maxdepth 3 -type d -name "$app" 2>/dev/null | head -1)
   [[ -n $d ]] && dirs+=("$d")
 done
+[[ $PM_PLATFORM != yes || $ordinary != yes ]] || PM_PLATFORM=mixed
 if (( ${#dirs[@]} )) && git rev-parse --verify "$main_ref" >/dev/null 2>&1 \
   && [[ -n $(git log "$sha..$main_ref" --format=%H -n1 -- "${dirs[@]}") ]]; then PM_NEWER_COMMIT=yes; fi
 
@@ -162,7 +163,7 @@ if [[ $(printf '%s\n' "${app_lines[@]:-}") == *"cluster=homelab"* ]]; then
   neighbours=NOT_PROVEN
   at=$(git log -1 --format=%ct "$sha"); deg='argocd_app_info{health_status="Degraded"'; up='cnpg_collector_up{namespace!~"pr-.*"}'
   q="label_replace(count(argocd_app_info),\"probe\",\"argo\",\"\",\"\") or label_replace(count(cnpg_collector_up),\"probe\",\"cnpg\",\"\",\"\")"
-  q+=" or ($deg,project!=\"previews\"} unless on(name) $deg} @ $at) or ($up == 0) or (count by (namespace) ($up @ $at) unless count by (namespace) ($up))"
+  q+=" or ($deg,project!=\"previews\"} unless on(name) $deg} @ $at) or ($up == 0 unless $up @ $at == 0) or (count by (namespace) ($up @ $at) unless count by (namespace) ($up))"
   enc=$(jq -rn --arg q "$q" '$q | @uri | gsub("\\("; "%28") | gsub("\\)"; "%29") | gsub("\\*"; "%2A") | gsub("!"; "%21")')
   bound=(); ! command -v timeout >/dev/null || bound=(timeout 30)
   touched=$(printf '%s\n' "${app_lines[@]}" | sed -n 's/.* argo=\([^ ]*\).*/\1/p' | jq -Rsc 'split("\n") | map(select(. != ""))')

@@ -19,7 +19,8 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 |---|---|
 | the Kubernetes API of the cluster does not answer within 5 min (a `kube-apiserver` restart lasts about 4), app touched or not | NOT_TESTED `cluster_api_unreachable`: the job fails and `alert` notifies, no revert |
 | no app touched | NONE, `POST_MERGE=NOT_TESTED` (exit 0): nothing was checked |
-| a `platform` app fails | NOTIFY, never REVERT |
+| only `platform` apps, one fails | NOTIFY, never REVERT |
+| `platform` and ordinary apps in one commit, `DEPLOY_HEALTH=FAIL` | ESCALATE `commit_touches_platform_and_apps_no_revert`, never REVERT (without a broken deploy: the rule of an ordinary app) |
 | neighbours `DEGRADED` or `NOT_PROVEN`, decision otherwise NONE | NOTIFY, `POST_MERGE=BLOCKED` |
 | revision not proven in 10 min (any verdict) | NOTIFY, no revert |
 | `APP_TEST=PASS` | NONE |
@@ -39,7 +40,7 @@ The revert restores manifests only. It does not restore data or undo a migration
 
 ## Neighbours and reads
 
-- When a homelab app is touched, one Prometheus query (the existing `services/proxy` right) lists the other apps newly `Degraded` since the commit and the CNPG clusters that are down. `NEIGHBOURS=NOT_PROVEN` when Prometheus does not answer or the metrics are absent. It never reverts.
+- When a homelab app is touched, one Prometheus query (the existing `services/proxy` right) lists the other apps newly `Degraded` since the commit and the CNPG instances newly down since the commit. `NEIGHBOURS=NOT_PROVEN` when Prometheus does not answer or the metrics are absent. It never reverts.
 - `verify-revision.sh` tries a read that times out three times at most.
 - A `302` to the Cloudflare Access login page of the team (host read from `apps-cloudflare.yaml`) gives `oidc BLOCKED ACCESS`: protected, app not probed, not a PASS. Any other `302` outside Authentik stays `FAIL`.
 

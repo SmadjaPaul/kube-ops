@@ -540,6 +540,7 @@ if [[ $PHASE != static ]]; then
       done
       if ((${#bad[@]} > 0)); then rr oidc FAIL "$(printf '%s; ' "${bad[@]}" | sed 's/; $//' | cut -c1-200)$wake"
       elif ((${#nodoh[@]} > 0)); then rr oidc BLOCKED "resolveur DNS public injoignable, ${nodoh[0]} non verifie"
+      elif ((${#access[@]} > 0 && ${#unk[@]} > 0)); then rr oidc BLOCKED "$(printf '%s; ' "${unk[@]}")Cloudflare Access, app non sondee: ${access[*]}$wake"
       elif ((${#access[@]} > 0)); then rr oidc BLOCKED "ACCESS protege par Cloudflare Access, app non sondee: ${access[*]}$wake"
       elif ((${#unk[@]} > 0 && okn == 0)); then rr oidc BLOCKED "${unk[0]}"
       else rr oidc PASS "$okn hostname(s): 302 Authentik ou 401/403$wake"; fi

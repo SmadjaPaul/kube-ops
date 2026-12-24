@@ -9,7 +9,8 @@
 #   PM_NEWER_COMMIT=yes|no                 a more recent commit touches the same app
 #   PM_STATEFUL=yes|no                     an affected app has a PVC or a CNPG Cluster
 #   PM_OKE=yes|no                          an affected app runs on OKE (argocd-app.oracle-a1.yaml, PLT-407): never reverted
-#   PM_PLATFORM=yes|no                     an affected app is in the platform domain: never reverted
+#   PM_PLATFORM=yes|mixed|no               yes: every affected app is in the platform domain (never reverted, NOTIFY);
+#                                          mixed: platform and ordinary apps: a broken deploy is ESCALATE, never a revert
 #   pm_decide   -> sets PM_DECISION (NONE|NOTIFY|REVERT|ESCALATE), PM_REASON, PM_PRIORITY, PM_EXTRA
 # Only PM_DEPLOY=FAIL justifies a revert: golden-path debt (oidc, network, backup...) is NOTIFY. Unset = UNKNOWN.
 # NONE: nothing to do. NOTIFY: tell Paul, no revert. REVERT: open one auto-merge revert PR + notify.
@@ -46,6 +47,9 @@ pm_decide() {
     PM_DECISION=NOTIFY; PM_REASON=golden_path_fail_no_revert; PM_PRIORITY=high; return
   fi
   # deployment broken: guards, then revert.
+  if [[ ${PM_PLATFORM:-no} == mixed ]]; then
+    PM_DECISION=ESCALATE; PM_REASON=commit_touches_platform_and_apps_no_revert; PM_PRIORITY=urgent; return
+  fi
   if [[ ${PM_CLASS} == mixed ]]; then
     PM_DECISION=ESCALATE; PM_REASON=commit_touches_more_than_apps_no_revert; PM_PRIORITY=urgent; return
   fi
