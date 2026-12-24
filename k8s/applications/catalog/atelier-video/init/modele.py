@@ -15,9 +15,7 @@ def empreinte(chemin):
 
 
 if not (os.path.isfile(CIBLE) and empreinte(CIBLE) == ATTENDU):
-    urllib.request.urlretrieve("https://huggingface.co/ggerganov/whisper.cpp/resolve/"
-                               "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
-                               CIBLE + ".tmp")
+    urllib.request.urlretrieve("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin", CIBLE + ".tmp")
     if empreinte(CIBLE + ".tmp") != ATTENDU:
         os.remove(CIBLE + ".tmp")
         raise SystemExit("modele refuse : empreinte differente")
