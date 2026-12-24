@@ -18,7 +18,7 @@ sts="${1:?usage: $0 <statefulset>}"
 [[ "$sts" =~ ^optio-repo-[0-9a-f]{24}$ ]] || { echo "SCAN=BLOCKED reason=bad_name"; exit 0; }
 ns="${OPTIO_NS:-optio}"
 kubectl_bin="${KUBECTL:-kubectl}"
-image="${SCAN_IMAGE:-ghcr.io/jonwiggins/optio-agent-node:0.26.12}"
+image="${SCAN_IMAGE:-ghcr.io/jonwiggins/optio-agent-node:0.30.0}"
 timeout="${SCAN_TIMEOUT:-180s}"
 pod="orphan-scan-${sts#optio-repo-}"
 pod="${pod:0:40}"

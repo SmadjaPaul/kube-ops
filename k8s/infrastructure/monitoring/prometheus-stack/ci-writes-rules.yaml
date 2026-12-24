@@ -8,7 +8,7 @@ metadata:
 spec:
   groups:
     # PLT-935 : octets écrits par les runners CI sur les volumes Longhorn (`work`
-    # et `tmp`, classe `longhorn-bulk-scratch`). Les bases de 134 et 290 Go/jour
+    # et `tmp`, classe `longhorn-ci-scratch`). Les bases de 134 et 290 Go/jour
     # viennent de cette métrique (PLT-885, valeurs du 2026-12-14).
     #
     # La source est une jauge (octets/s), pas un compteur : `increase` ne
@@ -243,6 +243,6 @@ spec:
             summary: "A CI runner pod was evicted"
             description: >-
               {{ $value | humanize }} CI runner pod(s) were evicted in 24 h. The
-              runners use the longhorn-bulk-scratch class (PLT-417): check the
+              runners use the longhorn-ci-scratch class (PLT-417): check the
               pressure on that tier.
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/ci-writes.md

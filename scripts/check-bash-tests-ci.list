@@ -54,6 +54,8 @@ tests/harness/velero-image-qualification-test.sh
 tests/harness/velero-skipped-volumes-alert-test.sh
 # PLT-666 : contrat de l'alerte VeleroBackupWithoutPodVolumes.
 tests/harness/velero-backup-without-pod-volumes-alert-test.sh
+# Node plein : un seul pod de volume en préparation (ConfigMap du node-agent).
+tests/harness/velero-pod-slot-contract-test.sh
 # PLT-995 : un relabeling keep/drop sans sourceLabels jette tout ou rien, sans erreur.
 tests/harness/relabel-source-labels-test.sh
 tests/harness/verify-delivery-test.sh
@@ -146,6 +148,7 @@ tests/harness/optio-review-isolation-test.sh
 tests/harness/factory-merge-probe-test.sh
 tests/harness/optio-review-job-test.sh
 tests/harness/optio-review-manifests-test.sh
+tests/harness/optio-neutral-check-test.sh
 tests/harness/factory-merge-test.sh
 tests/harness/arc-ci-runner-drift-test.sh
 tests/harness/arc-ci-runner-drift-publisher-test.sh

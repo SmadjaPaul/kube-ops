@@ -61,9 +61,10 @@ def manifests():
             elif kind == 'Cluster' and spec.get('storage') \
                     and str(doc.get('apiVersion')).startswith('postgresql.cnpg.io/'):
                 labels = (spec.get('inheritedMetadata') or {}).get('labels') or {}
-                yield namespace, meta['name'] + '-1', labels
-                if spec.get('walStorage'):
-                    yield namespace, meta['name'] + '-1-wal', labels
+                for i in range(1, spec.get('instances', 1) + 1):  # un volume par instance
+                    yield namespace, f"{meta['name']}-{i}", labels
+                    if spec.get('walStorage'):
+                        yield namespace, f"{meta['name']}-{i}-wal", labels
             elif kind == 'StatefulSet':
                 for template in spec.get('volumeClaimTemplates') or []:
                     name = f"{template['metadata']['name']}-{meta['name']}-0"

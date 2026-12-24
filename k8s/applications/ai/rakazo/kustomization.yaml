@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# PLT-985 : Rakazo (qualification), instance independante de LibreChat et Hermes. L'exposition
-# publique (http-route-external.dormant.yaml) n'est volontairement pas listee.
+# PLT-985 : Rakazo (qualification), instance independante de LibreChat et Hermes. Route
+# interne : service-route.yaml ; route Internet derriere Cloudflare Access : http-route-external.yaml.
 resources:
   - namespace.yaml
   - serviceaccount.yaml
@@ -14,6 +14,7 @@ resources:
   - worker.yaml
   - web.yaml
   - service-route.yaml
+  - http-route-external.yaml
 # PLT-1057 : script du Job rakazo-owner-model.
 configMapGenerator:
   - name: rakazo-owner-model

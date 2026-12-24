@@ -29,3 +29,7 @@ patches:
         value:
           requests: {cpu: 10m, memory: 64Mi}
           limits: {cpu: 200m, memory: 256Mi}
+      # Une seule réplique et stratégie Recreate (manifeste amont) : l'élection de chef
+      # ne sert à rien et redémarrait le module dès que l'API tardait.
+      - {op: test, path: /spec/template/spec/containers/0/args/5, value: --leader-elect}
+      - {op: remove, path: /spec/template/spec/containers/0/args/5}

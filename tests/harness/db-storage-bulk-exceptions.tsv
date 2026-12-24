@@ -3,7 +3,6 @@
 # Format: Kind<TAB>namespace/name<TAB>written reason (lot that removes it). A new line needs a reason; a line that matches nothing fails.
 # Never add a line to make a new database pass: put the new database on longhorn-fast.
 Cluster	hindsight-personal/hindsight-db	Existing before the guard; lot 3 moves it to pg-shared (D-2026-11-13-02) or to longhorn-fast.
-Cluster	wellness/sparkyfitness-db	Existing before the guard; lot 3 (drill of the 2-instances + switchover method), then pg-shared (D-2026-11-13-02).
 Cluster	hindsight-oke-drill/hindsight-db-offsite	Offsite restore drill (PLT-301), not migrated; retired after the drill.
 StatefulSet	invoice-ninja/invoice-ninja-mysql	Existing before the guard, near-zero writes; lot 3 (dump and restore to longhorn-fast).
 PersistentVolumeClaim	invoice-ninja/invoice-ninja-redis	Invoice Ninja cache next to its MySQL; moves with it in lot 3.

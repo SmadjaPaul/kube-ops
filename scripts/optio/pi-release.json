@@ -58,6 +58,7 @@
     }
   ],
   "pi": {
+    "optio": "0.30.0",
     "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:da823c2eb2720a918db675c792b25b8da37818970eb88adb190af1ffe4a0e931",
     "bundles": {
       "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:6c2332e4c69ef3f98a8b9798c976e316ac74d7c49e2a297501abc0a28c6f6a65",

@@ -29,6 +29,13 @@ jq -e '
     and ($r.pi.bundles[[$r.repos[] | select(.name == $n)][0].factory_profile] | pin))
 ' "$release" >/dev/null || fail "forme de release, admission ou épinglages invalides"
 
+# `pi.optio` est la seule version qu'une preuve peut citer : elle suit le chart Optio déployé.
+chart="$(awk '$1 == "-" { optio = ($2 == "name:" && $3 == "optio") } optio && $1 == "version:" { print $2 }' \
+  "$ROOT/k8s/applications/platform/optio/kustomization.yaml")"
+[[ "$chart" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version du chart Optio illisible"
+[ "$(jq -r '.pi.optio' "$release")" = "$chart" ] ||
+  fail "pi.optio diffère du chart Optio $chart : mettre à jour scripts/optio/pi-release.json"
+
 jq -en --arg image "$(jq -r '.pi.image' "$release")" '
   {pi: {evidence: {"agent-harness": {
     optio: "0.26.12", image: $image, task: "00000000-0000-4000-8000-000000000001"}}}}
