@@ -285,6 +285,12 @@ scorecard_cfg = live.get('appConfig', {}).get('scorecard', {}).get('metricProvid
 check(scorecard_cfg == {'mise-lock': 'mise.lock'}, f'live: attendu le seul check de lock sans version dupliquée, trouvé {scorecard_cfg}')
 check(live_plugins.get('oci://quay.io/rhdh/red-hat-developer-hub-backstage-plugin-scorecard-backend@sha256:2803980ce5d2f5aeeeff9af2f829f3ba521cb242d428e713a2448854d6a435d0', {}).get('pluginConfig', {}).get('scorecard', {}).get('dataRetentionDays') == 365, 'live: rétention Scorecards inattendue')
 
+search_pkg = 'oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-plugin-search-backend-module-techdocs@sha256:cf133fdd071973254c7552247deabe0d3292d7ad91ca34736786c5a7eaa665b6'
+check(live_plugins.get(search_pkg, {}).get('enabled') is True, 'live: module de recherche TechDocs absent, désactivé ou digest différent')
+search_schedule = live_app.get('search', {}).get('collators', {}).get('techdocs', {}).get('schedule', {})
+check(search_schedule.get('frequency') == {'minutes': 10}, f'live: fréquence d indexation TechDocs inattendue: {search_schedule}')
+check('types%5B0%5D=techdocs' in open('k8s/applications/platform/rhdh-poc/smoke.yaml', encoding='utf-8').read(), 'live: sonde de recherche TechDocs absente du smoke')
+
 # 6. Budget historique : portail + base, somme des requetes memoire sous 2 Gio.
 def memory(value):
     value = str(value)

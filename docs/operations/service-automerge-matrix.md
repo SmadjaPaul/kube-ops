@@ -1,5 +1,7 @@
 # PLT-129 / PLT-131 — Renovate service promotion and automerge classes
 
+Current merge rules: [factory-merge.md](factory-merge.md) and `renovate.json`. This page is a historical draft.
+
 Status: **policy draft only**. As of 2026-11-04, `kube-ops` has no required
 `main` status-check ruleset and Renovate automerge is disabled. This document
 does not authorize merging or deploying any service update.

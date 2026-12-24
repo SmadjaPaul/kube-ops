@@ -138,9 +138,7 @@ L'agent personnel joint les services de Paul par la passerelle MCP, route `paul-
 Paul : Home Assistant (`ha_`), Paperless (`pl_`) et SparkyFitness (`sf_`), en lecture et en écriture courante.
 En lecture seule : BookOrbit (`bookorbit_`), RustiCal (`calendar_`), RomM (`romm_`), Immich (`immich_`).
 Aucun outil de plateforme. Suppression, partage, envoi, serrures et alarme restent refusés par la passerelle.
-Un service arrêté ne ferme pas les autres (`failureMode: failOpen`).
-L'adresse et le client OAuth ne changent pas quand un service s'ajoute. Si les nouveaux outils n'apparaissent pas,
-recharger le serveur MCP dans Rakazo (NOT_TESTED).
+Ajouter un service ou un agent, le prouver ou l'annuler : [mcp-ajouter.md](mcp-ajouter.md).
 
 Aucun jeton de ces services n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
 interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
