@@ -1,6 +1,6 @@
 # PLT-1088 : contrôle et nettoyage de la copie posée par ../postmill-restore-drill. Application à part,
 # sans vague ni hook : Argo n'attend pas la fin des Jobs, donc un Job en échec ne relance pas la
-# synchronisation et ne recrée rien. Retrait : docs/operations/pg-shared-app-restore-drill.md.
+# synchronisation et ne recrée rien. Le CronJob de nettoyage reste tant que la copie peut arriver. Retrait : docs/operations/pg-shared-app-restore-drill.md.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: postmill-restore-drill
@@ -8,4 +8,4 @@ resources:
   - networkpolicy.yaml
   - cleanup-rbac.yaml
   - verify-job.yaml
-  - cleanup-job.yaml
+  - cleanup-cronjob.yaml

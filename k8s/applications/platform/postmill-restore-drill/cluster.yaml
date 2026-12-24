@@ -6,7 +6,7 @@ metadata:
   name: postmill-restore
   namespace: postmill-restore-drill
   annotations:
-    # Argo ne supprime pas la copie. Le Job postmill-restore-cleanup la supprime (accord de Paul,
+    # Argo ne supprime pas la copie. Le CronJob postmill-restore-cleanup la supprime (accord de Paul,
     # 24/12/2026, cette copie seulement).
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     # Hook : hors comparaison, donc selfHeal ne recrée pas la copie supprimée. Toute synchronisation
