@@ -185,6 +185,19 @@ else
   ok "lecture par kubectl-ro.sh seulement"
 fi
 
+# PLT-1074 : moins d'écritures au repos, sans affaiblir la durabilité.
+MANIFEST="$ROOT/k8s/optional/fleet/mysql.yaml"
+if grep -qE '^ +- --innodb-idle-flush-pct=0$' "$MANIFEST"; then
+  ok "pas de vidage InnoDB au repos"
+else
+  ko "--innodb-idle-flush-pct=0 absent"
+fi
+if grep -qE '^ +- --(sync.binlog=0|skip.innodb.doublewrite|innodb.doublewrite=(0|OFF))' "$MANIFEST"; then
+  ko "doublewrite ou sync_binlog affaibli"
+else
+  ok "doublewrite et sync_binlog non affaiblis"
+fi
+
 [ "$fails" -eq 0 ] || {
   echo "$fails échec(s)" >&2
   exit 1
