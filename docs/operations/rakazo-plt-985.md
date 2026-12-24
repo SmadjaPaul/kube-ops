@@ -416,12 +416,18 @@ L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écr
 Tout autre champ est refusé. Aucun ticket n'est lisible, et la réponse est une phrase fixe, sans contenu de Linear. Limite :
 cinq appels de création par heure et par personne, comptés dans la mémoire de la passerelle (un redémarrage remet à zéro).
 
+Deux noms d'outil sont admis, et eux seuls : `save_issue` et `CreateIssue`. Linear sert ses anciens noms (`save_issue`) à
+une clé limitée à une équipe, comme celle de la route, et les nouveaux (`CreateIssue`) à une clé de deux équipes ; il peut
+changer cela. La route n'en montre qu'un, avec le même schéma. La passerelle écrit les arguments selon le nom, sans `id` :
+avec un `id`, `save_issue` modifierait un ticket existant.
+
 Toute autre panne de Linear (erreur JSON-RPC, code HTTP d’erreur, page illisible, délai) et un résultat sans contenu
 rendent la même phrase : la route
 remplace tout corps de réponse à un POST qui n’est pas un résultat. Elle lit donc la réponse entière avant de la rendre.
 
-Mise en service : l'identité `mcp-famille-demandes`, la route, puis la clé. La clé (équipe Products seule, lecture et
-création) est dans Doppler `cluster/prd` sous `APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY`. Elle est obligatoire : tant que
+Mise en service : l’identité `mcp-famille-demandes`, la route, puis la clé. La clé (équipe Products seule ; lecture,
+création et modification ; la route n’expose que la création) est dans Doppler `cluster/prd` sous
+`APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY`. Elle est obligatoire : tant que
 le Secret `mcp-gateway-famille-linear` manque, le nouveau pod attend et l'ancien sert les autres routes (un replica,
 stratégie par défaut, ExternalSecret une vague avant).
 
