@@ -347,10 +347,9 @@ complète rejoue le hook, et le Job de nettoyage, déjà fini, ne repasse pas.
 
 La copie demande un volume de 20 Gi en `longhorn-drill`, sur le disque `fast` de la base vivante.
 
-- Dernière mesure trouvée, **datée du 15/11/2026** (homelab-infra,
-  `docs/operations/db-storage-golden-path.md`, « Capacité NVMe ») : disque `fast` 548 Go, 76 Go
-  physiquement utilisés, 472 Go réservés, limite de réservation 987 Go.
-- Elle précède des migrations vers `fast` : l'espace libre actuel est `NOT_PROVEN`.
+- Mesure du **24/12/2026 à 10 h 46**, Grafana Cloud
+  (`node_filesystem_avail_bytes{mountpoint="/var/mnt/k8s-fast"}`) : **375,7 Go libres sur 548,4**.
+- La copie est bornée à 20 Gio.
 - Taille réelle des données de `pg-shared-homelab` : aucune mesure trouvée.
 - Aucune alerte sur le remplissage du disque `fast` : les métriques `longhorn_disk_*` ne sont pas
   collectées.
@@ -396,8 +395,10 @@ après coup.
    `postmill-restore-cleanup-2` (puis `-3`), un Job étant immuable. Garder le label du pod
    (la politique réseau le sélectionne). Pour une image non tirée, changer aussi la ligne `image`.
    **Ne rien toucher dans `postmill-restore-drill/`.**
-2. Après la fusion, Argo retire l'ancien Job et crée le nouveau. Il supprime le Cluster présent : dès
-   35 min d'âge si le contrôle est fini, à 75 min sinon, même sans Job de contrôle.
+2. Après la fusion, Argo crée le nouveau Job. Il supprime le Cluster présent : dès 35 min d'âge si le
+   contrôle est fini, à 75 min sinon, même sans Job de contrôle. L'ancien Job peut rester un moment
+   après la synchronisation (`PruneLast` : Argo le retire après que le reste est sain), sans empêcher
+   la suppression (**déduit, non exécuté**). Lire le nouveau Job, pas l'ancien.
 3. Lire `health.status` du nouveau Job. Si la copie était déjà absente et que le contrôle n'est pas
    `Complete`, il finit `Degraded` après 75 min : rien à supprimer, mais la suppression reste
    `NOT_PROVEN`.
@@ -405,7 +406,7 @@ après coup.
 ### Retrait, après lecture du résultat
 
 L'ApplicationSet `apps` porte `preserveResourcesOnDeletion: true` : retirer le dossier d'abord ne
-supprime rien. Ne retirer qu'avec le Job de nettoyage `Healthy`.
+supprime rien. Ne retirer qu'avec le Job de nettoyage `Healthy`, sauf dans le cas décrit à la fin de cette section.
 
 1. **PR 1** : dans `postmill-restore-drill/kustomization.yaml`, ne garder que `namespace.yaml` et
    `networkpolicy.yaml` (retirer `cluster.yaml` et `objectstore.yaml`) ; dans
@@ -417,6 +418,25 @@ supprime rien. Ne retirer qu'avec le Job de nettoyage `Healthy`.
 2. **PR 2** : retirer les deux dossiers, leurs lignes dans la kustomization `platform`, la ligne de
    `cnpg-cluster-inventory.md`, celle de `backup-coverage-classes.tsv` et l'exclusion réseau.
 3. Le namespace vide et ses deux politiques restent ; leur suppression est un geste de Paul.
+
+**Copie absente mais nettoyage `Degraded`.** Le retrait est permis si les deux contrôles passent.
+
+1. Portail : sur `app-postmill-restore-drill`, aucune synchronisation complète postérieure (lecture
+   ci-dessus). Le portail ne liste pas un hook : il ne prouve pas à lui seul que le Cluster est absent.
+2. Grafana Cloud (Explore ou requête en lecture) : les deux premières requêtes ne rendent **aucune
+   série**, et les deux témoins en rendent.
+
+   ```promql
+   kube_pod_status_ready{cluster="homelab",namespace="postmill-restore-drill",condition="true",pod=~"postmill-restore-[0-9].*"}
+   longhorn_volume_robustness{cluster="homelab",pvc_namespace="postmill-restore-drill"}
+   # Témoins : non vides, sinon la mesure manque et rien n'est prouvé.
+   count(kube_pod_status_ready{cluster="homelab",namespace="databases",condition="true"})
+   count(longhorn_volume_robustness{cluster="homelab",pvc_namespace="databases"})
+   ```
+
+   Les pods des Jobs de contrôle et de nettoyage restent : ils ne portent pas la copie. Ne pas utiliser
+   `kube_pod_info` ni `kube_persistentvolumeclaim_info` : ils ne sont pas exportés vers Grafana Cloud,
+   une réponse vide ne prouve rien.
 
 ## Preuves
 

@@ -88,7 +88,7 @@ chmod +x "$work/bin/"*
   fail "reason=cleanup_default_deny"
 [ "$(yq -r 'select(.kind == "ObjectStore") | .spec.instanceSidecarConfiguration.resources.limits.memory' "$work/drill.yaml")" = 512Mi ] ||
   fail "reason=restore_sidecar_unbounded"
-[ "$(yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-cleanup") | .spec.template.spec.restartPolicy' "$work/check.yaml")" != Never ] ||
+[ "$(yq -r 'select(.kind == "Job" and (.metadata.name | test("^postmill-restore-cleanup"))) | .spec.template.spec.restartPolicy' "$work/check.yaml")" = OnFailure ] ||
   fail "reason=retry_forgets_deletion"
 
 # $1 nom ; $2 code attendu ; $3 instant de suppression attendu (vide : aucune) ; le reste : réglages.
@@ -126,13 +126,15 @@ scenario pod-neuf-echec 1 '' CLUSTER_FROM=999999 VERIFY_END=0 VERIFY_RESULT=Fail
 
 # --- relance par Git seul, telle que le runbook la décrit : le Job change de nom, rien d'autre.
 cp -R "$platform/postmill-restore-check" "$work/relance"
-sed 's/^  name: postmill-restore-cleanup$/  name: postmill-restore-cleanup-2/' \
-  "$platform/postmill-restore-check/cleanup-job.yaml" >"$work/relance/cleanup-job.yaml"
-kustomize build "$work/relance" >"$work/relance.yaml"
-[ "$(yq -r 'select(.kind == "Job") | .metadata.name' "$work/relance.yaml" | grep -v -e '^---$' | sort | tr '\n' ' ')" = \
-  'postmill-restore-cleanup-2 postmill-restore-verify ' ] || fail "reason=rerun_job_names"
-[ "$(yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-cleanup-2") | .spec.template.metadata.labels."app.kubernetes.io/name"' \
-  "$work/relance.yaml")" = postmill-restore-cleanup ] || fail "reason=rerun_loses_network_policy"
+for rank in 2 3; do
+  sed "s/^  name: postmill-restore-cleanup\(-[0-9]*\)\{0,1\}$/  name: postmill-restore-cleanup-$rank/" \
+    "$platform/postmill-restore-check/cleanup-job.yaml" >"$work/relance/cleanup-job.yaml"
+  kustomize build "$work/relance" >"$work/relance.yaml"
+  [ "$(yq -r 'select(.kind == "Job") | .metadata.name' "$work/relance.yaml" | grep -v -e '^---$' | sort | tr '\n' ' ')" = \
+    "postmill-restore-cleanup-$rank postmill-restore-verify " ] || fail "reason=rerun_job_names rank=$rank"
+  [ "$(yq -r 'select(.kind == "Job" and (.metadata.name | test("^postmill-restore-cleanup"))) | .spec.template.metadata.labels."app.kubernetes.io/name"' \
+    "$work/relance.yaml")" = postmill-restore-cleanup ] || fail "reason=rerun_loses_network_policy rank=$rank"
+done
 cleanup_script "$work/relance.yaml" >"$work/relance.sh"
 # Copie recréée après un premier nettoyage (présente au départ de la relance), contrôle déjà fini.
 mkdir -p "$work/relance-recopie"
