@@ -24,16 +24,21 @@ spec:
               The {{ $labels.window }} window of the shared MiniMax key ({{ $labels.model }}) is exhausted.
               Reset at {{ with printf "minimax_quota_end_time_ms{window=%q,model=%q} / 1000" $labels.window $labels.model | query }}{{ . | first | value | humanizeTimestamp }}{{ end }} UTC.
         - alert: MiniMaxQuotaWeeklyHigh
-          expr: minimax_quota_usage_info{window="weekly", used_percent=~"(8[0-9]|9[0-9]|100)(\\.[0-9]+)?%"}
+          # PLT-995 : used_percent sort des etiquettes de l'alerte, sinon chaque point
+          # ouvre une nouvelle alerte ; la valeur exacte est relue dans la description.
+          expr: |-
+            max by (namespace, window, model) (
+              minimax_quota_usage_info{window="weekly", used_percent=~"(8[0-9]|9[0-9]|100)(\\.[0-9]+)?%"}
+            )
           for: 10m
           labels:
             severity: warning
             automation: human
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#minimaxquotaweeklyhigh
-            summary: MiniMax weekly window at {{ $labels.used_percent }}.
+            summary: MiniMax weekly window is at 80% or more.
             description: >-
-              The weekly window of the shared MiniMax key ({{ $labels.model }}) is at {{ $labels.used_percent }}.
+              The weekly window of the shared MiniMax key ({{ $labels.model }}) is at {{ with printf "minimax_quota_usage_info{window=%q,model=%q}" $labels.window $labels.model | query }}{{ . | first | label "used_percent" }}{{ end }}.
               Reset at {{ with printf "minimax_quota_end_time_ms{window=%q,model=%q} / 1000" $labels.window $labels.model | query }}{{ . | first | value | humanizeTimestamp }}{{ end }} UTC.
         - alert: MiniMaxQuotaExporterDown
           expr: |-

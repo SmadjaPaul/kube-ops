@@ -67,8 +67,8 @@ spec:
           expr: delta(kube_ops:argocd_orphaned_resources_unique[30m]) > 0
           for: 15m
           # PLT-995 : le compte oscille (objets de CronJob) ; une seule alerte
-          # pour des hausses a moins d'une heure d'intervalle.
-          keep_firing_for: 1h
+          # pour des hausses a moins de six heures d'intervalle.
+          keep_firing_for: 6h
           labels:
             severity: warning
             automation: investigate

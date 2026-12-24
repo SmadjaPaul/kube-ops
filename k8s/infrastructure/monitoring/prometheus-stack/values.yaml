@@ -117,10 +117,10 @@ defaultRules:
     KubeJobNotCompleted: true
     KubePdbNotEnoughHealthyPods: true
     InfoInhibitor: true
+    # PLT-995: info-only, sent to no receiver, limits are deliberately tight.
+    # Throttling metrics stay scraped and visible in dashboards.
+    CPUThrottlingHigh: true
   rules:
-    # Revue alertes 2026-11-23: info-only, 22 firing samples in 7 days, limits are
-    # deliberately tight on the single node. Throttling stays visible in dashboards.
-    cpuThrottlingHigh: false
     kubeApiserverAvailability: false
     kubeApiserverBurnrate: true # recording rules only, no alert: no `automation` label
     kubeApiserverSlos: false
