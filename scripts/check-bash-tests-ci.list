@@ -17,6 +17,7 @@ tests/harness/optio-linear-funnel-report-test.sh
 tests/harness/optio-pi-run-records-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
+tests/harness/trivy-scan-tmp-scratch-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-release-test.sh
 tests/harness/optio-pr-gate-test.sh
