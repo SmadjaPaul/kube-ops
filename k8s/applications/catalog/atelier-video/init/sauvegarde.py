@@ -6,10 +6,11 @@
 ``installer`` : sur un volume restauré, met la copie à la place de la base. La copie est préparée et
                 contrôlée à côté avant tout geste sur l'ancienne base, qui est gardée sous un autre
                 nom, jamais supprimée. L'atelier doit être arrêté.
-``verifier``  : contrôle la base installée, les empreintes des fichiers et l'âge de la copie.
+``verifier``  : contrôle la base installée, les empreintes des fichiers et l'âge de la copie. Avec un nom
+                d'essai, refuse un volume déjà contrôlé par un autre essai.
 
 Usage : sauvegarde.py copier|installer <dossier des données>
-        sauvegarde.py verifier <dossier des données> <âge maximal de la copie, en heures>
+        sauvegarde.py verifier <dossier des données> <âge maximal de la copie, en heures> [<essai attendu>]
 """
 
 import hashlib
@@ -17,6 +18,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -54,6 +56,18 @@ def publier(provisoire, chemin):
     synchroniser(chemin.parent)
 
 
+def garde(secondes):
+    """Arrête le processus au-delà du délai, même bloqué dans SQLite (un signal n'arrête pas le PID 1)."""
+    def abandonner():
+        os.write(2, f"copie abandonnée après {secondes:g} s : base verrouillée ou disque trop lent\n".encode())
+        os._exit(1)
+
+    minuteur = threading.Timer(secondes, abandonner)
+    minuteur.daemon = True
+    minuteur.start()
+    return minuteur
+
+
 def cloner(source, cible):
     """Copie SQLite cohérente de ``source`` dans un fichier autonome (sans journal WAL)."""
     provisoire = cible.with_name(cible.name + ".partiel")
@@ -61,12 +75,15 @@ def cloner(source, cible):
     os.close(os.open(provisoire, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     try:
         origine, copie = ouvrir(source, "mode=rw"), sqlite3.connect(provisoire)
+        # SQLite réessaie sans fin une base verrouillée : borne, sous le `timeout: 5m` du hook.
+        minuteur = garde(float(os.environ.get("ATELIER_DELAI_COPIE_S", "240")))
         try:
             origine.backup(copie)
             copie.execute("pragma journal_mode=delete")
             if integrite(copie) != ["ok"]:
                 raise SystemExit("copie refusée : contrôle d'intégrité en échec")
         finally:
+            minuteur.cancel()
             copie.close()
             origine.close()
         publier(provisoire, cible)
@@ -91,11 +108,17 @@ def productions(base):
 def copier(donnees):
     dossier = donnees / COPIE
     dossier.mkdir(mode=0o700, exist_ok=True)
+    # Ces marqueurs ne décrivent que CE volume : dans une sauvegarde, `installee` ferait sauter
+    # l'installation de la copie. Retirés d'abord, même si la copie échoue ensuite.
+    for marque in ("installee", "essai-verifie"):
+        (dossier / marque).unlink(missing_ok=True)
     nouvelle = dossier / (BASE + ".nouvelle")
     try:
         cloner(donnees / "racine" / BASE, nouvelle)
         # Une base recréée vide ne doit jamais effacer la dernière bonne copie : le hook échoue.
         # Une copie précédente illisible compte comme bonne : dans le doute, elle reste.
+        # Toutes les productions supprimées exprès : le hook échoue aussi, jusqu'à la suivante
+        # (docs/operations/atelier-video-restauration.md).
         if not productions(nouvelle) and productions(dossier / BASE) != 0:
             raise SystemExit("copie refusée : la base n'a aucune production, la copie précédente reste")
         publier(nouvelle, dossier / BASE)
@@ -166,11 +189,22 @@ def attendus(entites):
     return fichiers
 
 
-def verifier(donnees, age_max_heures):
+def verifier(donnees, age_max_heures, essai_attendu=None):
     racine = donnees / "racine"
     bilan = {"controle": "atelier-video", "integrite": [], "productions": 0, "versions": 0,
              "fichiers": 0, "manquants": [], "modifies": [], "exports_a_refaire": [],
-             "age_de_la_copie_h": None}
+             "age_de_la_copie_h": None,
+             # Labels posés par Velero sur le pod restauré (API descendante).
+             "essai": os.environ.get("ATELIER_ESSAI"), "sauvegarde": os.environ.get("ATELIER_SAUVEGARDE")}
+    if essai_attendu:
+        marque = donnees / COPIE / "essai-verifie"
+        ancien = marque.read_text("utf-8") if marque.is_file() else essai_attendu
+        if bilan["essai"] != essai_attendu or not bilan["sauvegarde"]:
+            bilan["erreur_essai"] = f"essai ou sauvegarde inattendus (essai attendu : {essai_attendu})"
+        elif ancien != essai_attendu:
+            bilan["erreur_essai"] = f"volume déjà contrôlé par l'essai {ancien} : vider l'îlot puis rejouer"
+        elif marque.parent.is_dir():
+            marque.write_text(essai_attendu, "utf-8")
     try:
         connexion = ouvrir(racine / BASE, "mode=ro")
         bilan["integrite"] = integrite(connexion)
@@ -202,7 +236,7 @@ def verifier(donnees, age_max_heures):
     age = bilan["age_de_la_copie_h"]
     bilan["copie_perimee"] = age is None or age > age_max_heures
     bon = (bilan["integrite"] == ["ok"] and "erreur" not in bilan and bilan["productions"] > 0
-           and not bilan["copie_perimee"]
+           and not bilan["copie_perimee"] and "erreur_essai" not in bilan
            and not bilan["manquants"] and not bilan["modifies"])
     bilan["resultat"] = "PASS" if bon else "FAIL"
     print(json.dumps(bilan, ensure_ascii=False), flush=True)
@@ -210,7 +244,9 @@ def verifier(donnees, age_max_heures):
 
 
 if __name__ == "__main__":
-    gestes = {"copier": (copier, 0), "installer": (installer, 0), "verifier": (verifier, 1)}
-    if len(sys.argv) < 3 or sys.argv[1] not in gestes or len(sys.argv) != 3 + gestes[sys.argv[1]][1]:
+    geste, arguments = (sys.argv[1:2] or [""])[0], sys.argv[2:]
+    if geste == "verifier" and len(arguments) in (2, 3):
+        sys.exit(verifier(Path(arguments[0]), float(arguments[1]), *arguments[2:]))
+    if geste not in ("copier", "installer") or len(arguments) != 1:
         raise SystemExit(__doc__)
-    sys.exit(gestes[sys.argv[1]][0](Path(sys.argv[2]), *map(float, sys.argv[3:])) or 0)
+    {"copier": copier, "installer": installer}[geste](Path(arguments[0]))

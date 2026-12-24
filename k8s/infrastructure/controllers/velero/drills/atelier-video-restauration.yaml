@@ -62,7 +62,7 @@ data:
             value: '{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}'
           - operation: add
             path: /spec/containers
-            value: '[{"name":"verification","image":"python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6","command":["sh","-ec","python3 -I /init/sauvegarde.py installer /donnees && python3 -I /init/sauvegarde.py verifier /donnees 26"],"env":[{"name":"PYTHONDONTWRITEBYTECODE","value":"1"}],"securityContext":{"runAsNonRoot":true,"readOnlyRootFilesystem":true,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"resources":{"requests":{"cpu":"50m","memory":"64Mi"},"limits":{"cpu":"1","memory":"512Mi"}},"volumeMounts":[{"name":"donnees","mountPath":"/donnees"},{"name":"init","mountPath":"/init","readOnly":true}]}]'
+            value: '[{"name":"verification","image":"python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6","command":["sh","-ec","python3 -I /init/sauvegarde.py installer /donnees && python3 -I /init/sauvegarde.py verifier /donnees 26 atelier-video-essai-1"],"env":[{"name":"PYTHONDONTWRITEBYTECODE","value":"1"},{"name":"ATELIER_ESSAI","valueFrom":{"fieldRef":{"fieldPath":"metadata.labels[''velero.io/restore-name'']"}}},{"name":"ATELIER_SAUVEGARDE","valueFrom":{"fieldRef":{"fieldPath":"metadata.labels[''velero.io/backup-name'']"}}}],"securityContext":{"runAsNonRoot":true,"readOnlyRootFilesystem":true,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"resources":{"requests":{"cpu":"50m","memory":"64Mi"},"limits":{"cpu":"1","memory":"512Mi"}},"volumeMounts":[{"name":"donnees","mountPath":"/donnees"},{"name":"init","mountPath":"/init","readOnly":true}]}]'
           - {operation: add, path: /spec/restartPolicy, value: Never}
           - {operation: add, path: /spec/imagePullSecrets, value: "[]"}
           - operation: add
@@ -72,6 +72,7 @@ data:
 apiVersion: velero.io/v1
 kind: Restore
 metadata:
+  # Pour rejouer : vider l'ilot, puis changer ce nom ET celui passe a `verifier` ci-dessus.
   name: atelier-video-essai-1
   namespace: velero
 spec:

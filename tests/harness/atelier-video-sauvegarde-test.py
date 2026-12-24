@@ -27,11 +27,11 @@ spec.loader.exec_module(sauvegarde)
 CODE = os.environ.get("ATELIER_CODE")
 
 
-def lancer(commande, donnees, *options):
+def lancer(commande, donnees, *options, env=None):
     if commande == "verifier" and not options:
         options = ("26",)
     fait = subprocess.run([sys.executable, "-I", str(SCRIPT), commande, str(donnees), *options],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, timeout=60, env={**os.environ, **(env or {})})
     lignes = fait.stdout.strip().splitlines()
     return fait.returncode, json.loads(lignes[-1]) if lignes else fait.stderr
 
@@ -218,6 +218,63 @@ class Synthetique(unittest.TestCase):
         code, sortie = lancer("copier", self.donnees)
         self.assertNotEqual(code, 0, sortie)
         self.assertEqual(copie.read_bytes(), b"illisible" * 512)
+
+    def test_marqueur_dans_la_sauvegarde_n_empeche_pas_l_installation(self):
+        lancer("copier", self.donnees)
+        self.ecrivain.close()
+        copie, marque = (self.donnees / "sauvegarde" / nom for nom in ("atelier.sqlite3", "installee"))
+        self.assertEqual(lancer("installer", self.donnees)[1]["installation"], "faite")
+        # Hook suivant, atelier au repos : si la copie ne change plus, le marqueur ne doit pas la suivre.
+        for _ in range(5):
+            self.assertEqual(lancer("copier", self.donnees)[0], 0)
+            identique = marque.is_file() and marque.read_text() == sauvegarde.empreinte(copie)
+            if identique or not marque.is_file():
+                break
+            lancer("installer", self.donnees)
+        cible = self.restaurer(self.donnees)
+        (cible / "racine/atelier.sqlite3").write_bytes(b"illisible" * 512)
+        self.assertEqual(lancer("installer", cible)[1]["installation"], "faite")
+        self.assertEqual(lancer("verifier", cible)[0], 0)
+
+    def test_base_verrouillee_abandon_borne_et_copie_intacte(self):
+        self.assertEqual(lancer("copier", self.donnees)[0], 0)
+        copie = self.donnees / "sauvegarde/atelier.sqlite3"
+        bonne = copie.read_bytes()
+        self.ecrivain.close()
+        verrou = sqlite3.connect(self.base, isolation_level=None)
+        self.addCleanup(verrou.close)
+        verrou.execute("pragma locking_mode=exclusive")
+        verrou.execute("begin exclusive")
+        verrou.execute("insert into entites values ('Note', 'x', 1, '{}')")
+        verrou.execute("commit")
+        debut = time.monotonic()
+        code, sortie = lancer("copier", self.donnees, env={"ATELIER_DELAI_COPIE_S": "1"})
+        self.assertNotEqual(code, 0, sortie)
+        self.assertIn("copie abandonnée après 1 s", sortie)
+        self.assertLess(time.monotonic() - debut, 30)
+        self.assertEqual(copie.read_bytes(), bonne)
+        # L'arrêt net laisse le morceau ; la copie suivante le retire.
+        verrou.close()
+        self.assertEqual(lancer("copier", self.donnees)[0], 0)
+        self.assertFalse(list(copie.parent.glob("*.partiel")))
+
+    def test_un_ancien_essai_n_est_pas_compte(self):
+        lancer("copier", self.donnees)
+        cible = self.restaurer(self.donnees)
+        lancer("installer", cible)
+
+        def essai(nom, attendu, sauvegarde="velero-daily-atelier-video-20261225054000"):
+            return lancer("verifier", cible, "26", attendu,
+                          env={"ATELIER_ESSAI": nom, "ATELIER_SAUVEGARDE": sauvegarde})
+
+        code, bilan = essai("essai-1", "essai-1")
+        self.assertEqual((code, bilan["essai"], bilan["sauvegarde"]),
+                         (0, "essai-1", "velero-daily-atelier-video-20261225054000"), bilan)
+        self.assertEqual(essai("essai-1", "essai-2")[0], 1)
+        self.assertEqual(essai("essai-1", "essai-1", "")[0], 1)
+        code, bilan = essai("essai-2", "essai-2")
+        self.assertEqual((code, bilan["resultat"]), (1, "FAIL"), bilan)
+        self.assertIn("essai-1", bilan["erreur_essai"])
 
     def test_interruption_a_chaque_etape_puis_relance(self):
         class Coupure(BaseException):

@@ -72,8 +72,27 @@ jq -e --slurpfile m "$work/modifier.json" '
     and [.spec.containers[].name] == ["verification"]
     and [.spec.volumes[].name] == ["donnees", "init"]
     and .spec.imagePullSecrets == []
-    and .metadata.labels == {"app.kubernetes.io/name": "atelier-video-verification"}' \
+    and .metadata.labels == {"app.kubernetes.io/name": "atelier-video-verification"}
+    # Pod Security restricted, que le namespace de l essai impose.
+    and .spec.securityContext.runAsNonRoot == true
+    and (.spec.securityContext.runAsUser // 0) > 0
+    and .spec.securityContext.seccompProfile.type == "RuntimeDefault"
+    and ([.spec.hostNetwork, .spec.hostPID, .spec.hostIPC] | all(. != true))
+    and ([.spec.volumes[] | keys[] | select(. != "name")] - ["persistentVolumeClaim", "configMap"] == [])
+    and ([(.spec.initContainers + .spec.containers)[] | .securityContext
+          | .allowPrivilegeEscalation == false and .capabilities == {drop: ["ALL"]}
+            and .privileged != true and .runAsNonRoot != false and .runAsUser != 0] | all)' \
   "$work/deploy.json" >/dev/null || { echo "FAIL modifier de l'essai" >&2; exit 1; }
+# Le verificateur attend le nom du Restore : un ancien verdict ne porte pas le nom du nouvel essai.
+essai="$(yq -r 'select(.kind == "Restore") | .metadata.name' "$drill")"
+grep -qF "verifier /donnees 26 $essai\"" "$drill" || { echo "FAIL nom d essai non attendu par le verificateur" >&2; exit 1; }
+yq -o=json 'select(.kind == "Namespace")' "$ROOT/k8s/infrastructure/controllers/atelier-video-restore-island/namespace.yaml" |
+  jq -e '.metadata.labels["pod-security.kubernetes.io/enforce"] == "restricted"' >/dev/null ||
+  { echo "FAIL ilot non restricted" >&2; exit 1; }
+# L'ilot ne concerne que le homelab : OKE ne rend ni la racine controllers ni l'ilot.
+oke="$(grep -rhE --include='*.yaml' 'atelier-video-restore-island|infrastructure/controllers' "$ROOT/k8s/clusters/oracle-a1" |
+  grep -vE '^[[:space:]]*#|infrastructure/controllers/external-secrets$' || true)"
+[ -z "$oke" ] || { echo "FAIL l ilot atteint OKE : $oke" >&2; exit 1; }
 # L'ilot de l'essai existe avant tout pod restaure, ferme dans les deux sens.
 ilot="$(render_root "$ROOT/k8s/infrastructure/controllers/atelier-video-restore-island")"
 yq -o=json 'select(.kind == "CiliumNetworkPolicy")' "$ilot" | jq -e '
