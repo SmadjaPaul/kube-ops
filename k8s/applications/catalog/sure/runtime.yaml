@@ -16,3 +16,26 @@ spec:
       remoteRef: { key: APP_SURE_SECRET_KEY_BASE }
     - secretKey: OIDC_CLIENT_SECRET
       remoteRef: { key: APP_SURE_OAUTH_CLIENT_SECRET }
+---
+# PLT-985: built-in MCP server. Separate from sure-runtime, so that a missing key breaks only MCP.
+# Late wave: an unhealthy ExternalSecret must not hold the ScaledObjects (wave 1) back.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: sure-mcp
+  namespace: sure
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: doppler-cluster
+    kind: ClusterSecretStore
+  target:
+    name: sure-mcp
+    creationPolicy: Owner
+  data:
+    - secretKey: MCP_API_TOKEN
+      remoteRef: { key: APP_SURE_MCP_API_TOKEN }
+    - secretKey: MCP_USER_EMAIL
+      remoteRef: { key: APP_SURE_MCP_USER_EMAIL }

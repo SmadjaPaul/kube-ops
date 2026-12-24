@@ -136,7 +136,8 @@ Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande 
 
 L'agent personnel joint les services de Paul par la passerelle MCP, route `paul-agent`, avec le compte Authentik de
 Paul : Home Assistant (`ha_`), Paperless (`pl_`) et SparkyFitness (`sf_`), en lecture et en écriture courante.
-En lecture seule : BookOrbit (`bookorbit_`), RustiCal (`calendar_`), RomM (`romm_`), Immich (`immich_`).
+En lecture seule : BookOrbit (`bookorbit_`), RustiCal (`calendar_`), RomM (`romm_`), Immich (`immich_`),
+et Sure (`sure_`).
 Aucun outil de plateforme. Suppression, partage, envoi, serrures et alarme restent refusés par la passerelle.
 Ajouter un service ou un agent, le prouver ou l'annuler : [mcp-ajouter.md](mcp-ajouter.md).
 
@@ -171,6 +172,27 @@ IMAP seul et sans envoi, et dépose l'adresse et le mot de passe dans Doppler `c
 `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER` et `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD` ; une PR liste ensuite le
 fichier, ajoute l'egress de la passerelle et ouvre sur `paul-agent` `imap_list_mailboxes`, `imap_search_messages`
 et `imap_get_message` (préfixe `mail_`). Retour arrière : annuler le commit d'activation, puis supprimer l'identité.
+
+Finances (PLT-985) : serveur MCP intégré à Sure 0.7.5-hotfix.3, que la passerelle joint à
+`https://sure.smadja.dev/mcp`. Lecture seule, par la liste d'outils de la passerelle. Pas de compte par agent : les
+agents s'identifient par Authentik auprès de la passerelle. La route `paul-agent` ouvre `get_transactions`,
+`get_recurring_transactions`, `get_accounts`, `get_holdings`, `get_balance_sheet`, `get_income_statement`, `get_tags`,
+`get_categories` et `get_merchants`.
+
+Mise en service (NOT_TESTED) :
+
+1. Paul crée dans Doppler `cluster/prd` `APP_SURE_MCP_API_TOKEN` (`openssl rand -hex 32` : la valeur est substituée dans le YAML de la passerelle, sans guillemet ni `\`) et
+   `APP_SURE_MCP_USER_EMAIL` (adresse exacte de son compte Sure).
+2. Fusion, puis synchronisation Argo de `sure` et de `mcp-gateway`.
+3. Reloader ne redémarre pas sur la création d'un Secret (`reloadOnCreate: false`). Si les outils `sure_` manquent,
+   redémarrer une fois le Deployment `mcp-gateway` : il a pu démarrer avant le Secret, ou avant la clé Doppler
+   (relue en 1 h au plus). Sure prend le Secret à son réveil suivant.
+
+Sure dort à zéro (KEDA) : chaque `tools/list` de la route le réveille. Le délai de la cible est de 19 s (trois phases
+sous les 60 s de la route) et un démarrage à froid de Rails peut le dépasser : les outils `sure_` manquent alors de la
+liste, et un appel répété après le réveil les rend. Recharger le serveur MCP dans Rakazo si la liste est gardée en
+cache (durée du réveil et comportement de Rakazo : NOT_TESTED). Retour arrière : annuler le commit, puis supprimer les
+deux clés Doppler.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
