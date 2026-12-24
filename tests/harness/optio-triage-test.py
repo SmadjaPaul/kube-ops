@@ -50,6 +50,13 @@ def task(identifier, number=1, repo="website"):
             "prUrl": f"https://github.com/SmadjaPaul/{repo}/pull/{number}"}
 
 
+def done(number, ended="2026-11-01T00:00:00.000Z", state="completed", comments=(), more=False, **extra):
+    """A closed ticket as the archive query returns it."""
+    extra.setdefault("completedAt" if state == "completed" else "canceledAt", ended)
+    return issue(f"PLT-{number}", state=state, comments={"pageInfo": {"hasNextPage": more}, "nodes": [
+        {"body": body, "createdAt": f"2026-11-02T00:00:{place:02d}.000Z"} for place, body in enumerate(comments)]}, **extra)
+
+
 class World:
     def __init__(self, issues, tasks=(), prs=None, github=None, closed=(), head="abcdef1234567890"):
         self.issues, self.tasks, self.prs, self.github = issues, list(tasks), prs or {}, github or {}
@@ -58,6 +65,8 @@ class World:
         self.writes, self.calls = [], []
         self.github_auth, self.auth_leaks = [], []
         self.events = {}  # task id -> Optio history ; int = HTTP status of a failed read
+        self.archivable, self.archive_error = [], None  # pages of OptioArchive ; id whose issueArchive fails
+        self.archive_status, self.archive_queries = 200, []
         self.prom = None  # PLT-962 : samples of the Prometheus result ; int = HTTP status of a failed read
 
     def http(self, method, url, headers, body=None):
@@ -85,11 +94,21 @@ class World:
                 data = {"teams": {"nodes": teams}, "issueLabels": {"nodes": labels}}
             elif "OptioRecurring(" in query:
                 data = {"issues": {"nodes": self.closed}}
+            elif "OptioArchive(" in query:
+                if self.archive_status != 200:
+                    return self.archive_status, "{}"
+                page = int(request["variables"]["after"] or 0)
+                data = {"issues": {"nodes": self.archivable[page:page + 25], "pageInfo": {
+                    "hasNextPage": page + 25 < len(self.archivable), "endCursor": str(page + 25)}}}
             elif "OptioTriage(" in query:
                 data = {"issues": {"nodes": self.issues, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
             else:
                 name = query.split("{ ")[1].split("(")[0]
                 self.writes.append((name, request["variables"]))
+                if name == "issueArchive":
+                    self.archive_queries.append(query)
+                if name == "issueArchive" and request["variables"]["id"] == self.archive_error:
+                    return 200, json.dumps({"errors": [{"message": "TEXT-from-linear"}]})
                 data = {name: {"success": True, "issue": {"id": "n", "identifier": "PLT-900"}}}
             return 200, json.dumps({"data": data})
         if url.endswith("/events") and "/api/tasks/" in url:
@@ -1959,6 +1978,116 @@ class RejudgeTest(unittest.TestCase):
         prompt = (case.dir / "stdin").read_text()
         self.assertIn("PLT-9", prompt)
         self.assertNotIn('"id": "PLT-8"', prompt)
+
+
+class ArchiveTest(unittest.TestCase):
+    """Closed tickets are archived (issueArchive) under the setting of the instructions file."""
+    setUp = TriageTest.setUp
+
+    def archive(self, tickets, mode="actif", apply=True, tasks=(), error=None, status=200, setting=None):
+        world = World([], tasks=tasks)
+        world.archivable, world.archive_error, world.archive_status = list(tickets), error, status
+        text = (ROOT / "docs/operations/optio-triage.md").read_text(encoding="utf-8")
+        line = f"Réglage ARCHIVAGE : {mode}, après 7 jours" if setting is None else setting
+        text, count = triage.ARCHIVE_SETTING.subn(line, text)
+        self.assertEqual(1, count)
+        instructions = self.dir / "instructions.md"
+        instructions.write_text(text, encoding="utf-8")
+        argv = ["--select-actions", str(ROOT / "scripts/optio/select-actions.sh"), "--instructions", str(instructions)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.status = triage.main(argv + (["--apply"] if apply else []), self.env, world.http, NOW)
+        self.output = out.getvalue()
+        self.summary = json.loads(self.output.strip().splitlines()[-1])
+        self.queried = world
+        return [v["id"].removeprefix("id-") for n, v in world.writes if n == "issueArchive"]
+
+    def test_the_shipped_setting_only_lists(self):
+        shipped = triage.ARCHIVE_SETTING.search((ROOT / "docs/operations/optio-triage.md").read_text(encoding="utf-8"))
+        self.assertEqual(("liste", "7"), shipped.groups())
+
+    def test_old_closed_tickets_are_archived_and_journaled_by_identifier_only(self):
+        tickets = [done(1), done(2, state="canceled"), done(3, state="duplicate")]
+        self.assertEqual(["PLT-1", "PLT-2", "PLT-3"], self.archive(tickets))
+        self.assertIn("- archivage : 3 ticket(s) archivé(s) PLT-1 PLT-2 PLT-3\n", self.output)
+        self.assertEqual((3, 0, 0), (self.summary["archived"], self.summary["errors"], self.status))
+        self.assertNotIn("Titre", self.output)
+        self.assertNotIn("trash", " ".join(self.queried.archive_queries))  # archived, never put in the trash
+
+    def test_open_recent_or_undated_tickets_are_kept(self):
+        kept = [done(1, state="started"), done(2, state="backlog"), done(3, ended="2026-11-20T12:00:01.000Z"),
+                done(4, ended=None)]
+        self.assertEqual(["PLT-5"], self.archive(kept + [done(5, ended="2026-11-20T12:00:00.000Z")]))
+
+    def test_the_delay_is_read_from_the_setting(self):
+        ticket = done(1, ended="2026-11-25T00:00:00.000Z")
+        self.assertEqual(["PLT-1"], self.archive([ticket], setting="Réglage ARCHIVAGE : actif, après 2 jours"))
+
+    def test_a_ticket_with_an_unarchived_sub_ticket_is_kept(self):
+        parent = done(1, children={"nodes": [{"identifier": "PLT-2"}]})
+        self.assertEqual([], self.archive([parent]))
+        self.assertIn("children(first: 1)", triage.ARCHIVE_QUERY)
+        # archived sub-tickets still count for the open parent: no second split, the notice stays
+        self.assertIn("children(first: 20, includeArchived: true)", triage.ISSUES_QUERY)
+
+    def test_a_rest_still_to_prove_keeps_the_ticket(self):
+        kept = [done(1, description="x\nReste : preuve RUNTIME"),
+                done(2, comments=["optio-triage [a] (|3|started|) website#1 : PR mergée. Reste : preuve RUNTIME"]),
+                done(3, comments=["**Reste :** un essai"]),
+                done(4, description="## Reste\n- un essai"),
+                done(5, comments=["Reste : rien", "Reste : une mesure"]),
+                done(6, comments=["Reste : rien pour le code, la mesure manque"]),
+                done(7, comments=["Reste :\n- un essai"]),
+                done(8, comments=["Reste à faire : un essai"]),
+                done(9, comments=["Restes : un essai"]),
+                done(10, comments=["**Reste (ticket ouvert) :** un essai"])]
+        lifted = [done(11, description="Reste : une preuve", comments=["Reste : rien."]),
+                  done(12, comments=["Reste : une preuve", "**Reste :** aucun", "merci"]),
+                  done(13, description="Le reste du texte.")]
+        self.assertEqual(["PLT-11", "PLT-12", "PLT-13"], self.archive(kept + lifted))
+
+    def test_needs_operator_unread_comments_and_live_task_keep_the_ticket(self):
+        kept = [done(1, labels=["Needs-operator"]), done(2, more=True), done(3)]
+        self.assertEqual(["PLT-4"], self.archive(kept + [done(4)], tasks=[{"title": "[PLT-3] x", "state": "running"}]))
+
+    def test_twenty_per_pass_oldest_closure_first_across_pages(self):
+        tickets = [done(n, ended=f"2026-10-{n:02d}T00:00:00.000Z") for n in range(30, 0, -1)]
+        self.assertEqual([f"PLT-{n}" for n in range(1, 21)], self.archive(tickets))
+
+    def test_an_error_stops_the_archiving_and_not_the_pass(self):
+        archived = self.archive([done(1), done(2), done(3)], error="id-PLT-2")
+        self.assertEqual(["PLT-1", "PLT-2"], archived)  # one attempt on PLT-2, none on PLT-3
+        self.assertIn("archivage : erreur sur PLT-2, arrêt pour ce passage", self.output)
+        self.assertIn("archivage : 1 ticket(s) archivé(s) PLT-1\n", self.output)
+        self.assertNotIn("TEXT-from-linear", self.output)
+        self.assertEqual((1, 1, 1), (self.summary["archived"], self.summary["errors"], self.status))
+
+    def test_an_unreadable_list_archives_nothing(self):
+        self.assertEqual([], self.archive([done(1)], status=500))
+        self.assertIn("archivage : lecture en erreur, aucun ticket archivé", self.output)
+        self.assertEqual((1, 1), (self.summary["errors"], self.status))
+        self.assertNotIn("passage interrompu", self.output)
+
+    def test_list_mode_and_dry_run_write_nothing(self):
+        for mode, apply in (("liste", True), ("actif", False)):
+            self.assertEqual([], self.archive([done(1), done(2)], mode=mode, apply=apply))
+            self.assertEqual([], self.queried.writes)
+            self.assertIn("archivage (liste seulement) : 2 ticket(s) PLT-1 PLT-2\n", self.output)
+            self.assertEqual((2, 0), (self.summary["archivable"], self.summary["archived"]))
+
+    def test_switch_off_missing_or_unreadable_reads_nothing(self):
+        for setting in ("Réglage ARCHIVAGE : coupe, après 7 jours", "", "Réglage ARCHIVAGE : actif, après 0 jours"):
+            text = (ROOT / "docs/operations/optio-triage.md").read_text(encoding="utf-8")
+            world = World([])
+            world.archivable = [done(1)]
+            instructions = self.dir / "off.md"
+            instructions.write_text(triage.ARCHIVE_SETTING.sub(setting, text), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                status = triage.main(["--select-actions", str(ROOT / "scripts/optio/select-actions.sh"),
+                                      "--instructions", str(instructions), "--apply"], self.env, world.http, NOW)
+            self.assertEqual((0, []), (status, world.writes), setting)
+            self.assertNotIn("archivage", out.getvalue())
 
 
 if __name__ == "__main__":
