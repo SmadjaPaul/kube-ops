@@ -1,5 +1,10 @@
 # PLT-1075: Agentgateway identity of Postmill. Generated in-cluster, never stored in Doppler or Git.
 # Copied to namespace postmill (ExternalSecret postmill-llm) and registered by register-ai.cjs; nobody reads it.
+# Rotation, in one PR: rename the Password and the ExternalSecret below to llm-postmill--r2 (same target.name:
+# a new CreatedOnce source writes a new value, RUNTIME proof 5 of secrets-migration-evidence.md) AND bump
+# checksum/agentgateway-runtime in resources.yaml: the gateway reads its keys only at start, so without the
+# bump the old key stays valid. The copy of Postmill follows within 1 h, then Reloader restarts it; until
+# then its model calls get 401.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
