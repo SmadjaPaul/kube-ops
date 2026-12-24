@@ -403,7 +403,8 @@ RAKAZO = {
         "pl": (" ".join(sorted(READ["pl"] | WRITE["pl"])),
                "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", "/secrets/pl/token"),
         # Lecture seule. Sans fichier de cle (None) : l'adaptateur porte la sienne, la passerelle n'envoie rien.
-        "bookorbit": ("list_libraries search_books get_book get_reading_progress",
+        "bookorbit": ("list_libraries search_books get_book get_reading_progress list_currently_reading get_next_series_book "
+                      "get_related_books get_reading_history get_reading_stats",
                       "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp", None),
         "calendar": ("list_calendars list_events",
                      "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/calendar/token"),
@@ -1187,7 +1188,7 @@ CASES = {
         ("pl_search_documents", {"query": "x"}), ("pl_get_document_content", {"id": 1}),
         ("pl_update_document", {"id": 1, "title": "t"}), ("pl_create_tag", {"name": "t"}),
         ("sf_sparky_get_daily_report", {}), ("sf_sparky_manage_food", {"action": "log_food"}),
-        ("bookorbit_search_books", {"query": "x"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
+        ("bookorbit_search_books", {"query": "x"}), ("bookorbit_list_currently_reading", {}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
         ("immich_search_photos", {"query": "x"}),
     ], [
         ("mail_imap_update_message_flags", {}), ("mail_imap_move_message", {}), ("mail_imap_delete_message", {}),
@@ -1234,7 +1235,7 @@ CASES = {
         ("graf_get_dashboard_by_uid", {"uid": "u" * 40}),
     ], [
         # Aucune donnee personnelle des services en lecture.
-        ("bookorbit_search_books", {"query": "x"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
+        ("bookorbit_search_books", {"query": "x"}), ("bookorbit_list_currently_reading", {}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
         ("immich_search_photos", {"query": "x"}),
         ("mail_imap_search_messages", {}),
         # Ticket : creation retenue pour Paul, jamais une modification.
