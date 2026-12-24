@@ -24,6 +24,9 @@ Regles de protection :
   Prune=false   : retrait Git -> objet conserve (orphelin). Seule protection contre le prune.
   Delete=false  : protege contre la suppression de l'Application. Ne protege pas du retrait Git.
 Un objet retire ou modifie avec Prune=false n'est pas destructif (classe conservee, info).
+
+Retrait voulu : ajouter dans la meme PR une ligne a scripts/plan/exceptions.tsv. Seule une ligne
+absente de la base compte : une exception ne sert qu'une fois.
 """
 import argparse
 import copy
@@ -43,6 +46,7 @@ DELETE_FALSE = "Delete=false"
 CNPG_GROUP = "postgresql.cnpg.io"
 SCHEMA = "plan.v1"
 EXIT_PASS, EXIT_BLOCKED, EXIT_BLOCK = 0, 2, 3
+EXCEPTIONS = "scripts/plan/exceptions.tsv"
 DEFAULT_ROOTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roots.txt")
 VOLATILE_META = ("resourceVersion", "uid", "generation", "managedFields", "creationTimestamp")
 
@@ -336,6 +340,51 @@ def diff(base, head):
             "warnings": warnings, "status": status}
 
 
+def parse_exceptions(text):
+    """Lignes `Kind<TAB>namespace/nom<TAB>raison` -> {(Kind, namespace/nom): raison}."""
+    out = {}
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = [f.strip() for f in line.split("\t")]
+        if len(fields) != 3 or not all(fields):
+            raise ValueError(f"{EXCEPTIONS} : ligne invalide (Kind<TAB>namespace/nom<TAB>raison) : {line!r}")
+        out[(fields[0], fields[1])] = fields[2]
+    return out
+
+
+def new_exceptions(base_text, head_text):
+    """Exceptions ecrites par cette PR : les lignes presentes en head et absentes de la base."""
+    old = set(base_text.splitlines())
+    return parse_exceptions("\n".join(x for x in head_text.splitlines() if x not in old))
+
+
+def apply_exceptions(result, exceptions):
+    """Leve le blocage d'un retrait voulu (objet retire, ou Prune=false retire). Rien d'autre."""
+    for (kind, ref), why in exceptions.items():
+        lifted = False
+        for ch in result["changes"]:
+            ns = f"{ch['namespace']}/" if ch["namespace"] else ""
+            if ch["op"] == "-" and ch["destructive"] and (ch["kind"], ns + ch["name"]) == (kind, ref):
+                ch["destructive"], lifted = False, True
+                ch["reason"] += f" ; exception : {why}"
+        for v in result["violations"]:
+            if v["code"] == "PRUNE_FALSE_REMOVED" and v["object"].split(" ")[1:3] == [kind, ref]:
+                v["blocking"], lifted = False, True
+        if lifted:
+            result["warnings"].append({"code": "EXCEPTION_USED", "object": f"{kind} {ref}",
+                                       "blocking": False, "detail": why})
+    blocked = any(c["destructive"] for c in result["changes"]) or any(v["blocking"] for v in result["violations"])
+    result["status"] = "BLOCK" if blocked else "PASS"
+    return result
+
+
+def show(repo, ref, path):
+    """Contenu de `path` au commit `ref` ; vide si absent."""
+    out = subprocess.run(["git", "-C", repo, "show", f"{ref}:{path}"], capture_output=True)
+    return out.stdout.decode() if out.returncode == 0 else ""
+
+
 def _label(k):
     ns = f"{k[2]}/" if k[2] else ""
     grp = f" ({k[0]})" if k[0] else ""
@@ -411,7 +460,7 @@ def markdown(result, meta):
         lines.append("**Avertissements (non bloquants) :**")
         lines += [f"- `{w['code']}` {w['object']} : {w['detail']}" for w in result["warnings"]]
         lines.append("")
-    lines.append("Sortie : 0 PASS, 3 BLOCK, 2 BLOCKED. Garde advisory : le job ne bloque pas le merge (semaine 1).")
+    lines.append(f"Sortie : 0 PASS, 3 BLOCK, 2 BLOCKED. Retrait voulu : ajouter une ligne a {EXCEPTIONS} dans la PR.")
     return "\n".join(lines) + "\n"
 
 
@@ -456,7 +505,9 @@ def main(argv=None):
         try:
             base_roots, base_absent = render(args.repo, args.base_ref, roots, os.path.join(work, "base"))
             head_roots, head_absent = render(args.repo, args.head_ref, roots, os.path.join(work, "head"))
-        except (RenderError, subprocess.CalledProcessError, OSError) as exc:
+            exceptions = new_exceptions(show(args.repo, args.base_ref, EXCEPTIONS),
+                                        show(args.repo, args.head_ref, EXCEPTIONS))
+        except (RenderError, subprocess.CalledProcessError, OSError, ValueError) as exc:
             result = {"counts": {"+": 0, "~": 0, "-": 0}, "changes": [], "violations": [],
                       "warnings": [], "status": "BLOCKED"}
             meta["error"] = str(exc)
@@ -465,6 +516,7 @@ def main(argv=None):
             write_outputs(args, payload, markdown(result, meta))
             return EXIT_BLOCKED
         result = diff(load_dir(os.path.join(work, "base")), load_dir(os.path.join(work, "head")))
+        apply_exceptions(result, exceptions)
         payload = {"schema": SCHEMA, "evidence": "STATIC", "base": args.base_ref, "head": args.head_ref,
                    "roots": {"rendered_base": base_roots, "rendered_head": head_roots,
                              "absent_base": base_absent, "absent_head": head_absent}, **result}

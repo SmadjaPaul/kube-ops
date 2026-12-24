@@ -214,5 +214,35 @@ class NewAndChangedObjects(PlanCase):
         self.assertEqual(res["status"], "PASS")
 
 
+class WrittenExceptions(PlanCase):
+    LINE = "Cluster\tapp/pg\tdrill termine"
+
+    def excepted(self, base, head, base_text="", head_text=LINE):
+        return plan_diff.apply_exceptions(self.run_plan(base, head),
+                                          plan_diff.new_exceptions(base_text, head_text))
+
+    def test_written_removal_passes(self):
+        res = self.excepted([cluster("pg")], [])
+        self.assertEqual(res["status"], "PASS")
+        self.assertIn("EXCEPTION_USED", [w["code"] for w in res["warnings"]])
+
+    def test_written_prune_false_removal_passes(self):
+        res = self.excepted([cluster("pg", sync="Prune=false,Delete=false")], [cluster("pg")])
+        self.assertEqual(res["status"], "PASS")
+
+    def test_exception_already_on_base_is_spent(self):
+        self.assertEqual(self.excepted([cluster("pg")], [], base_text=self.LINE)["status"], "BLOCK")
+
+    def test_exception_for_another_object_does_not_cover(self):
+        self.assertEqual(self.excepted([cluster("other")], [])["status"], "BLOCK")
+
+    def test_exception_does_not_cover_an_unprotected_addition(self):
+        self.assertEqual(self.excepted([], [cluster("pg")])["status"], "BLOCK")
+
+    def test_line_without_reason_is_refused(self):
+        with self.assertRaises(ValueError):
+            plan_diff.new_exceptions("", "Cluster\tapp/pg")
+
+
 if __name__ == "__main__":
     unittest.main()

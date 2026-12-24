@@ -1,0 +1,3 @@
+# Retraits voulus acceptes par le plan statique (scripts/plan/plan_diff.py).
+# Format : Kind<TAB>namespace/nom<TAB>raison ecrite (ticket). Objet sans namespace : le nom seul.
+# La ligne s'ajoute dans la PR qui retire. Une ligne deja sur la base ne leve plus rien.
