@@ -19,12 +19,67 @@ from test_plan_diff import cluster, configmap, namespace, pvc  # noqa: E402
 LINE = "homelab\tCluster.postgresql.cnpg.io\tapp/pg\tdrill termine\n"
 
 
-@unittest.skipUnless(shutil.which("kustomize"), "kustomize absent")
+def kustomize_skip_reason(env=None, which=None):
+    """Motif d'ignorance du mode `pr`, ou None si `kustomize` est present.
+
+    En CI (`CI=true`), l'absence de `kustomize` echoue : les tests ne disparaissent pas
+    en silence. En local, sans `CI`, ils restent ignores.
+    """
+    which = shutil.which if which is None else which
+    if which("kustomize"):
+        return None
+    env = os.environ if env is None else env
+    if env.get("CI") == "true":
+        raise AssertionError(
+            "kustomize absent : les tests du mode pr ne peuvent pas etre ignores"
+            " quand CI=true (installer kustomize dans le job)")
+    return "kustomize absent"
+
+
+class KustomizeAvailability(unittest.TestCase):
+    """Garde de l'outil : l'absence de `kustomize` echoue en CI, ignore en local."""
+
+    def test_ci_without_kustomize_fails_with_a_clear_message(self):
+        with self.assertRaises(AssertionError) as caught:
+            kustomize_skip_reason(env={"CI": "true"}, which=lambda name: None)
+        self.assertIn("kustomize", str(caught.exception))
+        self.assertIn("CI=true", str(caught.exception))
+
+    def test_local_without_kustomize_stays_skipped(self):
+        self.assertEqual(kustomize_skip_reason(env={}, which=lambda name: None), "kustomize absent")
+
+    def test_kustomize_present_never_skips(self):
+        self.assertIsNone(kustomize_skip_reason(env={"CI": "true"},
+                                                which=lambda name: "/usr/bin/kustomize"))
+
+    def test_class_fails_in_ci_when_kustomize_is_missing(self):
+        with mock.patch.object(shutil, "which", return_value=None), \
+                mock.patch.dict(os.environ, {"CI": "true"}):
+            with self.assertRaises(AssertionError):
+                PullRequestMode.setUpClass()
+
+    def test_class_skips_in_local_when_kustomize_is_missing(self):
+        with mock.patch.object(shutil, "which", return_value=None), \
+                mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(unittest.SkipTest):
+                PullRequestMode.setUpClass()
+
+    def test_class_runs_when_kustomize_is_present(self):
+        with mock.patch.object(shutil, "which", return_value="/usr/bin/kustomize"):
+            self.assertIsNone(PullRequestMode.setUpClass())
+
+
 class PullRequestMode(unittest.TestCase):
     """`pr` sur un depot Git jetable : `main` avance, la branche `pr` part d'un commit plus ancien."""
 
     ROOT = "k8s/applications/app"
     TSV = "scripts/plan/exceptions.tsv"
+
+    @classmethod
+    def setUpClass(cls):
+        reason = kustomize_skip_reason()
+        if reason:
+            raise unittest.SkipTest(reason)
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="plan-git-")
