@@ -9,12 +9,17 @@ cap="${2:-$base/capacity.yaml}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+render() { # <racine> : rendu du cache partage (scripts/lib/render-cache.sh)
+  # shellcheck source=scripts/lib/render-cache.sh
+  (cd "$repo" && source "$here/lib/render-cache.sh" && f="$(render_root "$1")" && cat "$f")
+}
+
 dirs="$(yq eval '.spec.generators[].git.directories[] | .path' "$base/argocd-root/infrastructure-applicationset.yaml")"
 [[ -n $dirs ]] || { echo "FAIL: no directory in the OKE infrastructure ApplicationSet" >&2; exit 1; }
 : >"$tmp/socle.yaml"
 while IFS= read -r d; do
   echo '---' >>"$tmp/socle.yaml"
-  (cd "$repo" && kustomize build --enable-helm "$d") >>"$tmp/socle.yaml" 2>"$tmp/err" || { cat "$tmp/err" >&2; exit 1; }
+  render "$d" >>"$tmp/socle.yaml" 2>"$tmp/err" || { cat "$tmp/err" >&2; exit 1; }
 done <<<"k8s/clusters/oracle-a1/bootstrap
 $dirs"
 yq eval-all -o=json '[.]' "$tmp/socle.yaml" | jq -f "$here/lib/rendered-resources.jq" >"$tmp/socle.json"

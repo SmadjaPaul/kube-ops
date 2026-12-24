@@ -6,6 +6,7 @@ tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-dispatch-quota-test.sh
 tests/harness/optio-dispatch-verify-test.sh
+tests/harness/optio-dispatch-pi-test.sh
 tests/harness/eso-generated-secrets-contract-test.sh
 tests/harness/scaffold-app-secrets-test.sh
 tests/harness/node-toolchain-contract-test.sh
