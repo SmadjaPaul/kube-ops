@@ -74,6 +74,8 @@
 set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
+# Le jeton Optio ne part que vers le service du cluster (nom complet) ou vers un port-forward local.
+readonly API_URL_ALLOWED='^http://(optio-api\.optio\.svc\.cluster\.local:4000|(127\.0\.0\.1|localhost):[0-9]{1,5})$'
 readonly DEFAULT_REPO_URL="https://github.com/smadjapaul/kube-ops"
 readonly LINEAR_GRAPHQL_URL="https://api.linear.app/graphql"
 readonly GITHUB_REPO_API="https://api.github.com/repos/smadjapaul/kube-ops"
@@ -231,6 +233,8 @@ pi_breaker_suspended='{}'
 pi_breaker_ok=false
 pi_roles='[]'
 pi_models='[]'
+# PLT-1027 : créateurs Linear dont les tickets sont ordinaires (release) ; vide = brouillon pour tous.
+ordinary_creators='[]'
 pi_merge_registry=""
 pi_merge_decisions='[]'
 main_reads=0
@@ -422,6 +426,8 @@ load_pi_release() {
         # son admission est retirée pour ce passage ; sa PR verte n est pas reprise.
         prOnly: ([.repos[] | select(.factory_merge == "pr-only") | .name | ascii_downcase] + $admit),
         admit: $admit,
+        ordinaryCreators: ((.ordinary_creators // []) | if type == "array"
+          then map(select(type == "string" and test($uuid)) | ascii_downcase) else [] end),
         # PLT-909 : alias que l image Pi épinglée admet ; absent = text/strong seul.
         models: ((.pi.models // []) | if type == "array" then map(select(type == "string")) else [] end),
         roles: ((.pi.roles // []) | if type == "array" then map(select(type == "string"))
@@ -444,6 +450,7 @@ load_pi_release() {
   pi_admit_json="$(jq -c '.admit' <<<"$release")"
   pi_roles="$(jq -c '.roles' <<<"$release")"
   pi_models="$(jq -c '.models' <<<"$release")"
+  ordinary_creators="$(jq -c '.ordinaryCreators' <<<"$release")"
   pi_proofs="$(jq -c '.proofs' <<<"$release")"
   pi_evidence_present="$(jq -r '.evidencePresent' <<<"$release")"
   if [ "$pi_evidence_present" = true ]; then
@@ -475,6 +482,8 @@ check_environment() {
   [ -n "$optio_token" ] || die_usage "OPTIO_API_TOKEN is required"
   workspace_id="${OPTIO_WORKSPACE_ID:-}"
   api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
+  [[ "$api_url" =~ $API_URL_ALLOWED ]] ||
+    die_usage "the API URL must be the in-cluster Optio service or http://127.0.0.1:<port>"
 }
 
 # Un seul passage à la fois : le verrou est local au nœud, flock est facultatif.
@@ -523,6 +532,8 @@ http_request() {
   if [ -n "$body" ]; then args+=(--data-binary "@$body"); fi
   # PLT-993 : un Prometheus muet ne retient pas le passage.
   case "$url" in */api/v1/query\?*) args+=(--max-time 10) ;; esac
+  # API Optio, en http : ni ~/.curlrc (-q, en premier) ni proxy, qui lirait le jeton.
+  case "$url" in "$api_url"/*) args=(-q --noproxy '*' "${args[@]}") ;; esac
   args+=("$url")
   local rc=0
   HTTP_CODE="$(curl "${args[@]}" 2>"$err")" || rc=$?
@@ -557,6 +568,7 @@ linear_query='query OptioIntake {
       sortOrder
       createdAt
       url
+      creator { id }
       team { states(first: 20) { nodes { id name type } } }
       labels { nodes { name } }
       comments(first: 20, filter: { body: { contains: "optio-dispatch, écarté" } }) { nodes { body } }
@@ -581,7 +593,10 @@ fetch_linear() {
     api_error "Linear" "the response is not JSON"
     return 1
   fi
-  if jq -e '(.errors // []) | length > 0' "$HTTP_BODY" >/dev/null 2>&1; then
+  # PLT-1027 : un créateur illisible n'arrête pas le passage, son ticket reste en brouillon.
+  if jq -e '((.errors // []) | length > 0) and ((.data.issues.nodes | type) != "array"
+      or any(.errors[]; ((.path? // []) | if type == "array" then index("creator") else null end) == null))' \
+    "$HTTP_BODY" >/dev/null 2>&1; then
     api_error "Linear" "the GraphQL query returned errors"
     return 1
   fi
@@ -1539,7 +1554,8 @@ plan_retries() {
 }
 
 # PLT-603 : l'agent ouvre sa PR en brouillon dès le premier commit. Une PR de kube-ops
-# encore en brouillon quand plus aucun travail du ticket n'est actif est inachevée : le
+# encore en brouillon quand plus aucun travail du ticket n'est actif est inachevée, à CI
+# rouge ou réservée à Paul (une PR ordinaire et finie passe en prête, PLT-1027) : le
 # ticket reçoit un commentaire, une fois. Une PR remise en brouillon par une revue a déjà
 # son motif en commentaire : elle est ignorée. Les autres dépôts passent par les reprises.
 add_draft_blocks() {
@@ -1555,7 +1571,7 @@ add_draft_blocks() {
         | ((.prNumber // 0) | tostring) as $n
         | select(any($pulls[0][]; (.number | tostring) == $n and .draft == true))
         | {identifier: $id, key: ($id + " brouillon #" + $n), prUrl: (.prUrl // ""),
-           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire ») ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR et le journal du check pr-scope-check)"}]
+           reason: "PR laissée en brouillon par la tâche : travail inachevé (voir « Reste à faire »), CI rouge ou illisible, ou merge réservé à Paul (voir la ligne « Merge réservé à Paul » de la PR et le journal du check pr-scope-check)"}]
       | unique_by(.key))' >"$work_dir/retries.tmp"
   mv "$work_dir/retries.tmp" "$work_dir/retries.json"
 }
@@ -2687,6 +2703,13 @@ def title_pr_number:
     | select(.name == "n")
     | .string]
    | .[0]) // null;
+# PLT-1027 : règle du mergeur (`held`, factory-merge-decide.mjs), sur le titre et la description du ticket. Sans NFC en
+# jq, les accents décomposés sont écrits ; `^` ne vaut ici que pour le début du texte, d où `(^|\n)`.
+def reserved_line:
+  test("(?:^|\n)[^\\p{L}\n]{0,20}(?:\\[x\\][^\\p{L}\n]{0,20})?Merge\\s{1,3}r(?:é|e\u0301)serv(?:é|e\u0301)\\s{1,3}(?:à|a\u0300)[\\s*_]{1,5}Paul(?!\\p{L})"; "i");
+def reserved_text:
+  test("(?<!\\p{L})mandat"; "i")
+  or test("(?<!\\p{L})(?:ne[\\s*_]{1,9}pas[\\s*_]{1,9}(?:\\p{L}+[\\s*_]{1,9})?(?:merger|fusionner)|(?:do[\\s*_-]{1,9}not|don[\u0027\u2019]t)[\\s*_-]{1,9}(?:\\p{L}+[\\s*_-]{1,9})?merge)(?!\\p{L})"; "i");
 def open_pr($P; $n):
   ([$P[] | select((.number | tostring) == ($n | tostring))] | .[0]) // null;
 def sha8($s):
@@ -2701,11 +2724,15 @@ def sha8($s):
 | ([$d.create_tasks[]?
     | . as $t
     | (($issues | map(select(.identifier == $t.identifier)) | .[0]) // {}) as $issue
+    | ((($issue.title // "") | tostring) + "\n" + (($issue.description // "") | tostring)) as $text
     | ([($issue.labels.nodes // [])[] | (.name // "") | lc]) as $labels
     | {identifier: $t.identifier, name: $t.name, url: $t.url,
        description: ($t.description // ""),
        repo: $t.repo, repoUrl: url_of($t.repo),
        main: ((url_of($t.repo) | norm) == ($repo | norm)),
+       # PLT-1027 : créateur et réserve écrite dans le ticket décident du brouillon (build_prompts).
+       creator: (($issue.creator | objects | .id | strings | ascii_downcase) // ""),
+       reserved: (if ($text | reserved_line) then "line" elif ($text | reserved_text) then "text" else "" end),
        # PLT-607 : agent:opus et agent:claude tournent sur l abonnement Claude (owner
        # workspace, Opus ou Sonnet) ; le défaut reste MiniMax text/strong (passerelle).
        model: (if ($labels | index("agent:opus")) != null then "opus"
@@ -2839,8 +2866,8 @@ JQ
 }
 
 # Les prompts sont ajoutés après le plan : les consignes ne sont téléchargées
-# que lorsqu'il y a une création à faire. Un dépôt sans merge reçoit la
-# consigne qui interdit le merge, pour la tâche de ticket comme pour la reprise.
+# que lorsqu'il y a une création à faire. Un dépôt sans merge, sauf le dépôt principal, reçoit
+# la consigne SANS-MERGE, pour la tâche de ticket comme pour la reprise.
 build_prompts() {
   jq --arg code "$code_instruction" \
     --arg other "$other_consigne" \
@@ -2852,7 +2879,16 @@ build_prompts() {
     --arg repo_base "${repo_url%/*}" \
     --argjson pi_roles "$pi_roles" \
     --argjson pi_models "$pi_models" \
+    --argjson ordinary_creators "$ordinary_creators" \
     --argjson no_merge "$no_merge_json" '
+    # PLT-1027 : ticket non ordinaire (autre créateur, créateur illisible ou réserve écrite) : brouillon.
+    def reserved_clause($t; $listed):
+      "\n\nCe ticket réserve le merge à Paul (PLT-1027). Cette clause prime sur le reste de la consigne. "
+      + (if $listed and $t.reserved == "line" then "Recopie dans la description de la PR, seule sur sa ligne, la ligne « Merge réservé à Paul » du ticket."
+         else "La description de la PR porte cette ligne, seule :\nMerge réservé à Paul : "
+           + (if $listed then "demande du ticket" else "demande d\u0027utilisateur" end) + "\n" end)
+      + " La PR reste en brouillon à la fin de la tâche, même verte : tu ne la passes pas en prête. Écris Refs " + $t.identifier
+      + ", jamais un mot qui ferme le ticket. Le fichier `.optio-run-token` est interdit de lecture et d\u0027usage.";
     .resumes |= map(. as $s
       | (if (($no_merge | index((($s.repo // "") | ascii_downcase))) != null)
          then $resumenomerge else $resume end) as $consigne
@@ -2878,9 +2914,12 @@ build_prompts() {
       # PLT-607 : un ticket agent:claude ou agent:opus reste sur Claude Code (abonnement).
       | (if $t.model == "text/strong" then ($pi_admissions[($t.repo | ascii_downcase)] // null)
          else null end) as $pi
-      | ($pi != null or ($no_merge | index(($t.repo | ascii_downcase))) != null) as $pr_only
+      # PLT-1027 : le dépôt principal (kube-ops) garde la consigne de code, sur Pi comme sur Claude Code.
+      | (($t.main | not) and ($pi != null or ($no_merge | index(($t.repo | ascii_downcase))) != null)) as $pr_only
+      | (($t.creator // "") as $c | $c != "" and ($ordinary_creators | index($c)) != null) as $listed
+      | ($listed and $t.reserved == "") as $ordinary
       | (if $pr_only then $nomerge
-         elif $t.main then $code
+         elif $t.main and $ordinary then $code
          else $other end) as $consigne
       # PLT-909 : sur Pi, code/standard par défaut et code/strong pour un ticket difficile, seulement
       # si l image épinglée admet l alias (pi.models). Claude Code garde text/strong (code/standard
@@ -2889,14 +2928,13 @@ build_prompts() {
       | . + (if $pi == null then {}
              else {agentType: "pi", pi: $pi,
                    model: (if ($pi_models | index($wanted)) != null then $wanted else "text/strong" end)} end)
-      | del(.strong)
+      | del(.strong, .creator, .reserved)
       | .prompt = ($t.identifier + "\n" + ($t.url // "") + "\n\n<ticket>\n"
                    + ($t.description // "") + "\n</ticket>\n\n"
-                   + (if $t.main and ($pr_only | not)
-                      then ($consigne | split("(IDENTIFIANT)") | join("(" + $t.identifier + ")"))
-                      else ($consigne | split("IDENTIFIANT") | join($t.identifier)
-                            | split("REPO") | join($t.repo))
-                      end)))
+                   + ($consigne | (if $ordinary then . else split("Fixes") | join("Refs") end)
+                      | split("IDENTIFIANT") | join($t.identifier)
+                      | split("REPO") | join($t.repo))
+                   + (if $ordinary then "" else reserved_clause($t; $listed) end)))
   ' "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
 }

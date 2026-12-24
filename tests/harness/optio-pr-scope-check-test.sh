@@ -142,7 +142,8 @@ for guard in k8s/infrastructure/security/kyverno/values.yaml scripts/gitleaks-sc
   tests/harness/argo-app-descriptors-contract-test.sh tests/harness/argo-project-namespaces-contract-test.sh \
   tests/harness/check-supply-chain.test.mjs tests/harness/harness-test-registration-test.sh \
   tests/harness/plan-replay-retry-test.sh tests/harness/render-cache-retry-test.sh \
-  tests/harness/run-checks-parallel-test.sh tests/harness/v1-contract-scope-test.sh; do
+  tests/harness/run-checks-parallel-test.sh tests/harness/v1-contract-scope-test.sh \
+  scripts/optio/dispatch.sh scripts/optio/triage.py docs/operations/optio-intake.md; do
   run_case "guard-${guard##*/}" "[{\"path\":\"$guard\",\"additions\":1,\"deletions\":0}]"
   expect_rc 1 "guard-${guard##*/}"
   expect_out "chemin réservé" "guard-${guard##*/}"
@@ -179,8 +180,7 @@ cases=$((cases + 1))
 
 # 1 quater. Verrou étroit (PLT-609) : chemins réservés avant le 02/12, désormais libres. Les contrôles du dépôt
 #           sont de nouveau réservés (PLT-1064, décision de Paul du 22/12/2026).
-for open_path in scripts/optio/dispatch.sh scripts/optio/triage.py scripts/optio/select-actions.sh \
-  docs/operations/optio-intake.md docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
+for open_path in scripts/optio/select-actions.sh docs/operations/optio-dispatch.md tests/harness/optio-pr-gate-test.sh \
   tests/fixtures/optio-select/x.json .claude/skills/x/SKILL.md .justfile docs/AGENTS.md tests/harness/x-test.sh \
   CODEOWNERS policies/x.yaml golden-paths/x.md docs/decisions.md \
   k8s/clusters/oracle-a1/media/x.yaml k8s/clusters/oracle-a1/README.md k8s/charts/platform-app/values.yaml \

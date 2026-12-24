@@ -18,6 +18,8 @@ jq -e '
   def pin: type == "string" and test("^[a-z0-9][a-z0-9._:/-]+@sha256:[a-f0-9]{64}$");
   . as $r
   | (.owner == "SmadjaPaul")
+  and (.ordinary_creators | type == "array" and length > 0
+    and all(.[]; type == "string" and test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")))
   and (.pi.image | pin)
   and (.pi.bundles | type == "object" and length > 0 and all(.[]; pin))
   and (.pi.admit | type == "array")

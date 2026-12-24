@@ -71,6 +71,8 @@
 set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
+# Le jeton Optio ne part que vers le service du cluster (nom complet) ou vers un port-forward local.
+readonly API_URL_ALLOWED='^http://(optio-api\.optio\.svc\.cluster\.local:4000|(127\.0\.0\.1|localhost):[0-9]{1,5})$'
 readonly DEFAULT_HOURS=24
 readonly WEEKLY_HOURS=168
 readonly TASK_LIMIT=200
@@ -181,6 +183,14 @@ parse_args() {
   if [ "$weekly" = true ] && [ "$by_ticket" = true ]; then
     die_usage "--weekly cannot be combined with --by-ticket or --requests"
   fi
+  api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
+  # OPTIO_API_URL n'est contrôlée qu'avant un appel : --input se lit hors réseau.
+  [ -z "$api_url_override" ] || check_api_url
+}
+
+check_api_url() {
+  [[ "$api_url" =~ $API_URL_ALLOWED ]] ||
+    die_usage "the API URL must be the in-cluster Optio service or http://127.0.0.1:<port>"
 }
 
 # Le jeton n'est demandé que pour l'appel API : une liste locale se lit sans
@@ -189,7 +199,7 @@ check_api_environment() {
   optio_token="${OPTIO_API_TOKEN:-}"
   [ -n "$optio_token" ] || die_usage "OPTIO_API_TOKEN is required"
   workspace_id="${OPTIO_WORKSPACE_ID:-}"
-  api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
+  check_api_url
 }
 
 # --- lecture -----------------------------------------------------------------
@@ -211,7 +221,8 @@ write_headers() {
 http_get() {
   local url=$1 out=$2 err="$work_dir/http-error" code
   : >"$err"
-  if ! code="$(curl -sS -m 20 -o "$out" -w '%{http_code}' \
+  # API Optio, en http : ni ~/.curlrc (-q, en premier) ni proxy, qui lirait le jeton.
+  if ! code="$(curl -q --noproxy '*' -sS -m 20 -o "$out" -w '%{http_code}' \
     -H "@$work_dir/optio-headers" \
     "$url" 2>"$err")"; then
     warn "the Optio API is unreachable: $(tr '\n' ' ' <"$err" | cut -c1-200)"
@@ -784,8 +795,11 @@ render_observation() {
     echo "- Non lu : aucun jeton de l'API Optio."
     return 0
   fi
+  if ! [[ "$api_url" =~ $API_URL_ALLOWED ]]; then
+    echo "- Non lu : adresse de l'API Optio non admise."
+    return 0
+  fi
   workspace_id="${OPTIO_WORKSPACE_ID:-}"
-  api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
   write_headers "$work_dir/optio-headers" "Authorization: Bearer $optio_token"
   [ -z "$workspace_id" ] || printf 'x-workspace-id: %s\n' "$workspace_id" >>"$work_dir/optio-headers"
   : >"$work_dir/events.ndjson"
