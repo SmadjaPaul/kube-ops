@@ -1,8 +1,8 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
 **Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
-désactivés). Niveau de preuve : STATIC.** Aucun composant de Rakazo n'est prouvé en RUNTIME ; la route publique et les computers
-sont volontairement hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
+désactivés). Niveau de preuve : STATIC.** Depuis le 24/12/2026, une route Internet derrière Cloudflare Access s'y ajoute
+(voir « Exposition publique »). Les computers restent hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
 
 ## Voie Kubernetes amont
 
@@ -35,13 +35,13 @@ dans les migrations).
 2. **ENCRYPTION_KEY hors base** : une restauration PostgreSQL seule ne rend pas les identifiants et contenus
    chiffres. La cle vit dans Doppler (pas dans les dumps ni dans la base) ; Paul en garde une copie dans son
    gestionnaire de mots de passe avant tout vrai usage.
-3. Mandat d'exposition publique : voir ci-dessous.
+3. Exposition publique : demandée par Paul le 24/12/2026, voir ci-dessous.
 
 ## Premier administrateur (sans configuration métier manuelle)
 
 Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
 (Secret `rakazo-owner`) ; la commande amont ferme les inscriptions pour son propre processus. Connexion : `https://ai.smadja.dev` depuis le LAN ou par
-NetBird (route interne ; règle `rakazo-web:5173` dans
+NetBird, sans Cloudflare Access (route interne ; règle `rakazo-web:5173` dans
 `k8s/clusters/homelab/netbird-router/ciliumnetworkpolicy.yaml`). Geste réservé à Paul, sur son Mac, depuis
 homelab-infra (la valeur va au presse-papiers, jamais à l'écran ; un agent reste limité à `get secret -o name`) :
 `just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
@@ -70,8 +70,8 @@ SSO ; un autre compte admis est créé à sa première connexion OIDC.
 
 ## Ouverture à `family` (PLT-1057)
 
-Statut RUNTIME et USER : NOT_TESTED. La route reste sur `Gateway/internal` : LAN ou NetBird. Cloudflare Access sur
-`ai.smadja.dev` admet la famille et les amis (homelab-infra#1197, fusionnée, apply NOT_PROVEN). Dans Rakazo, la liaison
+Statut RUNTIME et USER : NOT_TESTED. Accès : LAN ou NetBird par `Gateway/internal`, Internet par
+`Gateway/external` derrière Cloudflare Access, qui admet la famille et les amis (homelab-infra#1197). Dans Rakazo, la liaison
 Authentik reste limitée à `family` et `authentik-admins`.
 
 | Réglage de `rakazo-config` | Effet (code v0.39.0) |
@@ -142,16 +142,28 @@ Les points 1 à 3 ferment l'ouverture. Le point 4 rend le retour complet.
    (`rakazo-access-contract-test.sh`, `rakazo-owner-model-test.sh`, `agentgateway-rakazo-route-test.sh`) et
    `agentgateway-rakazo.md`.
 
-## Exposition publique : MANDAT requis (non fait ici)
+## Exposition publique : derrière Cloudflare Access
 
-La route de cette PR est sur `Gateway/internal` uniquement. Un wildcard `*.smadja.dev` pointe vers `external` : une
-route externe serait publique dès le merge. Ordre à suivre, une PR par étape :
+Demande de Paul, 24/12/2026, mot pour mot : « active acess pour rakazo ». Règle : D-2026-12-24-06 (homelab-infra).
 
-1. homelab-infra (OpenTofu) : application Cloudflare Access sur `ai.smadja.dev`, politique famille et amis
-   (homelab-infra#1197, fusionnée, apply NOT_PROVEN), avec un chemin `/novnc/session/*` hors écran de login seulement quand les computers existent ;
-2. preuve que l'accès anonyme est refusé (RUNTIME) ;
-3. PR kube-ops : lister `http-route-external.dormant.yaml` (renommé) ; **MANDAT de Paul**, inventaire des routes
-   publiques de homelab-infra à jour (`harness-core:inventory-guard`).
+| Étape | État |
+|---|---|
+| Application Cloudflare Access sur `ai.smadja.dev`, famille et amis (homelab-infra#1197) | en service |
+| Preuve depuis Internet, avant la route : `https://ai.smadja.dev/` renvoie 302 vers la connexion Access | PASS, RUNTIME, 24/12/2026 |
+| Route `rakazo-external` sur `Gateway/external` (`http-route-external.yaml`) | STATIC |
+| Même preuve depuis Internet, après le déploiement | NOT_TESTED |
+| Connexion Access, puis SSO Authentik, dans un navigateur | NOT_TESTED |
+| Application mobile de Rakazo derrière Access, hors LAN et NetBird | NOT_TESTED : Paul l'essaie |
+
+- **Réseau** : les deux Gateways ont la même identité Cilium `ingress`. La règle de `rakazo-web` l'admettait déjà, sur le
+  port 5173 seul : aucune source ajoutée. Garde : `tests/harness/rakazo-route-contract-test.sh`.
+- **Route interne** : inchangée. Sur le LAN ou par NetBird, l'application mobile ne passe pas par Access.
+- **Preuve après le déploiement**, hors LAN et NetBird : `curl -sI https://ai.smadja.dev/` et
+  `curl -sI https://ai.smadja.dev/api/v1/models` renvoient 302 vers `smadja.cloudflareaccess.com`.
+- **Retour arrière** : retirer `http-route-external.yaml` de `kustomization.yaml` d'abord ; Access ensuite, si besoin.
+- **Inventaire** : après la fusion, mettre à jour l'inventaire des routes publiques de homelab-infra
+  (`harness-core:inventory-guard`).
+- **Computers (phase 2)** : l'accès à `/novnc/session/*` à travers Access est à décider avec eux.
 
 ## Computers : BLOCKED en phase 1
 
@@ -441,7 +453,7 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
   `https://ai.smadja.dev/api/auth/callback/oidc`, client confidentiel (PLT-988). Statut RUNTIME et USER : NOT_TESTED.
 - `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Elle est bloquée à la Gateway,
   route interne comprise : une règle sans backend répond 503, pour le préfixe et pour ses formes non normalisées
-  (`service-route.yaml`, mêmes règles dans la route externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`).
+  (`service-route.yaml`, mêmes règles dans `http-route-external.yaml`, garde `tests/harness/rakazo-route-contract-test.sh`).
 - Mécanisme de refus prouvé en RUNTIME le 23/12 vers 06:36 UTC sur la Gateway `internal` (10.0.20.192), hôte
   `office.smadja.dev`, règle `/browser/[^/]+/admin/.*` (`k8s/optional/lasuite/office-route.yaml`) :
 
@@ -453,4 +465,4 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 
   L'expression régulière doit donc correspondre au chemin complet, et elle est prioritaire sur le `PathPrefix`.
 - À prouver après le déploiement, sur `ai.smadja.dev` : les expressions propres à Rakazo, formes non normalisées
-  comprises (NOT_TESTED). Une route externe exige en plus Cloudflare Access sur tout le nom d'hôte.
+  comprises (NOT_TESTED). La route externe exige en plus Cloudflare Access sur tout le nom d'hôte.

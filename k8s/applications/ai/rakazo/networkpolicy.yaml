@@ -29,7 +29,7 @@ spec:
   endpointSelector:
     matchLabels: {app: rakazo-web}
   ingress:
-    # Gateway interne (Cilium Gateway API, identite ingress) et noeud.
+    # Gateways `internal` et `external` (Cilium Gateway API, meme identite ingress) et noeud, port web seul.
     - fromEntities: [host, remote-node, ingress]
       toPorts:
         - ports:
