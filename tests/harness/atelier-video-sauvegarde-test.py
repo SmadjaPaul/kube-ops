@@ -237,9 +237,45 @@ class Synthetique(unittest.TestCase):
         # La sauvegarde emporte le marqueur (hook en échec) ; la base vivante y est illisible.
         cible = self.restaurer(self.donnees)
         self.assertTrue((cible / "sauvegarde/installee").is_file())
+        # Fichier par fichier, le lien dur n'existe plus : deux fichiers distincts.
+        self.assertFalse(os.path.samefile(cible / "sauvegarde/installee-base", cible / "racine/atelier.sqlite3"))
         (cible / "racine/atelier.sqlite3").write_bytes(b"illisible" * 512)
         self.assertEqual(lancer("installer", cible)[1]["installation"], "faite")
         self.assertEqual(lancer("verifier", cible)[0], 0)
+
+    def installer_puis_ecrire(self):
+        """Copie installée, puis une version de plus écrite par l'atelier redémarré."""
+        lancer("copier", self.donnees)
+        self.ecrivain.close()
+        self.assertEqual(lancer("installer", self.donnees)[1]["installation"], "faite")
+        avant = lignes(self.base)
+        connexion = sqlite3.connect(self.base)
+        connexion.execute("insert into entites values ('EditVersion', 'apres', 1, '{}')")
+        connexion.commit()
+        connexion.close()
+        return avant + 1
+
+    def assert_redemarrage_sans_reinstallation(self, attendu):
+        self.assertEqual(lancer("installer", self.donnees)[1], {"installation": "déjà faite"})
+        self.assertEqual(lignes(self.base), attendu)
+
+    def test_lire_toute_la_copie_ne_reinstalle_pas(self):
+        attendu = self.installer_puis_ecrire()
+        marque = self.donnees / "sauvegarde/installee"
+        contenu = marque.read_text()
+        for fichier in self.donnees.rglob("*"):  # comme une sauvegarde : tout lire en entier
+            if fichier.is_file():
+                fichier.read_bytes()
+        self.assertEqual(marque.read_text(), contenu)
+        self.assert_redemarrage_sans_reinstallation(attendu)
+
+    def test_chmod_ou_chown_de_la_copie_ne_reinstalle_pas(self):
+        attendu = self.installer_puis_ecrire()
+        for nom in ("atelier.sqlite3", "installee"):
+            fichier = self.donnees / "sauvegarde" / nom
+            fichier.chmod(0o640)
+            os.chown(fichier, os.getuid(), os.getgid())
+        self.assert_redemarrage_sans_reinstallation(attendu)
 
     def test_copie_reussie_le_marqueur_part(self):
         lancer("copier", self.donnees)
@@ -247,6 +283,7 @@ class Synthetique(unittest.TestCase):
         lancer("installer", self.donnees)
         self.assertEqual(lancer("copier", self.donnees)[0], 0)
         self.assertFalse((self.donnees / "sauvegarde/installee").exists())
+        self.assertFalse((self.donnees / "sauvegarde/installee-base").exists())
 
     def test_base_verrouillee_abandon_borne_et_copie_intacte(self):
         self.assertEqual(lancer("copier", self.donnees)[0], 0)
