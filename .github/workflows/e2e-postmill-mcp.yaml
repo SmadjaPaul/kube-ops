@@ -7,6 +7,7 @@ on:
       - 'k8s/applications/platform/mcp-gateway/config.yaml'
       - 'k8s/applications/platform/mcp-gateway/deployment.yaml'
       - 'k8s/applications/catalog/postmill/**'
+      - 'k8s/applications/catalog/atelier-video/**'
       - 'k8s/applications/platform/agentgateway/eso-k8s-reader-rbac.yaml'
       - 'k8s/applications/platform/agentgateway/postmill-key.yaml'
       - 'k8s/applications/platform/agentgateway/resources.yaml'
@@ -58,3 +59,14 @@ jobs:
         with:
           persist-credentials: false
       - run: bash tests/e2e-postmill-mcp/run.sh budget
+
+  atelier-video:
+    # L'atelier video tel que le depot le deploie, derriere la route claude-cloud (PLT-1085).
+    # NOT_TESTED tant que l'image n'est pas publiee ou lisible par ce jeton : aucun droit ajoute ici.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tests/e2e-postmill-mcp/atelier.sh
