@@ -1,6 +1,6 @@
 # Karakeep agent read-only contract (fixture)
 
-**Status:** STATIC fixture only; no gateway route or service is enabled.
+**Status:** STATIC fixture only. The route used by the personal agent has its own file, `k8s/applications/platform/mcp-gateway/karakeep-openapi.json` (`docs/operations/rakazo-plt-985.md`).
 
 The reduced OpenAPI document in this directory is derived from Karakeep `v0.32.0`. The version pinned in `k8s/applications/ai/karakeep/web-statefulset.yaml` is now `0.36.0`; the fixture has not been re-checked against it. Its operations are `GET /bookmarks/search`, `GET /lists`, and `GET /lists/{listId}`. The fixture omits the `includeContent` query parameter and uses the reserved `.invalid` host so it cannot address a live service accidentally. Bookmark search uses a metadata-only `BookmarkSummary` projection. Both list operations use a closed, metadata-only `List` projection that excludes user-authored `description` and smart-list `query` fields. These schemas describe a future redacted response, not the raw Karakeep wire shape. The raw detail operation `GET /bookmarks/{bookmarkId}` is excluded because its `Bookmark` response can include link HTML, asset text, and archive references.
 
