@@ -42,7 +42,7 @@
     "subPath": "hermes-home"
   },
   "serviceAccount": {"create":true,"automountServiceAccountToken":false},
-  "resources": {"requests":{"cpu":"150m","memory":"512Mi"},"limits":{"cpu":"1500m","memory":"2Gi"}},
+  "resources": {"requests":{"cpu":"50m","memory":"512Mi"},"limits":{"cpu":"1500m","memory":"2Gi"}},
   "podSecurityContext": {
     "runAsUser": 10000,
     "runAsGroup": 10000,

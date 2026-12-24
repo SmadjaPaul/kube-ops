@@ -44,7 +44,7 @@ podSecurityContext:
 
 resources:
   requests:
-    cpu: 250m
+    cpu: 100m
     memory: 768Mi
   limits:
     cpu: "2"
@@ -59,7 +59,7 @@ dynamicPlugins:
   initContainer:
     resources:
       requests:
-        cpu: 250m
+        cpu: 100m
         memory: 256Mi
       limits:
         cpu: "1"
