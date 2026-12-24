@@ -28,7 +28,7 @@ Effets de ces 11 outils (code de l'image, content-factory `58dd9a9a`) :
 | `creer_production`, `monter`, `corriger`, `revenir_a` | nouvelle production ou nouvelle version ; une version existante n'est jamais modifiée |
 | `importer` | copie un fichier du seul dossier de dépôt de Paul |
 | `previsualiser`, `exporter` | rendu d'un fichier sur le volume de l'atelier |
-| `deposer_dans_postmill` | envoi d'un export dans la médiathèque Postmill (`/api/public/v1/upload`) ; aucune publication créée |
+| `deposer_dans_postmill` | envoi d'un export dans la médiathèque Postmill (`/api/public/v1/upload`) ; aucune publication créée. Le fichier devient lisible sans connexion par qui a son lien exact (128 bits aléatoires, bucket non listable) : risque accepté par D-2026-12-23-03, donc jamais de vidéo confidentielle |
 
 Portée du jeton `APP_CONTENT_FACTORY_PAUL_TOKEN` : un espace, une délégation à durée limitée (`amorcer`), jamais fournis par
 un argument. Il ne porte pas `publication.publish`. S'il fuyait, son détenteur joindrait aussi, depuis le réseau du cluster, les
@@ -39,7 +39,8 @@ quatre outils que seule la passerelle cache :
 - `preparer_publication`, `demander_approbation`, `etat_publication` : préparation ou lecture locale, sans envoi.
 
 Approuver ou déléguer n'existe pas comme outil, et l'espace d'une autre personne est « inconnu »
-(`test_chacun_son_espace_et_aucune_approbation`). Ces tests tournent dans la CI de content-factory.
+(`test_chacun_son_espace_et_aucune_approbation`). Ces tests tournent dans la CI de content-factory. `atelier.sh` rejoue le point principal sur l'image déployée, sans la
+passerelle : la délégation créée au démarrage n'admet pas `publication.publish` (`droits_atelier.py`).
 
 Depuis le 23/12/2026, Argo CD passe de 2 à 6 outils de lecture : arbre des ressources, événements (application et
 ressource), projet. `argocdBaseUrl` est refusé, aussi sur la route `engineering`, par précaution :

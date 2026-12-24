@@ -172,6 +172,10 @@ echo "passerelle, quatre outils exclus refuses : PASS"
 production=$(outil creer_production '{"titre":"Banc"}' | jq -er '.result.structuredContent.production_id') ||
   fail "creer_production"
 echo "creer_production : PASS"
+# Sans la passerelle : la delegation enregistree par l'atelier ne permet pas de publier.
+docker exec -i "$net-atelier" python3 - <tests/e2e-postmill-mcp/droits_atelier.py | grep -qx DROITS=PASS ||
+  fail "droits de la delegation"
+echo "atelier seul, publication refusee par la delegation : PASS"
 presente() { grep -q "$production" <<<"$(outil lister_productions '{}')"; }
 
 espace=$(etat workspace_id) delegation=$(etat delegation_id)
