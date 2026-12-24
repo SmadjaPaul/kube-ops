@@ -2,11 +2,16 @@
 // la cle llm-postmill generee dans le cluster. Joue en initContainer, avec le chiffrement de l'image.
 // Ajoute seulement : ne supprime rien, ne touche pas aux autres fournisseurs, et ne met a jour que la
 // cle de la ligne qu'il a creee, tant que personne n'a change sa cle ou son adresse.
-// Journal : un code, jamais une valeur. Sort toujours en 0 : Postmill doit demarrer.
+// Journal : un code, jamais une valeur. Sort toujours en 0 : Postmill doit demarrer. Avec --attente
+// (conteneur register-ai-attente), sort en 1 si un nouvel essai peut reussir : le conteneur recommence.
 const crypto = require('node:crypto');
 const { createRequire } = require('node:module');
 
-const done = (code) => { console.log(`POSTMILL_IA=${code}`); process.exit(0); };
+const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|ILLISIBLE|ECHEC_IMAGE)/;
+const done = (code) => {
+  console.log(`POSTMILL_IA=${code}`);
+  process.exit(process.argv.includes('--attente') && !DEFINITIF.test(code) ? 1 : 0);
+};
 // Image montee de version, module introuvable : meme la, Postmill doit demarrer.
 process.on('uncaughtException', () => done('ECHEC_IMAGE'));
 

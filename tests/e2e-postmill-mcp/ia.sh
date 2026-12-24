@@ -18,6 +18,22 @@ ia() { # <numero de cle> <code attendu> : une cle par numero, creee sur place co
   echo "OK $2"
 }
 
+attente() { # le conteneur register-ai-attente du Deployment, lance avant l'inscription et jamais relance
+  local boucle
+  boucle=$(grep -A3 -- '- name: register-ai-attente' k8s/applications/catalog/postmill/deployment.yaml |
+    sed -n 's/^ *command: //p' | jq -r '.[2]')
+  [[ "$boucle" == *"register-ai.cjs --attente"* ]] || { echo "FAIL commande de register-ai-attente introuvable"; exit 1; }
+  DATABASE_URL=postgresql://postgres:banc@pg:5432/postmill ENCRYPTION_KEY=$enckey LLM_API_KEY=$(cat "$work/llm-1") \
+    start attente --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
+    -e DATABASE_URL -e ENCRYPTION_KEY -e LLM_API_KEY -v "$PWD/k8s/applications/catalog/postmill:/patch:ro" \
+    --entrypoint sh "$postmill" -c "$boucle"
+  attendre SANS_ORGANISATION
+}
+attendre() { # <code> : le conteneur d'attente l'a journalise (il reessaie chaque minute)
+  for _ in $(seq 30); do docker logs "$net-attente" 2>&1 | grep -qx "POSTMILL_IA=$1" && { echo "OK attente $1"; return; }; sleep 4; done
+  echo "FAIL attente : $1 jamais obtenu"; docker logs --tail 5 "$net-attente" 2>&1 | cut -c1-200; exit 1
+}
+
 sql() { docker exec "$net-pg" psql -U postgres -d postmill -Atc "$1"; }
 rows() { sql "select * from \"AIOrgProviderConfig\" where identifier='$1' order by id"; }
 config() { api -H "auth: $jwt" "$pm/api/settings/ai/config"; } # Postmill dechiffre : isConfigured, baseURL
@@ -40,6 +56,19 @@ same_key() { # <numero> : le chiffrement de l'image, dans le Postmill en marche,
 ia_scenario() {
   local avant ours='.providers[] | select(.identifier == "openai-compatible")'
   echo "== Fournisseur de modeles (register-ai)"
+  attendre AJOUTE_PRINCIPAL # sans redemarrage, une fois l'organisation creee
+  check "lu par Postmill : principal quand il n'y en a aucun" "$ours"' | .isConfigured and .isActive'
+  api -H "auth: $jwt" "$pm/api/settings/ai/defaults" | jq -e '[.categories[] | select(.category == "high-reasoning")
+    | .providerId == "openai-compatible" and .model == "text/strong"] == [true]' >/dev/null ||
+    { echo "FAIL modele de raisonnement par defaut"; api -H "auth: $jwt" "$pm/api/settings/ai/defaults" | head -c 600; exit 1; }
+  echo "OK modele fort par defaut"
+  [ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$net-attente")" = "true 0" ] || { echo "FAIL attente arretee"; exit 1; }
+  docker stop -t 10 "$net-attente" >/dev/null
+  [ "$(docker inspect -f '{{.State.ExitCode}}' "$net-attente")" = 0 ] || { echo "FAIL attente mal arretee"; exit 1; }
+  echo "OK attente en sommeil, puis arret propre"
+
+  # Remise a zero propre au banc, pour la suite.
+  sql 'delete from "AIOrgProviderConfig"; delete from "OrgDefaultModel"' >/dev/null
   api -X PUT -H "auth: $jwt" -o /dev/null "$pm/api/settings/ai/config/anthropic" \
     -d "{\"credentials\":{\"apiKey\":\"$(openssl rand -hex 16)\"}}"
   check "Anthropic saisi a la main, principal" '.providers[] | select(.identifier == "anthropic") | .isActive'
@@ -61,13 +90,4 @@ ia_scenario() {
   ia 3 REGLAGE_MANUEL
   [ "$(rows openai-compatible)" = "$avant" ] || { echo "FAIL reglage manuel modifie"; exit 1; }
   echo "OK reglage manuel intact"
-
-  # Organisation sans aucun fournisseur (remise a zero propre au banc).
-  sql 'delete from "AIOrgProviderConfig"; delete from "OrgDefaultModel"' >/dev/null
-  ia 2 AJOUTE_PRINCIPAL
-  check "lu par Postmill : principal quand il n'y en a aucun" "$ours"' | .isConfigured and .isActive'
-  api -H "auth: $jwt" "$pm/api/settings/ai/defaults" | jq -e '[.categories[] | select(.category == "high-reasoning")
-    | .providerId == "openai-compatible" and .model == "text/strong"] == [true]' >/dev/null ||
-    { echo "FAIL modele de raisonnement par defaut"; api -H "auth: $jwt" "$pm/api/settings/ai/defaults" | head -c 600; exit 1; }
-  echo "OK modele fort par defaut"
 }

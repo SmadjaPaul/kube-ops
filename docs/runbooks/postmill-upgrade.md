@@ -15,7 +15,7 @@ défaire (`migrate deploy` va seulement en avant).
 
 Renovate l'ouvre, sans fusion automatique.
 
-- Même tag et même digest sur les quatre images de `k8s/applications/catalog/postmill/deployment.yaml`.
+- Même tag et même digest sur les cinq images de `k8s/applications/catalog/postmill/deployment.yaml`.
 - CI `E2E Postmill MCP` verte. Si le contrôle de `nginx.conf` échoue : recopier
   `/app/docker/nginx.prod.conf` de l'image, puis remettre `proxy_cookie_domain` et l'en-tête.
 - Si le correctif Bluesky ne s'applique plus, ou si l'image d'origine se connecte : adapter ou
@@ -50,13 +50,14 @@ bash scripts/kubectl-ro.sh logs -n postmill deploy/postmill -c register-ai
 bash scripts/kubectl-ro.sh logs -n postmill deploy/postmill -c postmill --tail=200
 ```
 
-Attendu : `PATCH_BLUESKY=applique`, `POSTMILL_IA=INCHANGE` (`REGLAGE_MANUEL` si le fournisseur est saisi à la main), `migrate-deploy-safe: migrations applied.`, et
+Attendu : `PATCH_BLUESKY=applique`, `POSTMILL_IA=INCHANGE` (`REGLAGE_MANUEL` si le fournisseur est saisi à la main ; au tout premier passage,
+`AJOUTE` ou `AJOUTE_PRINCIPAL`, dans `register-ai` ou, sur une base neuve, dans `register-ai-attente`), `migrate-deploy-safe: migrations applied.`, et
 `probe_success{postmill_ready="true"}` à 1. Puis, à la main : connexion, liste des publications,
 un média visible, un brouillon créé.
 
 ## Revenir en arrière
 
-Argo applique `main` : le retour passe par une PR `git revert` de la montée (les quatre images et
+Argo applique `main` : le retour passe par une PR `git revert` de la montée (les cinq images et
 `nginx.conf` ensemble). Ne rien changer à la main dans le cluster.
 
 - **Aucune migration** : le revert suffit.

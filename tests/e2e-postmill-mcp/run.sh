@@ -43,6 +43,7 @@ echo
 
 api() { curl -sS -m 60 -H "Origin: $site" -H 'Content-Type: application/json' "$@"; }
 ia 1 SANS_ORGANISATION
+attente
 api -D "$work/h" -o "$work/register" "$pm/api/auth/register" \
   -d "{\"provider\":\"LOCAL\",\"email\":\"banc@example.com\",\"password\":\"$(openssl rand -hex 16)Aa1!\",\"company\":\"banc\",\"name\":\"banc\"}"
 jwt=$(sed -n 's/^[Ss]et-[Cc]ookie: auth=\([^;]*\).*/\1/p' "$work/h" | tr -d '\r')

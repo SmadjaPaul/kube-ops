@@ -61,7 +61,7 @@ spec:
             - { name: patch, mountPath: /patch, readOnly: true }
             - { name: patched, mountPath: /patched }
         # PLT-1084 : fournisseur « OpenAI Compatible » avec la cle generee dans le cluster (register-ai.cjs).
-        # Sort toujours en 0. Base vide ou sans organisation : rien, jusqu'au prochain demarrage du pod.
+        # Avant Postmill, qui garde la cle en memoire. Sort toujours en 0 ; base vide : voir register-ai-attente.
         - name: register-ai
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
           command: ["node", "/patch/register-ai.cjs"]
@@ -203,6 +203,26 @@ spec:
             limits: { cpu: "1", memory: 1Gi }
           volumeMounts:
             - { name: inngest-tmp, mountPath: /tmp }
+        # Premiere installation : l'organisation nait apres le demarrage du pod. Reessaie chaque minute, puis dort.
+        - name: register-ai-attente
+          image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
+          command: ["sh", "-c", "trap 'exit 0' TERM; until node /patch/register-ai.cjs --attente; do sleep 60 & wait $!; done; sleep infinity & wait"]
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: postmill-db, key: DATABASE_URL } }
+            - name: ENCRYPTION_KEY
+              valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
+            - name: LLM_API_KEY
+              valueFrom: { secretKeyRef: { name: postmill-llm, key: API_KEY, optional: true } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: patch, mountPath: /patch, readOnly: true }
       volumes:
         - name: uploads
           persistentVolumeClaim: { claimName: postmill-uploads }
