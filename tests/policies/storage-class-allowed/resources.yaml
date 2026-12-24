@@ -41,6 +41,19 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
+  name: longhorn-ci-scratch
+  namespace: app
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: longhorn-ci-scratch
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
   name: oci-bv
   namespace: app
 spec:

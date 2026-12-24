@@ -29,6 +29,10 @@ csi:
   resizerReplicaCount: 1
   snapshotterReplicaCount: 1
 
+longhornUI:
+  # Same reason: a second replica only takes one of the 200 pod places of the node (PLT-1099).
+  replicas: 1
+
 defaultSettings:
   defaultDataPath: /var/mnt/k8s-fast/longhorn
   v1DataEngine: true

@@ -155,6 +155,8 @@ Pi reste limitée à `pi.admit`, filtrée par le coupe-circuit PLT-691, et le po
 dans la release. Une preuve runtime préalable n'est pas exigée : l'absence de `pi.evidence` ne limite pas les tâches
 réelles suivantes. `pi.evidence` est un registre d'observation postérieure ; une preuve absente, périmée ou
 indisponible est signalée sans désactiver l'admission ni faire échouer le dispatch.
+Une preuve n'est courante que si son `optio` égale `pi.optio` ; `optio-pi-release-test.sh` impose que `pi.optio`
+soit la version du chart Optio, à changer dans la même PR que la montée.
 Le digest effectivement chargé reste à vérifier par un observateur autorisé via
 `status.containerStatuses[].imageID` ; l'API de tâche Optio ne l'atteste pas. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
@@ -217,9 +219,27 @@ principal kube-ops compris, sont créées avec `autoResume: true`. Optio les rep
 seul sur conflit, CI rouge ou demande de changement, 3 fois au plus ; le dispatch ne crée ni `[CORRIGE PR-N]` ni
 `[REVUE PR-N]` pour elles.
 que la reprise native doublerait. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà
-`autoResume=true`, même si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639),
+`autoResume=true`, même si la liste des dépôts natifs est vidée ; seule exception, une demande de changement
+qu'Optio n'a pas reprise (ci-dessous). Il garde la reprise d'une PR verte (PLT-639),
 la reprise d'une PR rouge ou en conflit d'une tâche qui n'a pas le drapeau (créée avant lui), les relances et
 le claim ; `autoMerge` reste `false`.
+
+« Request changes » sur une tâche native (PLT-963, Optio 0.30.0) : Optio peut enregistrer la demande sans reprendre
+la tâche ([optio#812](https://github.com/jonwiggins/optio/issues/812)). Dix minutes après la demande, si rien n'est
+reparti, le dispatch relance cette même tâche (`POST /api/tasks/:id/force-restart`, consigne de reprise). Aucune
+seconde tâche n'est créée : Optio arrête l'agent précédent. L'API accepte aussi `needs_attention` et `failed` : le
+dispatch relit donc la tâche juste avant l'écriture et exige `pr_opened`, sans reprise depuis le plan. Rien ne repart
+dans ces cas : tâche en cours ou rendue à un humain ; reprise ou relance déjà faite depuis la demande ; commit de tête
+postérieur à la demande ; tête, date ou historique illisibles ; demande d'un tiers sur un dépôt public ; CI rouge,
+conflit ou checks en attente ; dépôt hors de `OPTIO_NATIVE_RESUME_REPOS` ; tâche Pi d'un dépôt non admis à ce passage
+(suspendu, coupe-circuit illisible, credential absent) ; tâche Claude Code d'un dépôt admis sur Pi, dont la consigne
+enregistrée peut ordonner un merge (PLT-639) : le ticket est prévenu. Plafond : le dispatch ne relance plus une PR
+reprise 3 fois, reprises natives comprises, et prévient le ticket. La relance remet à zéro le compteur propre à Optio :
+au pire 6 reprises par PR (2, la 3e par le dispatch, puis 3 natives). Une relance finie sans nouveau commit reste
+« déjà reprise » : elle ne repart pas et le ticket n'est pas prévenu ; une nouvelle demande de changement la rouvre.
+Limite : les PR de kube-ops (dépôt principal) ne sont pas lues par les reprises du dispatch.
+Coupe-circuit : `OPTIO_NATIVE_RESUME_REPOS=""`. Quand optio#812 est corrigé, Optio reprend avant le délai et cette voie
+ne fait plus rien.
 
 La reprise native ignore le brouillon (PLT-1027, Optio 0.26.12, `decideFromPrStatus` : conflit, CI rouge, « Request
 changes »). Elle reçoit le prompt amont (sans `gh pr ready` ni merge), puis la consigne d'origine de la tâche : une
@@ -792,13 +812,11 @@ d'orchestration sont indépendants : le premier peut rester en place.
 Preuve STATIC : script et tests relus, `shellcheck` propre, test `bash tests/harness/optio-dispatch-test.sh`
 vert. Aucun appel réseau, aucun accès cluster, aucun travail Optio créé par cette preuve.
 
-## Coupe-circuit, décision de merge et vérification sur Pi (PLT-691, PLT-676, PLT-684)
+## Coupe-circuit et vérification sur Pi (PLT-691, PLT-684)
 
 - `--pi-breaker-dir DIR` : dossier de `pi-breaker.sh`, de sa politique et de `pi-breaker-lifts.json` (défaut :
   dossier du script, sinon `main`). Les dépôts suspendus quittent l'admission Pi du passage ; le champ
   `pi_breaker` du compte rendu les liste. Détail : [optio-pi-breaker.md](optio-pi-breaker.md).
-- `--pi-merge-registry FILE` : registre des revues, décisions `pi-merge.sh` en essai dans `pi_merge`.
-  Détail : [optio-pi-merge.md](optio-pi-merge.md).
 - Une vérification RUNTIME dont la PR est celle d'un dépôt admis sur Pi (et non suspendu) devient une tâche Pi
   dans ce dépôt, `role: post-merge-verifier`, première ligne du prompt `Rôle Pi : post-merge-verifier (lecture
   seule)`. Seulement si `pi.roles` de la release contient `post-merge-verifier` (absent aujourd'hui : la vérification

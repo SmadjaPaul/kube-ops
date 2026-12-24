@@ -15,7 +15,40 @@ passerelle, pod `mcp-gateway-7f4c48d584-5lbsn`) :
 - `list_applications` sans `limit` refusé (« needs a limit between 1 and 10 »).
 
 Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 14 outils, seule écriture admise, en brouillon.
-`NOT_TESTED` au moment de cette PR : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
+`NOT_TESTED` au moment de PLT-1075 : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
+
+Depuis PLT-1085, la route sert aussi l'atelier vidéo : 15 outils, lecture et préparation de brouillon, jamais `publier`
+(liste dans `config.yaml`, accès dans `atelier-video-acces.md`). `NOT_TESTED` : appels réels par le portail.
+
+Effets de ces 15 outils (code de l'image, content-factory `7feb7251`) :
+
+| Outils | Effet |
+|---|---|
+| `lister_productions`, `lire_montage`, `lister_versions` | lecture de l'espace de Paul |
+| `creer_production`, `monter`, `corriger`, `revenir_a` | nouvelle production ou nouvelle version ; une version existante n'est jamais modifiée |
+| `importer` | copie un fichier du seul dossier de dépôt de Paul |
+| `previsualiser`, `exporter` | rendu d'un fichier sur le volume de l'atelier |
+| `creer_voix_off` | fichier audio de synthèse dans l'espace de Paul, calculé sur place ; trois demandes en cours au plus. Toute diffusion reprend le texte d'attribution rendu par l'outil |
+| `poser_voix_off` | nouvelle version du montage avec cette voix |
+| `lister_medias_postmill` | lecture des vidéos de la médiathèque Postmill : identifiant, nom, type ; aucune adresse |
+| `importer_depuis_postmill` | copie une vidéo de la médiathèque dans la production ; l'appelant ne donne aucune adresse |
+| `deposer_dans_postmill` | envoi d'un export dans la médiathèque Postmill (`/api/public/v1/upload`) ; aucune publication créée. Le fichier devient lisible sans connexion par qui a son lien exact (128 bits aléatoires, bucket non listable) : risque accepté par D-2026-12-23-03, donc jamais de vidéo confidentielle |
+
+`lister_medias_postmill` et `importer_depuis_postmill` répondent « import depuis Postmill non activé » tant que
+l'atelier n'a pas le réglage `CF_POSTMILL_MEDIAS` et la sortie réseau correspondante (kube-ops#3079).
+
+Portée du jeton `APP_CONTENT_FACTORY_PAUL_TOKEN` : un espace, une délégation à durée limitée (`amorcer`), jamais fournis par
+un argument. Il ne porte pas `publication.publish`. S'il fuyait, son détenteur joindrait aussi, depuis le réseau du cluster, les
+quatre outils que seule la passerelle cache :
+
+- `publier` : refusé par le serveur à tout agent, « décision humaine » (`test_l_agent_ne_met_jamais_en_file`,
+  `test_amorcer_ne_delegue_pas_la_mise_en_file`) ;
+- `preparer_publication`, `demander_approbation`, `etat_publication` : préparation ou lecture locale, sans envoi.
+
+Approuver ou déléguer n'existe pas comme outil, et l'espace d'une autre personne est « inconnu »
+(`test_chacun_son_espace_et_aucune_approbation`). Ces tests tournent dans la CI de content-factory. `atelier.sh` rejoue le point principal sur l'image déployée, sans la
+passerelle : la délégation créée au démarrage n'admet pas `publication.publish` (`droits_atelier.py`), et un vrai appel de
+`publier` avec ce jeton, sur une publication existante, est refusé.
 
 Depuis le 23/12/2026, Argo CD passe de 2 à 6 outils de lecture : arbre des ressources, événements (application et
 ressource), projet. `argocdBaseUrl` est refusé, aussi sur la route `engineering`, par précaution :
@@ -42,9 +75,9 @@ En production (23/12/2026, 22:45 UTC, par le portail) : `argocdBaseUrl` refusé 
 | Sujet | Valeur |
 |---|---|
 | Authentification | clé statique du portail, `keyHash` SHA-256 seul dans Git, mode `strict` ; l'identité de Paul est vérifiée avant, par Access |
-| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation |
+| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation. Atelier vidéo (11) : lecture, montage, rendu, dépôt dans la médiathèque Postmill |
 | Réseau | entrée depuis les pods `cloudflared` du homelab, port 3000 ; aucun hostname public ; Service port 80 vers le même port |
-| Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH et la clé API de Postmill (`APP_POSTMILL_MCP_KEY`, compte admin) |
+| Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH, la clé API de Postmill (`APP_POSTMILL_MCP_KEY`, compte admin) et le jeton de l'atelier (`APP_CONTENT_FACTORY_PAUL_TOKEN`) |
 | Listes vides | `prompts/list`, `resources/list` et `resources/templates/list` répondent une liste vide (voir ci-dessous) |
 
 agentgateway 1.8.1 annonce toujours `prompts` et `resources`, même si aucun amont n'en a. La synchronisation du

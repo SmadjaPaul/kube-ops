@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PLT-1085 : l'atelier video tel que le depot le deploie (rendu kustomize : conteneurs d'init,
-# ConfigMap, chemins montes, utilisateur, systeme de fichiers en lecture seule), interroge en direct.
+# ConfigMap, chemins montes, utilisateur, systeme de fichiers en lecture seule), interroge en direct
+# puis derriere le vrai agentgateway et la route claude-cloud du depot.
 # Exige Docker (machine GitHub, jamais sur le Mac).
 # Aucun secret : jetons tires au hasard, jamais affiches, detruits a la sortie.
 # Sans image tirable (privee et illisible par la CI) : NOT_TESTED et code 2, jamais un succes.
@@ -24,7 +25,7 @@ not_tested() {
 }
 fail() {
   echo "ATELIER_E2E=FAIL $1" >&2
-  { docker logs "$net-atelier" 2>&1 | tail -30; } || true
+  for c in atelier passerelle; do { docker logs "$net-$c" 2>&1 | tail -30; } || true; done
   exit 1
 }
 
@@ -68,7 +69,8 @@ options() { # <expression jq du conteneur>
   opts+=(--read-only --cap-drop ALL --security-opt no-new-privileges)
   while IFS=$'\t' read -r nom chemin lecture; do
     case "$nom" in
-      tmp) opts+=(--tmpfs "$chemin:mode=1777") ;;
+      # Comme l emptyDir du pod : docker monte en noexec par defaut, et la voix off charge une bibliotheque de /tmp.
+      tmp) opts+=(--tmpfs "$chemin:mode=1777,exec") ;;
       modele) opts+=(-v "$work/init:$chemin:ro") ;;
       init | jetons | secrets) opts+=(-v "$work/$nom:$chemin:ro") ;;
       *)
@@ -111,7 +113,6 @@ rpc() { # <methode> <params json> : corps JSON de la reponse du serveur
     -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$serveur/mcp" |
     sed -n -e 's/^data: //' -e '/^{/p'
 }
-outil() { rpc tools/call "{\"name\":\"$1\",\"arguments\":$2}"; }
 etat() { docker run --rm -v "$net-donnees:/d:ro" --entrypoint cat "$image" /d/acces-paul.json | jq -r ".$1"; }
 
 docker network create "$net" >/dev/null
@@ -133,14 +134,94 @@ echo "401 sans jeton : PASS"
 # Le serveur en propose plus ; la liste fermee est celle de la passerelle (PR de la route).
 obtenus=$(rpc tools/list '{}' | jq -r '.result.tools[].name')
 for outil_attendu in creer_production lister_productions importer monter lire_montage corriger \
-  revenir_a previsualiser lister_versions exporter deposer_dans_postmill; do
+  revenir_a previsualiser lister_versions exporter deposer_dans_postmill \
+  creer_voix_off poser_voix_off lister_medias_postmill importer_depuis_postmill; do
   grep -qx "$outil_attendu" <<<"$obtenus" || fail "outil absent : $outil_attendu"
 done
-echo "onze outils presents : PASS"
+echo "quinze outils presents : PASS"
+
+# La passerelle du depot : liste fermee, `publier` absent et refuse. La suite passe par elle.
+gateway=$(grep -oE 'cr.agentgateway.dev/agentgateway:[^" ]+@sha256:[0-9a-f]{64}' k8s/applications/platform/mcp-gateway/deployment.yaml | head -1)
+mkdir -p "$work/amont/atelier"
+cp "$work/jeton" "$work/amont/atelier/jeton"
+cle=$(openssl rand -hex 24)
+python3 tests/e2e-postmill-mcp/render_gateway.py k8s/applications/platform/mcp-gateway/config.yaml "$work/passerelle.yaml" \
+  "$(printf '%s' "$cle" | sha256sum | cut -d' ' -f1)" --atelier
+chmod -R a+rX "$work/amont" "$work/passerelle.yaml"
+docker run -d --name "$net-passerelle" --network "$net" -p 127.0.0.1::3000 -v "$work/passerelle.yaml:/config/config.yaml:ro" \
+  -v "$work/amont:/secrets:ro" "$gateway" -f /config/config.yaml >/dev/null
+passerelle=http://$(docker port "$net-passerelle" 3000/tcp | head -1)/claude-cloud/mcp
+for _ in $(seq 30); do curl -s -o /dev/null -m 2 "$passerelle" && break; sleep 1; done
+(umask 077 && printf 'Authorization: Bearer %s\n' "$cle" >"$work/entete-passerelle")
+rpc() {
+  curl -sS -m 90 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -H 'MCP-Protocol-Version: 2025-06-18' -H @"$work/entete-passerelle" \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$passerelle" |
+    sed -n -e 's/^data: //' -e '/^{/p'
+}
+attendus=$(printf 'video_%s\n' creer_production lister_productions importer monter lire_montage corriger \
+  revenir_a previsualiser lister_versions exporter deposer_dans_postmill \
+  creer_voix_off poser_voix_off lister_medias_postmill importer_depuis_postmill | sort)
+obtenus=$(rpc tools/list '{}' | jq -r '.result.tools[].name' | sort)
+[ "$obtenus" = "$attendus" ] || fail "outils par la passerelle : $obtenus"
+echo "passerelle, quinze outils, publier absent : PASS"
+outil() { rpc tools/call "{\"name\":\"video_$1\",\"arguments\":$2}"; }
+for exclu in publier preparer_publication etat_publication demander_approbation; do
+  outil "$exclu" '{"publication_id":"pub_banc"}' | jq -e '.error != null or .result.isError == true' >/dev/null ||
+    fail "$exclu non refuse"
+done
+echo "passerelle, quatre outils exclus refuses : PASS"
 
 production=$(outil creer_production '{"titre":"Banc"}' | jq -er '.result.structuredContent.production_id') ||
   fail "creer_production"
 echo "creer_production : PASS"
+
+# Les quatre outils de D-2026-12-24-08, appeles par la passerelle.
+# Sans Postmill sur ce banc : on prouve que l'appel atteint l'atelier, pas la liste ni l'import.
+for appel in 'lister_medias_postmill {}' \
+  "importer_depuis_postmill {\"production_id\":\"$production\",\"media_id\":\"inconnu\"}"; do
+  jq -e '.error == null and .result.isError == true' <<<"$(outil "${appel%% *}" "${appel#* }")" >/dev/null ||
+    fail "${appel%% *} : pas de reponse de l'atelier"
+  echo "${appel%% *} : appel transmis, effet NOT_TESTED (aucun Postmill)"
+done
+
+long() { # <outil> <arguments> : rappelle le meme outil tant que le travail est en cours
+  local reponse
+  for _ in $(seq 60); do
+    reponse=$(outil "$1" "$2")
+    if [ "$(jq -r '.result.structuredContent.etat // empty' <<<"$reponse")" != en_cours ]; then
+      jq -ec 'select(.error == null and .result.isError != true) | .result.structuredContent' <<<"$reponse" && return
+      echo "$1 : $reponse" >&2
+      return 1
+    fi
+    sleep 5
+  done
+  return 1
+}
+voix=$(long creer_voix_off '{"texte":"Bonjour. Ceci est un essai de la voix off de l atelier."}' | jq -er .fichier) ||
+  fail "creer_voix_off"
+echo "creer_voix_off, fichier cree : PASS"
+# poser_voix_off exige un montage : la voix sert de parole a une video de banc.
+docker exec "$net-atelier" ffmpeg -nostdin -loglevel error -f lavfi -i color=c=black:s=320x240:r=25 \
+  -i "/donnees/racine/$voix" -shortest -c:v mpeg4 -c:a aac /donnees/depot/paul/banc.mp4 || fail "video de banc"
+long importer "{\"production_id\":\"$production\",\"chemin\":\"banc.mp4\"}" >/dev/null || fail "importer"
+version=$(long monter "{\"production_id\":\"$production\"}" | jq -er .version) || fail "monter"
+posee=$(long poser_voix_off "{\"production_id\":\"$production\",\"fichier\":\"$voix\",\"version_attendue\":$version}" |
+  jq -er .version) || fail "poser_voix_off"
+[ "$posee" -gt "$version" ] || fail "poser_voix_off : aucune nouvelle version"
+echo "poser_voix_off, nouvelle version : PASS"
+# Sans la passerelle : la delegation enregistree par l'atelier ne permet pas de publier.
+docker exec -i "$net-atelier" python3 - <tests/e2e-postmill-mcp/droits_atelier.py >"$work/droits"
+grep -qx DROITS=PASS "$work/droits" || fail "droits de la delegation"
+publication=$(sed -n 's/^PUBLICATION=//p' "$work/droits")
+# `inconnue` ne prouverait rien : la publication existe, le refus doit etre celui d'une decision humaine.
+refus=$(curl -sS -m 90 "${entetes[@]}" -H @"$work/entete" "$serveur/mcp" \
+  -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"publier\",\"arguments\":{\"publication_id\":\"$publication\"}}}" |
+  sed -n -e 's/^data: //' -e '/^{/p')
+jq -e '.result.isError == true and (.result.content[0].text | contains("humaine"))' <<<"$refus" >/dev/null ||
+  fail "publier accepte ou refuse pour une autre raison : $refus"
+echo "atelier seul, vrai appel de publier refuse, decision humaine : PASS"
+echo "atelier seul, publication refusee par la delegation : PASS"
 presente() { grep -q "$production" <<<"$(outil lister_productions '{}')"; }
 
 espace=$(etat workspace_id) delegation=$(etat delegation_id)

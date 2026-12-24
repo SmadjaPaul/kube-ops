@@ -31,7 +31,7 @@ After Atlas routes the mission here: this file → one skill from the table → 
 | Cilium policy drops | `.agents/skills/cilium-hubble` |
 | OIDC/Authentik | `.agents/skills/oidc-integration` |
 | backup/restore | `.agents/skills/backup-restore` |
-| ticket start/end memory (Hindsight MCP configured) | `.agents/skills/agent-memory` |
+| platform memory recall (`memoire_recall`, read only) | `.agents/skills/agent-memory` |
 
 `.agents/` is the single agent knowledge tree; Claude reaches it through the `.claude/skills` symlink.
 

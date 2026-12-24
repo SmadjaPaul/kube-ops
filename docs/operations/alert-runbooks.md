@@ -137,6 +137,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `get backups -n velero` filtré sur le schedule, et les logs du pod Velero.
 - **Notification** : aucune depuis PLT-759 (routage `null` dans Alertmanager). Le téléphone reçoit la règle Grafana Cloud `backup_failed_or_stale` (branches `velero-stale`, `velero-never-succeeded`, `velero-failed`), qui couvre aussi un ordonnanceur muet. Délais : réussite de plus de 48 h, puis 60 min ; Schedule sans aucun succès, 60 min après un essai raté (ou 48 h après sa création s'il n'est jamais tenté) ; arrêt du homelab : 30 min de garde au retour. La règle reste pour le diagnostic.
 - **Action** : corriger la cause de l'échec (stockage R2, identifiants, PVC). Vérifier que le Schedule existe toujours dans Git.
+- **Node plein** : `OutOfpods` dans les logs de Velero veut dire que le kubelet a rejeté le pod de sauvegarde d'un volume : la sauvegarde finit `PartiallyFailed` et le volume n'est pas copié. Comme les compteurs repartent à zéro au redémarrage de Velero, un seul échec de ce genre suffit ensuite à déclencher l'alerte. Libérer des places (ou augmenter `maxPods`, dans homelab-infra), puis relancer la sauvegarde depuis le Schedule.
 
 ### ArcRunnerListenerDown
 - **Signal** : le listener ou le contrôleur ARC est hors service depuis 15 min. Les jobs CI ne sont plus pris.

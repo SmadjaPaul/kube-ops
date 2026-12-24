@@ -1,5 +1,5 @@
-# PLT-566 : sure est inactive la plupart du temps ; elle dort a zero et se reveille sur le
-# premier hit. Le trafic passe par le proxy KEDA (namespace keda), qui relaie vers le Service
+# PLT-970 : sure reste levee (minReplicaCount 1), car la passerelle MCP l'interroge.
+# Le trafic passe par le proxy KEDA (namespace keda), qui relaie vers le Service
 # `sure` et previent le scaler, qui ramene le Deployment a 1 replica.
 apiVersion: http.keda.sh/v1beta1
 kind: InterceptorRoute
@@ -26,8 +26,8 @@ spec:
     responseHeader: 15s
 ---
 # Le web porte le trafic HTTP ; le worker attend le web (sa sonde de readiness exige
-# sidekiq), il ne peut donc pas rester seul a 1 replica : les deux sont ramenes a zero
-# par KEDA et reveilles par la meme route.
+# sidekiq), il ne peut donc pas rester seul a 1 replica : les deux gardent le meme minimum
+# et suivent la meme route.
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
@@ -40,7 +40,9 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: sure-web
-  minReplicaCount: 0
+  # PLT-970 : 1 et non 0. La passerelle MCP interroge ce service a chaque liste d'outils ; endormi, il fait
+  # depasser les 20 s de Rakazo et l'agent personnel perd tous ses outils (constate le 24/12/2026).
+  minReplicaCount: 1
   maxReplicaCount: 1
   cooldownPeriod: 300
   triggers:
@@ -70,7 +72,9 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: sure-worker
-  minReplicaCount: 0
+  # PLT-970 : 1 et non 0. La passerelle MCP interroge ce service a chaque liste d'outils ; endormi, il fait
+  # depasser les 20 s de Rakazo et l'agent personnel perd tous ses outils (constate le 24/12/2026).
+  minReplicaCount: 1
   maxReplicaCount: 1
   cooldownPeriod: 300
   triggers:

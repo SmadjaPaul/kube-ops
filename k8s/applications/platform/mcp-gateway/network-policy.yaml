@@ -85,6 +85,13 @@ spec:
             app.kubernetes.io/name: postmill
       toPorts:
         - ports: [{port: "5000", protocol: TCP}]
+    # Atelier video MCP (PLT-1085).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: atelier-video
+            app.kubernetes.io/name: atelier-video
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
     # Calendar MCP adapter (D-2026-12-23-05).
     - toEndpoints:
         - matchLabels:
@@ -106,8 +113,8 @@ spec:
             app.kubernetes.io/name: immich-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
-    # Sure MCP (PLT-985), through the internal Gateway (10.0.20.192:443, above). The Gateway also judges
-    # this pod's egress to the routed backend (cilium/cilium#47617): the KEDA interceptor that wakes Sure.
+    # Sure MCP (PLT-985) and Grist MCP (PLT-970), through the internal Gateway (10.0.20.192:443, above). The
+    # Gateway also judges this pod's egress to the routed backend (cilium/cilium#47617): the KEDA interceptor.
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: keda

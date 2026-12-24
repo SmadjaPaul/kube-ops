@@ -14,10 +14,8 @@ spec:
   ports:
     - {name: http, port: 5173, targetPort: http}
 ---
-# PLT-985 : premiere exposition = Gateway interne (LAN / NetBird) UNIQUEMENT. Aucune parentRef external :
-# l'exposition publique de ai.smadja.dev est le MANDAT du runbook (http-route-external.dormant.yaml,
-# non liste ici). Un wildcard *.smadja.dev pointe vers `external` : une route external serait publique
-# des le merge, Cloudflare Access d'abord.
+# PLT-985 : route de la Gateway interne (LAN / NetBird). La route Internet, derriere Cloudflare Access,
+# est a part (http-route-external.yaml), avec les memes regles.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata: {name: rakazo, namespace: rakazo}
