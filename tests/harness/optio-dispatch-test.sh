@@ -4347,6 +4347,16 @@ grep -Fq "PR de private-repo illisible sans TRIAGE_GITHUB_READ_TOKEN" "$dir/err"
   fail "reason=private_tranche_refused_without_reason"
 cases=$((cases + 1))
 
+# Avec un jeton (factice), la PR privée est lue et le jeton reste hors des journaux.
+dir="$(tranche_case tranche-private-attachment-token "$partial" true unstarted wip:optio 441 wip:optio "" false private-repo)"
+TRIAGE_GITHUB_READ_TOKEN=SECRET-READ-TOKEN-abc123 run_dispatch "$dir" --apply
+grep -Fq "/repos/smadjapaul/private-repo/pulls/441" "$dir/calls.log" ||
+  fail "reason=private_attachment_not_requested_with_token"
+if grep -Fq "SECRET-" "$dir/out" "$dir/err" "$dir/argv.log" "$dir/calls.log"; then
+  fail "reason=secret_leaked case=tranche-private-attachment-token"
+fi
+cases=$((cases + 1))
+
 # Un dépôt public est lisible sans jeton, mais une réponse HTTP en échec ferme
 # également la tranche après la lecture de la première PR valide.
 dir="$(tranche_case tranche-attachment-read-failure "$partial" true unstarted wip:optio 441 wip:optio)"
