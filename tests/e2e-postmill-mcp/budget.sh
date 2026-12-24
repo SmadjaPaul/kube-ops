@@ -184,9 +184,10 @@ budget_postmill() {
   refuse "coupure 2 : repli retire" "$n" "$r"
 
   for i in 1 2 3 4 5 6; do r=$(brief); echo "OBSERVE refus repete $i : ${r:0:260}"; done
-  # Le chat de l'interface repond en flux : ce qu'il renvoie au refus est seulement releve.
+  # Le chat de l'interface repond en flux, statut 200 : le refus y arrive comme evenement RUN_ERROR.
   r=$(api -m 200 -H "auth: $jwt" -w ' code=%{http_code}' "$pm/api/copilot/chat" -d '{"method":"agent/run","params":{"agentId":"default"},
     "body":{"threadId":"banc","runId":"banc","messages":[{"id":"1","role":"user","content":"ok"}],"tools":[],"context":[],"state":{},"forwardedProps":{}}}' || true)
-  echo "OBSERVE chat au refus : ${r:0:900}"
+  grep -q '"type":"RUN_ERROR".*budget exceeded' <<<"$r" || { echo "FAIL chat au refus : ${r:0:900}"; exit 1; }
+  echo "OK chat au refus : RUN_ERROR « budget exceeded »"
   echo "OBSERVE appels recus par les simulateurs : minimax=$(sim_count 'APPEL minimax') anthropic=$(sim_count 'APPEL anthropic') inattendus=$(sim_count 'APPEL inattendu')"
 }
