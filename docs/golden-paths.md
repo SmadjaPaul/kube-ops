@@ -14,7 +14,7 @@ Avant toute PR : `kustomize build --enable-helm <dossier changé>` puis `mise ru
 | créer une base PostgreSQL | gabarit `k8s/infrastructure/database/pg-shared-homelab/app-database.example.tmpl`, [inventaire CNPG](operations/cnpg-cluster-inventory.md) | `k8s/infrastructure/database/pg-shared-homelab/postmill-database.yaml` | `mise run check` (refuse un `Cluster` non listé) | `Database` appliquée, puis présente dans le dump suivant |
 | superviser et alerter | [supervision et alerte](golden-paths/supervision-alerte.md) | `k8s/applications/platform/orilue/alerts.yaml` | `bash tests/harness/prometheus-rule-contract-test.sh` | cible `up`, règle chargée |
 | monter une version | Renovate (`renovate.json`) ; fusion : [factory-merge](operations/factory-merge.md) « Qui merge quoi » ; avec données : sauvegarde d'abord | app avec migrations : [Postmill](runbooks/postmill-upgrade.md) | `mise run check` | Post-merge verify ; un revert ne défait pas une migration |
-| ajouter un serveur MCP | `docs/operations/mcp-ajouter.md` (rédigée dans une autre PR) | voir la notice | voir la notice | voir la notice |
+| ajouter un serveur MCP | [mcp-ajouter](operations/mcp-ajouter.md) | voir la notice | voir la notice | voir la notice |
 | diagnostiquer le cluster | [cluster-investigation](../.agents/skills/cluster-investigation/SKILL.md), [cilium-hubble](../.agents/skills/cilium-hubble/SKILL.md) | — | lecture seule | — |
 
 ## Autres dépôts

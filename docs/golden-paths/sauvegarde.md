@@ -28,7 +28,7 @@ Test : `mise run check` (contrat de sauvegarde), `just app-test <app> <ns> --pha
 1. Sauvegarde réussie (moins de 26 h) : `just app-test <app> <ns> --phase runtime`, ou
    `bash scripts/kubectl-ro.sh get backups.velero.io -n velero -l velero.io/schedule-name=velero-daily-<app>`.
 2. Audit global : `mise run backup-audit`.
-3. Restauration isolée : [drills](../operations/isolated-restore-drills.md). Fichiers : `scripts/velero-restore-drill.sh` (liste de sources fermée : ajouter la sienne). Base partagée : `scripts/pg-shared-app-restore-proof.sh`.
+3. Restauration isolée : [drills](../operations/isolated-restore-drills.md). Fichiers : `scripts/velero-restore-drill.sh` et `k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml` (liste de sources fermée : ajouter la sienne). Base partagée : `scripts/pg-shared-app-restore-proof.sh`.
 
 Une sauvegarde `Completed` ne prouve pas la restauration. Une donnée d'identité ou irremplaçable a un drill `PASS` avant d'entrer dans `pg-shared-homelab` (D-2026-11-16-09). Avant de rejouer un drill, lire le registre des opérations d'Atlas.
 

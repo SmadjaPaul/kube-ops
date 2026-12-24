@@ -39,7 +39,7 @@ Exemple : commit `15ad80fa6` (#3020, BookOrbit, agenda, RomM, Immich).
    fichier de clé monté dans la passerelle.
 4. Entrée du service depuis l'adaptateur (`.../bookorbit/networkpolicy.yaml`, `.../immich/allow-immich-access.yaml`).
 5. `k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml` : exclure l'adaptateur.
-   Dans le namespace `media`, l'exclure aussi de `applications/media/media/allow-media-access.yaml`.
+   Dans le namespace `media`, l’exclure aussi de `k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml`.
 6. S'il traite du contenu personnel : retirer ses journaux de l'ingestion (`monitoring/alloy/values.yaml`).
 7. Tests `mcp-gateway-contract-test.sh` et, pour une route Rakazo, `agentgateway-rakazo-route-test.sh`.
 8. La page de la route ([rakazo-plt-985.md](rakazo-plt-985.md) pour les routes Rakazo).
