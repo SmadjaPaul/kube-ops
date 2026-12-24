@@ -1,0 +1,26 @@
+# Lu par le node-agent au démarrage seulement (--node-agent-configmap).
+# Chaque volume sauvegardé passe par un pod posé avec `nodeName`, sans
+# ordonnanceur : sur un node plein, le kubelet le rejette (OutOfpods) et le
+# volume n'est pas sauvegardé. prepareQueueLength: 1 évite de créer d'un coup
+# un pod par volume. Ce n'est pas une réserve : avec zéro place, l'échec reste.
+#
+# Vérifié dans les sources Velero v1.18.5 (à refaire à chaque montée) :
+# - pkg/types/node_agent.go:25-34 et 104 : prepareQueueLength est sous
+#   loadConcurrency, à côté de globalConfig ; absent ou 0 = file non bornée.
+# - pkg/nodeagent/node_agent.go:170-195 : ConfigMap désignée par son nom, une
+#   seule clé, au nom libre, contenant du JSON ; les champs inconnus sont ignorés.
+# - pkg/cmd/cli/nodeagent/server.go:125, 260 et 352-357 : option, arrêt au
+#   démarrage si la lecture échoue, application de la file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: velero-node-agent-config
+  namespace: velero
+data:
+  config.json: |
+    {
+      "loadConcurrency": {
+        "globalConfig": 1,
+        "prepareQueueLength": 1
+      }
+    }
