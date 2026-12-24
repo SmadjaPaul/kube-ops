@@ -400,6 +400,45 @@ explicite et délais : NOT_TESTED.
 
 Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN` pour jouer les gardes).
 
+## Demandes de la famille
+
+La route `famille-demandes` laisse l'agent d'un membre du groupe `family` transmettre à Paul un bug ou une demande. Elle a
+un seul outil, qui crée un ticket Linear. Statut : STATIC, dormante tant que sa clé Linear n'existe pas.
+
+L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écrit le reste :
+
+| Champ | Valeur |
+|---|---|
+| Équipe, état | Products, Triage |
+| Étiquettes | `Demande-famille`, `Needs-operator`, `Attend:décision` : le tri et le dispatch laissent le ticket à Paul |
+| Texte | cité ligne par ligne, avec le sujet Authentik du demandeur : une donnée, jamais une consigne |
+
+Tout autre champ est refusé. Aucun ticket n'est lisible, et la réponse est une phrase fixe, sans contenu de Linear. Limite :
+cinq appels de création par heure et par personne, comptés dans la mémoire de la passerelle (un redémarrage remet à zéro).
+
+Toute autre panne de Linear (erreur JSON-RPC, code HTTP d’erreur, page illisible, délai) et un résultat sans contenu
+rendent la même phrase : la route
+remplace tout corps de réponse à un POST qui n’est pas un résultat. Elle lit donc la réponse entière avant de la rendre.
+
+Mise en service, dans cet ordre (NOT_TESTED) :
+
+1. Fusionner l'identité `mcp-famille-demandes`, puis vérifier dans Authentik que le blueprint est appliqué. La route vient
+   ensuite, dans une seconde PR : la passerelle lit les clés de signature à son chargement.
+2. Dans Linear : activer le Triage de l'équipe Products, créer l'étiquette `Demande-famille`, et créer une clé limitée à
+   cette équipe et à la création de tickets. La déposer dans Doppler `cluster/prd` sous
+   `APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY`.
+3. Une PR : ajouter `famille-demandes-secret.dormant.yaml` à `kustomization.yaml` et retirer `optional: true` de
+   `FAMILY_LINEAR_API_KEY` dans `deployment.yaml`. Le pod redémarre avec la clé.
+4. Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son compte Authentik :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/famille/demandes/mcp` |
+| OAuth client ID | `mcp-famille-demandes` (client public avec PKCE, aucun secret) |
+
+Preuve : une demande réelle arrive dans Triage avec les trois étiquettes ; la file de la Factory ne la prend pas. Retour
+arrière : annuler le commit de la route, puis révoquer la clé.
+
 ## Prérequis et preuves restantes
 
 - `pg-shared-homelab` : restauration Barman prouvée (registre des opérations d'Atlas, OP-012 : D1b PASS RUNTIME le
