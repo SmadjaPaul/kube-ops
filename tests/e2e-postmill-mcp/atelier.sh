@@ -69,7 +69,8 @@ options() { # <expression jq du conteneur>
   opts+=(--read-only --cap-drop ALL --security-opt no-new-privileges)
   while IFS=$'\t' read -r nom chemin lecture; do
     case "$nom" in
-      tmp) opts+=(--tmpfs "$chemin:mode=1777") ;;
+      # Comme l emptyDir du pod : docker monte en noexec par defaut, et la voix off charge une bibliotheque de /tmp.
+      tmp) opts+=(--tmpfs "$chemin:mode=1777,exec") ;;
       modele) opts+=(-v "$work/init:$chemin:ro") ;;
       init | jetons | secrets) opts+=(-v "$work/$nom:$chemin:ro") ;;
       *)
