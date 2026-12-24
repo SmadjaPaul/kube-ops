@@ -28,9 +28,11 @@ spec:
           args: ["-f", "/config/config.yaml"]
           workingDir: /tmp
           env:
-            # Optional: without it the gateway starts and only the sure target answers 401.
+            # Optional: without it the gateway starts and only the sure or grist target answers 401.
             - name: SURE_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-sure, key: token, optional: true}}
+            - name: GRIST_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: mcp-gateway-grist, key: token, optional: true}}
           ports:
             - {name: mcp, containerPort: 3000}
             - {name: stats, containerPort: 15020}

@@ -398,6 +398,7 @@ PLATFORM_RESPONSES = [
 # du meme domaine : un jeton de l'agent personnel est refuse sur la route plateforme, et l'inverse.
 # Courriels actifs seulement quand l'adaptateur est liste ; sinon ni cible, ni regle, ni egress.
 MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
+GRIST_ENV = "${GRIST_MCP_TOKEN:-absent}"
 SURE_ENV = "${SURE_MCP_TOKEN:-absent}"  # variable facultative, jamais un fichier : sinon la passerelle ne demarre pas
 ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
               "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
@@ -423,7 +424,11 @@ RAKAZO = {
         # Sure (PLT-985) : lecture seule, par la liste d'outils de la passerelle.
         "sure": ("get_transactions get_recurring_transactions get_accounts get_holdings get_balance_sheet "
                  "get_income_statement get_tags get_categories get_merchants",
-                 "https://sure.smadja.dev/mcp", SURE_ENV)}),
+                 "https://sure.smadja.dev/mcp", SURE_ENV),
+        # Grist (PLT-970) : lecture seule ; ni ecriture, ni lien de telechargement signe.
+        "grist": ("grist_help grist_list_docs grist_get_doc_info grist_get_tables grist_get_table_columns "
+                  "grist_list_records grist_query_document",
+                  "https://grist.smadja.dev/api/mcp", GRIST_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
 }
 if MAIL_ON:
@@ -638,7 +643,7 @@ for route in routes:
         found = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                  for t in targets}
         if len(found) != len(targets) or found != {
-                t: (host, key if key == SURE_ENV else key and {"file": key}) for t, (_, host, key) in expected.items()}:
+                t: (host, key if key in (SURE_ENV, GRIST_ENV) else key and {"file": key}) for t, (_, host, key) in expected.items()}:
             errors.append(f"{name}: cibles, endpoints ou credentials differents : {sorted(found)}")
         if name == "paul-agent" and [be["mcp"].get("failureMode") for be in route["backends"]] != ["failOpen"]:
             errors.append(f"{name}: un amont absent ne doit pas fermer les autres")
@@ -700,7 +705,7 @@ for route in routes:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if name == "paul-agent" and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
             continue  # aucun credential envoye : verifie exactement plus haut
-        if name == "paul-agent" and target["name"] == "sure" and value == SURE_ENV:
+        if name == "paul-agent" and {"sure": SURE_ENV, "grist": GRIST_ENV}.get(target["name"], "") == value:
             continue  # variable d'un secret facultatif : verifiee plus bas
         if not isinstance(value, dict) or set(value) != {"file"}:
             errors.append(f"{name}: credential amont non lu d'un fichier ({target['name']})")
@@ -854,6 +859,11 @@ if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-sure") != {"token":
 if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("SURE_MCP_TOKEN") != {
         "name": "mcp-gateway-sure", "key": "token", "optional": True}:
     errors.append("sure: SURE_MCP_TOKEN doit venir d'un secret facultatif")
+if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-grist") != {"token": "APP_MCP_GATEWAY_PAUL_GRIST_API_KEY"}:
+    errors.append("grist: cle Doppler du serveur MCP differente")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("GRIST_MCP_TOKEN") != {
+        "name": "mcp-gateway-grist", "key": "token", "optional": True}:
+    errors.append("grist: GRIST_MCP_TOKEN doit venir d'un secret facultatif")
 sure_env = secret_env("k8s/applications/catalog/sure/workloads.yaml", "sure-web")
 if any(sure_env.get(k) != {"name": "sure-mcp", "key": k, "optional": True} for k in ("MCP_API_TOKEN", "MCP_USER_EMAIL")):
     errors.append("sure: MCP_API_TOKEN et MCP_USER_EMAIL doivent venir d'un secret facultatif")
@@ -1262,7 +1272,14 @@ CASES = {
         ("bookorbit_search_books", {"query": "x"}), ("bookorbit_get_book_shelf", {"type": "continue-reading"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
         ("immich_search_photos", {"query": "x"}),
         *[(f"sure_{tool}", {}) for tool in ("get_transactions", "get_accounts", "get_balance_sheet")],
+        ("grist_grist_list_docs", {}), ("grist_grist_list_records", {"doc_id": "d", "table_id": "T"}),
+        ("grist_grist_query_document", {"doc_id": "d", "query": "SELECT 1"}),
     ], [
+        # Grist : ni ecriture, ni structure, ni lien de telechargement signe.
+        *[(f"grist_grist_{tool}", {"doc_id": "d"}) for tool in (
+            "add_records", "update_records", "remove_records", "create_doc", "create_table", "remove_table",
+            "update_table_column", "update_page", "set_creator_html", "get_attachment_url", "get_doc_download_url",
+            "get_doc_download_url_xlsx", "get_table_download_url")],
         # Sure : aucune ecriture, ni get_budget (il cree le budget du mois), ni recherche de fichiers.
         *[(f"sure_{tool}", {}) for tool in (
             "get_budget", "update_budget", "create_transaction", "update_transaction", "delete_transaction",
@@ -1445,6 +1462,12 @@ class Fake(BaseHTTPRequestHandler):
         if self.path == "/mute":  # accepte la requete et ne repond jamais
             time.sleep(75)
             return
+        # Grist : cle exigee, toute version de protocole acceptee.
+        if self.path == "/grist" and self.headers.get("Authorization") != "Bearer fake":
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/sure":
             # McpController de Sure 0.7.5 : jeton exige, versions connues seulement, 204 pour une notification.
             refused = 401 if self.headers.get("Authorization") != "Bearer fake" else \
@@ -1514,9 +1537,9 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None, sure_token="fake"):
+def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake"):
     """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
-    sure_token="" : secret absent, la passerelle demarre et seule la cible sure manque."""
+    sure_token="" ou grist_token="" : secret absent, la passerelle demarre et seule cette cible manque."""
     errors, (accepted, refused) = [], CASES[name]
     key = os.path.join(work, "fake-key")
     with open(key, "w") as f:
@@ -1528,8 +1551,8 @@ def play(name, work, upstream, mute=None, sure_token="fake"):
     route["policies"].pop("localRateLimit", None)
     for target in route["backends"][0]["mcp"]["targets"]:
         target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
-        # Sure lit une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] != "sure":
+        # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/mute"
@@ -1542,7 +1565,8 @@ def play(name, work, upstream, mute=None, sure_token="fake"):
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
     log = open(os.path.join(work, f"{name}.log"), "w+")
     gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
-                               env={**{k: v for k, v in os.environ.items() if k != "SURE_MCP_TOKEN"},
+                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN")},
+                                    **({"GRIST_MCP_TOKEN": grist_token} if grist_token else {}),
                                     **({"SURE_MCP_TOKEN": sure_token} if sure_token else {})})
     try:
         listing = {}
@@ -1557,9 +1581,10 @@ def play(name, work, upstream, mute=None, sure_token="fake"):
         if mute:
             expected = {tool for tool in allowed(name) if not tool.startswith(f"{mute}_")}
             return [] if names == expected else [f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600]]
-        if not sure_token:
-            expected = {tool for tool in allowed(name) if not tool.startswith("sure_")}
-            return [] if names == expected else [f"{name}: sans jeton Sure : {sorted(names ^ expected)}"]
+        if not (sure_token and grist_token):
+            absent = "grist_" if sure_token else "sure_"
+            expected = {tool for tool in allowed(name) if not tool.startswith(absent)}
+            return [] if names == expected else [f"{name}: sans jeton {absent} : {sorted(names ^ expected)}"]
         if names != allowed(name):
             errors.append(f"{name}: outils listes differents : {sorted(names ^ allowed(name))}")
         listing = rpc(port, "tools/list", {}, RAKAZO_VERSION)
@@ -1616,6 +1641,7 @@ with tempfile.TemporaryDirectory() as work:
     for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire")):
         errors += play(name, work, fake.server_address[1], mute=target)
     errors += play("paul-agent", work, fake.server_address[1], sure_token="")
+    errors += play("paul-agent", work, fake.server_address[1], grist_token="")
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)

@@ -321,6 +321,20 @@ liste, et un appel répété après le réveil les rend. Recharger le serveur MC
 cache (durée du réveil et comportement de Rakazo : NOT_TESTED). Retour arrière : annuler le commit, puis supprimer les
 deux clés Doppler.
 
+Grist (PLT-970) : serveur MCP intégré à l'édition complète, que la passerelle joint à
+`https://grist.smadja.dev/api/mcp`. Lecture seule, par la liste d'outils (préfixe `grist_grist_`) et par le rôle Viewer
+du compte. Mise en service (NOT_TESTED), une fois l'édition complète active :
+
+1. Connecté à Grist avec son compte, Paul crée un compte de service par l'API : `POST /api/service-accounts` avec
+   `label`, `description` et `expiresAt` (date ISO). La réponse donne `login` et `key`.
+2. Il partage le seul document voulu avec `login`, en Viewer, et dépose `key` dans Doppler `cluster/prd` sous
+   `APP_MCP_GATEWAY_PAUL_GRIST_API_KEY`.
+3. Fusion après la création de la clé, puis synchronisation Argo de `mcp-gateway`. Si les outils `grist_` manquent,
+   redémarrer une fois ce Deployment, comme pour Sure.
+
+Grist dort à zéro comme Sure : après un réveil, répéter l'appel. Retour arrière : annuler le commit, puis supprimer le
+compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
+
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
 | Champ | Valeur |
