@@ -200,12 +200,33 @@ test('chaine d outils : vale et yq montent d un bloc', () => {
   // suivent le pin du depot dans la meme PR, sans attendre le lot du lundi.
   const arc = cfg.packageRules.find((r) => r.groupName === 'outils de l\'image runner ARC');
   assert.ok(arc);
-  assert.deepEqual(arc.matchPackageNames, ['!vale', '!yq']);
   // Les montees majeures restent en PR individuelles : la regle Majeures passe apres ces lots.
   const majeurs = cfg.packageRules.findIndex((r) => r.description?.startsWith('Majeures : PR individuelles'));
   assert.ok(majeurs > 0);
   assert.ok(cfg.packageRules.indexOf(vale) < majeurs);
   assert.ok(cfg.packageRules.indexOf(yq) < majeurs);
+});
+
+// PLT-1036 : un outil epingle par le depot et par l image ne passe pas par le lot de
+// l image, sinon sa PR ne monte que le depot et v1-contract reste rouge.
+test('chaine d outils : un outil commun monte dans la meme PR pour le depot et l image', async () => {
+  const tools = async (file) => {
+    const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+    const section = text.split(/^\[tools\]$/m)[1].split(/^\[/m)[0];
+    return [...section.matchAll(/^"?([\w:-]+)"?\s*=/gm)].map((m) => m[1]);
+  };
+  const image = await tools('images/arc-ci-runner/mise.toml');
+  const common = (await tools('mise.toml')).filter((t) => image.includes(t));
+  assert.ok(common.includes('prek') && common.includes('node'), common.join());
+  const arc = cfg.packageRules.find((r) => r.groupName === 'outils de l\'image runner ARC');
+  // node reste dans le lot : la ligne 24 n existe que dans l image.
+  assert.deepEqual(
+    [...arc.matchPackageNames].sort(),
+    common.filter((t) => t !== 'node').map((t) => `!${t}`).sort(),
+  );
+  const node = cfg.packageRules.find((r) => r.matchPackageNames?.includes('node') && r.dependencyDashboardApproval);
+  assert.ok(node);
+  assert.deepEqual(node.matchFileNames, ['mise.toml', '.nvmrc', 'package.json']);
 });
 
 test('BookOrbit et SparkyFitness : PR proposee sans attente cachee, avec checklist', () => {
