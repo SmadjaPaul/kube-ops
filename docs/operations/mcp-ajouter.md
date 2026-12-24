@@ -32,14 +32,15 @@ Exemple : commit `6685636cf` (#3001, Postmill).
 
 Exemple : commit `15ad80fa6` (#3020, BookOrbit, agenda, RomM, Immich).
 
-1. `.../<service>/mcp.yaml` (ou `mcp-gateway/<nom>-mcp.yaml`) : Deployment, Service, politique réseau fermée,
-   ExternalSecret si l'adaptateur porte la clé ; puis la ligne dans le `kustomization.yaml` voisin.
+1. Par défaut, `mcp-gateway/<nom>-mcp.yaml`, dans le namespace de la passerelle (modèle : `calendar-mcp.yaml`) :
+   Deployment, Service, politique réseau fermée, ExternalSecret si l'adaptateur porte la clé ; puis la ligne dans
+   `mcp-gateway/kustomization.yaml`. Les adaptateurs déjà posés à côté de leur service y restent.
 2. `mcp-gateway/config.yaml` : cible et règles ; `backendAuth` si la passerelle tient la clé.
 3. `mcp-gateway/network-policy.yaml` : sortie vers l'adaptateur. `mcp-gateway/deployment.yaml` : seulement pour un
    fichier de clé monté dans la passerelle.
 4. Entrée du service depuis l'adaptateur (`.../bookorbit/networkpolicy.yaml`, `.../immich/allow-immich-access.yaml`).
-5. `k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml` : exclure l'adaptateur.
-   Dans le namespace `media`, l’exclure aussi de `k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml`.
+5. Rien de plus dans ce namespace : il est déjà exclu de la règle réseau commune. Ailleurs seulement, exclure
+   l'adaptateur de `k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml` ; dans le namespace `media`, l’exclure aussi de `k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml`.
 6. S'il traite du contenu personnel : retirer ses journaux de l'ingestion (`monitoring/alloy/values.yaml`).
 7. Tests `mcp-gateway-contract-test.sh` et, pour une route Rakazo, `agentgateway-rakazo-route-test.sh`.
 8. La page de la route ([rakazo-plt-985.md](rakazo-plt-985.md) pour les routes Rakazo).
