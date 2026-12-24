@@ -174,6 +174,41 @@ echo "passerelle, quatre outils exclus refuses : PASS"
 production=$(outil creer_production '{"titre":"Banc"}' | jq -er '.result.structuredContent.production_id') ||
   fail "creer_production"
 echo "creer_production : PASS"
+
+# Les quatre outils de D-2026-12-24-08, appeles par la passerelle.
+# Sans Postmill sur ce banc : on prouve que l'appel atteint l'atelier, pas la liste ni l'import.
+for appel in 'lister_medias_postmill {}' \
+  "importer_depuis_postmill {\"production_id\":\"$production\",\"media_id\":\"inconnu\"}"; do
+  jq -e '.error == null and .result.isError == true' <<<"$(outil "${appel%% *}" "${appel#* }")" >/dev/null ||
+    fail "${appel%% *} : pas de reponse de l'atelier"
+  echo "${appel%% *} : appel transmis, effet NOT_TESTED (aucun Postmill)"
+done
+
+long() { # <outil> <arguments> : rappelle le meme outil tant que le travail est en cours
+  local reponse
+  for _ in $(seq 60); do
+    reponse=$(outil "$1" "$2")
+    if [ "$(jq -r '.result.structuredContent.etat // empty' <<<"$reponse")" != en_cours ]; then
+      jq -ec 'select(.error == null and .result.isError != true) | .result.structuredContent' <<<"$reponse" && return
+      echo "$1 : $reponse" >&2
+      return 1
+    fi
+    sleep 5
+  done
+  return 1
+}
+voix=$(long creer_voix_off '{"texte":"Bonjour. Ceci est un essai de la voix off de l atelier."}' | jq -er .fichier) ||
+  fail "creer_voix_off"
+echo "creer_voix_off, fichier cree : PASS"
+# poser_voix_off exige un montage : la voix sert de parole a une video de banc.
+docker exec "$net-atelier" ffmpeg -nostdin -loglevel error -f lavfi -i color=c=black:s=320x240:r=25 \
+  -i "/donnees/racine/$voix" -shortest -c:v mpeg4 -c:a aac /donnees/depot/paul/banc.mp4 || fail "video de banc"
+long importer "{\"production_id\":\"$production\",\"chemin\":\"banc.mp4\"}" >/dev/null || fail "importer"
+version=$(long monter "{\"production_id\":\"$production\"}" | jq -er .version) || fail "monter"
+posee=$(long poser_voix_off "{\"production_id\":\"$production\",\"fichier\":\"$voix\",\"version_attendue\":$version}" |
+  jq -er .version) || fail "poser_voix_off"
+[ "$posee" -gt "$version" ] || fail "poser_voix_off : aucune nouvelle version"
+echo "poser_voix_off, nouvelle version : PASS"
 # Sans la passerelle : la delegation enregistree par l'atelier ne permet pas de publier.
 docker exec -i "$net-atelier" python3 - <tests/e2e-postmill-mcp/droits_atelier.py >"$work/droits"
 grep -qx DROITS=PASS "$work/droits" || fail "droits de la delegation"
