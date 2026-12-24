@@ -71,7 +71,7 @@ api -H "auth: $jwt" -o "$work/key" "$pm/api/user/api-keys" -d '{"name":"banc"}'
 pmkey=$(jq -r '.plaintext // empty' "$work/key")
 [ -n "$pmkey" ] || { echo "cle refusee"; exit 1; }
 
-for d in engineering-argo:token engineering-optio:token rhdh:token postmill:api-key; do
+for d in engineering-argo:token engineering-optio:token rhdh:token postmill:api-key atelier:jeton; do
   mkdir -p "$work/secrets/${d%%:*}"; printf 'inutilise' > "$work/secrets/${d%%:*}/${d##*:}"
 done
 printf '%s' "$pmkey" > "$work/secrets/postmill/api-key"

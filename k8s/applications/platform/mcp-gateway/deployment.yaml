@@ -4,6 +4,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mcp-gateway
+  annotations:
+    # PLT-1085 : la rotation du jeton de l'atelier redemarre la passerelle.
+    secret.reloader.stakater.com/reload: mcp-gateway-atelier
 spec:
   replicas: 1
   selector: {matchLabels: {app: mcp-gateway}}
@@ -52,6 +55,7 @@ spec:
             - {name: sf, mountPath: /secrets/sf, readOnly: true}
             - {name: pl, mountPath: /secrets/pl, readOnly: true}
             - {name: postmill, mountPath: /secrets/postmill, readOnly: true}
+            - {name: atelier, mountPath: /secrets/atelier, readOnly: true}
             - {name: engineering-linear, mountPath: /secrets/engineering-linear, readOnly: true}
             - {name: engineering-linear-write, mountPath: /secrets/engineering-linear-write, readOnly: true}
             - {name: engineering-argo, mountPath: /secrets/engineering-argo, readOnly: true}
@@ -74,6 +78,9 @@ spec:
         # PLT-1075. Required: Paul creates APP_POSTMILL_MCP_KEY before this change is merged.
         - name: postmill
           secret: {secretName: mcp-gateway-postmill, defaultMode: 0440}
+        # PLT-1085. Required: Paul creates APP_CONTENT_FACTORY_PAUL_TOKEN before this change is merged.
+        - name: atelier
+          secret: {secretName: mcp-gateway-atelier, defaultMode: 0440}
         # Required volume: preflight first with `bash scripts/doppler-safe.sh has APP_MCP_GATEWAY_ENGINEERING_LINEAR_READ_KEY` and the ExternalSecret Ready, or the gateway pod does not start.
         - name: engineering-linear
           secret: {secretName: mcp-gateway-engineering-linear, defaultMode: 0440}
