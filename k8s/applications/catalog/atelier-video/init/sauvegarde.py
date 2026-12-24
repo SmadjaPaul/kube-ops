@@ -3,11 +3,13 @@
 ``copier``    : hook Velero avant la sauvegarde. Kopia lit les fichiers un par un : la base vivante
                 (mode WAL) peut être lue à des instants différents de son journal. La copie passe par
                 l'API de sauvegarde en ligne de SQLite et reste immobile pendant que Kopia la lit.
-``installer`` : sur un volume restauré, met la copie à la place de la base. L'ancienne base est
-                renommée, jamais supprimée. L'atelier doit être arrêté.
-``verifier``  : contrôle la base installée et les empreintes des fichiers. Lecture seule.
+``installer`` : sur un volume restauré, met la copie à la place de la base. La copie est préparée et
+                contrôlée à côté avant tout geste sur l'ancienne base, qui est gardée sous un autre
+                nom, jamais supprimée. L'atelier doit être arrêté.
+``verifier``  : contrôle la base installée, les empreintes des fichiers et l'âge de la copie.
 
-Usage : sauvegarde.py copier|installer|verifier <dossier des données>
+Usage : sauvegarde.py copier|installer <dossier des données>
+        sauvegarde.py verifier <dossier des données> <âge maximal de la copie, en heures>
 """
 
 import hashlib
@@ -52,22 +54,47 @@ def cloner(source, cible):
     provisoire = cible.with_name(cible.name + ".partiel")
     provisoire.unlink(missing_ok=True)
     os.close(os.open(provisoire, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-    origine, copie = ouvrir(source, "mode=rw"), sqlite3.connect(provisoire)
     try:
-        origine.backup(copie)
-        copie.execute("pragma journal_mode=delete")
-        if integrite(copie) != ["ok"]:
-            raise SystemExit("copie refusée : contrôle d'intégrité en échec")
+        origine, copie = ouvrir(source, "mode=rw"), sqlite3.connect(provisoire)
+        try:
+            origine.backup(copie)
+            copie.execute("pragma journal_mode=delete")
+            if integrite(copie) != ["ok"]:
+                raise SystemExit("copie refusée : contrôle d'intégrité en échec")
+        finally:
+            copie.close()
+            origine.close()
+        publier(provisoire, cible)
     finally:
-        copie.close()
-        origine.close()
-    publier(provisoire, cible)
+        provisoire.unlink(missing_ok=True)  # disque plein : ne pas garder un morceau
+
+
+def productions(base):
+    """Nombre de productions, ou 0 si la base est absente ou illisible."""
+    if not base.is_file():
+        return 0
+    try:
+        connexion = ouvrir(base, "mode=ro")
+        try:
+            return connexion.execute("select count(*) from entites where kind = 'Production'").fetchone()[0]
+        finally:
+            connexion.close()
+    except sqlite3.Error:
+        return 0
 
 
 def copier(donnees):
     dossier = donnees / COPIE
     dossier.mkdir(mode=0o700, exist_ok=True)
-    cloner(donnees / "racine" / BASE, dossier / BASE)
+    nouvelle = dossier / (BASE + ".nouvelle")
+    try:
+        cloner(donnees / "racine" / BASE, nouvelle)
+        # Une base recréée vide ne doit jamais effacer la dernière bonne copie : le hook échoue.
+        if productions(nouvelle) == 0 and productions(dossier / BASE) > 0:
+            raise SystemExit("copie refusée : la base n'a aucune production, la copie précédente en a")
+        os.replace(nouvelle, dossier / BASE)
+    finally:
+        nouvelle.unlink(missing_ok=True)
     # Les voix off ne sont pas enregistrées dans la base : leur liste est la seule trace.
     voix = {str(f.relative_to(donnees / "racine")): empreinte(f)
             for f in sorted((donnees / "racine").glob("ws_*/voix/*.wav")) if not f.name.startswith(".")}
@@ -80,19 +107,33 @@ def copier(donnees):
 def installer(donnees):
     copie, base = donnees / COPIE / BASE, donnees / "racine" / BASE
     if not copie.is_file():
+        racine = donnees / "racine"
+        if not base.exists() and not (donnees / COPIE).exists() and not list(racine.glob("ws_*")):
+            print(json.dumps({"installation": "volume neuf, rien à installer"}))
+            return
         raise SystemExit("aucune copie dans ce volume : rien n'est changé")
     marque, contenu = donnees / COPIE / "installee", empreinte(copie)
-    if marque.is_file() and marque.read_text("utf-8") == contenu:
+    if base.is_file() and marque.is_file() and marque.read_text("utf-8") == contenu:
         print(json.dumps({"installation": "déjà faite"}))
         return
-    suffixe = f".avant-restauration-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
-    # Le journal de l'ancienne base ne doit jamais s'appliquer à la copie.
-    for fichier in (base, base.with_name(BASE + "-wal"), base.with_name(BASE + "-shm")):
-        if fichier.exists():
-            fichier.rename(fichier.with_name(fichier.name + suffixe))
-    cloner(copie, base)
-    marque.write_text(contenu, "utf-8")
-    print(json.dumps({"installation": "faite", "ancienne_base": suffixe}))
+    # D'abord préparer et contrôler à côté : un disque plein laisse la base en place.
+    base.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    nouvelle = base.with_name(BASE + ".nouvelle")
+    cloner(copie, nouvelle)
+    ancienne = base.with_name(f"{BASE}.avant-restauration-{time.time_ns()}")
+    # Un lien, pas un renommage : la base ne disparaît à aucun instant.
+    if base.exists():
+        os.link(base, ancienne)
+    # Le journal suit l'ancienne base et ne doit jamais s'appliquer à la copie.
+    for suffixe in ("-wal", "-shm"):
+        journal = base.with_name(BASE + suffixe)
+        if journal.exists():
+            os.rename(journal, ancienne.with_name(ancienne.name + suffixe))
+    os.replace(nouvelle, base)
+    provisoire = marque.with_name(marque.name + ".partiel")
+    provisoire.write_text(contenu, "utf-8")
+    publier(provisoire, marque)
+    print(json.dumps({"installation": "faite", "ancienne_base": ancienne.name}))
 
 
 def attendus(entites):
@@ -114,10 +155,11 @@ def attendus(entites):
     return fichiers
 
 
-def verifier(donnees):
+def verifier(donnees, age_max_heures):
     racine = donnees / "racine"
     bilan = {"controle": "atelier-video", "integrite": [], "productions": 0, "versions": 0,
-             "fichiers": 0, "manquants": [], "modifies": [], "exports_a_refaire": []}
+             "fichiers": 0, "manquants": [], "modifies": [], "exports_a_refaire": [],
+             "age_de_la_copie_h": None}
     try:
         connexion = ouvrir(racine / BASE, "mode=ro")
         bilan["integrite"] = integrite(connexion)
@@ -130,6 +172,7 @@ def verifier(donnees):
         if liste.is_file():
             manifeste = json.loads(liste.read_text("utf-8"))
             bilan["date_de_la_copie"] = manifeste["date"]
+            bilan["age_de_la_copie_h"] = round((time.time() - manifeste["date"]) / 3600, 1)
             for chemin, sha in manifeste["fichiers"].items():
                 fichiers[chemin] = {sha}
         bilan["fichiers"] = len(fichiers)
@@ -145,7 +188,10 @@ def verifier(donnees):
     for cle in ("manquants", "modifies"):
         bilan["exports_a_refaire"] += [c for c in bilan[cle] if "/rendus/" in c]
         bilan[cle] = [c for c in bilan[cle] if "/rendus/" not in c]
+    age = bilan["age_de_la_copie_h"]
+    bilan["copie_perimee"] = age is None or age > age_max_heures
     bon = (bilan["integrite"] == ["ok"] and "erreur" not in bilan and bilan["productions"] > 0
+           and not bilan["copie_perimee"]
            and not bilan["manquants"] and not bilan["modifies"])
     bilan["resultat"] = "PASS" if bon else "FAIL"
     print(json.dumps(bilan, ensure_ascii=False), flush=True)
@@ -153,6 +199,7 @@ def verifier(donnees):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("copier", "installer", "verifier"):
+    gestes = {"copier": (copier, 0), "installer": (installer, 0), "verifier": (verifier, 1)}
+    if len(sys.argv) < 3 or sys.argv[1] not in gestes or len(sys.argv) != 3 + gestes[sys.argv[1]][1]:
         raise SystemExit(__doc__)
-    sys.exit({"copier": copier, "installer": installer, "verifier": verifier}[sys.argv[1]](Path(sys.argv[2])) or 0)
+    sys.exit(gestes[sys.argv[1]][0](Path(sys.argv[2]), *map(float, sys.argv[3:])) or 0)

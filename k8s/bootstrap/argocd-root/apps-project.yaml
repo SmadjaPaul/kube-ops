@@ -77,6 +77,8 @@ spec:
       server: '*'
     - namespace: '!home-assistant-restore-test'
       server: '*'
+    - namespace: '!restore-atelier-video'
+      server: '*'
     - namespace: '!keda'
       server: '*'
     - namespace: '!kube-node-lease'

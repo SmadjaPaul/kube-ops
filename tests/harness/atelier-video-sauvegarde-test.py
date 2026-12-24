@@ -17,6 +17,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 SCRIPT = Path(__file__).resolve().parents[2] / "k8s/applications/catalog/atelier-video/init/sauvegarde.py"
@@ -26,8 +27,11 @@ spec.loader.exec_module(sauvegarde)
 CODE = os.environ.get("ATELIER_CODE")
 
 
-def lancer(commande, donnees):
-    fait = subprocess.run([sys.executable, "-I", str(SCRIPT), commande, str(donnees)], capture_output=True, text=True)
+def lancer(commande, donnees, *options):
+    if commande == "verifier" and not options:
+        options = ("26",)
+    fait = subprocess.run([sys.executable, "-I", str(SCRIPT), commande, str(donnees), *options],
+                          capture_output=True, text=True)
     lignes = fait.stdout.strip().splitlines()
     return fait.returncode, json.loads(lignes[-1]) if lignes else fait.stderr
 
@@ -105,7 +109,8 @@ class Synthetique(unittest.TestCase):
     def restaurer(self, source):
         """Copie le volume ailleurs, comme après une restauration Velero."""
         cible = self.tmp / f"ailleurs-{time.monotonic_ns()}"
-        shutil.copytree(source, cible)
+        # Par un autre processus : fermer ici un fichier de la base lâcherait les verrous de l'écrivain.
+        subprocess.run(["cp", "-R", str(source), str(cible)], check=True)
         return cible
 
     def test_la_copie_fichier_par_fichier_perd_des_versions_validees(self):
@@ -138,10 +143,122 @@ class Synthetique(unittest.TestCase):
                                            self.ecrivain.execute("pragma wal_checkpoint(truncate)")))
         code, sortie = lancer("installer", ailleurs)
         self.assertEqual(code, 0, sortie)
-        self.assertEqual(len(list((ailleurs / "racine").glob("atelier.sqlite3.avant-restauration-*"))), 1)
+        self.assertEqual(len([f for f in (ailleurs / "racine").glob("atelier.sqlite3.avant-restauration-*")
+                              if not f.name.endswith(("-wal", "-shm"))]), 1)
         code, bilan = lancer("verifier", ailleurs)
         self.assertEqual((code, bilan["resultat"], bilan["versions"], bilan["fichiers"]), (0, "PASS", 21, 4), bilan)
         self.assertEqual(lancer("installer", ailleurs)[1], {"installation": "déjà faite"})
+
+    def volume_a_restaurer(self):
+        """Copie de 2 versions, puis une base plus récente (1 version de plus, restée dans son journal)."""
+        self.ajouter("EditVersion", {})
+        self.assertEqual(lancer("copier", self.donnees)[0], 0)
+        self.ajouter("EditVersion", {})
+        cible = self.restaurer(self.donnees)
+        base = cible / "racine/atelier.sqlite3"
+        self.assertTrue(base.with_name("atelier.sqlite3-wal").stat().st_size)
+        return cible, base
+
+    def test_disque_plein_a_l_installation_la_base_reste(self):
+        cible, base = self.volume_a_restaurer()
+        avant = {f.name: f.read_bytes() for f in (cible / "racine").glob("atelier.sqlite3*")}
+        vrai = sauvegarde.ouvrir
+
+        class Plein:
+            def __init__(self, connexion):
+                self.connexion = connexion
+
+            def backup(self, copie):
+                raise sqlite3.OperationalError("database or disk is full")
+
+            def close(self):
+                self.connexion.close()
+
+        with mock.patch.object(sauvegarde, "ouvrir", lambda *a: Plein(vrai(*a)) if a[1] == "mode=rw" else vrai(*a)):
+            with self.assertRaises(sqlite3.OperationalError):
+                sauvegarde.installer(cible)
+        self.assertEqual({f.name: f.read_bytes() for f in (cible / "racine").glob("atelier.sqlite3*")}, avant)
+        self.assertEqual(lancer("installer", cible)[0], 0)
+
+    def test_interruption_a_chaque_etape_puis_relance(self):
+        class Coupure(BaseException):
+            pass
+
+        coupures = 0
+        for rang in range(1, 30):
+            cible, base = self.volume_a_restaurer()
+            appels = []
+
+            def couper(vrai):
+                def appel(*args):
+                    appels.append(1)
+                    if len(appels) == rang:
+                        raise Coupure
+                    return vrai(*args)
+                return appel
+
+            gestes = {nom: couper(getattr(os, nom)) for nom in ("link", "rename", "replace", "fsync")}
+            try:
+                with mock.patch.multiple(sauvegarde.os, **gestes), mock.patch("builtins.print"):
+                    sauvegarde.installer(cible)
+                break
+            except Coupure:
+                coupures += 1
+            self.assertTrue(base.is_file(), f"plus de base après la coupure {rang}")
+            code, sortie = lancer("installer", cible)
+            self.assertEqual(code, 0, (rang, sortie))
+            self.assertEqual(lignes(base), lignes(cible / "sauvegarde/atelier.sqlite3"), rang)
+            # L'ancienne base reste lisible, journal compris, avec sa version la plus récente.
+            gardees = [f for f in (cible / "racine").glob("atelier.sqlite3.avant-restauration-*")
+                       if not f.name.endswith(("-wal", "-shm"))]
+            self.assertIn(lignes(cible / "sauvegarde/atelier.sqlite3") + 1,
+                          [lignes(self.restaurer_fichiers(f)) for f in gardees], rang)
+        self.assertGreaterEqual(coupures, 5)
+
+    def restaurer_fichiers(self, base):
+        """Copie une base gardée et son journal à part : la lire sans toucher au volume contrôlé."""
+        dossier = self.tmp / f"lecture-{time.monotonic_ns()}"
+        dossier.mkdir()
+        for suffixe in ("", "-wal"):
+            source = base.with_name(base.name + suffixe)
+            if source.exists():
+                shutil.copy2(source, dossier / ("base" + suffixe))
+        return dossier / "base"
+
+    def test_copier_ne_remplace_pas_une_bonne_copie_par_une_base_vide(self):
+        self.assertEqual(lancer("copier", self.donnees)[0], 0)
+        copie = self.donnees / "sauvegarde/atelier.sqlite3"
+        bonne = copie.read_bytes()
+        self.ecrivain.close()
+        for vider in (lambda: self.base.unlink(), lambda: self.recreer_vide()):
+            vider()
+            code, sortie = lancer("copier", self.donnees)
+            self.assertNotEqual(code, 0, sortie)
+            self.assertEqual(copie.read_bytes(), bonne)
+
+    def recreer_vide(self):
+        connexion = sqlite3.connect(self.base)
+        connexion.execute("create table entites (kind text, id text, revision integer, donnees text)")
+        connexion.commit()
+        connexion.close()
+
+    def test_copie_perimee_ou_sans_date(self):
+        lancer("copier", self.donnees)
+        liste = self.donnees / "sauvegarde/voix.json"
+        manifeste = json.loads(liste.read_text())
+        liste.write_text(json.dumps({**manifeste, "date": manifeste["date"] - 27 * 3600}))
+        code, bilan = lancer("verifier", self.donnees)
+        self.assertEqual((code, bilan["resultat"], bilan["copie_perimee"]), (1, "FAIL", True), bilan)
+        self.assertEqual(lancer("verifier", self.donnees, "48")[0], 0)
+        liste.unlink()
+        self.assertEqual(lancer("verifier", self.donnees)[0], 1)
+
+    def test_volume_neuf_rien_a_installer(self):
+        neuf = self.tmp / "neuf"
+        neuf.mkdir()
+        self.assertEqual(lancer("installer", neuf)[0], 0)
+        (neuf / "racine/ws_a").mkdir(parents=True)
+        self.assertNotEqual(lancer("installer", neuf)[0], 0)
 
     def test_fichiers_manquants_ou_modifies(self):
         lancer("copier", self.donnees)
@@ -158,6 +275,7 @@ class Synthetique(unittest.TestCase):
         self.assertEqual(bilan["exports_a_refaire"], ["ws_a/prod_b/rendus/v1-16x9.mp4"])
 
     def test_un_export_perdu_seul_ne_fait_pas_echouer(self):
+        lancer("copier", self.donnees)
         self.export.unlink()
         code, bilan = lancer("verifier", self.donnees)
         self.assertEqual((code, len(bilan["exports_a_refaire"])), (0, 1), bilan)

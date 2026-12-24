@@ -1,4 +1,5 @@
-# PLT-1088 : essai de restauration de l'atelier video dans le namespace isole restore-atelier-video.
+# PLT-1088 : essai de restauration de l'atelier video dans le namespace isole restore-atelier-video
+# (refus total du reseau : k8s/infrastructure/controllers/atelier-video-restore-island, deja en place).
 # NON BRANCHE : aucune kustomization ne liste ce fichier. L'ajouter a celle de velero lance la
 # restauration ; il faut l'accord de Paul (docs/operations/atelier-video-restauration.md).
 # Ce fichier ne porte que des objets du namespace velero (la kustomization impose ce namespace).
@@ -23,6 +24,13 @@ data:
           - patchData: |
               {"metadata": {"annotations": {"argocd.argoproj.io/tracking-id": null}, "labels": null},
                "spec": {"volumeName": null, "storageClassName": "longhorn-drill"}}
+      # Sans l'annotation de suivi, Argo n'attribue pas les ConfigMaps restaurees a l'atelier.
+      - conditions:
+          groupResource: configmaps
+          namespaces: [atelier-video]
+        mergePatches:
+          - patchData: |
+              {"metadata": {"annotations": {"argocd.argoproj.io/tracking-id": null}}}
       - conditions:
           groupResource: pods
           resourceNameRegex: "^atelier-video-[a-z0-9]+-[a-z0-9]+$"
@@ -52,7 +60,7 @@ data:
             value: '{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}'
           - operation: add
             path: /spec/containers
-            value: '[{"name":"verification","image":"python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6","command":["sh","-ec","python3 -I /init/sauvegarde.py installer /donnees && python3 -I /init/sauvegarde.py verifier /donnees"],"env":[{"name":"PYTHONDONTWRITEBYTECODE","value":"1"}],"securityContext":{"runAsNonRoot":true,"readOnlyRootFilesystem":true,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"resources":{"requests":{"cpu":"50m","memory":"64Mi"},"limits":{"cpu":"1","memory":"512Mi"}},"volumeMounts":[{"name":"donnees","mountPath":"/donnees"},{"name":"init","mountPath":"/init","readOnly":true}]}]'
+            value: '[{"name":"verification","image":"python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6","command":["sh","-ec","python3 -I /init/sauvegarde.py installer /donnees && python3 -I /init/sauvegarde.py verifier /donnees 26"],"env":[{"name":"PYTHONDONTWRITEBYTECODE","value":"1"}],"securityContext":{"runAsNonRoot":true,"readOnlyRootFilesystem":true,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"resources":{"requests":{"cpu":"50m","memory":"64Mi"},"limits":{"cpu":"1","memory":"512Mi"}},"volumeMounts":[{"name":"donnees","mountPath":"/donnees"},{"name":"init","mountPath":"/init","readOnly":true}]}]'
           - {operation: add, path: /spec/restartPolicy, value: Never}
           - {operation: add, path: /spec/imagePullSecrets, value: "[]"}
           - operation: add

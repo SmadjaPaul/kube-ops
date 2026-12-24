@@ -12,15 +12,17 @@ Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copi
 - Relevé du 24/12 à 09:47 UTC : **aucune sauvegarde du volume n'existe encore**. Velero compte 0 tentative ; le volume date de 08:01, après les deux créneaux du jour. L'état des sauvegardes Longhorn n'est pas exporté vers Grafana Cloud.
 - Ensuite, on perd au plus les écritures faites depuis la sauvegarde de la veille.
 - Dans la sauvegarde Velero, la base vivante `racine/atelier.sqlite3` peut être illisible : **ne jamais la reprendre**, installer la copie.
-- Si le hook échoue, la sauvegarde sort `PartiallyFailed` et Velero ne la choisit pas pour une restauration.
+- Si le hook échoue (`on-error: Continue`), les fichiers partent quand même, avec la copie de la veille. La sauvegarde sort `PartiallyFailed` et l'alerte `VeleroBackupPartialFailure` se lève. Velero 1.18.5 : avec `Fail`, le pod et son volume seraient sautés en entier (`pkg/backup/backup.go`, `backupItemBlock`).
+- `scheduleName` ne choisit que les sauvegardes `Completed`. Pour reprendre les fichiers d'un jour `PartiallyFailed`, nommer la sauvegarde (`backupName` à la place de `scheduleName`).
+- Le hook refuse de remplacer une copie qui a des productions par une base vide ou absente : il échoue, la copie reste.
 - Les fichiers sont lus après la copie : un export refait entre-temps sort « à refaire » (l'atelier le recalcule).
 - Ne sont pas sauvegardés : les Secrets (Doppler les recrée) et le modèle de transcription (retéléchargé).
 
-`init/sauvegarde.py` (dans `k8s/applications/catalog/atelier-video/`) a trois gestes : `copier` (hook), `installer` (met la copie à la place de la base, renomme l'ancienne, ne supprime rien), `verifier` (intégrité, productions, versions, empreintes des originaux, transcriptions, exports et voix).
+`init/sauvegarde.py` (dans `k8s/applications/catalog/atelier-video/`) a trois gestes : `copier` (hook), `installer` (met la copie à la place de la base, renomme l'ancienne, ne supprime rien), `verifier` (intégrité, productions, versions, empreintes des originaux, transcriptions, exports et voix, âge de la copie).
 
 ## Cas 1 : base abîmée, volume intact
 
-La copie du dernier hook est sur le volume. PR : ajouter à `deployment.yaml`, après `acces`, l'init container suivant, puis le retirer par une seconde PR.
+La copie du dernier hook est sur le volume. PR : ajouter à `deployment.yaml`, entre `modele` et `acces`, l'init container suivant (seul ajout que le test du dépôt admet), puis le retirer par une seconde PR.
 
 ```yaml
         - name: restauration
@@ -43,11 +45,11 @@ Une même copie ne s’installe qu’une fois, mais le hook de 05:40 en écrit u
 
 L'essai attend l'accord de Paul. Ne rien lancer sans lui.
 
-1. Avant : `velero-daily-atelier-video` a une sauvegarde `Completed` faite **après** la fusion du hook, et l'atelier a au moins une production avec montage et export.
+1. Avant : `velero-daily-atelier-video` a une sauvegarde `Completed` faite **après** la fusion du hook, de moins de 26 heures, sans init container `restauration` sur le pod ; l'atelier a au moins une production avec montage et export. Le namespace `restore-atelier-video` et sa politique `default-deny` existent (Argo les crée avec cette procédure ; le relire avant).
 2. PR d'une ligne : ajouter `- drills/atelier-video-restauration.yaml` aux `resources` de `k8s/infrastructure/controllers/velero/kustomization.yaml`. Argo crée le `Restore` ; il écrit dans `restore-atelier-video`, jamais dans `atelier-video`.
 3. Lire le verdict : journaux Grafana Cloud `{namespace="restore-atelier-video", container="verification"}`.
-4. Réussite : `"resultat": "PASS"`, `productions` et `versions` égaux à ce que rend l'atelier en production, `manquants` et `modifies` vides. Noter la durée entre la fusion et le verdict.
-5. Retour arrière : retirer la ligne. Le namespace `restore-atelier-video` et son volume (classe `longhorn-drill`) restent : leur suppression est un geste d'écriture à part.
+4. Réussite : `"resultat": "PASS"`, `productions` et `versions` égaux à ce que rend l'atelier en production, `manquants` et `modifies` vides, `copie_perimee` à `false`. L'âge maximal est **26 heures** (une sauvegarde par jour, plus la marge du contrôle), dans la commande du fichier d'essai. Pour contrôler exprès une sauvegarde plus ancienne, changer ce nombre dans la même PR. Noter la durée entre la fusion et le verdict.
+5. Retour arrière : retirer la ligne. Le namespace `restore-atelier-video` est permanent (`k8s/infrastructure/controllers/atelier-video-restore-island`, aucun trafic). Le pod et son volume (classe `longhorn-drill`) y restent : leur suppression est un geste d'écriture à part.
 
 Pour rejouer, changer le nom du `Restore` (`-essai-2`) : Velero ne rejoue pas un `Restore` terminé.
 

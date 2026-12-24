@@ -21,10 +21,11 @@ spec:
         backup.velero.io/backup-volumes-excludes: modeles,modele,tmp,config,init,jetons,secrets
         # PLT-1088 : Kopia lit les fichiers un par un, la base vivante (WAL) sortirait illisible.
         # Le hook en ecrit une copie coherente dans /donnees/sauvegarde (docs/operations/atelier-video-restauration.md).
+        # Continue : si le hook echoue, les fichiers partent quand meme et le backup sort PartiallyFailed (alerte).
         pre.hook.backup.velero.io/container: atelier
         pre.hook.backup.velero.io/command: '["python3","-I","/init/sauvegarde.py","copier","/donnees"]'
         pre.hook.backup.velero.io/timeout: 5m
-        pre.hook.backup.velero.io/on-error: Fail
+        pre.hook.backup.velero.io/on-error: Continue
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false

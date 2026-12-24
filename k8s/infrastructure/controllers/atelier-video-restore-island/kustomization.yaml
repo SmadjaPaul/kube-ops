@@ -1,0 +1,6 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# PLT-1088 : namespace ou l'essai de restauration de l'atelier video ecrit. Il existe, ferme, avant tout
+# pod restaure (docs/operations/atelier-video-restauration.md). Pas de `namespace:` ici : explicite partout.
+resources:
+  - namespace.yaml

@@ -24,7 +24,7 @@ yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kuber
 # PLT-645: agent application namespaces must not reach the administration LAN through this baseline.
 for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux \
   open-connector librechat agentgateway hindsight-personal agent-observers \
-  rakazo rakazo-sandboxes postmill-restore-drill; do
+  rakazo rakazo-sandboxes postmill-restore-drill restore-atelier-video; do
   if excluded "$tmp/neg.yaml" "$namespace"; then
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
   fi
