@@ -7,6 +7,7 @@ metadata:
   name: rakazo-api
   namespace: rakazo
   annotations:
+    configmap.reloader.stakater.com/reload: "rakazo-config"
     secret.reloader.stakater.com/reload: "rakazo-secrets,rakazo-screen-proxy,rakazo-db-runtime,rakazo-llm,rakazo-oidc"
 spec:
   replicas: 1
