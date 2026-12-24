@@ -23,6 +23,7 @@ rules:
       - llm-hermes-engineering   # PLT-746: dedicated Engineering inference key
       - llm-factory-review-control   # PLT-768: factory-review gate source (review-llm-key.yaml)
       - llm-postmill   # PLT-1084: Postmill source (postmill-key.yaml)
+      - llm-karakeep   # PLT-959: Karakeep source (karakeep-key.yaml)
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
