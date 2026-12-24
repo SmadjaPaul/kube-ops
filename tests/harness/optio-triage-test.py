@@ -2037,7 +2037,10 @@ class ArchiveTest(unittest.TestCase):
                 done(4, description="## Reste\n- un essai"),
                 done(5, comments=["Reste : rien", "Reste : une mesure"]),
                 done(6, comments=["Reste : rien pour le code, la mesure manque"]),
-                done(7, comments=["Reste :\n- un essai"])]
+                done(7, comments=["Reste :\n- un essai"]),
+                done(8, comments=["Reste à faire : un essai"]),
+                done(9, comments=["Restes : un essai"]),
+                done(10, comments=["**Reste (ticket ouvert) :** un essai"])]
         lifted = [done(11, description="Reste : une preuve", comments=["Reste : rien."]),
                   done(12, comments=["Reste : une preuve", "**Reste :** aucun", "merci"]),
                   done(13, description="Le reste du texte.")]

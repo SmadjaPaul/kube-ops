@@ -197,7 +197,8 @@ ARCHIVE_QUERY = """query OptioArchive($after: String) {
   }
 }"""
 # Wider than REST_LINE on purpose: the triage writes « Reste : » in the middle of its own comments.
-REST_MENTION = re.compile(r"(?:^[ \t]*#+[ \t]*reste\b[ \t:*]*|(?<!\w)reste[ \t\xa0\u202f*]*:[ \t\xa0\u202f*]*)(.*)",
+REST_MENTION = re.compile(r"(?:^[ \t]*#+[ \t]*restes?\b[ \t:*]*|"
+                          r"(?<!\w)restes?(?:[ \t]+à[ \t]+\w+)?(?:[ \t]*\([^()\n]*\))?[ \t\xa0\u202f*]*:[ \t\xa0\u202f*]*)(.*)",
                           re.I | re.M)
 REST_LIFTED = re.compile(r"(?:rien|aucune?|néant)[ \t\r.*]*$", re.I)
 
