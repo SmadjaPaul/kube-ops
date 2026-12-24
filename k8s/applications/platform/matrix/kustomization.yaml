@@ -19,7 +19,7 @@ resources:
 helmCharts:
   - name: matrix-stack
     repo: oci://ghcr.io/element-hq/ess-helm
-    version: 26.10.2
+    version: 26.12.4
     releaseName: matrix
     namespace: matrix
     includeCRDs: false
