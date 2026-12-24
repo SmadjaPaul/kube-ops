@@ -1,3 +1,5 @@
 # Retraits voulus acceptes par le plan statique (scripts/plan/plan_diff.py).
-# Format : Kind<TAB>namespace/nom<TAB>raison ecrite (ticket). Objet sans namespace : le nom seul.
+# Format : cluster<TAB>Kind[.groupe]<TAB>namespace/nom<TAB>raison ecrite (ticket).
+# cluster : homelab ou oracle-a1. Groupe d'API omis pour le coeur (PersistentVolumeClaim, Namespace).
+# Exemple de cle : Cluster.postgresql.cnpg.io. Objet sans namespace : le nom seul.
 # La ligne s'ajoute dans la PR qui retire. Une ligne deja sur la base ne leve plus rien.

@@ -27,6 +27,8 @@ Un objet retire ou modifie avec Prune=false n'est pas destructif (classe conserv
 
 Retrait voulu : ajouter dans la meme PR une ligne a scripts/plan/exceptions.tsv. Seule une ligne
 absente de la base compte : une exception ne sert qu'une fois.
+
+`pr` compare la tete au merge-base : une branche en retard ne voit pas les ajouts de la base comme des retraits.
 """
 import argparse
 import copy
@@ -47,6 +49,7 @@ CNPG_GROUP = "postgresql.cnpg.io"
 SCHEMA = "plan.v1"
 EXIT_PASS, EXIT_BLOCKED, EXIT_BLOCK = 0, 2, 3
 EXCEPTIONS = "scripts/plan/exceptions.tsv"
+CLUSTERS = ("homelab", "oracle-a1")
 DEFAULT_ROOTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roots.txt")
 VOLATILE_META = ("resourceVersion", "uid", "generation", "managedFields", "creationTimestamp")
 
@@ -340,16 +343,23 @@ def diff(base, head):
             "warnings": warnings, "status": status}
 
 
+class ExceptionFileError(ValueError):
+    """Ligne d'exception invalide."""
+
+
 def parse_exceptions(text):
-    """Lignes `Kind<TAB>namespace/nom<TAB>raison` -> {(Kind, namespace/nom): raison}."""
+    """Lignes `cluster<TAB>Kind[.groupe]<TAB>namespace/nom<TAB>raison` -> {(cluster, Kind, groupe, ref): raison}."""
     out = {}
     for line in text.splitlines():
         if not line.strip() or line.startswith("#"):
             continue
         fields = [f.strip() for f in line.split("\t")]
-        if len(fields) != 3 or not all(fields):
-            raise ValueError(f"{EXCEPTIONS} : ligne invalide (Kind<TAB>namespace/nom<TAB>raison) : {line!r}")
-        out[(fields[0], fields[1])] = fields[2]
+        if len(fields) != 4 or not all(fields) or fields[0] not in CLUSTERS:
+            raise ExceptionFileError(
+                f"{EXCEPTIONS} : ligne invalide, attendu cluster ({' ou '.join(CLUSTERS)})<TAB>Kind[.groupe]"
+                f"<TAB>namespace/nom<TAB>raison : {line!r}")
+        kind, _, group = fields[1].partition(".")
+        out[(fields[0], kind, group, fields[2])] = fields[3]
     return out
 
 
@@ -361,22 +371,31 @@ def new_exceptions(base_text, head_text):
 
 def apply_exceptions(result, exceptions):
     """Leve le blocage d'un retrait voulu (objet retire, ou Prune=false retire). Rien d'autre."""
-    for (kind, ref), why in exceptions.items():
+    for (cluster, kind, group, ref), why in exceptions.items():
+        namespace, _, name = ref.rpartition("/")
+        label = _label((group, kind, namespace, name, cluster))
         lifted = False
         for ch in result["changes"]:
-            ns = f"{ch['namespace']}/" if ch["namespace"] else ""
-            if ch["op"] == "-" and ch["destructive"] and (ch["kind"], ns + ch["name"]) == (kind, ref):
+            key = (ch["apiVersion"], ch["kind"], ch["namespace"], ch["name"], ch["cluster"])
+            if ch["op"] == "-" and ch["destructive"] and _label(key) == label:
                 ch["destructive"], lifted = False, True
                 ch["reason"] += f" ; exception : {why}"
         for v in result["violations"]:
-            if v["code"] == "PRUNE_FALSE_REMOVED" and v["object"].split(" ")[1:3] == [kind, ref]:
+            if v["code"] == "PRUNE_FALSE_REMOVED" and v["object"] == label:
                 v["blocking"], lifted = False, True
         if lifted:
-            result["warnings"].append({"code": "EXCEPTION_USED", "object": f"{kind} {ref}",
+            result["warnings"].append({"code": "EXCEPTION_USED", "object": label,
                                        "blocking": False, "detail": why})
     blocked = any(c["destructive"] for c in result["changes"]) or any(v["blocking"] for v in result["violations"])
     result["status"] = "BLOCK" if blocked else "PASS"
     return result
+
+
+def merge_base(repo, base, head):
+    out = subprocess.run(["git", "-C", repo, "merge-base", base, head], capture_output=True)
+    if out.returncode != 0:
+        raise RenderError(f"git merge-base {base} {head} : {out.stderr.decode(errors='replace')[:200].strip()}")
+    return out.stdout.decode().strip()
 
 
 def show(repo, ref, path):
@@ -439,7 +458,7 @@ def markdown(result, meta):
         "",
     ]
     if meta.get("error"):
-        lines += [f"**BLOQUE : rendu impossible.** {meta['error']}", ""]
+        lines += [f"**BLOQUE : {meta.get('cause', 'rendu impossible')}.** {meta['error']}", ""]
     if result["changes"]:
         lines += ["| op | objet | racines | classe | destructif | protege avant -> apres | raison |",
                   "|---|---|---|---|---|---|---|"]
@@ -503,21 +522,26 @@ def main(argv=None):
     try:
         roots = read_roots(args.roots)
         try:
-            base_roots, base_absent = render(args.repo, args.base_ref, roots, os.path.join(work, "base"))
+            start = merge_base(args.repo, args.base_ref, args.head_ref)
+            meta["base"] = start
+            # Une ligne presente sur la pointe de la base ou au merge-base ne leve plus rien.
+            spent = "\n".join(show(args.repo, ref, EXCEPTIONS) for ref in (args.base_ref, start))
+            exceptions = new_exceptions(spent, show(args.repo, args.head_ref, EXCEPTIONS))
+            base_roots, base_absent = render(args.repo, start, roots, os.path.join(work, "base"))
             head_roots, head_absent = render(args.repo, args.head_ref, roots, os.path.join(work, "head"))
-            exceptions = new_exceptions(show(args.repo, args.base_ref, EXCEPTIONS),
-                                        show(args.repo, args.head_ref, EXCEPTIONS))
         except (RenderError, subprocess.CalledProcessError, OSError, ValueError) as exc:
             result = {"counts": {"+": 0, "~": 0, "-": 0}, "changes": [], "violations": [],
                       "warnings": [], "status": "BLOCKED"}
             meta["error"] = str(exc)
+            if isinstance(exc, ExceptionFileError):
+                meta["cause"] = "ligne d'exception invalide"
             payload = {"schema": SCHEMA, "evidence": "STATIC", "roots": {"rendered": [], "absent": []},
                        "error": str(exc), **result}
             write_outputs(args, payload, markdown(result, meta))
             return EXIT_BLOCKED
         result = diff(load_dir(os.path.join(work, "base")), load_dir(os.path.join(work, "head")))
         apply_exceptions(result, exceptions)
-        payload = {"schema": SCHEMA, "evidence": "STATIC", "base": args.base_ref, "head": args.head_ref,
+        payload = {"schema": SCHEMA, "evidence": "STATIC", "base": start, "head": args.head_ref,
                    "roots": {"rendered_base": base_roots, "rendered_head": head_roots,
                              "absent_base": base_absent, "absent_head": head_absent}, **result}
         write_outputs(args, payload, markdown(result, meta))

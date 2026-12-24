@@ -3,11 +3,13 @@
 Pas de kustomize ici : les dossiers base/head sont ecrits dans un tmp. Lancer :
   python3 -m unittest discover -s tests/plan -p 'test_*.py'
 """
+import io
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -215,7 +217,7 @@ class NewAndChangedObjects(PlanCase):
 
 
 class WrittenExceptions(PlanCase):
-    LINE = "Cluster\tapp/pg\tdrill termine"
+    LINE = "homelab\tCluster.postgresql.cnpg.io\tapp/pg\tdrill termine"
 
     def excepted(self, base, head, base_text="", head_text=LINE):
         return plan_diff.apply_exceptions(self.run_plan(base, head),
@@ -241,7 +243,62 @@ class WrittenExceptions(PlanCase):
 
     def test_line_without_reason_is_refused(self):
         with self.assertRaises(ValueError):
-            plan_diff.new_exceptions("", "Cluster\tapp/pg")
+            plan_diff.new_exceptions("", "homelab\tCluster.postgresql.cnpg.io\tapp/pg")
+
+    def test_line_without_cluster_is_refused(self):
+        with self.assertRaises(plan_diff.ExceptionFileError):
+            plan_diff.new_exceptions("", "Cluster.postgresql.cnpg.io\tapp/pg\tdrill termine")
+
+    def test_other_api_group_does_not_cover(self):
+        line = "homelab\tCluster.other.io\tapp/pg\tdrill termine"
+        self.assertEqual(self.excepted([cluster("pg")], [], head_text=line)["status"], "BLOCK")
+
+    def test_one_line_does_not_cover_the_other_cluster(self):
+        for root in ("k8s__applications__app", "k8s__clusters__oracle-a1__app"):
+            self._write("base", root, [cluster("pg")])
+            self._write("head", root, [])
+        res = plan_diff.apply_exceptions(
+            plan_diff.diff(plan_diff.load_dir(os.path.join(self.tmp, "base")),
+                           plan_diff.load_dir(os.path.join(self.tmp, "head"))),
+            plan_diff.new_exceptions("", self.LINE))
+        self.assertEqual([c["cluster"] for c in res["changes"] if c["destructive"]], ["oracle-a1"])
+        self.assertEqual(res["status"], "BLOCK")
+
+
+class PullRequestMode(PlanCase):
+    """`pr` avec git simule : la base a avance (ref TIP), la branche part de FORK."""
+
+    def run_pr(self, objs, exceptions):
+        def render(repo, ref, roots, out):
+            os.makedirs(out)
+            with open(os.path.join(out, "k8s__applications__app.yaml"), "w") as fh:
+                yaml.safe_dump_all(objs[ref], fh)
+            return [], []
+
+        md = os.path.join(self.tmp, "plan.md")
+        with mock.patch.object(plan_diff, "render", render), \
+                mock.patch.object(plan_diff, "merge_base", lambda *_: "FORK"), \
+                mock.patch.object(plan_diff, "show", lambda repo, ref, path: exceptions.get(ref, "")), \
+                mock.patch.object(sys, "stdout", io.StringIO()):
+            rc = plan_diff.main(["pr", "--repo", ".", "--base-ref", "TIP", "--head-ref", "HEAD", "--md", md])
+        with open(md, encoding="utf-8") as fh:
+            return rc, fh.read()
+
+    def test_late_branch_is_compared_with_the_merge_base(self):
+        added_on_base = cluster("new", sync="Prune=false,Delete=false")
+        rc, _ = self.run_pr({"FORK": [], "TIP": [added_on_base], "HEAD": []}, {})
+        self.assertEqual(rc, plan_diff.EXIT_PASS)
+
+    def test_line_already_on_base_tip_lifts_nothing_on_a_late_branch(self):
+        line = WrittenExceptions.LINE
+        rc, _ = self.run_pr({"FORK": [cluster("pg")], "HEAD": []}, {"TIP": line, "HEAD": line})
+        self.assertEqual(rc, plan_diff.EXIT_BLOCK)
+
+    def test_invalid_line_reports_its_cause(self):
+        rc, md = self.run_pr({}, {"HEAD": "Cluster\tapp/pg\traison"})
+        self.assertEqual(rc, plan_diff.EXIT_BLOCKED)
+        self.assertIn("ligne d'exception invalide.**", md)
+        self.assertNotIn("rendu impossible.**", md)
 
 
 if __name__ == "__main__":
