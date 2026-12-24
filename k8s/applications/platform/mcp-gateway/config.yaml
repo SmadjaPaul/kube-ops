@@ -549,9 +549,18 @@ binds:
                   - kind: expression
                     methods: {"tools/call": request}
                     transform: >-
-                      [[mcp.params.arguments.title, mcp.params.arguments.description].map(v, v.replace("<", "‹")
-                      .replace("／", "∕").replace("/", "∕").replace("@", "＠").replace("&", "＆"))].map(t,
+                      [[mcp.params.arguments.title, mcp.params.arguments.description].map(v, v
+                      .replace("<", "‹").replace("＜", "‹").replace("﹤", "‹")
+                      .replace("/", "∕").replace("／", "∕")
+                      .replace("\\", "⧵").replace("＼", "⧵").replace("﹨", "⧵")
+                      .replace("@", "(at)").replace("＠", "(at)").replace("﹫", "(at)")
+                      .replace("&", "+").replace("＆", "+").replace("﹠", "+"))].map(t,
                       {"name": mcp.params.name, "arguments": {"title": t[0], "description": t[1]}})[0]
+                  # `(at)` is longer than what it replaces: the title is measured again, under the limit of Linear.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: 'size(mcp.params.arguments.title) > 200'
+                    reject: give a shorter title, each at sign counts as four characters
                   # The ticket is written here. The text of the person is data: quoted line by line, without tags
                   # and without a repository line. The labels hold the ticket for Paul. regexReplace changes the
                   # first match only, hence replace and one regexReplace per line; `$$` is a literal `$` (the

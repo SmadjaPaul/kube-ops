@@ -451,9 +451,13 @@ FAMILLE_GUARD = " ".join(r"""!(has(mcp.params.arguments) && mcp.params.arguments
   size(mcp.params.arguments.description) <= 4000 && mcp.params.arguments.description.matches(r"\S") &&
   !mcp.params.arguments.description.replace("\r\n", "\n").matches(r"[\p{Cc}\p{Zl}\p{Zp}&&[^\n\t]]"))""".split())
 # Liens et mentions deviennent du texte ; seuls le nom et les deux textes continuent.
-FAMILLE_CLEAN = ('[[mcp.params.arguments.title, mcp.params.arguments.description].map(v, v.replace("<", "‹") '
-                 '.replace("／", "∕").replace("/", "∕").replace("@", "＠").replace("&", "＆"))].map(t, '
-                 '{"name": mcp.params.name, "arguments": {"title": t[0], "description": t[1]}})[0]')
+FAMILLE_CLEAN = (r'[[mcp.params.arguments.title, mcp.params.arguments.description].map(v, v '
+                 r'.replace("<", "‹").replace("＜", "‹").replace("﹤", "‹") '
+                 r'.replace("/", "∕").replace("／", "∕") '
+                 r'.replace("\\", "⧵").replace("＼", "⧵").replace("﹨", "⧵") '
+                 r'.replace("@", "(at)").replace("＠", "(at)").replace("﹫", "(at)") '
+                 r'.replace("&", "+").replace("＆", "+").replace("﹠", "+"))].map(t, '
+                 r'{"name": mcp.params.name, "arguments": {"title": t[0], "description": t[1]}})[0]')
 FAMILLE_TICKET = ('mcp.params.merge({"arguments": (mcp.params.name == "save_issue" ? '
                   '{"team": "b14487c3-fd48-48ed-8913-2d58cade3a20", "state": "triage", '
                   '"labels": ["Demande-famille", "Needs-operator", "Attend:décision"]} : '
@@ -577,10 +581,11 @@ for route in routes:
                   " ".join(g.get("transform", "").split())) for g in processors]
         call, listing = {"tools/call": "request"}, {"tools/list": "response"}
         if [step[:4] for step in steps] != [
-                ("expression", call, FAMILLE_GUARD, True), ("expression", call, "", False), ("expression", call, "", False),
+                ("expression", call, FAMILLE_GUARD, True), ("expression", call, "", False),
+                ("expression", call, "size(mcp.params.arguments.title) > 200", True), ("expression", call, "", False),
                 ("expression", listing, "", False), ("expression", {"tools/call": "response"}, "", False)] \
-                or steps[1][4] != FAMILLE_CLEAN or not steps[2][4].startswith(FAMILLE_TICKET) or '" + jwt.sub + "' not in steps[2][4] \
-                or steps[4][4] != FAMILLE_ANSWER:
+                or steps[1][4] != FAMILLE_CLEAN or not steps[3][4].startswith(FAMILLE_TICKET) or '" + jwt.sub + "' not in steps[3][4] \
+                or steps[5][4] != FAMILLE_ANSWER:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle et reponse fixe exiges")
         processors = []
     if "jwtAuth" in pol:
@@ -1248,7 +1253,7 @@ PY
 # tient), les amonts (factices, en local) et les fichiers de cle (factices). Aucun service reel n'est appele.
 #   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/mcp-gateway-contract-test.sh
 python3 - <<'PY'
-import base64, gzip, json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, yaml
+import base64, gzip, json, os, re, socket, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.request, yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LABEL = "RAKAZO_GATEWAY_GUARD"
@@ -1944,18 +1949,27 @@ def play_famille(work, upstream):
         # l'appelant n'est transmis.
         texts = ("https://linear.app/x/profiles/quelquun", "https://linear.app/x/issue/PRD-1/titre",
                  "[ici](https://example.com/a)", "bonjour @quelquun", "a&#47;b", "&commat;quelquun", "／ ＠x",
-                 "<https://example.com/a>", "Dépôt/: kube-ops", "x\nDépôt@: kube-ops", "Dépôt&#58; kube-ops")
-        plain = str.maketrans({"<": "‹", "／": "∕", "/": "∕", "@": "＠", "&": "＆"})
+                 "<https://example.com/a>", "Dépôt/: kube-ops", "x\nDépôt@: kube-ops", "Dépôt&#58; kube-ops",
+                 "[a](https:\\\\linear.app\\boule\\profiles\\x)", "Dépôt\\: kube-ops", "＼ ﹨ ＠ ﹫ ＆ ﹠ ＜ ﹤ ／")
+        plain = str.maketrans({**dict.fromkeys("<＜﹤", "‹"), **dict.fromkeys("/／", "∕"), **dict.fromkeys("\\＼﹨", "⧵"),
+                               **dict.fromkeys("@＠﹫", "(at)"), **dict.fromkeys("&＆﹠", "+")})
+        active = set("</\\@&")
         for name in ("save_issue", "CreateIssue"):
             for text in texts:
                 title = text.split("\n")[-1]
                 got, _ = call({"title": title, "description": text}, f"demandes_{name}")
                 sent = got[0][2] if len(got) == 1 else {}
                 quoted = sent.get("description", "").split("\n\n", 2)[-1]
-                check(sent.get("title") == title.translate(plain) and not set("</@&／") & set(quoted)
+                check(sent.get("title") == title.translate(plain)
+                      and not active & set(unicodedata.normalize("NFKC", sent.get("title", "") + quoted))
                       and not re.search(r"p\W*[oô]\W*t\W*[:\uff1a]", quoted, re.I)
                       and ("Dépôt" in text or quoted == "> " + text.translate(plain)),
                       f"{name} : lien ou mention transmis : {text!r} -> {got}")
+            # Un titre plein d.arobases : compte apres remplacement.
+            got, _ = call({"title": "@" * 50, "description": "d"}, f"demandes_{name}")
+            check(len(got) == 1 and got[0][2]["title"] == "(at)" * 50, f"{name} : titre de 50 arobases : {got}")
+            got, (_, answer, _) = call({"title": "@" * 51, "description": "d"}, f"demandes_{name}")
+            check(not got and answer.get("result", {}).get("isError") is True, f"{name} : titre trop long transmis : {got}")
             PARAMS.clear()
             post(token(f"m-{name}"), "tools/call", {"name": f"demandes_{name}", "arguments": valid,
                  "_meta": {"marque": "de-l-appelant"}, "inputResponses": {"marque": "de-l-appelant"},
