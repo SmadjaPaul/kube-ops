@@ -1,0 +1,24 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-ci-scratch
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "false"
+# PLT-1074: workspace and /tmp of the homelab ARC runners, nothing else. Same tier and lifetime
+# as longhorn-bulk-scratch (PLT-417, PLT-1036), without the ext4 journal: every pod paid about
+# 70 MB of writes for the journal of a volume that dies with it, plus the journal commits while
+# the job runs. A volume without journal may not survive a crash: never use this class for an
+# Optio volume or for any data that must outlive its pod (tests/harness/arc-gitops-contract-test.sh).
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+mountOptions:
+  - noinit_itable
+parameters:
+  numberOfReplicas: "1"
+  fsType: ext4
+  mkfsParams: "-O ^has_journal"
+  dataEngine: v1
+  dataLocality: best-effort
+  diskSelector: bulk
