@@ -101,15 +101,6 @@ async function main() {
       if (!credentialId) throw new Error(step);
     }
 
-    // Connexion deja la, sans lecture des photos : option « Supports images » du modele, par son reglage natif.
-    // Ce reglage remplace tous ceux du modele : les limites en service sont reprises. La cle ne repart pas.
-    if (existing && !existing.visionModelIds?.includes(modelId)) {
-      step = "images";
-      const settings = existing.modelSettings?.[modelId] ?? existing.modelDefaults?.[modelId];
-      await rpc("models/saveModelSettings", { credentialId, modelId, settings: { ...settings, images: true } });
-      console.log("RAKAZO_MODELE_IMAGES=POSEES");
-    }
-
     // Connexion nouvelle : les deux roles la prennent (le principal par makeDefault). Connexion deja la :
     // seul un role sans choix est complete (reprise d'un essai interrompu), un choix en place reste.
     const roles = existing ? ["main", "approval"] : ["approval"];
@@ -121,6 +112,17 @@ async function main() {
         primary: { provider: PROVIDER, modelId, credentialId },
         scope: "account",
       });
+    }
+    // Connexion deja la, sans lecture des photos : option « Supports images » du modele, par son reglage natif.
+    // Ce reglage remplace tous ceux du modele : les limites en service sont reprises, sinon rien n'est ecrit.
+    // La cle ne repart pas. Apres les roles : un echec ici ne bloque pas leur reprise.
+    const serves = existing?.modelId === modelId || existing?.enabledModelIds?.includes(modelId);
+    if (serves && !existing.visionModelIds?.includes(modelId)) {
+      step = "images";
+      const settings = existing.modelSettings?.[modelId] ?? existing.modelDefaults?.[modelId];
+      if (!settings?.contextWindow) throw new Error(step);
+      await rpc("models/saveModelSettings", { credentialId, modelId, settings: { ...settings, images: true } });
+      console.log("RAKAZO_MODELE_IMAGES=POSEES");
     }
     console.log(`${PREFIX}=${existing ? "DEJA_PRESENT" : "CREE"}`);
   } finally {

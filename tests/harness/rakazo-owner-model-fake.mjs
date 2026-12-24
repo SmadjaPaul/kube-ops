@@ -141,7 +141,6 @@ try {
       { ...blind, modelDefaults: { "personal/rakazo": limits }, modelSettings: { "personal/rakazo": { contextWindow: 32000, images: false } } },
       { contextWindow: 32000 },
     ],
-    [blind, {}],
   ]) {
     result = await run({ credentials: [credential], primaries: chosen });
     assert.equal(result.output, "RAKAZO_MODELE_IMAGES=POSEES\nRAKAZO_MODELE_PROPRIETAIRE=DEJA_PRESENT");
@@ -150,8 +149,27 @@ try {
     ]);
     assert.ok(!result.paths.includes("/rpc/models/connect") && !result.paths.includes("/rpc/models/setRole"));
   }
-  result = await run({ credentials: [blind], failing: "/rpc/models/saveModelSettings" });
-  assert.equal(result.output, "error RAKAZO_MODELE_PROPRIETAIRE=ECHEC images");
+  // A failed write, or limits the API no longer returns: ECHEC images, after the empty role is completed.
+  const known = { ...blind, modelDefaults: { "personal/rakazo": limits } };
+  for (const [credential, failing, writes] of [
+    [known, "/rpc/models/saveModelSettings", 1],
+    [blind, undefined, 0],
+  ]) {
+    result = await run({ credentials: [credential], primaries: { main: primary }, failing });
+    assert.equal(result.output, "error RAKAZO_MODELE_PROPRIETAIRE=ECHEC images");
+    assert.equal(result.paths.filter((path) => path === "/rpc/models/saveModelSettings").length, writes);
+    assert.deepEqual(result.inputs("/rpc/models/setRole"), [{ role: "approval", primary, scope: "account" }]);
+  }
+
+  // A connection that does not serve the model (found by its name) is not written to; an enabled model is.
+  for (const [credential, writes] of [
+    [{ ...known, label: "Claude (passerelle)", modelId: "other-model" }, 0],
+    [{ ...known, modelId: "other-model", enabledModelIds: ["other-model", "personal/rakazo"] }, 1],
+  ]) {
+    result = await run({ credentials: [credential], primaries: chosen });
+    assert.ok(result.output.endsWith("RAKAZO_MODELE_PROPRIETAIRE=DEJA_PRESENT"), result.output);
+    assert.equal(result.paths.filter((path) => path === "/rpc/models/saveModelSettings").length, writes);
+  }
 
   // A wrong password opens no session and writes nothing.
   writeFileSync(join(work, "password"), "wrong-password");
