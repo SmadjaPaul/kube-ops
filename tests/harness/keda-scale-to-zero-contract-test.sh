@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PLT-564, PLT-566 : le pilote KEDA HTTP (add-on `keda-add-ons-http`) passe a zero
-# trilium (vague 2), puis sure et romm (vague 3). SearXNG garde une replique pour
+# trilium (vague 2), puis sure et romm (vague 3), puis grist (PLT-1074). SearXNG garde une replique pour
 # Hermes, dont le timeout client est de 15 s contre 120 s de readiness KEDA.
 # Contrat verifie sur
 # le rendu Kustomize des applications et sur les manifests du controleur KEDA
@@ -192,12 +192,14 @@ trilium_root="$repo_root/k8s/applications/web/trilium"
 sure_root="$repo_root/k8s/applications/catalog/sure"
 romm_root="$repo_root/k8s/applications/games/romm"
 gpt_root="$repo_root/k8s/applications/ai/gpt-researcher"
+grist_root="$repo_root/k8s/applications/catalog/grist"
 
 render_repo_root k8s/applications/catalog/searxng >"$work/searxng.yaml" || fail "rendu searxng impossible"
 render_repo_root k8s/applications/web/trilium >"$work/trilium.yaml" || fail "rendu trilium impossible"
 render_repo_root k8s/applications/catalog/sure >"$work/sure.yaml" || fail "rendu sure impossible"
 render_repo_root k8s/applications/games/romm >"$work/romm.yaml" || fail "rendu romm impossible"
 render_repo_root k8s/applications/ai/gpt-researcher >"$work/gpt-researcher.yaml" || fail "rendu gpt-researcher impossible"
+render_repo_root k8s/applications/catalog/grist >"$work/grist.yaml" || fail "rendu grist impossible"
 
 check_app "$work/searxng.yaml" "$keda_dir" searxng searxng search.smadja.dev searxng 80 8080 "searxng" 1 ||
   fail "searxng : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
@@ -209,6 +211,9 @@ check_app "$work/sure.yaml" "$keda_dir" sure sure sure.smadja.dev sure 80 3000 "
   fail "sure : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 check_app "$work/romm.yaml" "$keda_dir" romm romm romm.smadja.dev romm 8080 8080 "romm" ||
   fail "romm : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
+# PLT-1074 : grist (interne seulement) dort a zero.
+check_app "$work/grist.yaml" "$keda_dir" grist grist grist.smadja.dev grist 80 8484 "grist" ||
+  fail "grist : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 check_internal_caller "$work/gpt-researcher.yaml" ||
   fail "gpt-researcher : l appel en cluster a searxng ne passe pas par le proxy KEDA (une requete a froid echouerait)"
 

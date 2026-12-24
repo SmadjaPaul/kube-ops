@@ -12,6 +12,7 @@ resources:
   - gpt-researcher-referencegrant.yaml
   - sure-referencegrant.yaml
   - romm-referencegrant.yaml
+  - grist-referencegrant.yaml
 helmCharts:
   - name: keda
     repo: https://kedacore.github.io/charts
