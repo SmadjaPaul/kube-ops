@@ -55,6 +55,14 @@ operator:
 
 rollOutCiliumPods: true
 
+# Labels left out of the Cilium identity (PLT-1090). A Job name or a Velero
+# object name is unique per run, so each CronJob run created a new identity and
+# a cluster-wide policy recalculation (176 of 427 identities on 2026-12-24).
+# The DNS proxy waits for that recalculation. The default filters stay active:
+# https://docs.cilium.io/en/stable/operations/performance/scalability/identity-relevant-labels/
+# Never select these labels in a network policy: Cilium would not see them.
+labels: "!job-name$ !batch\\.kubernetes\\.io/job-name$ !velero\\.io/pod-volume-backup$ !velero\\.io/repo-name$"
+
 # PLT-293: the agent logs "Timed out waiting for datapath updates of FQDN IP
 # information" (186 in 3 h on 2026-11-20/21, default 100ms). The DNS answer
 # reached the pod before the resolved IP was in the toFQDNs policy map, so the
