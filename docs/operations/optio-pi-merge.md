@@ -198,7 +198,7 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
 ## Check `factory-review` (PLT-768, actif sur kube-ops)
 
 `scripts/optio/factory-review-publish.mjs` publie le check `factory-review` (PLT-768).
-`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:4844736b3ad009bf3aff9f75fb964b8c05e4efe44658ad946f993d2979ff158a` (agent-harness `384c781`, qui contient `70c5301` : effort de raisonnement M4 à `low`, PLT-907). Banc réel : `tests/harness/factory-review-e2e.mjs`.
+`scripts/optio/factory-review-run.mjs` produit son verdict avec le reviewer Pi, hors PLT-683, dans l'image `factory-optio-pi@sha256:da823c2eb2720a918db675c792b25b8da37818970eb88adb190af1ffe4a0e931` (agent-harness `4cbe793`, qui contient `70c5301` : effort de raisonnement M4 à `low`, PLT-907). Banc réel : `tests/harness/factory-review-e2e.mjs`.
 `success` exige un verdict `factory.review-verdict/v1` `approve` valide pour la tête et la merge-base, une PR sur la
 branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory). Tout le reste donne `failure`.
 Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
@@ -231,7 +231,7 @@ de `optio-review-manifests-test.sh` attend `["enabled"]`.
 
 ### Contexte et secrets
 
-Ce que le modèle reçoit en plus du diff (code de `review-context.mjs`, agent-harness 384c781, lu le 16/12) :
+Ce que le modèle reçoit en plus du diff (code de `review-context.mjs`, agent-harness 384c781, lu le 16/12 ; fichier identique dans 4cbe793) :
 
 - les fichiers modifiés (statut `M`) lus en entier à la tête, 40 000 caractères au plus chacun ;
 - des extraits (fenêtres de 6 lignes autour de chaque mention) de dix fichiers au plus du dépôt à la tête qui citent un
