@@ -409,7 +409,7 @@ SURE_ENV = "${SURE_MCP_TOKEN:-absent}"  # variable facultative, jamais un fichie
 ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
               "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
               "romm_play_history romm_recommendations")
-FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # meme regle que sure : la route dort sans sa cle
+FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; valeur refusee par Linear si vide
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
 RAKAZO = {
@@ -935,15 +935,19 @@ for service in ("sure", "grist"):
     for scaler in (d for d in load(f"k8s/applications/catalog/{service}/interceptorroute.yaml") if d and d["kind"] == "ScaledObject"):
         if scaler["spec"].get("minReplicaCount", 0) < 1 or scaler["spec"].get("idleReplicaCount") == 0:
             errors.append(f"{service}: {scaler['metadata']['name']} doit rester leve (minReplicaCount 1)")
-# Demandes de la famille : cle propre a la route. Facultative si et seulement si son ExternalSecret n'est pas liste.
-FAMILLE_SECRET = "famille-demandes-secret.dormant.yaml"
-FAMILLE_ON = FAMILLE_SECRET in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
-if doppler_keys(f"{app}/{FAMILLE_SECRET}", "mcp-gateway-famille-linear") != {"api-key": "APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY"} \
+# Demandes de la famille : cle propre a la route, obligatoire. Tant que son Secret manque, le nouveau pod attend et
+# l'ancien sert les autres routes : ExternalSecret une vague avant, et aucune strategie qui retire le pod avant.
+FAMILLE_SECRET = "famille-demandes-secret.yaml"
+if FAMILLE_SECRET not in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"] \
+        or doppler_keys(f"{app}/{FAMILLE_SECRET}", "mcp-gateway-famille-linear") != {"api-key": "APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY"} \
         or load(f"{app}/{FAMILLE_SECRET}")[0]["metadata"]["annotations"].get("argocd.argoproj.io/sync-wave") != "-1":
-    errors.append("famille-demandes: cle Linear dediee, creee avant la passerelle")
+    errors.append("famille-demandes: cle Linear dediee, listee et creee avant la passerelle")
 if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("FAMILY_LINEAR_API_KEY") != {
-        "name": "mcp-gateway-famille-linear", "key": "api-key", **({} if FAMILLE_ON else {"optional": True})}:
-    errors.append("famille-demandes: cle facultative tant que son secret n'est pas liste, obligatoire ensuite")
+        "name": "mcp-gateway-famille-linear", "key": "api-key"}:
+    errors.append("famille-demandes: cle obligatoire")
+if any(d["spec"].get("strategy") for d in load(f"{app}/deployment.yaml") if d and d["kind"] == "Deployment"
+       and d["metadata"]["name"] == "mcp-gateway"):
+    errors.append("mcp-gateway: strategie par defaut exigee (un replica : l'ancien pod sert tant que le nouveau n'est pas pret)")
 sure_env = secret_env("k8s/applications/catalog/sure/workloads.yaml", "sure-web")
 if any(sure_env.get(k) != {"name": "sure-mcp", "key": k, "optional": True} for k in ("MCP_API_TOKEN", "MCP_USER_EMAIL")):
     errors.append("sure: MCP_API_TOKEN et MCP_USER_EMAIL doivent venir d'un secret facultatif")
@@ -1847,7 +1851,7 @@ def play_famille(work, upstream):
         return output
 
     def without_key():
-        # Dormante : la passerelle demarre, la route ne montre aucun outil et ne cree rien.
+        # Sans cle (hors cluster) : la passerelle demarre, la route ne montre aucun outil et ne cree rien.
         status, listing, _ = post(token("a"), "tools/list", {})
         check(not listing.get("result", {}).get("tools"), f"sans cle : outil visible {listing}")
         got, (_, answer, _) = call(valid)
