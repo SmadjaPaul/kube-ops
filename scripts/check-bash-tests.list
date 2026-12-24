@@ -133,7 +133,7 @@ tests/harness/velero-skipped-volumes-alert-test.sh
 # PLT-666 : contrat de l'alerte VeleroBackupWithoutPodVolumes (backup Completed
 # sans PodVolumeBackup alors que des volumes sont attendus).
 tests/harness/velero-backup-without-pod-volumes-alert-test.sh
-# Node plein : moins de pods de sauvegarde par volume (ConfigMap node-agent, exclusions).
+# Node plein : un seul pod de volume en préparation (ConfigMap du node-agent).
 tests/harness/velero-pod-slot-contract-test.sh
 # PLT-995 : un relabeling keep/drop sans sourceLabels jette tout ou rien, sans erreur.
 tests/harness/relabel-source-labels-test.sh

@@ -11,10 +11,6 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: silverbullet }
-      annotations:
-        # Temporaires : chacun coûte un pod de sauvegarde sur le node.
-        # Seul `data` doit être copié.
-        backup.velero.io/backup-volumes-excludes: tmp,nginx-tmp
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false

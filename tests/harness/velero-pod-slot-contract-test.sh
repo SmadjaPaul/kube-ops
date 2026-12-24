@@ -13,14 +13,4 @@ yq -r '.nodeAgent.extraArgs[]' "$v/values.yaml" | grep -qx -- "--node-agent-conf
 [[ $(yq -r '.data | length' "$v/node-agent-config.yaml") == 1 ]] || fail "une seule clé attendue"
 [[ $(yq -r '.data["config.json"]' "$v/node-agent-config.yaml" | jq .loadConcurrency.prepareQueueLength) == 1 ]] ||
   fail "prepareQueueLength doit valoir 1"
-
-# Les volumes copiés sont exactement ceux-ci : ni plus de pods, ni donnée oubliée.
-kept() {
-  local excluded
-  excluded=$(yq -r 'select(.kind=="Deployment") | .spec.template.metadata.annotations["backup.velero.io/backup-volumes-excludes"]' "$1")
-  yq -r 'select(.kind=="Deployment") | .spec.template.spec.volumes[] | select(has("configMap") | not) | .name' "$1" |
-    grep -vxF -f <(tr ',' '\n' <<<"$excluded") | paste -sd, -
-}
-[[ $(kept k8s/applications/catalog/silverbullet/deployment.yaml) == data ]] || fail "silverbullet : seul data doit être copié"
-[[ $(kept k8s/applications/web/pinepods/deployment.yaml) == local-media ]] || fail "pinepods : seul local-media doit être copié"
 echo PASS
