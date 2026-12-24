@@ -20,6 +20,9 @@ metadata:
   namespace: restore-atelier-video
   labels:
     policy-type: default-deny
+  # Un revert ne retire pas la regle d'un pod restaure qui reste dans l'ilot.
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   description: "Essai de restauration de l'atelier video : aucun trafic entrant ni sortant"
   endpointSelector: {}
