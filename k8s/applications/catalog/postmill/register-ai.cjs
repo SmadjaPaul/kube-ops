@@ -7,7 +7,7 @@
 const crypto = require('node:crypto');
 const { createRequire } = require('node:module');
 
-const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|PLUSIEURS_ORGANISATIONS|ILLISIBLE|ECHEC_IMAGE)/;
+const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|PLUSIEURS_ORGANISATIONS|ORGANISATION_NON_RECONNUE|ILLISIBLE|ECHEC_IMAGE)/;
 const done = (code) => {
   console.log(`POSTMILL_IA=${code}`);
   process.exit(process.argv.includes('--attente') && !DEFINITIF.test(code) ? 1 : 0);
@@ -42,12 +42,17 @@ async function register(apiKey) {
   const credentials = () => AuthService.fixedEncryption(JSON.stringify({ apiKey, baseURL: BASE_URL }));
   try {
     // Cette cle paie les modeles du homelab : jamais pour l'organisation d'un client. Celle qui l'a deja recue,
-    // sinon la seule qui existe ; plusieurs organisations sans marque : ne rien choisir.
+    // sinon la seule qui existe, si elle est nee avec le premier compte de l'installation (l'inscription cree les deux
+    // ensemble). Une organisation plus recente, restee seule apres la suppression de la premiere, est refusee.
     const marked = (await prisma.aIOrgProviderConfig.findMany({ where: { identifier: IDENTIFIER } }))
       .find(markOf);
-    const orgs = await prisma.organization.findMany({ take: 2, select: { id: true } });
+    const orgs = await prisma.organization.findMany({ take: 2, select: { id: true, createdAt: true } });
     if (!orgs.length) return 'SANS_ORGANISATION';
     if (!marked && orgs.length > 1) return 'PLUSIEURS_ORGANISATIONS';
+    if (!marked) {
+      const first = await prisma.user.findFirst({ orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
+      if (!first || Math.abs(orgs[0].createdAt - first.createdAt) > 60000) return 'ORGANISATION_NON_RECONNUE';
+    }
     const organizationId = marked ? marked.organizationId : orgs[0].id;
     const extraConfig = JSON.stringify({
       kubeOpsKeySha256: hash(apiKey), kubeOpsSignature: sign(organizationId, hash(apiKey)),

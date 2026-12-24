@@ -90,6 +90,11 @@ ia_scenario() {
   ia 1 PLUSIEURS_ORGANISATIONS
   [ -z "$(rows openai-compatible)" ] || { echo "FAIL cle donnee au hasard"; exit 1; }
   sql "delete from \"Organization\" where id='client'" >/dev/null
+  # Seule organisation restante, creee apres le premier compte : celle d'un client, donc refusee.
+  sql "update \"Organization\" set \"createdAt\"=\"createdAt\" + interval '1 day'" >/dev/null
+  ia 1 ORGANISATION_NON_RECONNUE
+  [ -z "$(rows openai-compatible)" ] || { echo "FAIL cle donnee a la derniere organisation"; exit 1; }
+  sql "update \"Organization\" set \"createdAt\"=\"createdAt\" - interval '1 day'" >/dev/null
 
   # Choix deja enregistre pour un fournisseur absent : remplace, sinon Postmill demande un modele refuse.
   sql "delete from \"OrgDefaultModel\"; insert into \"OrgDefaultModel\"(id,\"organizationId\",domain,category,\"providerId\",model,\"updatedAt\")
