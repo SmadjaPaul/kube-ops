@@ -62,6 +62,8 @@ jobs:
 
   atelier-image:
     # L'image est privee : la CI de kube-ops peut-elle la lire ? Sinon l'essai est saute, pas reussi.
+    # Le meme essai se joue alors dans content-factory, qui lit son image : e2e-deploiement.yml, avec le
+    # commit de kube-ops. Aucun droit sur l'image privee n'est donne a ce depot public.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
