@@ -16,3 +16,4 @@ configMapGenerator:
   - name: mcp-gateway-config
     files:
       - config.yaml
+      - karakeep-openapi.json

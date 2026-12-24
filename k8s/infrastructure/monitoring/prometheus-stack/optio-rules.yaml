@@ -22,11 +22,12 @@ spec:
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#optioagentvolumesnearlyfull
             summary: Optio agent volumes are nearly exhausted.
-            description: Volume quota of namespace optio at {{ $value | humanizePercentage }} for 30 minutes.
+            description: "Volume quota of namespace optio at {{ $value | humanizePercentage }} for 30 minutes. Volumes to free: WOULD_DELETE lines in the logs of CronJob optio-volume-scan."
         # PLT-942: counts the leak itself, separately from the quota level above. A PVC `home-` or
         # `workspace-<statefulset>-0` whose StatefulSet no longer exists is an orphan (PLT-661). The
         # StatefulSet name is the PVC name without its prefix and ordinal. 48 h is the minimum age
-        # the cleanup (scripts/optio/orphan-pvc-janitor.sh) applies before it deletes one.
+        # the cleanup (scripts/optio/orphan-pvc-janitor.sh) applies before it deletes one. Silent while
+        # the quota has room (same 75% as above): the daily CronJob optio-volume-scan logs the leak anyway.
         - alert: OptioOrphanAgentVolumes
           expr: |-
             count(
@@ -36,6 +37,10 @@ spec:
               )
               unless on (namespace, statefulset) kube_statefulset_replicas{job="kube-state-metrics", namespace="optio"}
             ) > 0
+            and on ()
+            max(kube_resourcequota{job="kube-state-metrics", namespace="optio", resource="persistentvolumeclaims", type="used"})
+            / max(kube_resourcequota{job="kube-state-metrics", namespace="optio", resource="persistentvolumeclaims", type="hard"})
+            >= 0.75
           for: 48h
           labels:
             severity: warning

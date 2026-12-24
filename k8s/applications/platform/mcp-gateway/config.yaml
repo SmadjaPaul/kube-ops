@@ -287,6 +287,44 @@ binds:
                       (has(mcp.params.arguments.match) ||
                       has(mcp.params.arguments.matching_algorithm))
                     reject: automatic matching rules are not admitted
+                  # Karakeep (PLT-806): each tool takes its declared arguments only. An id is one path segment.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("searchBookmarks") && has(mcp.params.arguments) &&
+                      !(mcp.params.arguments.all(k, k == "query") &&
+                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["q", "sortOrder", "limit", "cursor"]) &&
+                      (!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
+                      mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))
+                    reject: only the declared search arguments
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("listLists") && has(mcp.params.arguments) &&
+                      size(mcp.params.arguments) > 0
+                    reject: listLists takes no argument
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("listBookmarksOfList") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
+                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "listId") &&
+                      has(mcp.params.arguments.path.listId) && mcp.params.arguments.path.listId.matches(r"^[A-Za-z0-9_-]+$") &&
+                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["limit", "cursor"]) &&
+                      (!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
+                      mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))
+                    reject: only a list id and the declared arguments
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("readBookmarkContent") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
+                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "bookmarkId") &&
+                      has(mcp.params.arguments.path.bookmarkId) && mcp.params.arguments.path.bookmarkId.matches(r"^[A-Za-z0-9_-]+$") &&
+                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["maxChars", "cursor"]) &&
+                      (!has(mcp.params.arguments.query.maxChars) || (type(mcp.params.arguments.query.maxChars) == uint &&
+                      mcp.params.arguments.query.maxChars >= 1u && mcp.params.arguments.query.maxChars <= 50000u)))))
+                    reject: only a bookmark id and the declared arguments
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers
@@ -496,6 +534,11 @@ binds:
                       mcp.tool.target == "grist" && mcp.tool.name in ["grist_help", "grist_list_docs",
                       "grist_get_doc_info", "grist_get_tables", "grist_get_table_columns", "grist_list_records",
                       "grist_query_document"]
+                  # Karakeep, read (PLT-806). The reduced OpenAPI file holds these four GET operations only,
+                  # and the key of the owner is created with the read scopes only.
+                  - allow: >-
+                      mcp.tool.target == "karakeep" && mcp.tool.name in ["searchBookmarks", "listLists",
+                      "listBookmarksOfList", "readBookmarkContent"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -574,6 +617,17 @@ binds:
                             value: "${GRIST_MCP_TOKEN:-absent}"
                         http:
                           requestTimeout: 6s  # as sure: Grist stays up too
+                    # Karakeep (PLT-806): REST API, turned into tools by the gateway itself. No adapter.
+                    - name: karakeep
+                      openapi:
+                        host: http://web.karakeep.svc.cluster.local:3000
+                        schema: {file: /config/karakeep-openapi.json}
+                      policies:
+                        backendAuth:
+                          key:
+                            value: "${KARAKEEP_MCP_TOKEN:-absent}"
+                        http:
+                          requestTimeout: 15s
           # Requests of the family to Paul: one tool, which creates one Linear ticket held for him. The person is
           # the subject of the token. The caller gives a title and a text; the gateway writes the rest.
           # docs/operations/rakazo-plt-985.md, « Demandes de la famille ».

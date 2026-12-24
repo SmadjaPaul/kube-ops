@@ -11,6 +11,8 @@ trap 'rm -rf "$tmp"' EXIT
 # decision=/reason=/stateful=/sha= dans la sortie du step, ce que le local ne fait jamais.
 export GITHUB_OUTPUT="$tmp/github-output"
 unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
+# PyYAML hors `mise run` : même venv que `_.path` de mise.toml (`mise run setup`), ignoré s'il est absent.
+if [[ -x $HOME/.cache/kube-ops-venv/bin/python3 ]]; then PATH="$HOME/.cache/kube-ops-venv/bin:$PATH"; fi
 r="$tmp/repo"; mkdir -p "$r/scripts/lib" "$tmp/bin"
 cp "$repo_root"/scripts/post-merge-*.sh "$r/scripts/"; cp "$repo_root/scripts/lib/post-merge-decision.sh" "$r/scripts/lib/"
 cd "$r"
@@ -228,9 +230,9 @@ bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null; [[ -f k8s/a
 rm -rf k8s/applications/media/withchart/sub/charts
 tar -czf "$tmp/bad.tgz" -C "$a" k8s/applications/media/withchart/sub/charts scripts/app-test.sh
 ln -s /etc/passwd "$a/k8s/applications/media/withchart/sub/charts/x-1/x/link"; tar -czf "$tmp/link.tgz" -C "$a" k8s/applications/media/withchart/sub/charts
-# `..` : le chemin commence sous charts/ puis en sort ; -P et --transform gardent le nom tel quel.
+# `..` : le chemin commence sous charts/ puis en sort ; -P garde le nom tel quel (GNU tar et bsdtar).
 rm "$a/k8s/applications/media/withchart/sub/charts/x-1/x/link"
-tar -P -czf "$tmp/dotdot.tgz" --transform 's#^scripts/#k8s/applications/media/withchart/sub/charts/../../../../../../scripts/#' -C "$a" scripts/app-test.sh
+tar -P -czf "$tmp/dotdot.tgz" -C "$a" k8s/applications/media/withchart/sub/charts/../../../../../../scripts/app-test.sh
 grep -qF 'charts/../../' <<<"$(tar -tPzf "$tmp/dotdot.tgz")" || { echo "FAIL: dotdot fixture lost its path"; exit 1; }
 # Plafonds : la bonne archive est refusee des qu'elle depasse la taille ou le nombre d'entrees.
 if CHARTS_MAX_BYTES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: size cap ignored"; exit 1; fi

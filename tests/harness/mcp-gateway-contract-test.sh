@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 python3 - <<'PY'
-import re, sys, yaml
+import json, re, sys, yaml
 
 class Loader(yaml.SafeLoader):
     pass
@@ -138,6 +138,30 @@ GUARDRAILS = [" ".join(g.split()) for g in (
       (has(mcp.params.arguments.match) ||
       has(mcp.params.arguments.matching_algorithm))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
+# Karakeep (PLT-806) : arguments declares seulement, et un identifiant d'un seul segment de chemin.
+GUARDRAILS += [" ".join(g.split()) for g in (
+    r'''mcp.params.name.endsWith("searchBookmarks") && has(mcp.params.arguments) &&
+!(mcp.params.arguments.all(k, k == "query") &&
+(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["q", "sortOrder", "limit", "cursor"]) &&
+(!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
+mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))''',
+    r'''mcp.params.name.endsWith("listLists") && has(mcp.params.arguments) &&
+size(mcp.params.arguments) > 0''',
+    r'''mcp.params.name.endsWith("listBookmarksOfList") &&
+!(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
+has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "listId") &&
+has(mcp.params.arguments.path.listId) && mcp.params.arguments.path.listId.matches(r"^[A-Za-z0-9_-]+$") &&
+(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["limit", "cursor"]) &&
+(!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
+mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))''',
+    r'''mcp.params.name.endsWith("readBookmarkContent") &&
+!(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
+has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "bookmarkId") &&
+has(mcp.params.arguments.path.bookmarkId) && mcp.params.arguments.path.bookmarkId.matches(r"^[A-Za-z0-9_-]+$") &&
+(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["maxChars", "cursor"]) &&
+(!has(mcp.params.arguments.query.maxChars) || (type(mcp.params.arguments.query.maxChars) == uint &&
+mcp.params.arguments.query.maxChars >= 1u && mcp.params.arguments.query.maxChars <= 50000u)))))''',
+)]
 # PLT-781: `.` and `-` admitted in a name because RHDH tools are `<plugin>.<action>` with hyphens; the lists stay exact.
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_.-]+",?\s*)+)\]$')
 RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs",
@@ -397,12 +421,19 @@ PLATFORM_RESPONSES = [
 # Courriels actifs seulement quand l'adaptateur est liste ; sinon ni cible, ni regle, ni egress.
 MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
 GRIST_ENV = "${GRIST_MCP_TOKEN:-absent}"
+KARAKEEP_ENV = "${KARAKEEP_MCP_TOKEN:-absent}"
+KARAKEEP_URL = "openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-openapi.json"
+def upstream_of(target):
+    """Adresse d'une cible ; une cible OpenAPI porte aussi le fichier qui borne ses operations."""
+    api = target.get("openapi")
+    return f"openapi {api['host']} {api['schema']['file']}" if api else target["mcp"]["host"]
 SURE_ENV = "${SURE_MCP_TOKEN:-absent}"  # variable facultative, jamais un fichier : sinon la passerelle ne demarre pas
 ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
               "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
               "romm_play_history romm_recommendations")
 FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; valeur refusee par Linear si vide
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
+            ("paul-agent", "karakeep"): KARAKEEP_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
 RAKAZO = {
     "paul-agent": ("paul-agent", "mcp-paul-agent", {
@@ -429,7 +460,9 @@ RAKAZO = {
         # Grist (PLT-970) : lecture seule ; ni ecriture, ni lien de telechargement signe.
         "grist": ("grist_help grist_list_docs grist_get_doc_info grist_get_tables grist_get_table_columns "
                   "grist_list_records grist_query_document",
-                  "https://grist.smadja.dev/api/mcp", GRIST_ENV)}),
+                  "https://grist.smadja.dev/api/mcp", GRIST_ENV),
+        # Karakeep (PLT-806) : lecture seule, quatre GET d'un fichier OpenAPI reduit.
+        "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
@@ -714,7 +747,7 @@ for route in routes:
         path, _, expected = RAKAZO[name]
         meta = auth.get("resourceMetadata") or {}
         # Une cible hors de cette liste est un refus : la plateforme sur la route perso, le perso sur la plateforme.
-        found = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
+        found = {t["name"]: (upstream_of(t), t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                  for t in targets}
         if len(found) != len(targets) or found != {
                 t: (host, key if key == ENV_KEYS.get((name, t)) else key and {"file": key}) for t, (_, host, key) in expected.items()}:
@@ -752,7 +785,7 @@ for route in routes:
         for t in targets:
             expected = expected_targets.get(t["name"])
             value = t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
-            if expected is None or t["mcp"]["host"] != expected[0] or value != {"file": expected[1]}:
+            if expected is None or upstream_of(t) != expected[0] or value != {"file": expected[1]}:
                 errors.append("engineering: endpoint/credential dedie different")
         github = next((t for t in targets if t["name"] == "github"), {})
         github_policies = github.get("policies", {})
@@ -762,7 +795,7 @@ for route in routes:
             errors.append("engineering: backendAuth et http doivent rester des politiques sœurs pour GitHub")
     if name == "optio":
         # Lecture seule : memes credentials amont lecture que l'ingenierie (deja montes), aucun autre.
-        optio_targets = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
+        optio_targets = {t["name"]: (upstream_of(t), t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                          for t in targets}
         if optio_targets != {"linear": ("https://mcp.linear.app/mcp/readonly", {"file": "/secrets/engineering-linear/api-key"}),
                              "github": ("https://api.githubcopilot.com/mcp/", {"file": "/secrets/engineering-github/token"}),
@@ -770,7 +803,7 @@ for route in routes:
             errors.append("optio: seuls Linear lecture, GitHub lecture, RHDH lecture (jeton agent) et rappel memoire, credentials amont dedies a la lecture")
     if name == "claude-cloud":
         # Portail Cloudflare : observation seule, credentials amont lecture deja montes. Seule ecriture : Postmill, en brouillon (PLT-1075).
-        cloud_targets = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
+        cloud_targets = {t["name"]: (upstream_of(t), t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                          for t in targets}
         if cloud_targets != {"argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", {"file": "/secrets/engineering-argo/token"}),
                              "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", {"file": "/secrets/engineering-optio/token"}),
@@ -778,12 +811,12 @@ for route in routes:
                              "postmill": ("http://postmill.postmill.svc.cluster.local/api/mcp", {"file": "/secrets/postmill/api-key"}),
                              "video": ("http://atelier-video.atelier-video.svc.cluster.local:8000/mcp", {"file": "/secrets/atelier/jeton"})}:
             errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, Postmill et atelier en brouillon, avec leurs credentials dedies")
-    elif name != "paul-agent-postmill" and any(t["name"] == "postmill" or "postmill" in t["mcp"]["host"] for t in targets):
+    elif name != "paul-agent-postmill" and any(t["name"] == "postmill" or "postmill" in upstream_of(t) for t in targets):
         errors.append(f"{name}: Postmill reserve aux routes claude-cloud et paul-agent-postmill")
-    if name != "claude-cloud" and any(t["name"] == "video" or "atelier-video" in t["mcp"]["host"] for t in targets):
+    if name != "claude-cloud" and any(t["name"] == "video" or "atelier-video" in upstream_of(t) for t in targets):
         errors.append(f"{name}: atelier video reserve a la route claude-cloud")
     if name not in MEMOIRE_ROUTES and ("memoire" in allowed or any(
-            t["name"] == "memoire" or "hindsight" in t["mcp"]["host"] for t in targets)):
+            t["name"] == "memoire" or "hindsight" in upstream_of(t) for t in targets)):
         errors.append(f"{name}: memoire de la plateforme reservee aux routes {sorted(MEMOIRE_ROUTES)}")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
@@ -951,6 +984,26 @@ if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-grist") != {"token"
 if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("GRIST_MCP_TOKEN") != {
         "name": "mcp-gateway-grist", "key": "token", "optional": True}:
     errors.append("grist: GRIST_MCP_TOKEN doit venir d'un secret facultatif")
+# Karakeep (PLT-806) : le fichier OpenAPI est la limite des operations. GET seulement, aucune autre.
+karakeep = json.load(open(f"{app}/karakeep-openapi.json"))
+if sorted((path, method, op["operationId"]) for path, item in karakeep["paths"].items() for method, op in item.items()) != [
+        ("/bookmarks/search", "get", "searchBookmarks"), ("/bookmarks/{bookmarkId}/content", "get", "readBookmarkContent"),
+        ("/lists", "get", "listLists"), ("/lists/{listId}/bookmarks", "get", "listBookmarksOfList")]:
+    errors.append("karakeep: le fichier OpenAPI doit porter les quatre lectures, et rien d'autre")
+if "karakeep-openapi.json" not in load(f"{app}/kustomization.yaml")[0]["configMapGenerator"][0]["files"]:
+    errors.append("karakeep: fichier OpenAPI absent de la configuration montee")
+if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-karakeep") != {"token": "APP_MCP_GATEWAY_PAUL_KARAKEEP_API_KEY"}:
+    errors.append("karakeep: cle Doppler differente")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("KARAKEEP_MCP_TOKEN") != {
+        "name": "mcp-gateway-karakeep", "key": "token", "optional": True}:
+    errors.append("karakeep: KARAKEEP_MCP_TOKEN doit venir d'un secret facultatif")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "karakeep", "app": "karakeep-web"}}],
+        "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("karakeep: egress exact de la passerelle absent")
+if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}],
+        "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in load(
+        "k8s/infrastructure/network/policies/applications/ai/karakeep/allow-karakeep-access.yaml")[0]["spec"]["ingress"]:
+    errors.append("karakeep: entree de la passerelle absente")
 for service in ("sure", "grist"):
     # Une cible endormie coupe tous les outils de l'agent personnel, meme avec un delai court (24/12/2026).
     for scaler in (d for d in load(f"k8s/applications/catalog/{service}/interceptorroute.yaml") if d and d["kind"] == "ScaledObject"):
@@ -1261,7 +1314,7 @@ PY
 # tient), les amonts (factices, en local) et les fichiers de cle (factices). Aucun service reel n'est appele.
 #   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/mcp-gateway-contract-test.sh
 python3 - <<'PY'
-import base64, gzip, json, os, re, socket, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.request, yaml
+import base64, gzip, json, os, re, socket, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LABEL = "RAKAZO_GATEWAY_GUARD"
@@ -1379,6 +1432,9 @@ CASES = {
         ("sf_sparky_get_daily_report", {}), ("sf_sparky_manage_food", {"action": "log_food"}),
         ("bookorbit_search_books", {"query": "x"}), ("bookorbit_get_book_shelf", {"type": "continue-reading"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
         ("immich_search_photos", {"query": "x"}),
+        ("karakeep_searchBookmarks", {"query": {"q": "x"}}), ("karakeep_listLists", {}),
+        ("karakeep_listBookmarksOfList", {"path": {"listId": "l1"}}),
+        ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1"}}),
         *[(f"sure_{tool}", {}) for tool in ("get_transactions", "get_accounts", "get_balance_sheet")],
         ("grist_grist_list_docs", {}), ("grist_grist_list_records", {"doc_id": "d", "table_id": "T"}),
         ("grist_grist_query_document", {"doc_id": "d", "query": "SELECT 1"}),
@@ -1396,6 +1452,17 @@ CASES = {
         ("mail_imap_update_message_flags", {}), ("mail_imap_move_message", {}), ("mail_imap_delete_message", {}),
         ("mail_imap_get_message_raw", {}),
         # Services en lecture : ni ecriture, ni suppression, ni partage.
+        ("karakeep_searchBookmarks", {"query": {"q": "x", "includeContent": "true"}}),
+        ("karakeep_searchBookmarks", {"query": {"q": "x", "limit": 100}}),
+        ("karakeep_searchBookmarks", {"query": {"q": "x"}, "header": {"x": "y"}}),
+        ("karakeep_listLists", {"query": {"limit": 100}}),
+        ("karakeep_listBookmarksOfList", {"path": {"listId": "l1"}, "query": {"includeContent": "true"}}),
+        ("karakeep_listBookmarksOfList", {"path": {"listId": "l1"}, "query": {"limit": 100}}),
+        ("karakeep_listBookmarksOfList", {"path": {"listId": "../x"}}),
+        ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1"}, "query": {"includeContent": "true"}}),
+        ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1?x=1"}}),
+        ("karakeep_createBookmark", {}), ("karakeep_deleteBookmark", {"path": {"bookmarkId": "b1"}}),
+        ("karakeep_summarizeBookmark", {"path": {"bookmarkId": "b1"}}),
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
         ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
         ("romm_romm_manage_collections", {}), ("romm_romm_update_rom", {}), ("romm_romm_system", {}),
@@ -1587,6 +1654,29 @@ class Fake(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    # Karakeep (PLT-806) : API REST derriere la cible OpenAPI, cle exigee. Le chemin redonne l'outil et ses arguments.
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        query = dict(urllib.parse.parse_qsl(url.query))
+        found = re.fullmatch(r"/karakeep/(?:(lists)|bookmarks/(search)|lists/([^/]+)/bookmarks|bookmarks/([^/]+)/content)",
+                             url.path)
+        if not found or self.headers.get("Authorization") != "Bearer fake":
+            self.send_response(401 if found else 404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        lists, search, list_id, bookmark_id = found.groups()
+        tool, arguments = ("listLists", {}) if lists else ("searchBookmarks", {}) if search else \
+            ("listBookmarksOfList", {"path": {"listId": list_id}}) if list_id else \
+            ("readBookmarkContent", {"path": {"bookmarkId": bookmark_id}})
+        RECEIVED.append(("karakeep", tool, {**arguments, **({"query": query} if query else {})}))
+        body = b"{}"
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/mute":  # accepte la requete et ne repond jamais
@@ -1720,7 +1810,7 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake"):
+def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake"):
     """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
     sure_token="" ou grist_token="" : secret absent, la passerelle demarre et seule cette cible manque."""
     errors, (accepted, refused) = [], CASES[name]
@@ -1733,12 +1823,15 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake")
     # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
     route["policies"].pop("localRateLimit", None)
     for target in route["backends"][0]["mcp"]["targets"]:
-        target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
+        kind = "openapi" if "openapi" in target else "mcp"
+        target[kind]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
+        if kind == "openapi":
+            target[kind]["schema"] = {"file": os.path.abspath(f"{app}/karakeep-openapi.json")}
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist"):
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
-            target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/mute"
+            target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"
     port = free_port()
     path = os.path.join(work, f"{name}.json")
     with open(path, "w") as f:
@@ -1748,7 +1841,8 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake")
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
     log = open(os.path.join(work, f"{name}.log"), "w+")
     gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
-                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN")},
+                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN", "KARAKEEP_MCP_TOKEN")},
+                                    **({"KARAKEEP_MCP_TOKEN": karakeep_token} if karakeep_token else {}),
                                     **({"GRIST_MCP_TOKEN": grist_token} if grist_token else {}),
                                     **({"SURE_MCP_TOKEN": sure_token} if sure_token else {})})
     try:
@@ -1761,6 +1855,17 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake")
             except OSError:
                 pass
         names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+        # Karakeep muet, ou sans cle : sa liste vient du fichier OpenAPI et reste entiere ; les autres repondent,
+        # et aucune lecture de Karakeep n'aboutit.
+        # La passerelle rend le corps d'un refus amont tel quel (vide ici), sans isError.
+        if mute == "karakeep" or not karakeep_token:
+            before = len(RECEIVED)
+            other = rpc(port, "tools/call", {"name": "pl_search_documents", "arguments": {"query": "x"}})
+            answered = RECEIVED[before:] == [("pl", "search_documents", {"query": "x"})] and "error" not in other
+            missing = not karakeep_token and rpc(port, "tools/call", {"name": "karakeep_listLists", "arguments": {}})
+            refused = not missing or missing.get("result", {}).get("content") == []
+            return [] if names == allowed(name) and answered and refused and len(RECEIVED) == before + 1 \
+                else [f"{name}: karakeep muet ou sans cle : {sorted(names ^ allowed(name))} {other} {missing}"[:600]]
         if mute:
             expected = {tool for tool in allowed(name) if not tool.startswith(f"{mute}_")}
             return [] if names == expected else [f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600]]
@@ -2131,10 +2236,12 @@ fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
     errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
-    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire")):
+    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire"),
+                         ("paul-agent", "karakeep")):
         errors += play(name, work, fake.server_address[1], mute=target)
     errors += play("paul-agent", work, fake.server_address[1], sure_token="")
     errors += play("paul-agent", work, fake.server_address[1], grist_token="")
+    errors += play("paul-agent", work, fake.server_address[1], karakeep_token="")
     errors += play_famille(work, fake.server_address[1])
 fake.shutdown()
 for error in errors:

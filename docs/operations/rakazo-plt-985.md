@@ -347,6 +347,18 @@ du compte. Mise en service (NOT_TESTED), une fois l'édition complète active :
 Grist reste levé, comme Sure. Retour arrière : annuler le commit, puis supprimer le
 compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
 
+Karakeep (PLT-806) : la passerelle expose elle-même l'API REST (`karakeep-openapi.json`, préfixe `karakeep_`), sans
+adaptateur. Quatre lectures : recherche, listes, favoris d'une liste, texte d'un favori par tranches. Aucune écriture.
+La note consolidée est la réponse de l'agent ; elle n'est pas écrite dans Karakeep. L'agent résume avec son modèle,
+`personal/rakazo` : le texte d'un favori lu part donc vers ce modèle. Mise en service (NOT_TESTED) :
+
+- Préalable : la clé Karakeep `rakazo`, portées « Bookmarks » et « Lists » en lecture seule, présente dans Doppler
+  `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_KARAKEEP_API_KEY` avant la fusion.
+- Après la fusion : synchronisation Argo de `mcp-gateway` et des politiques réseau. Si les appels `karakeep_` rendent
+  un refus (`UNAUTHORIZED`), redémarrer une fois le Deployment `mcp-gateway`, comme pour Sure.
+
+Retour arrière : annuler le commit, puis supprimer la clé dans Karakeep et dans Doppler.
+
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
 | Champ | Valeur |

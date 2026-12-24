@@ -8,7 +8,7 @@ Les populations donnent l'accès au catalogue ; les groupes techniques ne sont c
 | Population | Groupe Authentik | Portée |
 |---|---|---|
 | Famille | `family` | Tout le catalogue end-user, sans privilège administratif. Les comptes famille ne sont pas membres de `local-only`. |
-| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Backstage, Grist, La Suite Docs/Drive, Vikunja, RustiCal et Postmill (content factory, PLT-1075). |
+| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Backstage, Grist, La Suite Docs/Drive, Vikunja et RustiCal. |
 | Amis | `friends` | Seulement les applications approuvées à coût marginal nul : Polyfin, BookOrbit, RomM, SearXNG et Stirling-PDF. Pas d'accès implicite à `family` ou `professional`. |
 | Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (intention documentaire : usage musique local ; ce n'est pas une ACL, `local-only` n'agit que sur la connexion OIDC à Polyfin, voir la ligne Polyfin ci-dessous). Membres : Paul et Maureen seulement (décision de Paul, 2026-12-15), jamais par invitation. Cette population n'est pas admise par l'application Cloudflare Access. |
 
@@ -30,7 +30,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | La Suite Docs/Drive | `family`, `professional` | L'accès reste ouvert aux deux populations pendant la phase de transition. |
 | OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
 | Backstage | `professional`, `authentik-admins` | Les opérations d'administration restent séparées dans Backstage/Kubernetes. |
-| Postmill | `professional`, `authentik-admins` | Content factory. Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. Depuis Internet, Cloudflare Access passe avant (D-2026-12-23-02). |
+| Postmill | `postmill`, `authentik-admins` | Content factory, groupe dédié (PLT-1087). Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. Depuis Internet, Cloudflare Access passe avant (D-2026-12-23-02) et n'admet pas le groupe `postmill` : voir « Accès à Postmill ». |
 | Argo CD, Kubernetes API, Grafana | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
@@ -38,6 +38,29 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Rakazo | `family`, `authentik-admins` | Route interne, et route Internet derrière Cloudflare Access. La première connexion OIDC crée le compte et sa propre organisation ; la liaison de groupe est la barrière d'entrée. Ni `friends` ni `professional`. Preuve et retour arrière : `docs/operations/rakazo-plt-985.md`. |
 
 Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana Admins`, `Grafana Users`, `Litellm Admins/Users`, `Open WebUI Users`, `Kubectl Users` et les groupes owner Hermes ne sont pas supprimés par cette simplification : ils servent encore à la compatibilité runtime, aux rôles applicatifs ou à l'isolation des données. Ils seront retirés uniquement après inventaire des memberships et des claims réellement consommés.
+
+## Accès à Postmill (PLT-1087)
+
+Décision de Paul (24/12/2026) : Postmill a son groupe, `postmill`, et n'est plus ouvert à `professional`, car ce groupe ouvre aussi d'autres applications. `authentik-admins` garde son accès. Le blueprint `apps-postmill.yaml` crée le groupe sans membre et ne gère pas la liste des membres.
+
+| D'où | Membre de `postmill` seul | Membre de `postmill` et d'un groupe admis par Cloudflare Access |
+|---|---|---|
+| Internet | Refusé : l'application Authentik de Cloudflare Access (`apps-cloudflare.yaml`) n'admet pas `postmill`. | Admis |
+| Réseau privé (route `internal`) | Admis par la liaison de groupe | Admis |
+
+Niveau de preuve : STATIC. Ne pas ajouter `postmill` à l'application Cloudflare Access sans décision de Paul : ce lien ouvrirait aussi les autres services protégés par la même politique.
+
+Ajouter une personne (Paul, ou un administrateur) :
+
+1. Vérifier que le compte Authentik existe (sinon, le créer par le parcours habituel).
+2. Directory > Groups > `postmill` > Users > « Add existing user ».
+3. La personne ouvre `https://postmill.smadja.dev` et se connecte avec Authentik. Depuis Internet, elle doit aussi être dans un groupe admis par Cloudflare Access.
+
+Retirer une personne : la retirer du groupe `postmill`, puis suivre « Révocation » ci-dessous.
+
+Après le merge : attendre au moins 12 minutes (voir « Convergence des blueprints »), puis vérifier que l'application `postmill` a exactement deux liaisons, `postmill` et `authentik-admins`. Les personnes de `professional` qui doivent garder Postmill sont à ajouter au groupe.
+
+Retour arrière : un simple revert ne suffit pas. Une PR remet la liaison `professional` en entrée normale (`order: 10`) dans `apps-postmill.yaml` et ajuste `authentik-populations-contract-test.sh` et ce document. Pour retirer aussi le groupe dédié, mettre d'abord sa liaison puis le groupe en `state: absent` (cela efface la liste de ses membres).
 
 ## OpenCode : protection réelle (PLT-894)
 
