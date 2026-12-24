@@ -119,8 +119,15 @@ Le modèle par défaut de l'instance est l'alias `personal/rakazo` d'Agentgatewa
 `agentgateway/llm-rakazo`. Seuls `rakazo-api` et `rakazo-worker` la reçoivent et joignent la passerelle (port 4000).
 Aucune clé de fournisseur n'est à saisir dans l'interface.
 
-Réglages laissés au défaut amont : contexte 32 768 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 4 096 jetons
-(`RAKAZO_LOCAL_MAX_TOKENS`).
+Taille : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons (`RAKAZO_LOCAL_MAX_TOKENS`).
+Défauts amont : 32 768 et 4 096, trop peu : la description des 125 outils en prend près de 29 000. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
+accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
+contexte (réponse maximale non publiée sur cette page).
+
+Coût d'une requête pleine sur Claude, sans cache : 0,13 USD d'entrée et 0,08 USD de réponse, soit 0,21 USD (0,11 USD aux
+défauts amont). Entrée relue du cache : 0,006 USD. La clé `rakazo` s'arrête à 5 M de jetons par 24 h, soit environ 69
+requêtes pleines, repli compris. Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota
+Claude est épuisé, elle rend l'erreur une fois et la suivante va à MiniMax.
 
 Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
 `docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
