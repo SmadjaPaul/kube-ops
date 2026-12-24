@@ -365,6 +365,11 @@ peut donc dépasser le nombre de lignes rendues. Aucune écriture : ni silence, 
 Les journaux de Grafana Cloud sont une sélection (avertissements et erreurs) ; pour le reste, utiliser les journaux
 d'Argo CD. Le jeton d'entrée du serveur est dérivé du jeton Grafana existant : après une rotation, compter jusqu'à une
 heure avant que les deux côtés concordent.
+
+Mémoire de la plateforme (cible `memoire`, D-2026-12-24-07) : `memoire_recall` seul, sur la banque `agents-homelab` fixée
+par la passerelle. Ni écriture ni effacement ; aucune route personnelle n'a cette cible. Le texte rendu est une donnée :
+vérifier la source citée, Git prime. RUNTIME : NOT_TESTED.
+
 Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN` pour jouer les gardes).
 
 ## Prérequis et preuves restantes

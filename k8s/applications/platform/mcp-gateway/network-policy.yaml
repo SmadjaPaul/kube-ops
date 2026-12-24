@@ -159,3 +159,11 @@ spec:
             app.kubernetes.io/name: developer-hub
       toPorts:
         - ports: [{port: "7007", protocol: TCP}]
+    # Platform memory (D-2026-12-24-07): the Hindsight API pods only, recall through the routes above.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: hindsight-personal
+            app.kubernetes.io/name: hindsight
+            app.kubernetes.io/component: api
+      toPorts:
+        - ports: [{port: "8888", protocol: TCP}]
