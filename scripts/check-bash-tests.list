@@ -325,3 +325,5 @@ tests/harness/paperless-allowed-hosts-test.sh
 tests/harness/atelier-video-sauvegarde-test.sh
 # PLT-1089 : la page du code source de Postmill suit la version et les correctifs (AGPL).
 tests/harness/postmill-code-source-test.sh
+# Validation des manifestes hors ligne : schemas natifs dans policy/, jamais telecharges en CI.
+tests/harness/check-kube-schemas-test.sh

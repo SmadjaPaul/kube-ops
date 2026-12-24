@@ -96,7 +96,7 @@ if [[ "$mode" == select ]]; then
   echo "AFFECTED_TESTS=SELECTED count=${#selected[@]}"
   exit 0
 fi
-for command in kustomize kubeconform; do
+for command in kustomize kubeconform jq yq; do
   command -v "$command" >/dev/null 2>&1 || {
     echo "AFFECTED_TESTS=BLOCKED reason=missing_validator validator=$command duration_seconds=$(( $(date +%s) - started_at ))" >&2
     exit 2
@@ -112,7 +112,7 @@ while IFS= read -r root; do
   output="$tmp_dir/${root//\//_}.yaml"
   echo "AFFECTED_RENDER root=$root"
   kustomize build --enable-helm "$root" >"$output"
-  kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.36.0 <"$output"
+  bash scripts/check-kube-schemas.sh <"$output"
 done < <(printf '%s\n' "${selected[@]}" | sort -u)
 if command -v kyverno >/dev/null 2>&1 && [[ -f k8s/infrastructure/security/policies/platform-baseline.yaml ]]; then
   echo "AFFECTED_KYVERNO=AVAILABLE policy_source=k8s/infrastructure/security/policies/platform-baseline.yaml"
