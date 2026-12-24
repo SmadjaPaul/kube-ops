@@ -1,5 +1,7 @@
 # Hermes Engineering — opération H24 (PLT-746)
 
+**État au 24/12/2026 : arrêté** (`replicaCount: 0`, PLT-1057), job planifié compris. Les données (PVC, sauvegardes, clés, comptes, route) sont gardées. Retour arrière : revert du commit, puis synchronisation manuelle **sans prune**. La suite de ce document décrit l'instance en marche.
+
 **Application enregistrée, synchronisation manuelle, Prune=false.** `k8s/bootstrap/argocd-root/hermes-engineering-application.yaml` est générée par `render_application.py`. Ne pas appliquer ce dossier directement. L'HTTPRoute privée (kube-ops#2634) est sur Gateway internal ; URL https://hermes-engineering.smadja.dev ; Authentik groupe Paul seul. L'instance personnelle conserve son namespace, ses credentials et son PVC. D-2026-12-11-01 (homelab-infra#976) fait foi.
 
 Le chart 1.31.0 et Hermes v0.23.6 sont épinglés dans values.json. Namespace hermes-engineering, release hermes, PVC et identité d'inférence dédiés, alias engineering/default, fallback vide, aucun jeton Kubernetes ni terminal/code_execution/browser. Agentgateway LLM et MCP Gateway séparés.
