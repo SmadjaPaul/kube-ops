@@ -16,10 +16,10 @@ echo "== nginx.conf : copie de l'image, seuls ecarts voulus : cookie et deux rou
 docker run --rm --network none --entrypoint cat "$image" /app/docker/nginx.prod.conf >"$out/amont.conf"
 # Directives seules : commentaires et lignes vides ignores. En cas d'echec, recopier le fichier de l'image.
 cookie='^[[:space:]]*proxy_cookie_domain smadja\.dev postmill\.smadja\.dev;$'
-directives() { grep -vE '^[[:space:]]*(#|$)' "$1"; }
+directives() { grep -vE '^[[:space:]]*(#|$)' "$1" | sed 's/^[[:space:]]*//'; }
 fermees='location ~* ^/api/(autopost/send|integrations/moltbook/register)/?$ { return 403; }'
 grep -q "$cookie" $app/nginx.conf
-diff <(directives "$out/amont.conf") <(directives $app/nginx.conf | grep -v "$cookie" | grep -vF "$fermees")
+diff <(directives "$out/amont.conf") <(directives $app/nginx.conf | grep -v "$cookie" | grep -vxF "$fermees")
 # Sans amont : 403 = ferme par nginx, 502 = transmis (creation d'autopost).
 codes=$(run -v "$PWD/$app/nginx.conf:/essai/nginx.conf:ro" --entrypoint sh "$image" -c 'mkdir /tmp/nginx
   nginx -c /essai/nginx.conf >/dev/null 2>&1 &
