@@ -55,7 +55,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["optio", "http://optio-api.optio.svc.cluster.local:4000/api/mcp"],
        ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
        ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
-       ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"]]}} as $mine
+       ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"]]},
+     "famille-demandes": {client: "mcp-famille-demandes", targets: [["demandes", "https://mcp.linear.app/mcp"]]}} as $mine
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
