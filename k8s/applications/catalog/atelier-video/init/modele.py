@@ -4,8 +4,10 @@ import hashlib
 import os
 import urllib.request
 
-URL = os.environ["MODELE_URL"]
-ATTENDU = os.environ["MODELE_SHA256"]
+# Adresse et empreinte : celles de content-factory (e2e-image-http.yml).
+URL = ("https://huggingface.co/ggerganov/whisper.cpp/resolve/"
+       "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin")
+ATTENDU = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 CIBLE = "/modeles/ggml-large-v3-turbo-q5_0.bin"
 
 
