@@ -10,8 +10,10 @@ Configuration: `k8s/applications/platform/agentgateway/resources.yaml` (key `rak
 
 The personal agent (`mcp-paul-agent`, route `paul-agent`) may receive the personal services of its owner, and no
 platform tool (D-2026-12-23-05). This replaces the earlier rule, which admitted Home Assistant only.
-`tests/harness/agentgateway-rakazo-route-test.sh` lists the admitted upstreams, on every MCP route that is not in
-its list of routes of the other agents: add a new one there first.
+`tests/harness/agentgateway-rakazo-route-test.sh` lists the upstreams of each route: add a new one there first.
+
+The platform agent (`mcp-plateforme-rakazo`, route `plateforme-rakazo`) is a separate identity. It receives the
+observation of the platform and no personal service. The same test refuses an upstream of one domain on the other.
 
 ## What triggers the fallback
 
