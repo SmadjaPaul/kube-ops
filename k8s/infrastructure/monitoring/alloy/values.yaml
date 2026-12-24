@@ -277,6 +277,9 @@ alloy:
             // Scrape health and firing alerts
             "up",
             "ALERTS{alertstate=\"firing\"}",
+            // PLT-1088: blackbox probe results, one series per target (12),
+            // so that agents can prove remotely that the probes run.
+            "probe_success{job=\"blackbox-exporter\"}",
             // Argo CD
             "argocd_app_info",
             // CNPG (backup, WAL archiving, replication)
