@@ -152,16 +152,6 @@
         "description": "Faire.\n\nDépôt: kube-ops\n"
       },
       {
-        "identifier": "PLT-202",
-        "name": "[PLT-202] Tâche PLT-202",
-        "title": "Tâche PLT-202",
-        "repo": "kube-ops",
-        "url": "https://linear.app/boule/issue/PLT-202",
-        "priority": 3,
-        "createdAt": "2026-01-02T00:00:00.000Z",
-        "description": "Faire.\n\nDépôt: kube-ops\n"
-      },
-      {
         "identifier": "PLT-203",
         "name": "[PLT-203] Tâche PLT-203",
         "title": "Tâche PLT-203",
@@ -179,6 +169,16 @@
         "url": "https://linear.app/boule/issue/PLT-201",
         "priority": 3,
         "createdAt": "2026-01-01T00:00:00.000Z",
+        "description": "Faire.\n\nDépôt: kube-ops\n"
+      },
+      {
+        "identifier": "PLT-202",
+        "name": "[PLT-202] Tâche PLT-202",
+        "title": "Tâche PLT-202",
+        "repo": "kube-ops",
+        "url": "https://linear.app/boule/issue/PLT-202",
+        "priority": 3,
+        "createdAt": "2026-01-02T00:00:00.000Z",
         "description": "Faire.\n\nDépôt: kube-ops\n"
       }
     ],
