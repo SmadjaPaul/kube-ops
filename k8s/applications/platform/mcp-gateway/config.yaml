@@ -429,6 +429,8 @@ binds:
                       mcp:
                         host: http://bookorbit-mcp.media.svc.cluster.local:8000/mcp
                       policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 20s
                     - name: calendar
@@ -444,6 +446,8 @@ binds:
                       mcp:
                         host: http://romm-mcp.romm.svc.cluster.local:8000/mcp
                       policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 20s
                     - name: immich
