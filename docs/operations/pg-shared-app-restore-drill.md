@@ -328,10 +328,10 @@ Argo ne les supprime pas. Lancer l'essai quand Paul est disponible, pour que la 
    PR 1 et le Job est absent. Sinon `selfHeal` recrée la copie.
 
    ```bash
-   cd homelab-infra && just kubectl get application.argoproj.io app-postmill-restore-drill -n argocd \
-     -o jsonpath='{.status.sync.revision}{"\n"}{.status.operationState.phase}{"\n"}{.status.operationState.syncResult.revision}{"\n"}{range .status.resources[*]}{.kind}{"/"}{.name}{" "}{.status}{" prune="}{.requiresPruning}{"\n"}{end}'
-   cd homelab-infra && just kubectl get jobs.batch -n postmill-restore-drill
-   cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io -n postmill-restore-drill
+   (cd homelab-infra && just kubectl get application.argoproj.io app-postmill-restore-drill -n argocd \
+     -o jsonpath='{.status.sync.revision}{"\n"}{.status.operationState.phase}{"\n"}{.status.operationState.syncResult.revision}{"\n"}{range .status.resources[*]}{.kind}{"/"}{.name}{" "}{.status}{" prune="}{.requiresPruning}{"\n"}{end}')
+   (cd homelab-infra && just kubectl get jobs.batch -n postmill-restore-drill)
+   (cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io -n postmill-restore-drill)
    ```
 
    Exiger : les deux révisions sont le commit de fusion de la PR 1 ou un commit de `main` qui le
@@ -342,16 +342,16 @@ Argo ne les supprime pas. Lancer l'essai quand Paul est disponible, pour que la 
    Suppression de ce seul Cluster, puis contrôle (`postmill-restore` doit être absent) :
 
    ```bash
-   cd homelab-infra && just kubectl delete clusters.postgresql.cnpg.io postmill-restore -n postmill-restore-drill
-   cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io -n postmill-restore-drill
+   (cd homelab-infra && just kubectl delete clusters.postgresql.cnpg.io postmill-restore -n postmill-restore-drill)
+   (cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io -n postmill-restore-drill)
    ```
 
 3. Vérifier en lecture seule que PVC, PV et volume Longhorn ont aussi disparu :
 
    ```bash
-   cd homelab-infra && just kubectl get pvc -n postmill-restore-drill
-   cd homelab-infra && just kubectl get pv
-   cd homelab-infra && just kubectl get volumes.longhorn.io -n longhorn-system
+   (cd homelab-infra && just kubectl get pvc -n postmill-restore-drill)
+   (cd homelab-infra && just kubectl get pv)
+   (cd homelab-infra && just kubectl get volumes.longhorn.io -n longhorn-system)
    ```
 
    Aucun PV ne doit avoir un `CLAIM` en `postmill-restore-drill/`, ni aucun volume Longhorn le nom
