@@ -62,7 +62,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mysql
-          # Fleet requires MySQL >= 8.0.44 and is incompatible with 9.6.
+          # Fleet requires MySQL >= 8.0.44 and is incompatible with 9.6 and later,
+          # 9.7 LTS included: its schema calls MD5() (fleetdm/fleet#40898).
           image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
           imagePullPolicy: IfNotPresent
           # The volume root holds ext4 lost+found; MySQL initializes only an
