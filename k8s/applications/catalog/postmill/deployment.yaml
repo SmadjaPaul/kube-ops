@@ -214,6 +214,13 @@ spec:
               valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
             - name: LLM_API_KEY
               valueFrom: { secretKeyRef: { name: postmill-llm, key: API_KEY, optional: true } }
+          # Boucle vivante seulement : un enregistrement impossible ne doit pas retirer Postmill du Service.
+          readinessProbe:
+            exec: { command: ["sh", "-c", "kill -0 1"] }
+            periodSeconds: 60
+          livenessProbe:
+            exec: { command: ["sh", "-c", "kill -0 1"] }
+            periodSeconds: 60
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
