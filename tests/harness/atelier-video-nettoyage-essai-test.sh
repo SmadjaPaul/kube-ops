@@ -39,7 +39,12 @@ case "$appel" in
     [ -n "${FAUX_PATCH_SANS_EFFET:-}" ] ||
       muter pv "(.items[] | select(.metadata.name == \"$3\") | .spec.persistentVolumeReclaimPolicy) = \"Delete\""
     [ -z "${FAUX_CLAIM_CHANGE:-}" ] ||
-      muter pv "(.items[] | select(.metadata.name == \"$3\") | .spec.claimRef.namespace) = \"atelier-video\"" ;;
+      muter pv "(.items[] | select(.metadata.name == \"$3\") | .spec.claimRef.namespace) = \"atelier-video\""
+    # Changement concurrent entre le patch et la suppression.
+    [ -z "${FAUX_PARTAGE_APRES:-}" ] ||
+      muter pv '.items += [{"metadata":{"name":"pv-tard"},"spec":{"claimRef":{"namespace":"atelier-video","name":"x"},"csi":{"volumeHandle":"vol-essai"}}}]'
+    [ -z "${FAUX_ATTRIBUTION_APRES:-}" ] ||
+      muter volumes '(.items[] | select(.metadata.name == "vol-essai") | .status.kubernetesStatus.namespace) = "atelier-video"' ;;
   "delete "*)
     echo "$appel" >>"$e/ecritures"
     [ "$4 $5" = "-n restore-atelier-video" ] || exit 7
@@ -114,6 +119,14 @@ neuf; echo "{\"items\":[$(objet atelier-video-donnees atelier-video-essai-9 pv-e
 arret "PVC d'un autre essai" "autre essai"
 neuf; echo "{\"items\":[$PROD]}" >"$ETAT/pv.json"; arret "PVC lie sans PV dans l'ilot" "pas dans la liste"
 
+# Attribution Longhorn du volume choisi : autre espace, vide, illisible, volume absent.
+for filtre in '.status.kubernetesStatus.namespace = "atelier-video"' '.status.kubernetesStatus.namespace = ""' \
+  'del(.status)' '.metadata.name = "vol-autre"'; do
+  neuf
+  jq "(.items[] | select(.metadata.name == \"vol-essai\")) |= ($filtre)" "$ETAT/volumes.json" >"$ETAT/v" && mv "$ETAT/v" "$ETAT/volumes.json"
+  arret "attribution Longhorn ($filtre)" "attribue"
+done
+
 # Arguments : sans nom, nom libre, option inconnue.
 for argument in "" "atelier-video" "atelier-video-essai-*" "--force"; do
   neuf
@@ -130,6 +143,14 @@ for attendu in "PV pv-essai" "configmap/atelier-video-modele-v2"; do grep -q "$a
 
 # Ecriture du PV refusee, sans effet, ou claimRef change : aucune suppression.
 for panne in FAUX_ECHEC=patch FAUX_PATCH_SANS_EFFET=1 FAUX_CLAIM_CHANGE=1; do
+  neuf
+  if (export "${panne?}"; lancer $N --supprimer); then rate "$panne : aurait du s'arreter"; fi
+  if grep -q '^delete' "$ETAT/ecritures"; then rate "$panne : une suppression est partie"; fi
+  cas=$((cas + 1))
+done
+
+# Relu juste avant la suppression : partage ou attribution change entre-temps, aucune suppression.
+for panne in FAUX_PARTAGE_APRES=1 FAUX_ATTRIBUTION_APRES=1; do
   neuf
   if (export "${panne?}"; lancer $N --supprimer); then rate "$panne : aurait du s'arreter"; fi
   if grep -q '^delete' "$ETAT/ecritures"; then rate "$panne : une suppression est partie"; fi

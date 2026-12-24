@@ -48,6 +48,14 @@ lire_liste() {
   jq -e '.items | type == "array"' >/dev/null <<<"$LU" || stop "reponse illisible : $*"
 }
 
+# Longhorn doit attribuer le volume choisi a l'ilot, et a lui seul. Vide ou illisible : arret.
+attribution() {
+  lire_liste get volumes.longhorn.io -n longhorn-system
+  [ -z "$volume" ] || jq -e --arg e "$ESPACE" --arg v "$volume" \
+    '[.items[] | select(.metadata.name == $v) | .status.kubernetesStatus.namespace] == [$e]' >/dev/null <<<"$LU" ||
+    stop "le volume $volume n'est pas attribue a $ESPACE par Longhorn"
+}
+
 # --- Controles : tous avant la premiere ecriture -------------------------------------------------
 lire config current-context
 [ "$LU" = "$CONTEXTE" ] || stop "contexte « $LU », attendu $CONTEXTE (homelab)"
@@ -60,8 +68,6 @@ jq -e --arg e "$ESPACE" '.metadata.name == $e and .metadata.labels["backup.smadj
 
 lire_liste get pv
 PVS="$LU"
-# La preuve finale en depend : lue ici, pour ne pas la decouvrir illisible apres les ecritures.
-lire_liste get volumes.longhorn.io -n longhorn-system
 jq -e '.items | length > 0' >/dev/null <<<"$PVS" || stop "liste des PV vide"
 candidats="$(jq -r --arg e "$ESPACE" '.items[] | select(.spec.claimRef.namespace == $e) | .metadata.name' <<<"$PVS")"
 [ "$(grep -c . <<<"$candidats" || true)" -le 1 ] || stop "plusieurs PV dans l'ilot : $(tr '\n' ' ' <<<"$candidats")"
@@ -76,6 +82,8 @@ if [ -n "$pv" ]; then
     '.items[] | select(.metadata.name != $n and .spec.csi.volumeHandle == $v) | .metadata.name' <<<"$PVS")"
   [ -z "$partage" ] || stop "volume $volume partage avec : $partage"
 fi
+# Lu meme sans PV : la preuve finale en depend.
+attribution
 
 # Objets de l'essai, et eux seuls : « genre nom ».
 objets() {
@@ -122,6 +130,13 @@ if [ -n "$pv" ]; then
     and .spec.claimRef.namespace == $e and .spec.csi.volumeHandle == $v' >/dev/null <<<"$LU" ||
     stop "la relecture de $pv ne confirme pas Delete sur le volume de l'essai : rien n'est supprime"
 fi
+# Relu juste avant de supprimer : memes PV dans l'ilot, volume porte par lui seul, meme attribution.
+lire_liste get pv
+jq -e --arg e "$ESPACE" --arg n "$pv" --arg v "$volume" '
+  [.items[] | select(.spec.claimRef.namespace == $e) | .metadata.name] == [$n | select(. != "")]
+  and ($v == "" or [.items[] | select(.spec.csi.volumeHandle == $v) | .metadata.name] == [$n])' >/dev/null <<<"$LU" ||
+  stop "les PV ont change : rien n'est supprime (verifier a la main la politique de $pv)"
+attribution
 # PVC d'abord (l'ordre de la liste), puis pods et ConfigMaps. --wait=false : un pod encore la
 # retient le PVC, il part juste apres.
 while read -r genre nom; do
