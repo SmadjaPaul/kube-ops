@@ -58,10 +58,42 @@ Nettoyage, quand l'alerte `OptioAgentVolumesNearlyFull` sonne ou avant qu'elle s
 3. Supprimer le PVC orphelin : `kubectl delete pvc <nom> -n optio` (le volume Longhorn suit : `Delete`).
 4. Revérifier le quota : `kubectl get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`).
 
-Outil (PLT-942) : `bash scripts/optio/orphan-pvc-janitor.sh` (simulation) puis `… --apply`, avec une
-identité admin. Il refuse tout volume trop récent (48 h), monté par un pod, portant du travail non poussé
-(`scripts/optio/orphan-pvc-scan.sh` : lecture seule, échec fermé) ou dont le StatefulSet a été recréé
-entre le scan et la suppression (relecture juste avant). Il ne touche jamais au quota.
+Outil (PLT-942), avec une identité admin :
+
+- `bash scripts/optio/orphan-pvc-janitor.sh [<statefulset>]` : simulation, tous les orphelins ou un seul. La
+  première ligne est l'empreinte du contrôle (`ORPHAN_SCRIPTS=<sha256>` : les deux scripts et `pi.admit`).
+- `bash scripts/optio/orphan-pvc-janitor.sh --apply <statefulset> <empreinte>` : supprime les **deux** volumes de
+  cette seule instance, `workspace` et `home`. `<empreinte>` est le `fingerprint=` de la simulation approuvée : il
+  couvre ses lignes `LOSES=` et `CHECK_ON_GITHUB=`, et le script refuse si l'une a changé.
+
+**Ce que `--apply` perd.** Seul le travail Git bloque. Le reste est annoncé par une ligne `LOSES=` (dossier de
+tête, nombre de fichiers, octets), puis supprimé : transcriptions Claude Code (`claude_sessions`) et Pi
+(`pi_sessions`), `optio/runs`, fichiers ignorés par Git, tout le contenu de `home`, commits que seul un reflog
+atteint (`git/reflog:<n>`), fichiers inconnus dans `.git` (`git/inconnu`). Ces fichiers n'ont pas de copie complète ; `task_logs` coupe les résultats d'outils à 300
+caractères. Paul approuve cette perte à chaque commande, au vu de la simulation, puis une fois pour toutes dans
+la PR qui automatisera la suppression.
+
+Conditions avant `--apply`, à vérifier à la main :
+
+1. même `ORPHAN_SCRIPTS` que la simulation, relancée pour cette instance si l'empreinte a changé ;
+2. au moins 48 h depuis la simulation (un scan compte comme un usage) ;
+3. chaque commit des références `origin/*` du volume est contenu dans une branche ou une PR sur GitHub : contrôler
+   chaque SHA de `CHECK_ON_GITHUB=` (pointes absentes de `origin/main`) avec
+   `gh api repos/<dépôt>/commits/<sha>/pulls` (une PR suffit ; sinon chercher la branche) ;
+4. aucune tâche Optio en attente sur le dépôt (`needs_attention`, `pr_opened`) ;
+5. un volume à la fois : une instance par commande, résultat relu avant la suivante ;
+6. `LOSES=` de la simulation approuvé par Paul, par son empreinte.
+
+Le script refuse de lui-même une instance dont les PVC ne sont pas exactement `home-<sts>-0` et
+`workspace-<sts>-0`, un volume monté, créé ou utilisé il y a moins de 48 h (`lastPodRefAt` de Longhorn : l'heure de
+suppression du StatefulSet n'est enregistrée nulle part), un StatefulSet recréé entre-temps, et ce que
+`scripts/optio/orphan-pvc-scan.sh` (lecture seule) bloque : commit absent de `origin/*`, stash, fichier modifié ou
+non suivi, `.env`, base, clé ou état Terraform ignorés, exclusion git locale inconnue, opération git en cours, dépôt hors des worktrees déclarés ou dans
+`home`, origine hors de `pi.admit` (`scripts/optio/pi-release.json`), chemin illisible.
+
+Limites : un commit que ni référence ni reflog n'atteint n'est pas vu, et le reflog d'un worktree déjà retiré est
+perdu ; un `lost+found` à root, illisible, est toléré ; le dépôt propre à chaque volume n'est pas vérifiable, le PVC
+n'en porte pas le nom. Le script ne touche jamais au quota.
 
 Le nom `optio-repo-<hash>` est `sha256(JSON.stringify([repoUrl, clé d'isolation]))` tronqué à 24
 caractères (Optio 0.26.12, `apps/api/src/services/pod-isolation.ts`) ; la clé d'isolation (label de pod

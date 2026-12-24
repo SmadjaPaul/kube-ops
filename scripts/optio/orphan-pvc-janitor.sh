@@ -3,35 +3,53 @@
 #
 # Un PVC `home-<sts>-<n>` ou `workspace-<sts>-<n>` dont `<sts>` n'est plus un StatefulSet est orphelin.
 # Le script ne supprime un orphelin que si TOUTES les gardes passent :
-#   1. âge : le plus récent de ses PVC a au moins MIN_AGE_HOURS heures (défaut 48) ;
+#   0. ses PVC sont exactement `home-<sts>-0` et `workspace-<sts>-0`, les deux volumes que le scan lit ;
+#   1. âge : créés, et libérés par leur dernier pod (`lastPodRefAt` du volume Longhorn), depuis au moins
+#      MIN_AGE_HOURS heures (défaut 48). Un scan compte comme un usage : un volume gardé n'est relu
+#      qu'après ce délai ;
 #   2. aucun pod ne monte l'un de ses PVC ;
 #   3. aucun travail non poussé : ORPHAN_SCAN_CMD <sts> doit afficher `SCAN=CLEAN`
-#      (défaut scripts/optio/orphan-pvc-scan.sh : worktrees lus en lecture seule) ;
+#      (défaut scripts/optio/orphan-pvc-scan.sh : les deux volumes, en lecture seule). Ce qui serait perdu
+#      sans être du travail Git est annoncé (`LOSES=`) sans bloquer, avec les SHA à retrouver sur GitHub (`CHECK_ON_GITHUB=`) :
+#      `--apply` exige l'empreinte de ces deux lignes, donnée par la simulation, et refuse si elle a changé ;
 #   4. relecture juste avant la suppression : le StatefulSet n'a pas été recréé et aucun pod
 #      ne monte le volume entre-temps (Optio recrée un StatefulSet au même nom, 19/12/2026).
 # Échec fermé : une garde illisible ou inconnue bloque la suppression.
 #
-# Par défaut : simulation (aucune suppression). `--apply` supprime.
+# Usage : orphan-pvc-janitor.sh [<sts>]        simulation (aucune suppression), tous les orphelins ou un seul
+#         orphan-pvc-janitor.sh --apply <sts> <empreinte>  supprime les deux volumes de cette seule instance ;
+#                                              <empreinte> : `fingerprint=` de la simulation approuvée
+# Un nom ou une empreinte absent ou invalide, un nom inconnu ou non orphelin sont refusés avant tout scan.
 # Ce script ne lit ni ne modifie jamais un ResourceQuota : le quota ne se relève pas pour masquer une fuite.
 #
-# Sortie : une ligne `ORPHAN_PVC=DELETED|WOULD_DELETE|SKIP sts=<nom> reason=<raison>` par orphelin,
+# Sortie : `ORPHAN_SCRIPTS=<empreinte>` (contenu du janitor, du scan et de `pi.admit`), une ligne `ORPHAN_PVC=DELETED|WOULD_DELETE|SKIP sts=<nom> reason=<raison>` par orphelin,
 # puis `ORPHAN_JANITOR=PASS|FAIL deleted=<n> skipped=<n> mode=dry-run|apply`.
-# Variables : OPTIO_NS (optio), KUBECTL (kubectl), MIN_AGE_HOURS (48), NOW_EPOCH, ORPHAN_SCAN_CMD.
+# Variables : KUBECTL (kubectl) ; en simulation seulement : OPTIO_NS (optio), MIN_AGE_HOURS (48), NOW_EPOCH,
+# ORPHAN_SCAN_CMD. `--apply` refuse ces quatre dernières et SCAN_IMAGE : elles changeraient les gardes.
 set -euo pipefail
 
 ns="${OPTIO_NS:-optio}"
 kubectl_bin="${KUBECTL:-kubectl}"
 min_age_hours="${MIN_AGE_HOURS:-48}"
 now="${NOW_EPOCH:-$(date +%s)}"
-scan_cmd="${ORPHAN_SCAN_CMD:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/orphan-pvc-scan.sh}"
-apply=0
-case "${1:-}" in
-  --apply) apply=1 ;;
-  "") ;;
-  *) echo "usage: $0 [--apply]" >&2; exit 64 ;;
-esac
-mode=dry-run
-((apply)) && mode=apply
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+scan_cmd="${ORPHAN_SCAN_CMD:-$here/orphan-pvc-scan.sh}"
+usage() { echo "ORPHAN_JANITOR=FAIL reason=$1 usage: $0 [<sts>] | --apply <sts> <empreinte>" >&2; exit 64; }
+apply=0 mode=dry-run approved=""
+if [[ "${1:-}" == --apply ]]; then
+  apply=1 mode=apply
+  shift
+  (($# > 0)) || usage missing_name
+  (($# > 1)) || usage missing_fingerprint
+  (($# <= 2)) || usage too_many_arguments
+  approved="$2"
+  [[ "$approved" =~ ^[0-9a-f]{64}$ ]] || usage bad_fingerprint
+  set -- "$1"
+  [[ -z "${ORPHAN_SCAN_CMD+x}${MIN_AGE_HOURS+x}${NOW_EPOCH+x}${OPTIO_NS+x}${SCAN_IMAGE+x}" ]] || usage override_with_apply
+fi
+(($# <= 1)) || usage too_many_arguments
+only="${1:-}"
+(($# == 0)) || [[ "$only" =~ ^optio-repo-[0-9a-f]{24}$ ]] || usage bad_name
 
 k() { "$kubectl_bin" "$@"; }
 
@@ -55,7 +73,16 @@ mounted_claims() {
     | .spec.volumes[]? | .persistentVolumeClaim.claimName // empty'
 }
 
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
+print_fingerprint() {
+  local admit
+  admit="$(jq -ceS '[.owner, .pi.admit]' "$here/pi-release.json")" || return 1
+  printf 'ORPHAN_SCRIPTS=%s\n' "$({ cat "$here/orphan-pvc-janitor.sh" "$here/orphan-pvc-scan.sh" && printf '%s' "$admit"; } | sha)"
+}
+print_fingerprint 2>/dev/null || fail "empreinte des scripts illisible"
+
 pvc_json="$(k get pvc -n "$ns" -l managed-by=optio -o json)" || fail "lecture des PVC impossible"
+lh_json="$(k get volumes.longhorn.io -n longhorn-system -o json)" || fail "lecture des volumes Longhorn impossible"
 live="$(live_statefulsets)" || fail "lecture des StatefulSets impossible"
 
 # instance<TAB>nom du PVC<TAB>epoch de création<TAB>suppression en cours (true/false)
@@ -64,6 +91,11 @@ rows="$(jq -r '.items[] | [(.metadata.labels["app.kubernetes.io/instance"] // ""
 deleted=0
 skipped=0
 instances="$(cut -f1 <<<"$rows" | sort -u)"
+if [[ -n "$only" ]]; then
+  grep -qxF "$only" <<<"$instances" || fail unknown_instance
+  if grep -qxF "$only" <<<"$live"; then fail not_orphan; fi
+  instances="$only"
+fi
 
 while IFS= read -r sts; do
   [[ -n "$sts" ]] || continue
@@ -72,6 +104,11 @@ while IFS= read -r sts; do
   fi
   claims="$(awk -F '\t' -v s="$sts" '$1 == s { print $2 }' <<<"$rows")"
   newest="$(awk -F '\t' -v s="$sts" '$1 == s && $3 > m { m = $3 } END { print m + 0 }' <<<"$rows")"
+  # Dernier usage par un pod : epoch le plus récent, ou « inconnu » si un volume n'en a pas.
+  last_use="$(jq -r --arg s "$sts" --slurpfile lh <(printf '%s' "$lh_json") '
+    ($lh[0].items | map({(.metadata.name): .status.kubernetesStatus.lastPodRefAt}) | add // {}) as $t
+    | [.items[] | select(.metadata.labels["app.kubernetes.io/instance"] == $s) | $t[.spec.volumeName // ""] // ""]
+    | if any(. == "") then "inconnu" else map(fromdateiso8601) | max end' <<<"$pvc_json" 2>/dev/null)" || last_use=inconnu
   already_deleting="$(awk -F '\t' -v s="$sts" '$1 == s && $4 == "true" { n++ } END { print n + 0 }' <<<"$rows")"
 
   skip() {
@@ -80,13 +117,22 @@ while IFS= read -r sts; do
   }
 
   if ((already_deleting > 0)); then skip deletion_in_progress; continue; fi
+  if [[ "$(sort <<<"$claims")" != "home-$sts-0"$'\n'"workspace-$sts-0" ]]; then skip unexpected_volumes; continue; fi
+  if [[ ! "$last_use" =~ ^[0-9]+$ ]]; then skip last_use_unknown; continue; fi
+  ((last_use <= newest)) || newest="$last_use"
   if ((now - newest < min_age_hours * 3600)); then skip too_recent; continue; fi
   # Lecture des pods séparée du filtre : une lecture en échec bloque (échec fermé), elle ne vaut pas « non monté ».
   if ! mounted="$(mounted_claims)"; then skip pods_unreadable; continue; fi
   if grep -qFx -f <(printf '%s\n' "$claims") <<<"$mounted"; then skip mounted_by_pod; continue; fi
 
-  verdict="$("$scan_cmd" "$sts" 2>/dev/null | grep -E '^SCAN=' | tail -n 1 || true)"
+  report="$("$scan_cmd" "$sts" 2>/dev/null)" || report=""
+  verdict="$(grep '^SCAN=' <<<"$report" | tail -n 1 || true)"
+  loses="$(grep -E '^(LOSES|CHECK_ON_GITHUB)=' <<<"$report" | sed "s/^/ORPHAN_PVC=REVIEW sts=$sts /" || true)"
+  [[ -z "$loses" ]] || echo "$loses"
   if [[ "$verdict" != "SCAN=CLEAN" ]]; then skip "unpushed_work_or_unreadable(${verdict:-no_verdict})"; continue; fi
+  if [[ "$(wc -l <<<"$loses" | tr -d ' ')" != 2 ]]; then skip review_unknown; continue; fi
+  fingerprint="$(sha <<<"$loses")"
+  if ((apply)) && [[ "$fingerprint" != "$approved" ]]; then skip "review_changed fingerprint=$fingerprint"; continue; fi
 
   # Relecture juste avant la suppression : l'état d'il y a quelques minutes ne vaut pas garde.
   live_now="$(live_statefulsets)" || { skip recheck_unreadable; continue; }
@@ -101,7 +147,7 @@ while IFS= read -r sts; do
     echo "ORPHAN_PVC=DELETED sts=$sts reason=clean_orphan"
     deleted=$((deleted + 1))
   else
-    echo "ORPHAN_PVC=WOULD_DELETE sts=$sts reason=clean_orphan"
+    echo "ORPHAN_PVC=WOULD_DELETE sts=$sts reason=clean_orphan fingerprint=$fingerprint"
     deleted=$((deleted + 1))
   fi
 done <<<"$instances"
