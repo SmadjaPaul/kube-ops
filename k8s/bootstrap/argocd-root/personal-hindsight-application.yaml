@@ -44,7 +44,8 @@ spec:
             modelCache:
               enabled: false
           resources:
-            requests: {cpu: 25m, memory: 768Mi}
+            # PLT-1074 : réservation proche de l'usage réel (1,5 Gio).
+            requests: {cpu: 25m, memory: 1536Mi}
             limits: {cpu: "2", memory: 3Gi}
           startupProbe:
             httpGet: {path: /health/live, port: 8888}

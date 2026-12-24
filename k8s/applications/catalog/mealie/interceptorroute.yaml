@@ -47,6 +47,6 @@ spec:
     - type: cron
       metadata:
         timezone: Etc/UTC
-        start: 50 1 * * *
+        start: 0 3 * * *
         end: 45 5 * * *
         desiredReplicas: "1"

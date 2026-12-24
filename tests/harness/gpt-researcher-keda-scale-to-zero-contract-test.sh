@@ -92,7 +92,7 @@ expect so_api_route "$(sel ScaledObject gpt-researcher '.spec.triggers[0].metada
 expect so_api_cron_type "$(sel ScaledObject gpt-researcher '.spec.triggers[1].type' $ir)" "cron"
 expect so_api_cron_tz "$(sel ScaledObject gpt-researcher '.spec.triggers[1].metadata.timezone' $ir)" "Etc/UTC"
 expect so_api_cron_start "$(sel ScaledObject gpt-researcher '.spec.triggers[1].metadata.start' $ir)" "50 1 * * *"
-expect so_api_cron_end "$(sel ScaledObject gpt-researcher '.spec.triggers[1].metadata.end' $ir)" "45 5 * * *"
+expect so_api_cron_end "$(sel ScaledObject gpt-researcher '.spec.triggers[1].metadata.end' $ir)" "40 4 * * *"
 expect so_api_cron_replicas "$(sel ScaledObject gpt-researcher '.spec.triggers[1].metadata.desiredReplicas' $ir)" "1"
 
 expect so_ui_target "$(sel ScaledObject gptr-nextjs '.spec.scaleTargetRef.kind + "/" + .spec.scaleTargetRef.name' $ir)" \
