@@ -639,8 +639,7 @@ binds:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
-                  # One upstream down must not close the others. A silent one is skipped only when three times its
-                  # requestTimeout (initialize, notification, list) stays under the route timeout: 15s here.
+                  # One upstream down must not close the others.
                   failureMode: failOpen
                   targets:
                     # Same read-scoped upstream credentials as the engineering route (mounted once).
@@ -652,7 +651,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-argo/token}
                         http:
-                          requestTimeout: 15s
+                          requestTimeout: 30s
                     - name: optio
                       mcp:
                         host: http://optio-api.optio.svc.cluster.local:4000/api/mcp
@@ -661,7 +660,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-optio/token}
                         http:
-                          requestTimeout: 15s
+                          requestTimeout: 30s
                     - name: rhdh
                       mcp:
                         host: http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1
@@ -670,7 +669,7 @@ binds:
                           key:
                             value: {file: /secrets/rhdh/token}
                         http:
-                          requestTimeout: 15s
+                          requestTimeout: 30s
                     # Native MCP of Postmill (nginx strips /api). Service port 80, pod port 5000. Postmill
                     # refuses nothing to its key (role admin, needed to write): the closed list above and
                     # the two guards are the only limit. Never listed: deletion, approveDraft,
@@ -684,7 +683,7 @@ binds:
                           key:
                             value: {file: /secrets/postmill/api-key}
                         http:
-                          requestTimeout: 15s
+                          requestTimeout: 50s
           - name: engineering
             matches:
               - path: {exact: /engineering/mcp}

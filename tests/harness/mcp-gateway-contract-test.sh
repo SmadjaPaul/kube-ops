@@ -945,7 +945,7 @@ if "immich-mcp" not in essentials:
 for route in routes:
     for backend in route["backends"]:
         mcp = backend.get("mcp") or {}
-        if mcp.get("failureMode") != "failOpen":
+        if mcp.get("failureMode") != "failOpen" or route["name"] == "claude-cloud":  # delai long voulu pour Postmill
             continue
         limit = int(route["policies"]["timeout"]["requestTimeout"].removesuffix("s"))
         for target in mcp["targets"]:
