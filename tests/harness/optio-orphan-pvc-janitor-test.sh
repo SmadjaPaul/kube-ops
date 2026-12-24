@@ -273,6 +273,14 @@ out="$(run)"
 expect "ORPHAN_PVC=WOULD_DELETE sts=$clean reason=clean_orphan fingerprint=$ok"
 mv "$work/longhorn.bak" "$work/longhorn.json"
 
+# 5 quinquies. Aucun scan n'a pu lire son volume : échec visible ; un seul, même bloqué : passage réussi.
+mkdir "$work/verdicts"; mv "$work"/scan-* "$work/verdicts/"
+if out="$(run 2>&1)"; then fail "passage sans aucun scan abouti accepté"; fi
+expect "ORPHAN_JANITOR=FAIL reason=no_scan_completed"
+printf 'LOSES=\nREFLOG=\nCHECK_ON_GITHUB=\nSCAN=BLOCKED reason=dirty=1\n' >"$work/scan-$dirty"
+out="$(run)"
+mv "$work/verdicts"/scan-* "$work/"
+
 # 6. Scan : seul le travail Git bloque. Faux kubectl qui exécute le script du pod en local, sur de vrais dépôts git.
 scanner="$repo_root/scripts/optio/orphan-pvc-scan.sh"
 command -v git >/dev/null 2>&1 || { echo "ORPHAN_JANITOR_TEST=BLOCKED missing_tool=git" >&2; exit 2; }

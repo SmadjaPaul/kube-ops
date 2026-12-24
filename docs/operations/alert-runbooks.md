@@ -333,7 +333,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : libérer les volumes des agents inactifs (PVC orphelins : `scripts/optio/orphan-pvc-janitor.sh`, voir [optio-entretien.md](optio-entretien.md)). Ne pas relever le quota pour masquer une fuite. Détail : [optio-alerts.md](optio-alerts.md).
 
 ### OptioOrphanAgentVolumes
-- **Signal** : au moins un PVC `home-` ou `workspace-optio-repo-<hash>-0` du namespace `optio` n'a plus de StatefulSet depuis 48 h (PLT-661 : les volumes survivent à leur StatefulSet). Ne sonne que si le quota de volumes est pris à 75 % ou plus.
+- **Signal** : au moins un PVC `home-` ou `workspace-optio-repo-<hash>-0` du namespace `optio` n'a plus de StatefulSet depuis 48 h (PLT-661 : les volumes survivent à leur StatefulSet). Ne sonne que si le quota de volumes est pris à 75 % ou plus : les 48 h ne courent qu'une fois ce seuil atteint.
 - **Première vérification** : journal du CronJob `optio-volume-scan` (simulation quotidienne : une ligne `WOULD_DELETE` ou `SKIP reason=…` par orphelin).
 - **Action** : `SKIP unpushed_work_or_unreadable` = du travail Git non poussé, ou illisible, est sur le volume : le récupérer d'abord (voir [optio-entretien.md](optio-entretien.md)). Sinon `bash scripts/optio/orphan-pvc-janitor.sh --apply <statefulset> <empreinte>` avec une identité admin (D-2026-12-07-06), une instance à la fois, une fois remplies les conditions de [optio-entretien.md](optio-entretien.md). Ne pas relever le quota. Détail : [optio-alerts.md](optio-alerts.md).
 

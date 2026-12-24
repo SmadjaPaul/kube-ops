@@ -56,8 +56,8 @@ sans autre effet de bord. Retour arrière : revert de la PR (ni receiver, ni URL
 
 ## OptioOrphanAgentVolumes (PLT-942)
 
-- **Sens** : au moins un PVC `home-` ou `workspace-optio-repo-<hash>-0` n'a plus de StatefulSet depuis 48 h, alors
-  que le quota de volumes est pris à 75 % ou plus. Tant que la place ne manque pas, la fuite n'est que journalisée.
+- **Sens** : au moins un PVC `home-` ou `workspace-optio-repo-<hash>-0` n'a plus de StatefulSet et le quota de
+  volumes est pris à 75 % ou plus, les deux depuis 48 h : le délai ne court qu'une fois les 75 % atteints. Tant que la place ne manque pas, la fuite n'est que journalisée.
 - **Première vérification** : le journal du CronJob `optio-volume-scan` (simulation quotidienne), puis la
   section « Les PVC orphelins (PLT-661) » de [optio-entretien.md](optio-entretien.md). Ne pas relever le quota.
 

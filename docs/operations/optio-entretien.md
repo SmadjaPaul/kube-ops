@@ -63,7 +63,9 @@ suppression de volume. Son journal (`logs job/<job> -n optio` pendant 24 h, puis
 `{namespace="optio", pod=~"optio-volume-scan-.*"}`) donne une ligne `WOULD_DELETE` ou `SKIP` par instance, précédée de ses pertes.
 Une instance simulée depuis moins de 6 jours et que rien n'a montée depuis n'est pas rescannée
 (`SKIP reason=already_simulated at=<date>`) : son résultat est dans le journal de ce jour-là (Loki garde 7 jours).
-`--apply` est donc possible du 2e au 6e jour après la simulation.
+`--apply` est donc possible du 2e au 6e jour après la simulation. Un scan lancé du Mac compte aussi, mais son résultat
+n'est pas dans Loki : les dix orphelins scannés le 24/12/2026 sont sautés jusqu'au passage du 31/12. Le Job échoue
+(`no_scan_completed`, alerte `KubeJobFailed`) si aucun scan du passage n'a pu lire son volume.
 
 Outil (PLT-942), avec une identité admin :
 

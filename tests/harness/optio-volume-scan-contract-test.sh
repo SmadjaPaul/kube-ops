@@ -83,6 +83,9 @@ C='.spec.containers[0]'
 admit scan pass '.'
 admit autre-nom fail '.metadata.name = "x"'
 admit sans-label fail 'del(.metadata.labels)'
+admit label-en-plus fail '.metadata.labels["x"] = "y"'
+admit reseau-hote fail '.spec.hostNetwork = true'
+admit lifecycle fail "$C.lifecycle = {postStart: {exec: {command: [\"true\"]}}}"
 admit jeton fail 'del(.spec.automountServiceAccountToken)'
 admit image fail "$C.image = \"docker.io/library/alpine:3\""
 admit commande fail "$C.command = [\"sh\"]"

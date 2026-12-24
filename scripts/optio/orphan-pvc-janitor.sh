@@ -91,7 +91,7 @@ live="$(live_statefulsets)" || fail "lecture des StatefulSets impossible"
 rows="$(jq -r '.items[] | [(.metadata.labels["app.kubernetes.io/instance"] // ""), .metadata.name, (.metadata.creationTimestamp | fromdateiso8601), (.metadata.deletionTimestamp != null)] | @tsv' <<<"$pvc_json")"
 
 deleted=0
-skipped=0
+skipped=0 broken=""
 instances="$(cut -f1 <<<"$rows" | sort -u)"
 if [[ -n "$only" ]]; then
   grep -qxF "$only" <<<"$instances" || fail unknown_instance
@@ -140,7 +140,7 @@ while IFS= read -r sts; do
   report="$("$scan_cmd" "$sts" 2>/dev/null)" || report=""
   verdict="$(grep '^SCAN=' <<<"$report" | tail -n 1 || true)"
   loses="$(grep -E '^(LOSES|REFLOG|CHECK_ON_GITHUB)=' <<<"$report" | sed "s/^/ORPHAN_PVC=REVIEW sts=$sts /" || true)"
-  [[ -z "$loses" ]] || echo "$loses"
+  if [[ -n "$loses" ]]; then echo "$loses"; broken=0; else broken="${broken:-1}"; fi
   if [[ "$verdict" != "SCAN=CLEAN" ]]; then skip "unpushed_work_or_unreadable(${verdict:-no_verdict})"; continue; fi
   if [[ "$(wc -l <<<"$loses" | tr -d ' ')" != 3 ]]; then skip review_unknown; continue; fi
   fingerprint="$(sha <<<"$loses")"
@@ -164,4 +164,5 @@ while IFS= read -r sts; do
   fi
 done <<<"$instances"
 
+[[ -n "$only" || "$broken" != 1 ]] || fail no_scan_completed # aucun scan n'a pu lire son volume : Job en échec
 echo "ORPHAN_JANITOR=PASS deleted=$deleted skipped=$skipped mode=$mode"
