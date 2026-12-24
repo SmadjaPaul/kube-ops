@@ -23,6 +23,8 @@ spec:
       hostNetwork: false
       hostPID: false
       hostIPC: false
+      # Cherche le nom exact d'abord : la regle DNS n'admet que ces noms (networkpolicy.yaml).
+      dnsConfig: {options: [{name: ndots, value: "1"}]}
       imagePullSecrets: [{name: atelier-video-ghcr-pull}]
       securityContext:
         runAsNonRoot: true

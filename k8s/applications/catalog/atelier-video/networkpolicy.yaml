@@ -21,7 +21,13 @@ spec:
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
           rules:
-            dns: [{matchPattern: "*"}]
+            # Noms fermes : une requete DNS libre suffirait a faire sortir un secret.
+            # ndots: 1 (deployment.yaml) evite les noms suffixes par le domaine du cluster.
+            dns:
+              - matchName: postmill.smadja.dev
+              - matchName: huggingface.co
+              - matchPattern: "*.aws.cdn.hf.co"
+              - matchPattern: "*.gcp.cdn.hf.co"
     # Depot dans Postmill : VIP de la Gateway interne. Cilium juge aussi le pod servi derriere elle
     # (cilium#47617) : seul Postmill est joignable par la.
     - toCIDRSet:
