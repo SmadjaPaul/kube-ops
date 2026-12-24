@@ -13,6 +13,8 @@ tests/harness/trilium-probe-test.sh
 # PRD-152 : les sondes de Miniflux visent ses points natifs (/readyz, /healthz), pas la
 # racine / qui ne touche jamais PostgreSQL.
 tests/harness/miniflux-probe-test.sh
+# PLT-1083 : script des modeles de l'atelier video change = ConfigMap renommee.
+tests/harness/atelier-video-modele-configmap-test.sh
 tests/harness/miniflux-agent-fixture-contract-test.sh
 tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 # PRD-151 : le provider Authentik Miniflux utilise le callback strict, les groupes permis

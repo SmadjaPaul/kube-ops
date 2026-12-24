@@ -26,5 +26,11 @@ Les deux secrets vont dans le projet Doppler `cluster`, config `prd` : l'atelier
 
 ## Retour à l'image précédente (`58dd9a9a`)
 
-1. Dans Git, remettre l'ancienne image (tag et digest) dans `deployment.yaml` et `modele-job.yaml`, et renommer le Job en `atelier-video-modele-v3`. Ne pas annuler le reste : un simple `git revert` recrée le Job `v1` sans la règle de placement, et il peut rester en attente sur un autre nœud.
-2. La base et les montages s'ouvrent avec l'ancienne image. Exception : une version avec `voix_off` y est illisible (`champ inconnu: voix_off`). Sortie : `revenir_a` sur une version sans voix.
+Ce retour ne demande pas les fichiers de voix et ne télécharge rien.
+
+1. Faire un `git revert` de la fusion de la PR kube-ops#3059 : ancienne image, ancien script (transcription seule), ancienne ConfigMap `atelier-video-modele`. La ConfigMap `-v2` reste jusqu'à la fin de la synchronisation.
+2. Dans la même PR, garder le bloc `affinity` de `modele-job.yaml` et nommer le Job `atelier-video-modele-v3`.
+3. Le Job trouve le fichier de transcription déjà présent, avec la bonne empreinte. Il finit sans téléchargement. Les fichiers de voix restent sur le volume, sans usage.
+4. La base et les montages s'ouvrent avec l'ancienne image. Exception : une version avec `voix_off` y est illisible (`champ inconnu: voix_off`). Sortie : `revenir_a` sur une version sans voix.
+
+Avec un `git revert` seul (sans l'étape 2), le Job `v1` est recréé s'il a été retiré. Il ne télécharge rien non plus, mais il n'a pas de règle de placement : sur un autre nœud que l'atelier, il attend le volume `ReadWriteOnce` et la synchronisation ne finit pas. L'atelier reste alors sur la nouvelle image. Sortie : faire l'étape 2.

@@ -61,6 +61,6 @@ spec:
         - name: modeles
           persistentVolumeClaim: {claimName: atelier-video-modeles}
         - name: modele
-          configMap: {name: atelier-video-modele}
+          configMap: {name: atelier-video-modele-v2}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}

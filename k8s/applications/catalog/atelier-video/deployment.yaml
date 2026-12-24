@@ -108,7 +108,7 @@ spec:
         - name: init
           configMap: {name: atelier-video-init}
         - name: modele
-          configMap: {name: atelier-video-modele}
+          configMap: {name: atelier-video-modele-v2}
         - name: config
           emptyDir: {sizeLimit: 1Mi}
         - name: tmp
