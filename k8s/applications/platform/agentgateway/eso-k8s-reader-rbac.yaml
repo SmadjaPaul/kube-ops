@@ -19,6 +19,7 @@ rules:
       - llm-factory-review   # PLT-676: Pi review Jobs source (review-llm-key.yaml)
       - llm-hermes-t-6e91c2a8   # PLT-775: Personal Hermes source (hermes-personal-key.yaml)
       - llm-rakazo   # PLT-985: personal agent Rakazo source (rakazo-key.yaml)
+      - llm-rakazo-famille   # PLT-1057: family share of Rakazo (rakazo-key.yaml)
       - llm-hermes-engineering   # PLT-746: dedicated Engineering inference key
       - llm-factory-review-control   # PLT-768: factory-review gate source (review-llm-key.yaml)
       - llm-postmill   # PLT-1084: Postmill source (postmill-key.yaml)

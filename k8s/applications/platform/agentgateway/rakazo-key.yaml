@@ -37,3 +37,42 @@ spec:
           apiVersion: generators.external-secrets.io/v1alpha1
           kind: Password
           name: llm-rakazo
+---
+# PLT-1057: separate identity for the family share (alias personal/famille only). Same generation as above.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: llm-rakazo-famille
+  namespace: agentgateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: llm-rakazo-famille
+  namespace: agentgateway
+  annotations:
+    kube-ops.io/secret-class: T4
+    kube-ops.io/not-data-key: "internal inference bearer credential; encrypts no persisted data"
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: llm-rakazo-famille
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        RAKAZO_FAMILLE_AGENTGATEWAY_KEY: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: llm-rakazo-famille

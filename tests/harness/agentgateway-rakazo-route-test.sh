@@ -5,6 +5,8 @@
 #
 # Le contrat refuse :
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
+#   - PLT-1057 : une cle `rakazo-famille` qui admet autre chose que `personal/famille`, un autre fournisseur que
+#     MiniMax, un autre plafond que 2 M de jetons par 24 h, ou un modele par defaut de Rakazo change ;
 #   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
@@ -14,7 +16,9 @@
 #   - l'identite d'un agent de Rakazo sur la route d'un autre agent, ou d'un autre domaine.
 # La bascule elle-meme s'essaie avec scripts/agentgateway-failover-drill.sh.
 #
-# Statique : aucun reseau, aucune ecriture dans le depot.
+# Statique : aucun reseau, aucune ecriture dans le depot. Le dernier bloc joue les refus croises des deux cles sur
+# la vraie passerelle, en local seulement (version affichee, a comparer a l image epinglee) :
+#   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/agentgateway-rakazo-route-test.sh
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -80,6 +84,18 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
       "the retry must use the codes 429, 402 and 400 only, for the rakazo key only"),
     check([$c.policies[]? | tostring | select(contains("response.body"))] == [];
       "a shared policy must not read the response body: it would hold back the streams of every key"),
+    check([$keys[] | select(.metadata.name == "rakazo-famille") | [.key, .allowedModels]]
+        == [["$RAKAZO_FAMILLE_AGENTGATEWAY_KEY", ["personal/famille"]]];
+      "the rakazo-famille key must exist once and admit personal/famille only"),
+    check([$keys[] | select(.metadata.name == "rakazo-famille") | .budgets[] | del(.name)]
+        == [{limit: {unit: "Tokens", amount: 2000000}, window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
+      "the rakazo-famille key must have one blocking budget of 2,000,000 tokens per rolling 24 h"),
+    check([$keys[] | select((.allowedModels // []) | index("personal/famille")) | .metadata.name] == ["rakazo-famille"];
+      "personal/famille must be admitted by the rakazo-famille key only"),
+    check([$llm.models[] | select(.name == "personal/famille") | .params]
+        == [{baseUrl: "https://api.minimax.io/v1", model: "MiniMax-M4", apiKey: "$MINIMAX_API_KEY"}]
+        and ([$llm.virtualModels[]? | select(.name == "personal/famille")] == []);
+      "personal/famille must be MiniMax only, without fallback"),
     check($mcp[0] | has("mcp") | not; "MCP targets must be declared on a named route"),
     ( $mcp[0] | .. | objects | select(has("backends")) | . as $r | .name as $route
     | if ($others | index($route)) != null then
@@ -100,4 +116,93 @@ if [[ -s "$work/errors.txt" ]]; then
   sed 's/^/  - /' "$work/errors.txt" >&2
   exit 1
 fi
+# Le modele par defaut reste celui de la cle `rakazo` ; la seule connexion privee ouverte est la passerelle.
+jq -e '.data | .PI_DEFAULT_MODEL == "personal/rakazo" and .RAKAZO_LOCAL_MODELS == "personal/rakazo"
+    and .RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS == "agentgateway.agentgateway.svc.cluster.local"' \
+  <(yq -o=json '.' k8s/applications/ai/rakazo/configmap.yaml) >/dev/null \
+  || { echo "agentgateway personal/rakazo contract: FAIL: Rakazo default model or private model host changed" >&2; exit 1; }
 echo "agentgateway personal/rakazo contract: PASS (Claude then MiniMax, rakazo key only, quota and budget errors only)"
+
+# Les deux cles sur la vraie passerelle : configuration livree, fournisseurs factices, cles jetables.
+pinned="$(sed -nE 's#.*image: cr\.agentgateway\.dev/agentgateway:v([0-9.]+)@.*#\1#p' "$gateway")"
+bin="${AGENTGATEWAY_BIN:-}"
+if [[ ! -x "$bin" ]]; then
+  echo "RAKAZO_KEY_GUARD=NOT_TESTED (agentgateway v$pinned attendu dans AGENTGATEWAY_BIN)"
+  exit 0
+fi
+[[ "$bin" == /* ]] || bin="$PWD/$bin"
+version="$("$bin" --version | jq -r .version)"
+AGW_BIN="$bin" AGW_WORK="$work" AGW_VERSIONS="binary=$version pinned=$pinned" python3 - <<'PY'
+import json, os, secrets, socket, subprocess, sys, threading, time, urllib.error, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+work, binary = os.environ["AGW_WORK"], os.environ["AGW_BIN"]
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+        if "/chat/completions" in self.path:
+            answer = {"id": "c1", "object": "chat.completion", "created": 1, "model": body["model"], "choices": [
+                {"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
+        else:
+            answer = {"id": "m1", "type": "message", "role": "assistant", "model": body["model"],
+                "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn", "stop_sequence": None,
+                "usage": {"input_tokens": 1, "output_tokens": 1}}
+        data = json.dumps(answer).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=fake.serve_forever, daemon=True).start()
+held = [socket.create_server(("127.0.0.1", 0)) for _ in range(4)]
+llm, admin, stats, ready = (s.getsockname()[1] for s in held)
+for s in held: s.close()
+config = json.load(open(f"{work}/config.json"))
+config["config"].update(adminAddr=f"127.0.0.1:{admin}", statsAddr=f"127.0.0.1:{stats}",
+                        readinessAddr=f"127.0.0.1:{ready}")
+for gw in config["gateways"].values(): gw.update(port=llm, bindAddress="127.0.0.1")
+config.pop("frontendPolicies", None)
+run = secrets.token_hex(16)
+for key in config["llm"]["policies"]["apiKey"]["keys"]: key["key"] = f"{run}-{key['metadata']['name']}"
+for model in config["llm"]["models"]:
+    suffix = "" if model["provider"] == "anthropic" else "/v1"
+    model["params"].update(apiKey="test", baseUrl=f"http://127.0.0.1:{fake.server_port}{suffix}")
+json.dump(config, open(f"{work}/gateway.yaml", "w"))
+
+def ask(name, alias):
+    request = urllib.request.Request(f"http://127.0.0.1:{llm}/v1/chat/completions",
+        json.dumps({"model": alias, "messages": [{"role": "user", "content": "hi"}]}).encode(),
+        {"authorization": f"Bearer {run}-{name}", "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response: return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+errors = []
+with open(f"{work}/gateway.log", "w") as log:
+    gateway = subprocess.Popen([binary, "-f", "gateway.yaml"], cwd=work, stdout=log, stderr=log)
+    try:
+        for _ in range(100):
+            try: urllib.request.urlopen(f"http://127.0.0.1:{ready}", timeout=1); break
+            except urllib.error.HTTPError: break
+            except OSError: time.sleep(0.1)
+        for name, alias, allowed in (("rakazo-famille", "personal/famille", True), ("rakazo", "personal/rakazo", True),
+                                     ("rakazo-famille", "personal/rakazo", False),
+                                     ("rakazo-famille", "personal/rakazo-claude", False),
+                                     ("rakazo-famille", "personal/rakazo-minimax", False),
+                                     ("rakazo", "personal/famille", False)):
+            status = ask(name, alias)
+            # A refused alias answers 4xx; a 5xx or a success would not be a refusal.
+            if (status != 200) if allowed else not 400 <= status < 500:
+                errors.append(f"{name} on {alias}: status {status}, expected {'200' if allowed else 'a refusal'}")
+    finally:
+        gateway.terminate(); gateway.wait(timeout=20); fake.shutdown()
+if errors:
+    print("RAKAZO_KEY_GUARD=FAIL " + "; ".join(errors), file=sys.stderr)
+    sys.exit(1)
+print(f"RAKAZO_KEY_GUARD=PASS {os.environ['AGW_VERSIONS']}")
+PY
