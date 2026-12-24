@@ -4,6 +4,8 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
   name: atelier-video
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   endpointSelector:
     matchLabels: {app.kubernetes.io/name: atelier-video}
@@ -21,7 +23,10 @@ spec:
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
           rules:
-            dns: [{matchPattern: "*"}]
+            # Noms fermes : une requete DNS libre suffirait a faire sortir un secret.
+            # ndots: 1 (deployment.yaml) evite les noms suffixes par le domaine du cluster.
+            dns:
+              - matchName: postmill.smadja.dev
     # Depot dans Postmill : VIP de la Gateway interne. Cilium juge aussi le pod servi derriere elle
     # (cilium#47617) : seul Postmill est joignable par la.
     - toCIDRSet:
@@ -32,7 +37,30 @@ spec:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: postmill, app.kubernetes.io/name: postmill}
       toPorts:
         - ports: [{port: "5000", protocol: TCP}]
-    # Telechargement du modele (conteneur d'init, empreinte verifiee). Cilium juge le pod entier.
+---
+# Telechargement du modele : ce pod n'a aucun secret de l'atelier et ne joint que Hugging Face.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: atelier-video-modele
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: atelier-video-modele}
+  # Aucune regle d'entree : tout est refuse, comme netbird-router.
+  enableDefaultDeny: {ingress: true, egress: true}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchName: huggingface.co
+              - matchPattern: "*.aws.cdn.hf.co"
+              - matchPattern: "*.gcp.cdn.hf.co"
+    # huggingface.co redirige ce fichier vers us.aws.cdn.hf.co (releve le 24/12/2026, trois essais).
     - toFQDNs:
         - matchName: huggingface.co
         - matchPattern: "*.aws.cdn.hf.co"

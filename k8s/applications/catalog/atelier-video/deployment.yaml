@@ -6,6 +6,8 @@ metadata:
   name: atelier-video
   annotations:
     secret.reloader.stakater.com/reload: atelier-video-paul
+    # Apres le telechargement du modele (modele-job.yaml).
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   replicas: 1
   revisionHistoryLimit: 3
@@ -16,13 +18,15 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: atelier-video}
       annotations:
-        backup.velero.io/backup-volumes-excludes: modeles,tmp,config,init,jetons,secrets
+        backup.velero.io/backup-volumes-excludes: modeles,modele,tmp,config,init,jetons,secrets
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       hostNetwork: false
       hostPID: false
       hostIPC: false
+      # Cherche le nom exact d'abord : la regle DNS n'admet que ces noms (networkpolicy.yaml).
+      dnsConfig: {options: [{name: ndots, value: "1"}]}
       imagePullSecrets: [{name: atelier-video-ghcr-pull}]
       securityContext:
         runAsNonRoot: true
@@ -36,7 +40,7 @@ spec:
         - name: modele
           # Publiee par content-factory (publish-image.yml). L'ancre sert les trois conteneurs.
           image: &image ghcr.io/smadjapaul/content-factory:58dd9a9a4ced224c661461dff2c257738b260e8e@sha256:6ecd23538cc1b759d3f73620014e2a07eda0ef49772d17418599944af2ec67a2
-          command: [python3, /init/modele.py]
+          command: [python3, /modele/modele.py, verifier]
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: "1", memory: 512Mi}
@@ -46,8 +50,8 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           volumeMounts:
-            - {name: init, mountPath: /init, readOnly: true}
-            - {name: modeles, mountPath: /modeles}
+            - {name: modele, mountPath: /modele, readOnly: true}
+            - {name: modeles, mountPath: /modeles, readOnly: true}
             - {name: tmp, mountPath: /tmp}
         - name: acces
           image: *image
@@ -70,7 +74,7 @@ spec:
           image: *image
           env:
             - name: CF_HTTP_HOTES
-              value: atelier-video.atelier-video.svc.cluster.local:8000,atelier-video.atelier-video.svc.cluster.local
+              value: "atelier-video.atelier-video.svc.cluster.local:8000,atelier-video.atelier-video.svc.cluster.local"
             # HTTPS obligatoire (code de l'atelier) : nom interne, resolu vers la Gateway interne.
             - {name: POSTMILL_URL, value: "https://postmill.smadja.dev"}
           ports:
@@ -102,6 +106,8 @@ spec:
           persistentVolumeClaim: {claimName: atelier-video-modeles}
         - name: init
           configMap: {name: atelier-video-init}
+        - name: modele
+          configMap: {name: atelier-video-modele}
         - name: config
           emptyDir: {sizeLimit: 1Mi}
         - name: tmp

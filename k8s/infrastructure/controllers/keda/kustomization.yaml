@@ -12,6 +12,7 @@ resources:
   - gpt-researcher-referencegrant.yaml
   - sure-referencegrant.yaml
   - romm-referencegrant.yaml
+  - grist-referencegrant.yaml
 helmCharts:
   - name: keda
     repo: https://kedacore.github.io/charts
@@ -21,6 +22,15 @@ helmCharts:
     valuesInline:
       operator:
         replicaCount: 1
+        # PLT-1074 : un disque bloqué fait expirer etcd ; bail 60 s, renouvellement
+        # 50 s, reprise 10 s (modèle Kyverno) au lieu d'un redémarrage.
+        env:
+          - name: KEDA_OPERATOR_LEADER_ELECTION_LEASE_DURATION
+            value: 60s
+          - name: KEDA_OPERATOR_LEADER_ELECTION_RENEW_DEADLINE
+            value: 50s
+          - name: KEDA_OPERATOR_LEADER_ELECTION_RETRY_PERIOD
+            value: 10s
       metricsServer:
         replicaCount: 1
       webhooks:
@@ -60,6 +70,11 @@ helmCharts:
             memory: 32Mi
       operator:
         replicas: 1
+        # PLT-1074 : mêmes baux que l'opérateur KEDA.
+        extraEnvs:
+          KEDA_HTTP_OPERATOR_LEADER_ELECTION_LEASE_DURATION: 60s
+          KEDA_HTTP_OPERATOR_LEADER_ELECTION_RENEW_DEADLINE: 50s
+          KEDA_HTTP_OPERATOR_LEADER_ELECTION_RETRY_PERIOD: 10s
         resources:
           requests:
             cpu: 25m

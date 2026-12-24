@@ -15,6 +15,10 @@ provisioner: driver.longhorn.io
 allowVolumeExpansion: true
 reclaimPolicy: Delete
 volumeBindingMode: WaitForFirstConsumer
+# PLT-1036: a job often lives for seconds, but ext4 lazily zeroes every inode table
+# of its new volume in the background. Skip that write; the volume is never reused.
+mountOptions:
+  - noinit_itable
 parameters:
   numberOfReplicas: "1"
   fsType: ext4

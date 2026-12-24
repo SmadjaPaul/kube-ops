@@ -15,6 +15,12 @@ platform tool (D-2026-12-23-05). This replaces the earlier rule, which admitted 
 The platform agent (`mcp-plateforme-rakazo`, route `plateforme-rakazo`) is a separate identity. It receives the
 observation of the platform and no personal service. The same test refuses an upstream of one domain on the other.
 
+## Family share: personal/famille
+
+The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: MiniMax (`MiniMax-M4`), no
+fallback, 2,000,000 tokens per rolling 24 h. The namespace `rakazo` holds its copy (Secret `rakazo-llm-famille`).
+No pod mounts it yet: the default model stays `personal/rakazo`.
+
 ## What triggers the fallback
 
 | Answer of Claude | Result for the client |

@@ -5,11 +5,16 @@ resources:
   - namespace.yaml
   - externalsecret.yaml
   - storage.yaml
+  - modele-job.yaml
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
 configMapGenerator:
   - name: atelier-video-init
     files:
-      - init/modele.py
       - init/acces.py
+  # Nom fixe : il entre dans un Job, qui ne se modifie pas.
+  - name: atelier-video-modele
+    options: {disableNameSuffixHash: true}
+    files:
+      - init/modele.py

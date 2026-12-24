@@ -22,9 +22,11 @@ After Atlas routes the mission here: this file → one skill from the table → 
 
 | Task | Entry |
 |---|---|
+| "I want to…" (app, network, SSO, backup, secret, database, alert, upgrade, MCP) | `docs/golden-paths.md` |
 | unfamiliar repository | `.agents/skills/repo-navigation` |
 | add a service (golden path, `just app-test`, preview, post-merge revert) | `.agents/skills/deploy-a-service` |
 | retire a service | `docs/operations/service-onboarding.md` |
+| add a service or an agent to the MCP gateway | `docs/operations/mcp-ajouter.md` |
 | any live-cluster question: Argo sync/health, workload failure, incident triage, runtime or post-merge proof, cluster state from Grafana Cloud, deliver on homelab or oracle-a1 | `.agents/skills/cluster-investigation` |
 | Cilium policy drops | `.agents/skills/cilium-hubble` |
 | OIDC/Authentik | `.agents/skills/oidc-integration` |

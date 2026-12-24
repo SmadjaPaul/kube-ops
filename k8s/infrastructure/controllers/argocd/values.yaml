@@ -202,7 +202,8 @@ controller:
   resources:
     requests:
       cpu: 200m
-      memory: 1Gi
+      # PLT-1074 : réservation proche de l'usage réel.
+      memory: 2Gi
     limits:
       memory: 3Gi
   containerSecurityContext:
