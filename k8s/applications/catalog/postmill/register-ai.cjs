@@ -7,7 +7,7 @@
 const crypto = require('node:crypto');
 const { createRequire } = require('node:module');
 
-const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|ILLISIBLE|ECHEC_IMAGE)/;
+const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|PLUSIEURS_ORGANISATIONS|ILLISIBLE|ECHEC_IMAGE)/;
 const done = (code) => {
   console.log(`POSTMILL_IA=${code}`);
   process.exit(process.argv.includes('--attente') && !DEFINITIF.test(code) ? 1 : 0);
@@ -22,7 +22,7 @@ const PRISMA_CODE = /^P\d{4}$/;
 
 const IDENTIFIER = 'openai-compatible';
 // Appele par Postmill, pas par ce script. Sortie admise par networkpolicy.yaml (Gateway interne 443 et pod
-// agentgateway 4000), verifiee par tests/harness/agentgateway-llm-route-test.sh.
+// agentgateway 4000) ; identite `postmill` : cle stricte, text/fast et text/strong, budget. Verifie par tests/harness/agentgateway-llm-route-test.sh.
 const BASE_URL = 'https://llm.smadja.dev/v1';
 const MODELS = { 'low-reasoning': 'text/fast', 'high-reasoning': 'text/strong', workflow: 'text/fast' };
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -34,9 +34,14 @@ async function register(apiKey) {
   // Empreinte de la cle posee par ce script : c'est ce qui autorise sa mise a jour.
   const extraConfig = JSON.stringify({ kubeOpsKeySha256: hash(apiKey) });
   try {
-    const org = await prisma.organization.findFirst({ orderBy: { createdAt: 'asc' }, select: { id: true } });
-    if (!org) return 'SANS_ORGANISATION';
-    const organizationId = org.id;
+    // Cette cle paie les modeles du homelab : jamais pour l'organisation d'un client. Celle qui l'a deja recue,
+    // sinon la seule qui existe ; plusieurs organisations sans marque : ne rien choisir.
+    const marked = (await prisma.aIOrgProviderConfig.findMany({ where: { identifier: IDENTIFIER } }))
+      .find((row) => json(row.extraConfig).kubeOpsKeySha256);
+    const orgs = await prisma.organization.findMany({ take: 2, select: { id: true } });
+    if (!orgs.length) return 'SANS_ORGANISATION';
+    if (!marked && orgs.length > 1) return 'PLUSIEURS_ORGANISATIONS';
+    const organizationId = marked ? marked.organizationId : orgs[0].id;
     return await prisma.$transaction(async (tx) => {
       // Meme verrou que l'activation d'un fournisseur par Postmill (provider-activation.lock.ts).
       await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;

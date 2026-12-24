@@ -67,6 +67,14 @@ ia_scenario() {
   [ "$(docker inspect -f '{{.State.ExitCode}}' "$net-attente")" = 0 ] || { echo "FAIL attente mal arretee"; exit 1; }
   echo "OK attente en sommeil, puis arret propre"
 
+  # Un client, meme plus ancien, ne recoit jamais la cle ; sans marque, le script ne choisit pas.
+  sql "insert into \"Organization\"(id,name,\"createdAt\",\"updatedAt\") values ('client','client','2000-01-01',now())" >/dev/null
+  ia 1 INCHANGE
+  sql 'delete from "AIOrgProviderConfig"' >/dev/null
+  ia 1 PLUSIEURS_ORGANISATIONS
+  [ -z "$(rows openai-compatible)" ] || { echo "FAIL cle donnee au hasard"; exit 1; }
+  sql "delete from \"Organization\" where id='client'" >/dev/null
+
   # Remise a zero propre au banc, pour la suite.
   sql 'delete from "AIOrgProviderConfig"; delete from "OrgDefaultModel"' >/dev/null
   api -X PUT -H "auth: $jwt" -o /dev/null "$pm/api/settings/ai/config/anthropic" \
