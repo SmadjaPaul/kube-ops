@@ -84,7 +84,7 @@ spec:
   ports: [{name: mcp, port: 8000, targetPort: mcp}]
 ---
 # Default deny both ways. The pod is excluded by name from clusterwide-dns-kubeapi, so this is its
-# whole egress: DNS and the internal Gateway. The kubelet probes come from the node (host).
+# whole egress: DNS, the internal Gateway and the backend it routes to. The kubelet probes come from the node (host).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -108,3 +108,12 @@ spec:
         - cidr: 10.0.20.192/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    # The Gateway also judges this pod's egress to the routed backend (cilium/cilium#47617, PLT-825):
+    # here the KEDA interceptor that wakes RomM. Without this rule the Gateway answers 403.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: keda
+            app.kubernetes.io/name: http-add-on
+            app.kubernetes.io/component: interceptor
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
