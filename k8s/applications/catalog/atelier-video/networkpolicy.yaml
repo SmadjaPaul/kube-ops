@@ -45,9 +45,9 @@ spec:
         - ports: [{port: "5000", protocol: TCP}]
     # PLT-1083 : telechargement des videos de la mediatheque Postmill, seule sortie Internet de l'atelier.
     # Les adresses Cloudflare sont partagees : serverNames limite le TLS a ce seul nom.
-    # Limite : serverNames controle le nom TLS (SNI), pas l'en-tete HTTP Host. « Rien d'autre » vaut pour
-    # le code normal, qui verifie hote et redirections ; un code compromis dans le pod pourrait tenter un
-    # autre nom servi par Cloudflare.
+    # Limite : Cilium controle le nom TLS (SNI), pas l'en-tete HTTP Host. Essai du 24/12/2026 : Cloudflare
+    # refuse (403) un Host different, y compris dans la meme zone. C'est un comportement du fournisseur,
+    # mesure a cette date, pas une garantie de cette regle.
     - toFQDNs:
         - matchName: postmill-media.smadja.dev
       toPorts:
