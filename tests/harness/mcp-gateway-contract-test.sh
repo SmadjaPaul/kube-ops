@@ -458,17 +458,24 @@ FAMILLE_LIMITS = {"conditional": [
     {"maxTokens": 5, "tokensPerFill": 5, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"}]}
 # Seconde reecriture admise : sur la route famille, tout corps de reponse a un POST qui n'est pas un resultat est
 # remplace par un texte fixe.
-FAMILLE_PASS = (r'request.method != "POST" || response.code == 202 || (response.code == 200 && default(has(json('
-                r'string(response.body).startsWith("{") ? string(response.body) : string(response.body).split("\ndata: ")[1]'
-                r').result) && (string(response.body).startsWith("{") || '
-                r'size(string(response.body).split("\ndata: ")) == 2), false)) ? ')
+FAMILLE_PASS = (r'request.method != "POST" || response.code == 202 || '
+                r'(response.code == 200 && default(has(json(string(response.body).startsWith("{") ? '
+                r'string(response.body) : string(response.body).split("\ndata: ")[1]).result) && '
+                r'(string(response.body).startsWith("{") || size(string(response.body).split("\ndata: ")) == 2), false))')
 FAMILLE_REWRITE = {"response": {
-    "set": {"content-type": FAMILLE_PASS + 'response.headers["content-type"] : "application/json"',
-            ":status": 'request.method != "POST" || response.code == 202 ? response.code : 200'},
-    "body": FAMILLE_PASS + 'string(response.body) : toJson(json(request.body).method == "tools/call" ? '
+    "metadata": {"famillePassed": FAMILLE_PASS},
+    "set": {"content-type": 'metadata.famillePassed ? response.headers["content-type"] : "application/json"',
+            "content-encoding": 'metadata.famillePassed ? response.headers["content-encoding"] : null',
+            ":status": 'metadata.famillePassed ? response.code : 200'},
+    "body": 'metadata.famillePassed ? string(response.body) : toJson(json(request.body).method == "tools/call" ? '
             '{"jsonrpc": "2.0", "id": json(request.body).id, "result": {"isError": true, "content": [{"type": "text", '
             '"text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} : '
             '{"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})'}}
+# Le succes n'est annonce que pour un resultat de Linear avec un contenu.
+FAMILLE_ANSWER = (
+    'has(mcp.result.content) && size(mcp.result.content) > 0 && !(has(mcp.result.isError) && mcp.result.isError) ? '
+    '{"isError": false, "content": [{"type": "text", "text": "Demande transmise à Paul."}]} : '
+    '{"isError": true, "content": [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}')
 if MAIL_ON:
     RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
                                     "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
@@ -565,7 +572,7 @@ for route in routes:
                 ("expression", call, FAMILLE_GUARD, True), ("expression", call, "", False),
                 ("expression", listing, "", False), ("expression", {"tools/call": "response"}, "", False)] \
                 or not steps[1][4].startswith(FAMILLE_TICKET) or '" + jwt.sub + "' not in steps[1][4] \
-                or "mcp.result.content" in steps[3][4]:
+                or steps[3][4] != FAMILLE_ANSWER:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle et reponse fixe exiges")
         processors = []
     if "jwtAuth" in pol:
@@ -1229,7 +1236,7 @@ PY
 # tient), les amonts (factices, en local) et les fichiers de cle (factices). Aucun service reel n'est appele.
 #   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/mcp-gateway-contract-test.sh
 python3 - <<'PY'
-import base64, json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, yaml
+import base64, gzip, json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LABEL = "RAKAZO_GATEWAY_GUARD"
@@ -1579,7 +1586,7 @@ class Fake(BaseHTTPRequestHandler):
         elif method == "tools/call":
             RECEIVED.append((self.path[1:], message["params"]["name"], message["params"].get("arguments")))
             result = {"content": [{"type": "text", "text": ANSWER[0]}]}
-        status, reply, kind = 200, {"result": result}, "application/json"
+        status, reply, kind, encoding = 200, {"result": result}, "application/json", None
         if self.path == "/demandes" and method in ("tools/call", "tools/list") and FAILURE[0]:
             raw_text = "message brut de l'amont"
             if FAILURE[0] == "delai":
@@ -1590,14 +1597,27 @@ class Fake(BaseHTTPRequestHandler):
             elif FAILURE[0].startswith("rpc"):
                 reply = {"error": {"code": -32000, "message": raw_text}}
             elif FAILURE[0].startswith("http"):
-                status, reply = int(FAILURE[0][4:]), {"message": raw_text}
+                status, reply = int(FAILURE[0][4:7]), {"message": raw_text}
+                if FAILURE[0].endswith("-result"):  # erreur HTTP dont le corps porte un resultat
+                    reply = {"result": {"content": [{"type": "text", "text": raw_text}], "tools": [], "note": raw_text}}
+            elif FAILURE[0] == "vide" and method == "tools/call":
+                reply = {"result": {}}
+            elif FAILURE[0] == "sans-contenu" and method == "tools/call":
+                reply = {"result": {"content": []}}
         body = json.dumps({"jsonrpc": "2.0", "id": message["id"], **reply}).encode()
         if self.path == "/demandes" and method == "tools/call" and FAILURE[0].endswith("flux"):  # Linear repond en flux
             body, kind = b"event: message\ndata: " + body + b"\n\n", "text/event-stream"
         if self.path == "/demandes" and method in ("tools/call", "tools/list") and FAILURE[0] == "page":
             body, kind = b"<p>message brut de l'amont</p>", "text/html"
+        if self.path == "/demandes" and method == "tools/call" and FAILURE[0] == "http202":
+            body = b""
+        if self.path == "/demandes" and (FAILURE[0].endswith("-gzip") and method in ("tools/call", "tools/list")
+                                         or FAILURE[0] == "gzip" and method == "tools/call"):
+            body, encoding = gzip.compress(body), "gzip"
         self.send_response(status)
         self.send_header("Content-Type", kind)
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1770,12 +1790,16 @@ def play_famille(work, upstream):
             f"http://127.0.0.1:{port}/famille/demandes/mcp", method="POST",
             data=raw or json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
             headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                     "MCP-Protocol-Version": "2025-06-18", **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
+                     "MCP-Protocol-Version": "2025-06-18", "Accept-Encoding": "gzip", **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
         try:
             answer = urllib.request.urlopen(request, timeout=20)
         except urllib.error.HTTPError as error:
             answer = error
-        text = answer.read().decode()
+        payload = answer.read()
+        try:
+            text = (gzip.decompress(payload) if answer.headers.get("Content-Encoding") == "gzip" else payload).decode()
+        except (OSError, UnicodeDecodeError):  # corps et en-tete Content-Encoding en desaccord
+            return answer.status, {"error": f"illisible : {payload[:200]!r}"}, answer.headers
         text = next((line[5:] for line in text.splitlines() if line.startswith("data:")), text)
         try:
             return answer.status, json.loads(text), answer.headers
@@ -1892,17 +1916,20 @@ def play_famille(work, upstream):
             check(not got, f"outil non refuse : {other}")
         for method, params in (("resources/read", {"uri": "x"}), ("prompts/get", {"name": "x"})):
             check("error" in post(token("a"), method, params)[1], f"{method} non refuse")
-        # Panne de l'amont : un seul envoi, la phrase fixe, jamais le corps brut. Un succes en flux reste un succes.
+        # Panne de l'amont : un seul envoi, la phrase fixe, jamais le corps brut. Un succes en flux ou en gzip reste un
+        # succes, lisible par le client.
         sent = [{"type": "text", "text": "Demande transmise à Paul."}]
         unsent = [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]
-        for failure in ("flux", "isError", "rpc", "rpc-flux", "http401", "http429", "http500", "page", "delai"):
+        for failure in ("flux", "gzip", "isError", "rpc", "rpc-flux", "http401", "http429", "http500", "http500-result",
+                        "http500-gzip", "vide", "sans-contenu", "http202", "page", "delai"):
+            ok = failure in ("flux", "gzip")
             FAILURE[0] = failure
-            got, (status, answer, _) = call(valid)
-            listed = post(token("a"), "tools/list", {})[1] if failure not in ("flux", "isError", "delai") else {}
+            got, (status, answer, headers) = call(valid)
+            listed = post(token("a"), "tools/list", {})[1] if failure.startswith(("rpc", "http4", "http5", "page")) else {}
             FAILURE[0] = ""
             result = answer.get("result", {})
-            check(status == 200 and result.get("content") == (sent if failure == "flux" else unsent)
-                  and result.get("isError") is (failure != "flux") and len(got) == 1
+            check(status == 200 and result.get("content") == (sent if ok else unsent)
+                  and result.get("isError") is (not ok) and len(got) == 1 and (ok or not headers.get("Content-Encoding"))
                   and "message brut" not in str(answer) + str(listed), f"panne {failure} : {status} {answer} {listed}")
         # Hors POST, la passerelle refuse elle-meme : la reponse ne change pas.
         for method in ("GET", "DELETE"):

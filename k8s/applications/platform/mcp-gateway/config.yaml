@@ -575,9 +575,9 @@ binds:
                   - kind: expression
                     methods: {"tools/call": response}
                     transform: >-
-                      has(mcp.result.isError) && mcp.result.isError ?
-                      {"isError": true, "content": [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]} :
-                      {"isError": false, "content": [{"type": "text", "text": "Demande transmise à Paul."}]}
+                      has(mcp.result.content) && size(mcp.result.content) > 0 && !(has(mcp.result.isError) && mcp.result.isError) ?
+                      {"isError": false, "content": [{"type": "text", "text": "Demande transmise à Paul."}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}
               # Per person, creations only: 5 per hour. Any other call follows the usual limit. A call that cannot
               # be read counts as a creation.
               localRateLimit:
@@ -592,24 +592,26 @@ binds:
                     fillInterval: 3600s
                     type: requests
                     key: jwt.sub
-              # A failure of Linear is not a result: the guardrails above do not see it. Only a result, or the empty
-              # answer to a notification, goes out. Any other answer to a POST is replaced by a fixed text, so no body of Linear
-              # reaches the caller. The answers of the gateway itself (401, rate limit) do not pass here.
+              # A failure of Linear is not a result: the guardrails above do not see it. To a POST, only a result of
+              # HTTP 200 or the empty answer to a notification goes out; anything else is replaced by a fixed text,
+              # so no body of Linear reaches the caller. The answers of the gateway itself (401, rate limit) do not
+              # pass here. v1.8.1 applies `set` before `body`: the condition is computed once, in `metadata`, which
+              # is evaluated first, on the status of Linear.
               transformations:
                 response:
-                  set:
-                    content-type: >-
-                      request.method != "POST" || response.code == 202 || (response.code == 200 && default(has(json(string(response.body).startsWith("{") ?
+                  metadata:
+                    famillePassed: >-
+                      request.method != "POST" || response.code == 202 ||
+                      (response.code == 200 && default(has(json(string(response.body).startsWith("{") ?
                       string(response.body) : string(response.body).split("\ndata: ")[1]).result) &&
-                      (string(response.body).startsWith("{") || size(string(response.body).split("\ndata: ")) == 2), false)) ?
-                      response.headers["content-type"] : "application/json"
-                    ":status": >-
-                      request.method != "POST" || response.code == 202 ? response.code : 200
+                      (string(response.body).startsWith("{") || size(string(response.body).split("\ndata: ")) == 2), false))
+                  set:
+                    content-type: 'metadata.famillePassed ? response.headers["content-type"] : "application/json"'
+                    # The fixed text is clear: a null value removes the header.
+                    content-encoding: 'metadata.famillePassed ? response.headers["content-encoding"] : null'
+                    ":status": 'metadata.famillePassed ? response.code : 200'
                   body: >-
-                    request.method != "POST" || response.code == 202 || (response.code == 200 && default(has(json(string(response.body).startsWith("{") ?
-                    string(response.body) : string(response.body).split("\ndata: ")[1]).result) &&
-                    (string(response.body).startsWith("{") || size(string(response.body).split("\ndata: ")) == 2), false)) ?
-                    string(response.body) :
+                    metadata.famillePassed ? string(response.body) :
                     toJson(json(request.body).method == "tools/call" ?
                     {"jsonrpc": "2.0", "id": json(request.body).id, "result": {"isError": true, "content": [{"type": "text",
                     "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} :
