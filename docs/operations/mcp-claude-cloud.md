@@ -15,7 +15,10 @@ passerelle, pod `mcp-gateway-7f4c48d584-5lbsn`) :
 - `list_applications` sans `limit` refusé (« needs a limit between 1 and 10 »).
 
 Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 14 outils, seule écriture admise, en brouillon.
-`NOT_TESTED` au moment de cette PR : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
+`NOT_TESTED` au moment de PLT-1075 : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
+
+Depuis PLT-1085, la route sert aussi l'atelier vidéo : 11 outils, lecture et préparation de brouillon, jamais `publier`
+(liste dans `config.yaml`, accès dans `atelier-video-acces.md`). `NOT_TESTED` : appels réels par le portail.
 
 Depuis le 23/12/2026, Argo CD passe de 2 à 6 outils de lecture : arbre des ressources, événements (application et
 ressource), projet. `argocdBaseUrl` est refusé, aussi sur la route `engineering`, par précaution :
@@ -42,9 +45,9 @@ En production (23/12/2026, 22:45 UTC, par le portail) : `argocdBaseUrl` refusé 
 | Sujet | Valeur |
 |---|---|
 | Authentification | clé statique du portail, `keyHash` SHA-256 seul dans Git, mode `strict` ; l'identité de Paul est vérifiée avant, par Access |
-| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation |
+| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation. Atelier vidéo (11) : lecture, montage, rendu, dépôt dans la médiathèque Postmill |
 | Réseau | entrée depuis les pods `cloudflared` du homelab, port 3000 ; aucun hostname public ; Service port 80 vers le même port |
-| Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH et la clé API de Postmill (`APP_POSTMILL_MCP_KEY`, compte admin) |
+| Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH la clé API de Postmill (`APP_POSTMILL_MCP_KEY`, compte admin) et le jeton de l'atelier (`APP_CONTENT_FACTORY_PAUL_TOKEN`) |
 | Listes vides | `prompts/list`, `resources/list` et `resources/templates/list` répondent une liste vide (voir ci-dessous) |
 
 agentgateway 1.8.1 annonce toujours `prompts` et `resources`, même si aucun amont n'en a. La synchronisation du

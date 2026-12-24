@@ -1,0 +1,41 @@
+# PLT-1085 : default deny ingress et egress. Le namespace est exclu de la baseline clusterwide :
+# ces regles sont toute sa sortie.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: atelier-video
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: atelier-video}
+  ingress:
+    - fromEntities: [host]
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
+    # Depot dans Postmill : VIP de la Gateway interne. Cilium juge aussi le pod servi derriere elle
+    # (cilium#47617) : seul Postmill est joignable par la.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: postmill, app.kubernetes.io/name: postmill}
+      toPorts:
+        - ports: [{port: "5000", protocol: TCP}]
+    # Telechargement du modele (conteneur d'init, empreinte verifiee). Cilium juge le pod entier.
+    - toFQDNs:
+        - matchName: huggingface.co
+        - matchPattern: "*.aws.cdn.hf.co"
+        - matchPattern: "*.gcp.cdn.hf.co"
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
