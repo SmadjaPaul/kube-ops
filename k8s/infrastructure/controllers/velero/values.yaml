@@ -163,6 +163,14 @@ nodeAgent:
   # Voir node-agent-config.yaml : un seul pod de volume en préparation.
   extraArgs:
     - --node-agent-configmap=velero-node-agent-config
+  # Pic mesuré : 113 Mio sur 7 jours. Sans limite, le pod est BestEffort et part le premier
+  # quand la mémoire du node manque ; la copie en cours est alors annulée. Pas de limite CPU.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
 
 metrics:
   enabled: true
