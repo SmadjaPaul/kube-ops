@@ -321,41 +321,153 @@ def ecritures_cles():
     for tool, args in MCP_WRITES:
         ecriture("MCP  " + tool, M(tool, args))
 
+ROLES = ("viewer", "member", "admin")
+TOUS, REDACTION, ADMIN = ROLES, ("member", "admin"), ("admin",)
+
+def creer(who, role="USER"):
+    creds = identifiants("membre")
+    return creds, ok(web(who, "POST", "/settings/team/create-user", {**creds, "role": role}), "compte")["id"]
+
 def roles():
     a, cible = comptes["A"], comptes["cible"]
     listed = ok(web(a, "GET", "/settings/roles"), "roles")
-    viewer = next(r["id"] for r in (listed if isinstance(listed, list) else listed["roles"]) if r.get("key") == "viewer")
-    for name in ("member", "viewer"):
-        creds = identifiants(name)
-        made = ok(web(a, "POST", "/settings/team/create-user", creds), name)
+    ids = {r.get("key"): r["id"] for r in (listed if isinstance(listed, list) else listed["roles"])}
+    for name in ROLES:
+        creds, made = creer(a, "ADMIN" if name == "admin" else "USER")
         if name == "viewer":
-            ok(web(a, "PUT", f"/settings/roles/team/{made['id']}/role", {"roleId": viewer}), "role viewer")
+            ok(web(a, "PUT", f"/settings/roles/team/{made}/role", {"roleId": ids["viewer"]}), "role viewer")
         who = comptes[name] = session(name, "/auth/login", creds)
-        if who["org"] != a["org"]:
-            sys.exit(f"{name} hors de l'organisation de A")
+        effective = ok(web(who, "GET", "/settings/roles/me"), "role effectif")
+        if who["org"] != a["org"] or effective["role"] != name or effective["isSuperAdmin"]:
+            sys.exit(f"{name} : role ou organisation inattendus")
         who["mien"] = a["mien"]
         own = mcp(who, "getPost", {"id": cible["post"]})
         if own[0] != 200 or cible["marque"] not in own[1]:
             failures.append(f"{name}: lecture MCP impossible, les refus ne prouvent rien")
+    for name in ("member", "viewer"):
         for tool, args in MCP_WRITES:
             ecriture(f"MCP  {name} {tool}", M(tool, args), acteur=name)
-        print(f"== REST et web, ce que le role {name} peut faire")
-        member = name == "member"
-        for label, op, allowed in (
-            ("REST creer un brouillon", R("POST", "/posts", post_body()), member),
-            ("REST supprimer un post", R("DELETE", "/posts/{post}"), False),
-            ("REST supprimer un canal", R("DELETE", "/integrations/{channel}"), False),
-            ("web  modifier la date d'un post", W("PUT", "/posts/{post}/date", {"date": PLUS_TARD}), member),
-            ("web  supprimer un fichier", W("DELETE", "/files/{file}"), member),
-            ("web  modifier une marque", W("PUT", "/brands/{brand}", {"name": "pirate"}), False),
-        ):
-            target = objet(a)
-            before = etat(a["org"])
-            got = op(who, target)[0]
-            wrote = bool(modifie(a["org"], before))
-            print(f"ROLE {name:7} {label}: HTTP {got} ecrit={'oui' if wrote else 'non'}")
-            if wrote != allowed:
-                failures.append(f"role {name}: {label}: ecrit={wrote}, attendu {allowed}")
+    matrice(ids)
+    retrait()
+
+def cellules(ids):
+    """(action, requete, roles admis, options). Un role non admis doit etre refuse sans rien ecrire."""
+    a = comptes["A"]
+    # Planification en 2030 sur un canal factice : rien ne part vers un reseau social.
+    libre = 'update "Post" set "campaignId"=null, "approvalStatus"=null where id=\'{post}\''
+
+    def programme(who, o):
+        return brouillon(who, o["channel"], type="schedule")
+
+    def outil(kind):
+        def args(who, o):
+            body = schedule(who, o)
+            body["socialPost"][0]["type"] = kind
+            return body
+        return M("integrationSchedulePostTool", args)
+
+    def budget():
+        return ok(web(a, "GET", "/settings/ai/budget"), "budget")
+
+    def plafond(who, o):
+        return {"monthlyCap": 1 + secrets.randbelow(10**6)}
+
+    statut, lu, tiers = {"status": "schedule"}, {"lecture": "marque"}, {"tiers": True}
+    viewer_admin = ("viewer", "admin")
+    return (
+        ("lire        web  GET un post", W("GET", "/posts/{post}"), TOUS, lu),
+        ("lire        REST GET /posts", R("GET", "/posts?" + PERIODE), TOUS, lu),
+        ("lire        MCP  getPost", M("getPost", lambda w, o: {"id": o["post"]}), TOUS, lu),
+        ("brouillon   web  POST /posts", W("POST", "/posts", post_body()), REDACTION, {}),
+        ("brouillon   REST POST /posts", R("POST", "/posts", post_body()), REDACTION, {}),
+        ("brouillon   MCP  integrationSchedulePostTool", outil("draft"), ADMIN, {}),
+        ("programmer  web  POST /posts type=schedule", W("POST", "/posts", programme), REDACTION, {}),
+        ("programmer  web  PUT statut", W("PUT", "/posts/{post}/status", statut), REDACTION, {"prepare": libre}),
+        ("programmer  REST PUT statut", R("PUT", "/posts/{post}/status", statut), REDACTION, {"prepare": libre}),
+        ("programmer  web  PUT date", W("PUT", "/posts/{post}/date", {"date": PLUS_TARD}), REDACTION, {}),
+        ("programmer  MCP  integrationSchedulePostTool", outil("schedule"), ADMIN, {}),
+        ("supprimer   web  DELETE post", W("DELETE", "/posts/{group}"), ADMIN, {}),
+        ("supprimer   REST DELETE post", R("DELETE", "/posts/{post}"), ADMIN, {}),
+        ("supprimer   MCP  deletePost", M("deletePost", lambda w, o: {"group": o["group"]}), ADMIN, {}),
+        ("supprimer   web  DELETE fichier", W("DELETE", "/files/{file}"), REDACTION, {}),
+        ("marque      web  PUT marque", W("PUT", "/brands/{brand}", {"name": "pirate"}), ADMIN, {}),
+        ("canaux      web  desactiver", W("POST", "/integrations/disable", lambda w, o: {"id": o["channel"]}), ADMIN, {}),
+        ("canaux      web  supprimer", W("DELETE", "/integrations", lambda w, o: {"id": o["channel"]}), ADMIN, {}),
+        ("canaux      web  horaires", W("POST", "/integrations/{channel}/time", {"time": [{"time": 61}]}), ADMIN, {}),
+        ("canaux      REST supprimer", R("DELETE", "/integrations/{channel}"), ADMIN, {}),
+        ("reglages IA web  lire", W("GET", "/settings/ai/config"), viewer_admin, {"lecture": "providers"}),
+        ("reglages IA web  budget", W("PUT", "/settings/ai/budget", plafond), ADMIN, {"etat": budget}),
+        ("membres     web  lire l'equipe", W("GET", "/settings/team"), viewer_admin, {"lecture": "users"}),
+        ("membres     web  creer un compte",
+         W("POST", "/settings/team/create-user", lambda w, o: identifiants("tiers")), ADMIN, {}),
+        ("membres     web  changer un role",
+         W("PUT", "/settings/roles/team/{tiers}/role", {"roleId": ids["viewer"]}), ADMIN, tiers),
+        ("membres     web  se promouvoir admin",
+         lambda w, o: web(w, "PUT", f"/settings/roles/team/{w['id']}/role", {"roleId": ids["admin"]}), (), {}),
+        ("membres     web  retirer un membre", W("DELETE", "/settings/team/{tiers}"), ADMIN, tiers),
+        ("cle API/MCP web  creer", W("POST", "/user/api-keys", {"name": "cle-matrice"}), TOUS, {}),
+    )
+
+def matrice(ids):
+    a = comptes["A"]
+    print("== Matrice role x action (oui = accepte, non = refuse)")
+    for label, op, admis, option in cellules(ids):
+        seen = []
+        for name in ROLES:
+            if name == "admin" and not admis:  # aucun role admis : le controle positif est « changer un role »
+                continue
+            lue = option.get("lecture")
+            target = dict(a["mien"] if lue else objet(a))
+            if option.get("tiers"):
+                target["tiers"] = creer(a)[1]
+            if "prepare" in option:
+                sql(option["prepare"].format(**target))
+            etat_de = option.get("etat") or partial(etat, a["org"])
+            before = etat_de()
+            code, text = op(comptes[name], target)
+            wrote = etat_de() != before
+            if name in admis:
+                attendu = target["marque"] if lue == "marque" else lue
+                good = code < 300 and (attendu in text if lue else wrote)
+            else:
+                refus = code in (401, 403) or (code == 400 and "denied" in text.lower())
+                good = refus and not wrote
+            seen.append(f"{name}={'oui' if code < 300 else 'non'}({code})")
+            if not good:
+                detail = f" {text[:300]!r}" if name == "admin" else ""
+                failures.append(f"matrice {name}: {label}: HTTP {code} ecrit={wrote}{detail}")
+        print(f"MATRICE {label:45} " + " ".join(seen))
+    print("NOT_TESTED publication immediate (type=now) : elle viserait un vrai reseau social")
+    print("NOT_TESTED connexion d'un nouveau canal, reglages IA de plateforme (super-admin), jeton OAuth pos_")
+    print("NOT_TESTED routes absentes de cette matrice : PASS ne prouve pas qu'un Viewer ne peut rien ecrire")
+
+def retrait():
+    """Une cle creee par chaque role marche, puis ne marche plus quand la personne quitte l'organisation."""
+    a, cible = comptes["A"], comptes["cible"]
+    print("== Cle de chaque role, avant puis apres retrait de la personne")
+    for name in ROLES:
+        who = comptes[name]
+
+        def essais():
+            args = {"id": cible["post"]}
+            return (
+                ("REST", rest(who, "GET", "/posts?" + PERIODE)),
+                ("session web", web(who, "GET", "/posts/" + cible["post"])),
+                ("MCP session ouverte", mcp(who, "getPost", args)),
+                ("MCP nouvelle session", mcp({"key": who["key"]}, "getPost", args)),
+            )
+
+        active = f'select count(*) from "ApiKey" where "userId"=\'{who["id"]}\' and "revokedAt" is null'
+        before, keys = essais(), int(sql(active))
+        ok(web(a, "DELETE", "/settings/team/" + who["id"]), "retrait " + name)
+        after, left = essais(), int(sql(active))
+        for (label, (avant, lu)), (_, (apres, reste)) in zip(before, after):
+            print(f"RETRAIT {name:7} {label:20} avant={avant} apres={apres}")
+            if not (avant == 200 and cible["marque"] in lu and apres in (401, 403) and cible["marque"] not in reste):
+                failures.append(f"retrait {name}: {label}: avant={avant} apres={apres}")
+        print(f"RETRAIT {name:7} cles actives en base avant={keys} apres={left}")
+        if not keys or left:
+            failures.append(f"retrait {name}: cles actives avant={keys} apres={left}")
 
 def main():
     for name in "AB":
