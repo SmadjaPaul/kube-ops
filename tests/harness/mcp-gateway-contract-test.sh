@@ -434,7 +434,7 @@ RAKAZO = {
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
-        "postmill": (" ".join(sorted(POSTMILL)), "http://postmill.postmill.svc.cluster.local/api/mcp",
+        "postmill": (" ".join(sorted(POSTMILL - {"uploadFromUrlTool"})), "http://postmill.postmill.svc.cluster.local/api/mcp",
                      "/secrets/postmill/api-key")}),
 }
 if MAIL_ON:
@@ -530,7 +530,7 @@ for route in routes:
                        if name == "plateforme-rakazo"
                        else LINEAR_READ_GUARDS if name == "optio"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else GUARDRAILS)
+                       else POSTMILL_GUARDS[:1] if name == "paul-agent-postmill" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1428,16 +1428,13 @@ CASES = {
     "optio": ([*LINEAR_OK, RECALL], [*LINEAR_KO, *MEMOIRE_KO, (save, ticket), (note, comment), ("mail_imap_search_messages", {})]),
     "paul-agent-postmill": ([
         ("postmill_listPosts", {}), ("postmill_integrationSchedulePostTool", {"socialPost": [{"type": "draft"}]}),
-        ("postmill_uploadFromUrlTool", {"url": "https://images.example.com/a.png"}),
     ], [
         # Brouillon seulement : ni publication, ni programmation, ni melange.
         *[("postmill_integrationSchedulePostTool", {"socialPost": posts}) for posts in (
             [{"type": "now"}], [{"type": "schedule"}], [{}], [], [{"type": "draft"}, {"type": "now"}])],
         ("postmill_integrationSchedulePostTool", {}),
-        # Televersement : url https publique seule.
-        *[("postmill_uploadFromUrlTool", {"url": url}) for url in (
-            "http://example.com/a.png", "https://auth.smadja.dev/x", "https://10.0.20.192/x")],
-        ("postmill_uploadFromUrlTool", {"url": "https://example.com/a.png", "other": 1}),
+        # Outil non necessaire au premier parcours : hors de la liste de cette route.
+        ("postmill_uploadFromUrlTool", {"url": "https://images.example.com/a.png"}),
         ("postmill_deletePost", {}), ("postmill_approveDraft", {}), ("postmill_reschedulePost", {}),
         ("postmill_commentReply", {}), ("postmill_triggerTool", {}), ("postmill_ask_postmill", {}),
         # Aucun autre service sur cette route.

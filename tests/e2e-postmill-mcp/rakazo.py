@@ -47,7 +47,6 @@ ADMITTED = {
             "generateImageTool",
         ]
     },
-    "uploadFromUrlTool": {"url": PUBLIC_URL},
     "integrationSchedulePostTool": DRAFT,
 }
 EXCLUDED = [
@@ -58,8 +57,9 @@ EXCLUDED = [
     "commentReply",
     "triggerTool",
     "ask_postmill",
+    "uploadFromUrlTool",
 ]
-# (outil, arguments, motif du refus attendu) : un refus par garde pour chacune des deux gardes.
+# (outil, arguments, motif du refus attendu) : les refus de la garde des brouillons.
 GUARDED = [
     ("integrationSchedulePostTool", {"socialPost": [{"type": "now"}]}, "only drafts"),
     (
@@ -74,12 +74,6 @@ GUARDED = [
     ("integrationSchedulePostTool", {"socialPost": [{}]}, "only drafts"),
     ("integrationSchedulePostTool", {"socialPost": [{"type": "Draft"}]}, "only drafts"),
     ("integrationSchedulePostTool", {"socialPost": []}, "only drafts"),
-    (
-        "uploadFromUrlTool",
-        {"url": "https://auth.smadja.dev/x.png"},
-        "public https url",
-    ),
-    ("uploadFromUrlTool", {"url": "http://example.com/x.png"}, "public https url"),
 ]
 RECEIVED = []  # (outil, arguments, en-tete Authorization) recus par l'amont factice
 
@@ -276,7 +270,9 @@ def play(image, config, work, upstream, key, other_key, upstream_key):
             if refused or received != [(tool, arguments, f"Bearer {upstream_key}")]:
                 errors.append(f"admis non transmis : {tool} HTTP {status} {text[:300]}")
         for tool in EXCLUDED:
-            received, refused, _, _ = call(tool, {})
+            # Arguments valides pour le televersement : seul le retrait de la liste le refuse.
+            arguments = {"url": PUBLIC_URL} if tool == "uploadFromUrlTool" else {}
+            received, refused, _, _ = call(tool, arguments)
             if received or not refused:
                 errors.append(f"exclu non refuse : {tool}")
         for tool, arguments, reason in GUARDED:

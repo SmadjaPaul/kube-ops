@@ -352,7 +352,7 @@ Même réseau et même procédure que l'agent personnel. Ajout du serveur MCP da
 | Authentification | OAuth |
 | OAuth client ID | `mcp-paul-agent-postmill` (client public avec PKCE, aucun secret) |
 
-Effets des 14 outils (préfixe `postmill_`) :
+Effets des 13 outils (préfixe `postmill_`) :
 
 | Outils | Effet |
 |---|---|
@@ -362,8 +362,9 @@ Effets des 14 outils (préfixe `postmill_`) :
 | `filesSearch` | lit la médiathèque |
 | `generatePostContent` | génère un texte ; consomme le budget de modèle de Postmill |
 | `generateImageTool` | génère une image ; consomme le budget de modèle et peut ajouter un média |
-| `uploadFromUrlTool` | copie dans la médiathèque le fichier d'une URL `https` publique, hors `smadja.dev` |
 | `integrationSchedulePostTool` | crée un brouillon, jamais une publication ni une programmation |
+
+`uploadFromUrlTool` n'est pas servi sur cette route : outil non nécessaire au premier parcours, droits réduits au besoin.
 
 **Portée de la clé** : la clé `APP_POSTMILL_MCP_KEY`, la même que pour `claude-cloud`, est celle d'un compte administrateur
 de l'espace Postmill (D-2026-12-23-04). Elle reste dans la passerelle, jamais dans Rakazo. Seuls la liste fermée et les
