@@ -61,6 +61,22 @@ def sql(query):
     cmd = ["docker", "exec", "-i", PG, "psql", "-U", "postgres", "-d", "postmill", "-v", "ON_ERROR_STOP=1", "-At"]
     return subprocess.run(cmd, input=query, capture_output=True, text=True, check=True).stdout
 
+JOURNAUX = ("Audit", "Notification", "Usage", "Log", "Snapshot")
+VISES = ("post", "channel", "file", "folder", "tag", "brand", "campaign", "signature", "set", "webhook")
+
+def liens(o):
+    """Lignes des tables sans organisation (liaisons, details) qui citent un objet vise."""
+    tables = sql(
+        "select table_name from information_schema.tables t where table_schema='public' and table_type='BASE TABLE' "
+        "and not exists (select 1 from information_schema.columns c where c.table_schema='public' "
+        "and c.table_name=t.table_name and c.column_name in ('organizationId','orgId'))"
+    ).split()
+    ids = "|".join(o[k] for k in VISES)
+    return set(sql(" union all ".join(
+        f"select '{t} '||to_jsonb(x)::text from \"{t}\" x where to_jsonb(x)::text ~ '{ids}'"
+        for t in tables if not any(s in t for s in JOURNAUX)
+    )).splitlines())
+
 def etat(org):
     """Toutes les lignes rattachees a l'organisation, table par table."""
     cols = sql(
@@ -73,7 +89,7 @@ def etat(org):
         f"select '{t}', coalesce(jsonb_agg(to_jsonb(x) - 'lastUsedAt' - 'updatedAt' order by to_jsonb(x)::text),"
         f"'[]')::text from \"{t}\" x where {where}"
         for t, where in parts.items()
-        if not any(s in t for s in ("Audit", "Notification", "Usage", "Log", "Snapshot"))
+        if not any(s in t for s in JOURNAUX)
     )
     return dict(line.split("|", 1) for line in sql(query).splitlines())
 
@@ -169,13 +185,13 @@ def ecriture(label, op, acteur="B", prepare=None):
     first = op(a, twin)
     proof = None if first[0] < 300 and modifie(a["org"], before) else first
     before = etat(a["org"])
-    mine = json.dumps(etat(b["org"])) if b["org"] != a["org"] else None
+    mine, cites = json.dumps(etat(b["org"])) if b["org"] != a["org"] else None, liens(target)
     got = op(b, target)
     changed, cross = modifie(a["org"], before), False
     if mine is not None:  # B ne doit pas non plus rattacher un objet de A a son organisation.
         after = json.dumps(etat(b["org"]))
-        ids = [target[k] for k in ("post", "channel", "file", "folder", "tag", "brand", "campaign")]
-        cross = any(i in after and i not in mine for i in ids)
+        ids = [target[k] for k in VISES]
+        cross = any(i in after and i not in mine for i in ids) or bool(liens(target) - cites)
     verdict("ecriture " + label, proof, got, target["marque"] in got[1], changed, cross)
 
 def requete(send, method, path, body=None, extra=None):
@@ -357,6 +373,12 @@ def main():
     ):
         if got[0] != 200 or mine["marque"] not in got[1]:
             sys.exit(f"B ne lit pas ses donnees ({label}: HTTP {got[0]} {got[1][:600]!r}) : rien ne serait prouve")
+    # Temoin du controle : une etiquette de B posee en base sur un post de A doit etre vue.
+    cites, pair = liens(a["mien"]), f"'{a['mien']['post']}','{mine['tag']}'"
+    sql(f'insert into "TagsPosts"("postId","tagId","updatedAt") values ({pair},now())')
+    if not liens(a["mien"]) - cites:
+        sys.exit("reference croisee posee en base non detectee : rien ne serait prouve")
+    sql(f'delete from "TagsPosts" where ("postId","tagId")=({pair})')
     lectures()
     ecritures_web()
     ecritures_cles()
