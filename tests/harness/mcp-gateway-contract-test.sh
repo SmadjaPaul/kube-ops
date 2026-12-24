@@ -151,6 +151,9 @@ REDIRECTS = {
     "mcp-plateforme-rakazo": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
+    "mcp-famille-demandes": [
+        {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
+    ],
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
@@ -182,7 +185,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = []
+IDENTITIES_FIRST = ["famille-demandes"]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -734,9 +737,12 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
         errors.append(f"{client}: grant non admis")
     bindings = [e for e in entries if e["model"].endswith("policybinding") and e["identifiers"]["target"] == apps[0]["id"]]
     expected_owner = (["authentik_core.group", ["name", "hermes-engineering-owner"]]
-                      if client == "mcp-engineering" else "mcp_owner_paul")
+                      if client == "mcp-engineering" else
+                      # Demandes de la famille : le groupe entier ; la personne est le sujet du jeton.
+                      ["authentik_core.group", ["name", "family"]]
+                      if client == "mcp-famille-demandes" else "mcp_owner_paul")
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
-        errors.append(f"{client}: lie au seul groupe du proprietaire")
+        errors.append(f"{client}: lie au seul groupe attendu")
 
 # The Engineering group is defined once in its own blueprint. Actual membership
 # is a runtime acceptance gate (one member, Paul), not evidence from this test.
