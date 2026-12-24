@@ -14,3 +14,11 @@ helmCharts:
     version: 0.29.2
     includeCRDs: true
     repo: https://cloudnative-pg.github.io/charts
+
+patches:
+  - target: {kind: Deployment, name: barman-cloud}
+    patch: |-
+      # Une seule réplique et stratégie Recreate (manifeste amont) : l'élection de chef
+      # ne sert à rien et redémarrait le module dès que l'API tardait.
+      - {op: test, path: /spec/template/spec/containers/0/args/5, value: --leader-elect}
+      - {op: remove, path: /spec/template/spec/containers/0/args/5}
