@@ -870,6 +870,11 @@ if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-grist") != {"token"
 if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("GRIST_MCP_TOKEN") != {
         "name": "mcp-gateway-grist", "key": "token", "optional": True}:
     errors.append("grist: GRIST_MCP_TOKEN doit venir d'un secret facultatif")
+for service in ("sure", "grist"):
+    # Une cible endormie coupe tous les outils de l'agent personnel, meme avec un delai court (24/12/2026).
+    for scaler in (d for d in load(f"k8s/applications/catalog/{service}/interceptorroute.yaml") if d and d["kind"] == "ScaledObject"):
+        if scaler["spec"].get("minReplicaCount", 0) < 1 or scaler["spec"].get("idleReplicaCount") == 0:
+            errors.append(f"{service}: {scaler['metadata']['name']} doit rester leve (minReplicaCount 1)")
 sure_env = secret_env("k8s/applications/catalog/sure/workloads.yaml", "sure-web")
 if any(sure_env.get(k) != {"name": "sure-mcp", "key": k, "optional": True} for k in ("MCP_API_TOKEN", "MCP_USER_EMAIL")):
     errors.append("sure: MCP_API_TOKEN et MCP_USER_EMAIL doivent venir d'un secret facultatif")
