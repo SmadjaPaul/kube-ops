@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: web
+  annotations:
+    secret.reloader.stakater.com/reload: "karakeep-llm"
 spec:
   serviceName: "web"
   replicas: 1
@@ -90,6 +92,33 @@ spec:
               value: http://chrome:9222
             - name: DATA_DIR
               value: /data
+            # PLT-959 : resume par LLM a la demande seulement (bouton « Resumer avec l'IA »), par la
+            # passerelle (text/fast, plafond par 24 h). Les trois automatismes restent coupes : ils
+            # traiteraient toute la bibliotheque.
+            - name: INFERENCE_ENABLE_AUTO_SUMMARIZATION
+              value: "false"
+            - name: INFERENCE_ENABLE_AUTO_TAGGING
+              value: "false"
+            - name: EMBEDDING_ENABLE_AUTO_INDEXING
+              value: "false"
+            - name: OPENAI_BASE_URL
+              value: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
+            # Sans `optional` : Reloader ignore la creation d'un Secret. Le pod attend la copie ESO
+            # au lieu de demarrer sans elle (meme choix que catalog/miniflux).
+            - name: OPENAI_API_KEY
+              valueFrom: { secretKeyRef: { name: karakeep-llm, key: OPENAI_API_KEY } }
+            - name: INFERENCE_TEXT_MODEL
+              value: text/fast
+            - name: OPENAI_REASONING_EFFORT
+              value: low
+            - name: INFERENCE_CONTEXT_LENGTH
+              value: "8000"
+            # text/fast raisonne toujours et ce raisonnement compte dans la sortie : a 2048 (defaut),
+            # le resume peut revenir vide. Plafond par requete, le budget par 24 h ne change pas.
+            - name: INFERENCE_MAX_OUTPUT_TOKENS
+              value: "8192"
+            - name: INFERENCE_LANG
+              value: french
           envFrom:
             - secretRef:
                 name: karakeep-secrets
