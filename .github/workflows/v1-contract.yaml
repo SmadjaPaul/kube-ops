@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1/2, 2/2]
+        part: [1/3, 2/3, 3/3]
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,8 +123,8 @@ jobs:
         env:
           V1_CONTRACT_ROOTS: ${{ steps.scope.outputs.roots }}
           CHECK_SHARD: ${{ matrix.part }}
-          # Les plus longs partent en premier, repartis entre les deux parts.
-          FIRST: tests/harness/optio-dispatch-verify-test.sh,tests/harness/optio-dispatch-quota-test.sh,tests/harness/optio-dispatch-test.sh,tests/harness/scaffold-app-secrets-test.sh
+          # Les plus longs partent en premier, repartis entre les parts.
+          FIRST: tests/harness/factory-review-publish-test.sh,tests/harness/optio-dispatch-verify-test.sh,tests/harness/optio-dispatch-test.sh,tests/harness/optio-dispatch-pi-test.sh,tests/harness/optio-dispatch-quota-test.sh
         run: npm run check -- --first "$FIRST"
 
   contrats:
@@ -169,29 +169,6 @@ jobs:
           kubeconform -summary -ignore-missing-schemas /tmp/polyfin-rendered.yaml
           POLYFIN_RENDERED_MANIFEST=/tmp/polyfin-rendered.yaml bash tests/harness/polyfin-private-pilot-contract-test.sh
 
-      - name: Validate Argo AppProject namespace contract (rendered and nested Application namespaces)
-        run: bash tests/harness/argo-project-namespaces-contract-test.sh
-
-      # scripts/check-argo-app-descriptors.sh est joue par `npm run check` (check:argo-app-descriptors).
-      - name: Validate argocd-app.yaml descriptors contract and OKE capacity
-        run: |
-          bash tests/harness/argo-app-descriptors-contract-test.sh
-          bash tests/harness/oke-capacity-contract-test.sh
-
-      - name: Validate OKE images ship linux/arm64 (contract test, then the real OKE images)
-        run: |
-          bash tests/harness/oke-images-arm64-contract-test.sh
-          bash scripts/check-oke-images-arm64.sh
-
-      - name: Validate ARC GitOps contract
-        run: bash tests/harness/arc-gitops-contract-test.sh
-
-      - name: Validate Longhorn off-site PVC and retired Atlantis recovery volume contract
-        run: bash tests/harness/longhorn-offsite-pvc-contract-test.sh
-
-      - name: Validate D recovery contract (alerting, restore fixtures, storage classification)
-        run: bash tests/harness/d-recovery-contract-test.sh
-
       - name: Install promtool (pinned to the deployed Prometheus, sha256 from the v3.16.0 release digest)
         run: |
           curl --retry 5 --retry-all-errors --retry-delay 2 -fsSLo /tmp/prometheus.tgz https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-amd64.tar.gz
@@ -200,25 +177,9 @@ jobs:
           sudo install -m 0755 /tmp/prometheus-3.16.0.linux-amd64/promtool /usr/local/bin/promtool
           promtool --version
 
-      - name: Validate the Watchdog dead-man switch rule with promtool (PLT-584)
-        run: bash tests/harness/alertmanager-watchdog-promtool-test.sh
-
-      - name: Validate the CI writes rules with promtool (PLT-935)
-        run: bash tests/harness/ci-writes-promtool-test.sh
-
-      - name: Validate Authentik human accounts contract (PLT-176)
-        run: bash tests/harness/authentik-human-users-contract-test.sh
-      - name: Validate Authentik friends access contract (PLT-176)
-        run: bash tests/harness/authentik-friends-contract-test.sh
-      - name: Validate Authentik populations and OIDC contract
-        run: bash tests/harness/authentik-populations-contract-test.sh
-
-      - name: Validate agent-operator identity contract
-        run: bash tests/agent-guard/agent-operator-identity-test.sh
-
-      # PLT-1004 : Docker ou l'image PostgreSQL absents = echec, jamais un saut.
-      - name: Execute the delivered Orilue SQL on a disposable PostgreSQL 18 (PLT-1004)
-        run: bash tests/harness/orilue-pipeline-pg-e2e-test.sh
+      # Liste des contrats : scripts/check-contrats-ci.sh. scripts/check-argo-app-descriptors.sh est aussi joue par `npm run check`.
+      - name: Validate the platform contracts in parallel (Argo, OKE, ARC, storage, promtool, Authentik, Orilue SQL)
+        run: bash scripts/check-contrats-ci.sh
 
       - name: Validate bootstrap shell
         run: bash -n scripts/bootstrap-cluster.sh

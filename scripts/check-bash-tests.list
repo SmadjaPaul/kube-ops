@@ -146,6 +146,7 @@ tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-dispatch-quota-test.sh
 tests/harness/optio-dispatch-verify-test.sh
+tests/harness/optio-dispatch-pi-test.sh
 # PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
 tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-canceled-pagination-test.sh
