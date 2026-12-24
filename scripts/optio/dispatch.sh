@@ -118,6 +118,8 @@ readonly QUOTA_MODULE_PATH="scripts/optio/quota.jq"
 # PLT-671 (agent-harness#170) : le code de cause Pi « quota_exhausted: … » (jeton ou quota
 # du fournisseur épuisé) vaut comme le quota, aux deux mêmes endroits ancrés : attente,
 # puis reprise après le délai, jamais de relance à neuf. « rate_limited » reste inchangé.
+# strptime suit la locale (%b, %p) et le message est en anglais : les appels jq qui lisent ce
+# programme se font sous LC_ALL=C.
 # shellcheck disable=SC2016 # programme jq
 readonly JQ_WEEKLY_RESET='
 def weekly_reset_epoch($message; $failed_at):
@@ -1350,7 +1352,7 @@ def candidate($kind; $pr; $sha):
     | candidate("ticket"; null; "")]) as $tickets
 | $tickets
 JQ
-  jq -c -n --slurpfile tasks "$work_dir/tasks.json" \
+  LC_ALL=C jq -c -n --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile resumes "$work_dir/resumes.json" \
     --arg repo "$repo_url" \
     --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
@@ -1771,7 +1773,7 @@ regulate() {
 apply_quota_guard() {
   local guard guard_pools='["abonnement", "passerelle"]'
   [ -z "$quota_measured" ] || guard_pools='["abonnement"]'
-  if ! guard="$(jq -c \
+  if ! guard="$(LC_ALL=C jq -c \
     --argjson cooldown "$QUOTA_COOLDOWN" --argjson proof "$QUOTA_PROBE_PROOF" \
     --argjson memory "$QUOTA_MEMORY" --argjson weekly_unknown_delay "$WEEKLY_LIMIT_UNKNOWN_DELAY" \
     "$JQ_WEEKLY_RESET$JQ_QUOTA_POOL"'
