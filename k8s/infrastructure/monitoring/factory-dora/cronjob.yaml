@@ -1,4 +1,4 @@
-# HARNESS_COMMIT : commit de merge d’agent-harness#335 (PLT-1065).
+# HARNESS_COMMIT : commit de merge d’agent-harness#339 (PLT-578).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -66,11 +66,12 @@ spec:
                   python3 scripts/factory_collector.py --dir /work/events --sources argocd || collected=1
                   for pid in $pids; do wait "$pid" || collected=1; done
                   [ "$collected" -eq 0 ] || exit 1
-                  python3 scripts/factory_dora.py --dir /work/events --format prometheus
+                  python3 scripts/factory_dora.py --dir /work/events --format prometheus \
+                    --prometheus http://kube-prometheus-stack-prometheus.monitoring.svc:9090
               env:
                 - {name: HOME, value: /work}
                 - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-                - {name: HARNESS_COMMIT, value: "c03483459d956330724fc30bc812efb64b277760"}
+                - {name: HARNESS_COMMIT, value: "b338d36f40b996566a64d368cdde9ec195a82dc7"}
                 - {name: FACTORY_CLUSTER, value: homelab}
                 - name: GITHUB_TOKEN
                   valueFrom: {secretKeyRef: {name: factory-dora-github-token, key: token}}
