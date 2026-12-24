@@ -332,7 +332,7 @@ du compte. Mise en service (NOT_TESTED), une fois l'édition complète active :
 3. Fusion après la création de la clé, puis synchronisation Argo de `mcp-gateway`. Si les outils `grist_` manquent,
    redémarrer une fois ce Deployment, comme pour Sure.
 
-Grist dort à zéro comme Sure : après un réveil, répéter l'appel. Retour arrière : annuler le commit, puis supprimer le
+Grist reste levé, comme Sure. Retour arrière : annuler le commit, puis supprimer le
 compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
