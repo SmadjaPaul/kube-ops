@@ -48,7 +48,7 @@ jq -e '[.spec.template.spec.initContainers[].name] == ["modele", "restauration",
   pod_admis "$work/cas1.json" || { echo "FAIL rendu du cas 1 refuse" >&2; exit 1; }
 # Temoin : une autre commande sous le meme nom est refusee.
 jq '.spec.template.spec.initContainers[1].command[3] = "copier"' "$work/cas1.json" >"$work/temoin.json"
-! pod_admis "$work/temoin.json" || { echo "FAIL temoin du cas 1 admis" >&2; exit 1; }
+if pod_admis "$work/temoin.json"; then echo "FAIL temoin du cas 1 admis" >&2; exit 1; fi
 yq -e 'select(.kind == "ConfigMap" and (.metadata.name | test("^atelier-video-init"))) | .data | has("sauvegarde.py")' \
   "$app" >/dev/null
 drill="$ROOT/k8s/infrastructure/controllers/velero/drills/atelier-video-restauration.yaml"
