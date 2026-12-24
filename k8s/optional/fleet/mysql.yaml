@@ -75,11 +75,17 @@ spec:
           # fsynced about once per second: an OS or node crash can lose ~1 s
           # of transactions; a mysqld-only crash loses nothing. Backups are
           # unchanged. Revert this line to return to the default (1).
+          # PLT-1074: --innodb-idle-flush-pct=0. At the MySQL 8.4 defaults
+          # (io_capacity 10000, idle flush 100 %) hot pages and their
+          # doublewrite copy are rewritten in each idle second between two
+          # Fleet crons. Redo log and doublewrite stay, so durability is
+          # unchanged; crash recovery may replay more redo (100 MiB at most).
           args:
             - --datadir=/var/lib/mysql/data
             - --innodb-buffer-pool-size=256M
             - --skip-log-bin
             - --innodb-flush-log-at-trx-commit=2
+            - --innodb-idle-flush-pct=0
             # RAM : performance_schema coute ~150-250 Mo residents sans consommateur (revue RAM 23/11).
             - --performance-schema=OFF
           ports:
