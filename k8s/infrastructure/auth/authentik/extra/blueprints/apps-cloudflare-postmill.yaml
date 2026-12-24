@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# PLT-1087 : fournisseur d'identité de Cloudflare Access réservé à Postmill. L'application
+# `cloudflare` est partagée par les autres services ; elle n'admet pas le groupe `postmill`.
+# Seule l'application Access de Postmill (dépôt homelab-infra) utilise ce fournisseur.
+# L'identifiant client est un littéral Git ; le secret vient de Doppler, aucune valeur dans Git.
+version: 1
+metadata:
+  name: Apps - Cloudflare Postmill
+entries:
+  - id: cloudflare_postmill_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: cloudflare-postmill-provider
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: cloudflare-postmill
+      client_secret: !Env CLOUDFLARE_POSTMILL_CLIENT_SECRET
+      redirect_uris:
+        - {url: https://smadja.cloudflareaccess.com/cdn-cgi/access/callback, matching_mode: strict}
+      access_code_validity: minutes=1
+      access_token_validity: minutes=5
+      include_claims_in_id_token: true
+      issuer_mode: per_provider
+      sub_mode: hashed_user_id
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "email"]]
+  - id: cloudflare_postmill_application
+    model: authentik_core.application
+    identifiers: {slug: cloudflare-postmill}
+    attrs:
+      name: Cloudflare Access Postmill
+      group: Infrastructure
+      provider: !KeyOf cloudflare_postmill_provider
+      policy_engine_mode: any
+      meta_launch_url: "blank://blank"
+  # Mêmes groupes que l'application Postmill : sans liaison, tout compte serait admis.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf cloudflare_postmill_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 1}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf cloudflare_postmill_application, group: !Find [authentik_core.group, [name, "postmill"]]}
+    attrs: {order: 10}

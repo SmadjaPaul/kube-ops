@@ -26,6 +26,8 @@ resources:
   - rakazo-oidc-externalsecret.yaml
   # PLT-1075 : client OIDC Postmill (secret genere dans le cluster).
   - postmill-oidc-externalsecret.yaml
+  # PLT-1087 : fournisseur Access propre à Postmill (clé Doppler à créer avant la fusion).
+  - cloudflare-postmill-oidc-externalsecret.yaml
   # LibreChat activation PR: this reference is intentionally present only on
   # the Draft activation branch until APP_LIBRECHAT_OIDC_CLIENT_SECRET exists.
   - librechat-oidc-externalsecret.dormant.yaml
@@ -87,6 +89,7 @@ configMapGenerator:
       # PLT-988 : OIDC prive Rakazo (secret client genere dans le cluster, envFrom oidc-rakazo).
       - ./blueprints/apps-rakazo.yaml
       - ./blueprints/apps-postmill.yaml
+      - ./blueprints/apps-cloudflare-postmill.yaml
       # PLT-805 : OIDC interne SilverBullet (secret client genere par Authentik).
       - ./blueprints/apps-silverbullet.yaml
       # PLT-825 : OIDC prive Grist (Personal Data Capture) ; le secret client est genere
