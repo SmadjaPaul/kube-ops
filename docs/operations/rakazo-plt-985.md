@@ -116,7 +116,8 @@ lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets
 Le modèle par défaut de l'instance est l'alias `personal/rakazo` d'Agentgateway
 (`docs/operations/agentgateway-rakazo.md` : modèle servi, repli, budget). Rakazo l'appelle par son fournisseur
 `local` (API compatible OpenAI), réglé dans `rakazo-config`. L'ExternalSecret `rakazo-llm` copie la clé depuis
-`agentgateway/llm-rakazo`. Seuls `rakazo-api` et `rakazo-worker` la reçoivent et joignent la passerelle (port 4000).
+`agentgateway/llm-rakazo`. `rakazo-api` et `rakazo-worker` la reçoivent et joignent la passerelle (port 4000). Le Job
+`rakazo-owner-model` la reçoit aussi, sans accès à la passerelle (section suivante, compte propriétaire).
 Aucune clé de fournisseur n'est à saisir dans l'interface.
 
 Taille : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons (`RAKAZO_LOCAL_MAX_TOKENS`).
@@ -131,6 +132,42 @@ Claude est épuisé, elle rend l'erreur une fois et la suivante va à MiniMax.
 
 Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
 `docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
+
+## Connexion de modèle du compte propriétaire (PLT-1057)
+
+Le Job PostSync `rakazo-owner-model` donne au compte `OWNER_EMAIL` sa propre connexion de modèle : fournisseur
+compatible OpenAI, adresse interne de la passerelle, modèle `personal/rakazo`, contexte 64 000, réponse 8 192, nom
+« Claude (passerelle) ». Elle devient son modèle principal et son modèle d'approbation, au niveau du compte. Ses agents
+restent ainsi sur `personal/rakazo` quand le modèle par défaut de l'instance change. Le Job passe par l'API de
+l'application, avec le mot de passe du Secret `rakazo-owner`. Il copie la clé de `rakazo-llm` dans le stockage chiffré
+de Rakazo. Lui seul monte les deux Secrets.
+
+Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur secrète. Depuis homelab-infra :
+`just kubectl -n rakazo logs job/rakazo-owner-model` (le Job est gardé 24 h).
+
+| Ligne `RAKAZO_MODELE_PROPRIETAIRE=` | Sens |
+|---|---|
+| `CREE` | connexion créée et choisie |
+| `DEJA_PRESENT` | connexion déjà là ; seul un rôle sans choix est complété |
+| `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `role-principal` ou `role-approbation` |
+
+**La synchronisation Argo reste verte après un `ECHEC`** : le script sort en 0 pour ne rien bloquer. Lire `CREE` ou
+`DEJA_PRESENT` avant de changer le modèle par défaut. Un essai de connexion par synchronisation, sans reprise
+(l'application limite les essais). Pour rejouer : synchroniser `app-rakazo`. Un Job qui ne démarre pas (image ou Secret
+absent) est arrêté après 7 min et, lui, fait échouer la synchronisation ; les Deployments en place restent.
+
+Changement de mot de passe du propriétaire : le Secret `rakazo-owner` ne suit pas. Le Job rend alors
+`ECHEC connexion` à chaque synchronisation. La connexion déjà créée reste et fonctionne. Seule sa recréation
+automatique est perdue : la créer à la main dans les réglages de modèles, ou retirer le Job de Git.
+
+Limites : le Job ne met pas à jour une connexion existante. Après une rotation de la clé `rakazo` de la passerelle,
+supprimer la connexion dans Rakazo, puis synchroniser. Un Space qui a ses propres réglages de modèles ne suit pas le
+réglage du compte. Une connexion supprimée dans l'interface est recréée à la synchronisation suivante et redevient le
+modèle choisi.
+
+Retour arrière : d'abord annuler le commit (le Job et sa politique réseau), sinon la connexion revient. Vérifier ce qui
+reste avec `just kubectl -n rakazo get job,cm,cnp -o name`. Puis, dans Rakazo, supprimer la connexion
+« Claude (passerelle) » : le compte reprend le modèle par défaut de l'instance.
 
 ## Agent personnel
 

@@ -4,6 +4,8 @@
 # - rakazo-bootstrap (PostSync) cree le compte du proprietaire sans ouvrir les inscriptions. Rejouable a
 #   chaque synchronisation (lu dans v0.39.0) : compte deja verifie = aucune creation ; organisation, Space et
 #   membres sont inseres avec skipDuplicates. Preuve STATIC, pas encore observee a l'execution.
+# - rakazo-owner-model (PostSync, apres le bootstrap) donne au compte proprietaire sa propre connexion de modele
+#   (PLT-1057, script owner-model.mjs). Il sort toujours en 0 : l'etat se lit dans son journal (runbook).
 # RAKAZO_DEPLOYED_MIGRATIONS est vide : installation neuve (a renseigner a chaque mise a jour, voir
 # docs/self-host-upgrading.md amont).
 apiVersion: batch/v1
@@ -143,3 +145,73 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rakazo-owner-model
+  namespace: rakazo
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    # Apres rakazo-bootstrap (vague 0 de PostSync) : le compte doit exister.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  # Aucun nouvel essai : l'application limite les essais de connexion.
+  backoffLimit: 0
+  activeDeadlineSeconds: 420
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: {app: rakazo-owner-model}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      serviceAccountName: rakazo
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: owner-model
+          image: ghcr.io/elie222/rakazo/app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc
+          command: [node, /opt/owner-model/owner-model.mjs]
+          env:
+            - {name: RAKAZO_API_URL, valueFrom: {configMapKeyRef: {name: rakazo-config, key: API_PROXY_TARGET}}}
+            - {name: WEB_ORIGIN, valueFrom: {configMapKeyRef: {name: rakazo-config, key: WEB_ORIGIN}}}
+            - {name: OWNER_EMAIL, valueFrom: {configMapKeyRef: {name: rakazo-config, key: OWNER_EMAIL}}}
+            - {name: MODEL_BASE_URL, valueFrom: {configMapKeyRef: {name: rakazo-config, key: RAKAZO_LOCAL_MODELS_URL}}}
+            # Ecrit ici, pas lu dans rakazo-config : le modele du proprietaire ne suit pas le modele par defaut.
+            - {name: MODEL_ID, value: personal/rakazo}
+            - {name: OWNER_PASSWORD_FILE, value: /secrets/owner/password}
+            - {name: MODEL_API_KEY_FILE, value: /secrets/llm/api-key}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi, ephemeral-storage: 16Mi}
+            limits: {cpu: "1", memory: 256Mi, ephemeral-storage: 64Mi}
+          volumeMounts:
+            - {name: script, mountPath: /opt/owner-model, readOnly: true}
+            - {name: owner, mountPath: /secrets/owner, readOnly: true}
+            - {name: llm, mountPath: /secrets/llm, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: rakazo-owner-model}
+        - name: owner
+          secret:
+            secretName: rakazo-owner
+            defaultMode: 0440
+            items: [{key: OWNER_PASSWORD, path: password}]
+        - name: llm
+          secret:
+            secretName: rakazo-llm
+            defaultMode: 0440
+            items: [{key: RAKAZO_LOCAL_MODELS_API_KEY, path: api-key}]
