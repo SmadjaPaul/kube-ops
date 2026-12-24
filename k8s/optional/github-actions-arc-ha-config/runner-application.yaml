@@ -60,6 +60,11 @@ spec:
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work}
                   - {name: tmp, mountPath: /tmp}
+                # PLT-1074: uv writes its cache to /home/runner by default, i.e. to the container layer
+                # on the Talos system disk that also holds etcd. Keep it on the pod's HDD volume, in the
+                # same mount as the CI venv (RUNNER_TEMP) so that uv can hard-link. Rollback: revert the PR.
+                env:
+                  - {name: UV_CACHE_DIR, value: /home/runner/_work/_cache/uv}
                 resources:
                   requests: {cpu: 250m, memory: 1Gi, ephemeral-storage: 512Mi}
                   limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 10Gi}
