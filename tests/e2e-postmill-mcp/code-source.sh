@@ -37,8 +37,16 @@ const page = async (port) => {
   const compte = (html) => (html.match(lien) || []).length;
   const origine = await page(5001);
   const corrige = await page(5000);
-  const ok = !origine.includes("code-source") && compte(corrige) === 1;
-  console.log(`POSTMILL_LIEN=${ok ? "PASS" : "FAIL (amont change ? page sans </body> ou autre reponse)"} origine=${compte(origine)} corrige=${compte(corrige)}`);
+  // La compression que Next faisait reste faite par nginx, meme derriere un proxy (Via).
+  const sans = [];
+  for (const [chemin, entetes] of [["/auth/login", { accept: "text/html" }], ["/favicon.ico", {}], ["/auth/login?_rsc=1", { rsc: "1" }]]) {
+    const r = await fetch(`http://127.0.0.1:5000${chemin}`, { headers: { ...entetes, via: "1.1 essai", "accept-encoding": "gzip" } });
+    await r.arrayBuffer();
+    if (r.headers.get("content-encoding") !== "gzip") sans.push(`${chemin}:${r.status}`);
+  }
+  if (sans.length) console.log(`POSTMILL_LIEN=FAIL sans compression : ${sans.join(" ")}`);
+  const ok = !origine.includes("code-source") && compte(corrige) === 1 && !sans.length;
+  console.log(`POSTMILL_LIEN=${ok ? "PASS" : "FAIL (lien absent si amont change, ou compression perdue)"} origine=${compte(origine)} corrige=${compte(corrige)}`);
   process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(`POSTMILL_LIEN=FAIL ${e.message}`); process.exit(1); });
 '

@@ -21,9 +21,9 @@ cookie='^[[:space:]]*proxy_cookie_domain smadja\.dev postmill\.smadja\.dev;$'
 directives() { grep -vE '^[[:space:]]*(#|$)' "$1" | sed 's/^[[:space:]]*//'; }
 fermees='location ~* ^/api/(autopost/send|integrations/moltbook/register)/?$ { return 403; }'
 grep -q "$cookie" $app/nginx.conf
-# PLT-1089 : les deux directives du lien « Code source » (essai : code-source.sh).
-lien="^(proxy_set_header Accept-Encoding \"\";|sub_filter '</body>' .*</a></body>';)\$"
-[ "$(directives $app/nginx.conf | grep -cE "$lien")" = 2 ]
+# PLT-1089 : les directives du lien « Code source » et de sa compression (essai : code-source.sh).
+lien="^(proxy_set_header Accept-Encoding \"\";|gzip_proxied any;|gzip_comp_level 6;|gzip_types .* text/x-component .* font/ttf;|sub_filter '</body>' .*</a></body>';)\$"
+[ "$(directives $app/nginx.conf | grep -cE "$lien")" = 5 ]
 diff <(directives "$out/amont.conf") <(directives $app/nginx.conf | grep -v "$cookie" | grep -vxF "$fermees" | grep -vE "$lien")
 # Sans amont : 403 = ferme par nginx, 502 = transmis (creation d'autopost).
 codes=$(run -v "$PWD/$app/nginx.conf:/essai/nginx.conf:ro" --entrypoint sh "$image" -c 'mkdir /tmp/nginx

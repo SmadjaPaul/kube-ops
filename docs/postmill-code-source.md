@@ -22,7 +22,7 @@ Les fichiers ci-dessous sont ceux de la branche `main` de ce dépôt, que le dé
 |---|---|---|---|
 | [`patch-bluesky.cjs`](../k8s/applications/catalog/postmill/patch-bluesky.cjs) | Correctif du code de Postmill : connexion Bluesky et message d'erreur | 2026-12-24 (kube-ops#3006, #3088) | `f10fbb0e97a71912e00aa39c688df5ac14e79c0fb93873f2a07e2fb20fb47917` |
 | [`register-ai.cjs`](../k8s/applications/catalog/postmill/register-ai.cjs) | Script ajouté : enregistre un fournisseur de modèles dans la base au démarrage | 2026-12-24 (kube-ops#3019) | `6c85e596d31f522a75e1cae4c973f393cfeb03de0c566ddbffe15c4a75cdb44f` |
-| [`nginx.conf`](../k8s/applications/catalog/postmill/nginx.conf) | Configuration nginx remplacée : cookie, deux routes fermées, lien « Code source » ajouté aux pages | 2026-12-23 à 2026-12-24 (kube-ops#2987, #3056, PLT-1089) | `d327773529a67d12e5d0f22999cb95e61507d0a786647e378ae448b3c76e43a5` |
+| [`nginx.conf`](../k8s/applications/catalog/postmill/nginx.conf) | Configuration nginx remplacée : cookie, deux routes fermées, lien « Code source » ajouté aux pages | 2026-12-23 à 2026-12-24 (kube-ops#2987, #3056, PLT-1089) | `d60982a782e065c9e8bfa0794b91e7c99f39cd48512618eb4c4548f168fed549` |
 
 Fichiers et dossiers de l'image remplacés au démarrage
 ([`deployment.yaml`](../k8s/applications/catalog/postmill/deployment.yaml)) :
@@ -31,6 +31,10 @@ Fichiers et dossiers de l'image remplacés au démarrage
 - `/app/apps/backend/dist/libraries/nestjs-libraries/src/integrations/integration.missing.scopes.js` : corrigé par `patch-bluesky.cjs`.
 - `/app/docker/nginx.prod.conf` : notre `nginx.conf`.
 - `/app/apps/frontend/.next` : copie inscriptible du dossier de l'image, sans changement de notre part.
+
+Commandes de démarrage : `9951be86084d8f3744c2c59a74f0eb11b815936521bc3ed1e9796796b1cffc3b`
+(SHA-256 des lignes `command` et `args` de `deployment.yaml`, sans leur retrait). Elles lancent
+`patch-bluesky.cjs` et `register-ai.cjs` ; aucune autre ne modifie le code de Postmill.
 
 ## Reconstruire
 
@@ -70,7 +74,8 @@ dépôt amont, à la version ci-dessus.
    et la ligne de l'image.
 2. Mettre à jour le tableau : un fichier par correctif, ses dates et son SHA-256
    (`shasum -a 256 <fichier>`). Retirer les correctifs supprimés.
-3. Vérifier la liste des chemins remplacés.
+3. Vérifier la liste des chemins remplacés et, si une commande de démarrage change, son SHA-256 (le
+   test l'affiche).
 4. Lancer `bash tests/harness/postmill-code-source-test.sh`.
 
 Ce test échoue en CI si la version, un fichier du tableau ou un chemin remplacé change sans cette page.

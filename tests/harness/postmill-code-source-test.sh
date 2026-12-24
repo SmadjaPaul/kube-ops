@@ -27,8 +27,20 @@ verifier() { # <racine>
       grep -qF "\`$somme\`" <<<"$(grep -F "| [\`$f\`]" $page)" || ko "$f a change (SHA-256 $somme)"
     done
 
+    # Chaque ligne du tableau porte une date (colonne Dates).
+    sans_date=$(grep -E '^\| \[`' $page | awk -F'|' '$4 !~ /20[0-9][0-9]-[0-1][0-9]-[0-3][0-9]/ {print $2}')
+    [ -z "$sans_date" ] || ko "date manquante :$sans_date"
+
+    # Un correctif peut aussi passer par le demarrage : les lignes command et args sont figees par la page,
+    # ecrites sur une ligne ; ni lifecycle ni NODE_OPTIONS.
+    demarrage=$(grep -E '^[[:space:]]*(command|args):' $app/deployment.yaml)
+    ! grep -qvE '(command|args): \[.*\]$' <<<"$demarrage" || ko "command ou args sur plusieurs lignes"
+    ! grep -qE 'lifecycle:|NODE_OPTIONS' $app/deployment.yaml || ko "lifecycle ou NODE_OPTIONS : correctif non decrit"
+    somme=$(sed 's/^[[:space:]]*//' <<<"$demarrage" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
+    grep -qF "Commandes de démarrage : \`$somme\`" $page || ko "commandes de demarrage changees (SHA-256 $somme)"
+
     # Tout montage sur le code de l'image (/app) est nomme dans la page, et inversement.
-    montes=$(grep -oE 'mountPath: /app[^, }]*' $app/deployment.yaml | cut -d' ' -f2 | sort -u)
+    montes=$(grep -oE "mountPath: [\"']?/app[^, }\"']*" $app/deployment.yaml | sed "s/.*[ \"']//" | sort -u)
     nommes=$(sed -n 's/^- `\(\/app[^`]*\)`.*/\1/p' $page | sort -u)
     [ "$montes" = "$nommes" ] || ko "chemins remplaces : depot [$(echo $montes)], page [$(echo $nommes)]"
 
@@ -59,4 +71,8 @@ refuse correctif-modifie $app/patch-bluesky.cjs '1s/$/ modifie/'
 refuse correctif-ajoute $app/kustomization.yaml 's/^      - register-ai\.cjs$/&\n      - deployment.yaml/'
 refuse montage-ajoute $app/deployment.yaml 's#mountPath: /tmp }#mountPath: /app/apps/autre.js }#'
 refuse lien-retire $app/nginx.conf '/sub_filter/d'
-echo "POSTMILL_CODE_SOURCE=PASS temoins=6"
+refuse date-retiree docs/postmill-code-source.md 's/| 2026-12-24 (kube-ops#3019)/| (kube-ops#3019)/'
+refuse commande-changee $app/deployment.yaml 's#"/patch/register-ai\.cjs"\]#"/patch/autre.cjs"]#'
+refuse lifecycle-ajoute $app/deployment.yaml 's/^      containers:$/&\n          lifecycle: {}/'
+refuse montage-app $app/deployment.yaml 's#mountPath: /tmp }#mountPath: "/app" }#'
+echo "POSTMILL_CODE_SOURCE=PASS temoins=10"
