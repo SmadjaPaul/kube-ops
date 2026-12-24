@@ -163,9 +163,11 @@ obtenus=$(rpc tools/list '{}' | jq -r '.result.tools[].name' | sort)
 [ "$obtenus" = "$attendus" ] || fail "outils par la passerelle : $obtenus"
 echo "passerelle, onze outils, publier absent : PASS"
 outil() { rpc tools/call "{\"name\":\"video_$1\",\"arguments\":$2}"; }
-outil publier '{"publication_id":"pub_banc"}' | jq -e '.error != null or .result.isError == true' >/dev/null ||
-  fail "publier non refuse"
-echo "passerelle, appel de publier refuse : PASS"
+for exclu in publier preparer_publication etat_publication demander_approbation; do
+  outil "$exclu" '{"publication_id":"pub_banc"}' | jq -e '.error != null or .result.isError == true' >/dev/null ||
+    fail "$exclu non refuse"
+done
+echo "passerelle, quatre outils exclus refuses : PASS"
 
 production=$(outil creer_production '{"titre":"Banc"}' | jq -er '.result.structuredContent.production_id') ||
   fail "creer_production"
