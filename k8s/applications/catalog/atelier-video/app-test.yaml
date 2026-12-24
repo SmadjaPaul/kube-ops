@@ -1,0 +1,3 @@
+# PLT-1085 : aucune route Internet ni HTTPRoute. Seule la passerelle MCP (et ses jetons) joint l'atelier.
+exceptions:
+  observability: "l'atelier n'expose pas de /metrics ; couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"
