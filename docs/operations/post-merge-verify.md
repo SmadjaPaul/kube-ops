@@ -20,7 +20,7 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 | the Kubernetes API of the cluster does not answer within 5 min (a `kube-apiserver` restart lasts about 4), app touched or not | NOT_TESTED `cluster_api_unreachable`: the job fails and `alert` notifies, no revert |
 | no app touched | NONE, `POST_MERGE=NOT_TESTED` (exit 0): nothing was checked |
 | only `platform` apps, one fails | NOTIFY, never REVERT |
-| `platform` and ordinary apps in one commit, `DEPLOY_HEALTH=FAIL` | ESCALATE `commit_touches_platform_and_apps_no_revert`, never REVERT (without a broken deploy: the rule of an ordinary app) |
+| `platform` and ordinary apps in one commit, `DEPLOY_HEALTH=FAIL` | ESCALATE `commit_touches_platform_and_apps_no_revert`, never REVERT (without a broken deploy: the rule of an ordinary app). The commit counts, both clusters included: with `--only-cluster`, a `platform` app of the other cluster still makes the case mixed (PLT-1094) |
 | neighbours `DEGRADED` or `NOT_PROVEN`, decision otherwise NONE | NOTIFY, `POST_MERGE=BLOCKED` |
 | revision not proven in 10 min (any verdict) | NOTIFY, no revert |
 | `APP_TEST=PASS` | NONE |
