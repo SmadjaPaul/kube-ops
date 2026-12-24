@@ -19,7 +19,7 @@ Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copi
 - Les fichiers sont lus après la copie : un export refait entre-temps sort « à refaire » (l'atelier le recalcule).
 - Ne sont pas sauvegardés : les Secrets (Doppler les recrée) et le modèle de transcription (retéléchargé).
 
-`init/sauvegarde.py` (dans `k8s/applications/catalog/atelier-video/`) a trois gestes : `copier` (hook), `installer` (met la copie à la place de la base, renomme l'ancienne, ne supprime rien), `verifier` (intégrité, productions, versions, empreintes des originaux, transcriptions, exports et voix, âge de la copie, nom de l'essai). `copier` retire `essai-verifie`, puis `installee` seulement après une copie réussie. `installee` note la copie et sa date d'inode : repris d'une sauvegarde, il ne fait pas sauter l'installation.
+`init/sauvegarde.py` (dans `k8s/applications/catalog/atelier-video/`) a trois gestes : `copier` (hook), `installer` (met la copie à la place de la base, renomme l'ancienne, ne supprime rien), `verifier` (intégrité, productions, versions, empreintes des originaux, transcriptions, exports et voix, âge de la copie, nom de l'essai). `copier` retire `essai-verifie`, puis `installee` et `installee-base` seulement après une copie réussie. `installee` note la copie installée et sa date d'inode ; `installee-base` est un lien dur vers la base posée. L'un des deux suffit pour ne pas réinstaller : une lecture, un `chmod` ou un `chown` ne font rien. Kopia restaure sans liens durs et avec une date neuve : repris d'une sauvegarde, ces marqueurs ne font pas sauter l'installation. Une restauration Longhorn, par blocs, les garde.
 
 ## Cas 1 : base abîmée, volume intact
 
@@ -94,10 +94,10 @@ ATELIER_CODE=<clone de content-factory> python3 tests/harness/atelier-video-sauv
 
 Le second joue le vrai code de l'atelier : écritures en cours, hook, copie fichier par fichier, arrêt brutal (`SIGKILL`), installation et relecture ailleurs. Il montre aussi que, sans le hook, la base copiée est illisible.
 
-Sortie du second, le 24/12/2026 à 21:25 UTC (Mac, Python 3.12.16, content-factory `cbf0b1231`, image déclarée sur `main` à cette date) :
+Sortie du second, le 24/12/2026 à 21:45 UTC (Mac, Python 3.12.16, content-factory `cbf0b1231`, image déclarée sur `main` à cette date) :
 
 ```text
-Ran 19 tests in 6.178s
+Ran 21 tests in 11.251s
 OK
 sans hook : 31 versions validées avant la copie, relues : illisible (ContentFactoryError: base de données illisible)
 ```

@@ -120,8 +120,9 @@ def copier(donnees):
         if not productions(nouvelle) and productions(dossier / BASE) != 0:
             raise SystemExit("copie refusée : la base n'a aucune production, la copie précédente reste")
         publier(nouvelle, dossier / BASE)
-        # Retiré seulement après une copie réussie : après un échec, la copie installée reste installée.
-        (dossier / "installee").unlink(missing_ok=True)
+        # Retirés seulement après une copie réussie : après un échec, la copie installée reste installée.
+        for marque in ("installee", "installee-base"):
+            (dossier / marque).unlink(missing_ok=True)
     finally:
         nouvelle.unlink(missing_ok=True)
     # Les voix off ne sont pas enregistrées dans la base : leur liste est la seule trace.
@@ -141,10 +142,15 @@ def installer(donnees):
             print(json.dumps({"installation": "volume neuf, rien à installer"}))
             return
         raise SystemExit("aucune copie dans ce volume : rien n'est changé")
-    # La date d'inode (ctime) ne survit pas à une restauration : un marqueur repris d'une sauvegarde
-    # ne fait donc jamais sauter l'installation sur le volume restauré.
-    marque, contenu = donnees / COPIE / "installee", f"{empreinte(copie)} {copie.stat().st_ctime_ns}"
-    if base.is_file() and marque.is_file() and marque.read_text("utf-8") == contenu:
+    # Déjà faite si la même copie a été posée sur CE volume : la base est encore le fichier posé (lien dur
+    # `installee-base`, insensible à une lecture, un chmod ou un chown), ou la copie a gardé sa date
+    # d'inode (ctime). Kopia restaure fichier par fichier, sans liens durs et avec une ctime neuve : la
+    # copie est alors installée. Une restauration par blocs (Longhorn) garde les deux, comme le reste.
+    marque, temoin = donnees / COPIE / "installee", donnees / COPIE / "installee-base"
+    somme, date = empreinte(copie), str(copie.stat().st_ctime_ns)
+    note = marque.read_text("utf-8").split() if marque.is_file() else []
+    if base.is_file() and note[:1] == [somme] and (
+            note[1:] == [date] or (temoin.is_file() and os.path.samefile(base, temoin))):
         print(json.dumps({"installation": "déjà faite"}))
         return
     # D'abord préparer et contrôler à côté : un disque plein laisse la base en place.
@@ -166,8 +172,10 @@ def installer(donnees):
     synchroniser(base.parent)
     os.replace(nouvelle, base)
     synchroniser(base.parent)
+    temoin.unlink(missing_ok=True)
+    os.link(base, temoin)
     provisoire = marque.with_name(marque.name + ".partiel")
-    provisoire.write_text(contenu, "utf-8")
+    provisoire.write_text(f"{somme} {date}", "utf-8")
     publier(provisoire, marque)
     print(json.dumps({"installation": "faite", "ancienne_base": ancienne.name}))
 
