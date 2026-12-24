@@ -1,4 +1,3 @@
-# DORMANT: excluded from kustomization.yaml until the owner stores the two Doppler keys below.
 # D-2026-12-23-05: IMAP MCP adapter for Paul's personal agent (bradsjm/mail-imap-mcp-rs, MIT), called by
 # the MCP gateway only. Its write tools stay listed but refuse to run (MAIL_IMAP_WRITE_ENABLED=false),
 # the gateway route that opens it must list the three read tools only, it reads with EXAMINE and

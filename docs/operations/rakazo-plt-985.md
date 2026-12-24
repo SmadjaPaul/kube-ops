@@ -166,12 +166,10 @@ clé Immich aux droits de lecture sous `APP_MCP_GATEWAY_PAUL_IMMICH_API_KEY`. Re
 révoquer la clé.
 
 Courriels (D-2026-12-23-05) : `k8s/applications/platform/mcp-gateway/mail-mcp.yaml` décrit un adaptateur IMAP en
-lecture seule, que seule la passerelle joint. Il est dormant : absent de `kustomization.yaml`, sans cible, règle ni
-egress dans la passerelle. Activation : Paul crée dans Migadu une identité de la boîte avec son propre mot de passe,
-IMAP seul et sans envoi, et dépose l'adresse et le mot de passe dans Doppler `cluster/prd` sous
-`APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER` et `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD` ; une PR liste ensuite le
-fichier, ajoute l'egress de la passerelle et ouvre sur `paul-agent` `imap_list_mailboxes`, `imap_search_messages`
-et `imap_get_message` (préfixe `mail_`). Retour arrière : annuler le commit d'activation, puis supprimer l'identité.
+lecture seule, que seule la passerelle joint. La route `paul-agent` ouvre en lecture `imap_list_mailboxes`,
+`imap_search_messages` et `imap_get_message` (préfixe `mail_`). L'identité Migadu (IMAP seul, sans envoi) est dans
+Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER` et `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD`.
+Retour arrière : annuler le commit d'activation, puis supprimer l'identité.
 
 Finances (PLT-985) : serveur MCP intégré à Sure 0.7.5-hotfix.3, que la passerelle joint à
 `https://sure.smadja.dev/mcp`. Lecture seule, par la liste d'outils de la passerelle. Pas de compte par agent : les
