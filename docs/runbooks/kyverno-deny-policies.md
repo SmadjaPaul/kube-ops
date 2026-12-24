@@ -25,3 +25,5 @@ Retour arrière sans PR (urgence, bloquant la prod) : geste de Paul (écriture),
 ## Ajouter une exception
 
 Éditer la `matchCondition` `not-explicit-exception` (ou la liste de namespaces) de la politique, ajouter un cas `skip` dans `tests/policies/gen-tests.py`, régénérer (`python3 -I tests/policies/gen-tests.py`), puis `just policy-check`.
+
+Les objets d’admission, d’exception, RBAC et de store de secrets rendus sont inscrits dans `policy/sensitive-objects.tsv` ; après un changement relu, `scripts/check-sensitive-manifests.sh --update` réécrit le registre.

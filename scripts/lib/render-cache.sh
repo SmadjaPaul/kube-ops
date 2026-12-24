@@ -32,7 +32,7 @@
 # RENDER_RETRY_ATTEMPTS = nombre total de tentatives (defaut 3),
 # RENDER_RETRY_DELAY_SECONDS = pause entre deux tentatives (defaut 3). Une erreur de
 # configuration (chart absent, kustomization invalide) n'est pas rejouee : le message
-# d'origine est rendu tel quel.
+# d'origine est rendu tel quel. RENDER_RETRY_ALL (non vide) : tout echec est rejoue.
 #
 # Un asset de release GitHub non servi (« 618 jwt:expired », ou une URL de release que
 # kustomize ne sait pas telecharger) a un budget de rejeu plus long, comme le CDN GitHub
@@ -140,12 +140,12 @@ render_root() { # <racine> -> chemin du YAML rendu sur stdout ; code != 0 si le 
     if _rc_release_asset_error "$tmp.err"; then
       budget="${RENDER_ASSET_RETRY_ATTEMPTS:-6}"
       pause="${RENDER_ASSET_RETRY_DELAY_SECONDS:-10}"
-    elif _rc_transient_render_error "$tmp.err"; then
+    elif [[ -n ${RENDER_RETRY_ALL:-} ]] || _rc_transient_render_error "$tmp.err"; then
       budget=$max_attempts
       pause=$delay
     fi
     if ((attempt < budget)); then
-      echo "render-cache: incident reseau temporaire sur $root, nouvelle tentative ($attempt/$budget)" >&2
+      echo "render-cache: echec du rendu de $root, nouvelle tentative ($attempt/$budget)" >&2
       attempt=$((attempt + 1))
       sleep "$pause"
       continue

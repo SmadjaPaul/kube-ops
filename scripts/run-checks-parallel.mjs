@@ -17,7 +17,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, readFileSync, closeSync, writeFileSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, normalize, resolve } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const skipped = new Set((process.env.SKIP_CHECKS || "").split(",").map((x) => x.trim()).filter(Boolean));
@@ -31,8 +31,14 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--first") first = argv[++i].split(",").filter(Boolean);
   else if (a === "--bash-list") {
     const lines = readFileSync(join(root, argv[++i]), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-    for (const l of lines) items.push({ name: l, kind: "bash", cmd: "bash", args: [l] });
+    for (const l of lines.map((l) => normalize(l))) items.push({ name: l, kind: "bash", cmd: "bash", args: [l] });
   } else items.push({ name: a, kind: "npm", cmd: "npm", args: ["run", a] });
+}
+// Un nom en double écraserait le journal et le résultat du premier.
+const doubles = [...new Set(items.map((it) => it.name).filter((n, i, all) => all.indexOf(n) !== i))];
+if (doubles.length) {
+  console.error(`run-checks-parallel: sous-check en double : ${doubles.join(", ")}`);
+  process.exit(1);
 }
 let todo = items.filter((it) => !skipped.has(it.name));
 for (const n of skipped) if (items.some((it) => it.name === n)) console.log(`SKIPPED (perimetre non touche): ${n}`);
