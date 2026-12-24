@@ -208,6 +208,26 @@ confondus) reste la référence d'avant PLT-214 et PLT-417, qui ont déplacé le
 écritures des runners vers la RAM et le tier bulk :
 [compute-baseline-2026-11-12.md](compute-baseline-2026-11-12.md).
 
+## Qualification de l'image `tools1-e2f3644`
+
+Relevé du 2026-12-24, avant la promotion sur les dix scale sets.
+
+| Point | Image en service | Image promue |
+| --- | --- | --- |
+| Tag | `tools1-27b431c` | `tools1-e2f3644` |
+| Index | `sha256:e02f688fafc04e69158811f071d07d07dbfbf3dd4bc55bc2f7c30eeffe564d4d` | `sha256:b6b0f5d810b291ef1939a7084196e97cd8193280d85f1db12d4fe6931da5b401` |
+| Révision de `main` | `27b431c72dc67ca114805bde64357197eef579df` | `e2f3644fecc98d96fa0ed4765fbebcd80667cc75` |
+| Run `image-build.yaml` (push sur `main`) | 51203721524 | 51464681524 |
+
+SBOM : aucun ajout, au digest de l'image près ; 153 retraits sur chaque plateforme.
+
+Outils (`images/arc-ci-runner/mise.toml`) : `just` 1.60.0 s'ajoute à 1.59.0. Python 3.12.13,
+`uv` 0.13.5 et `ripgrep` 14.1.1 sortent : aucun dépôt servi ne les épingle sur `main`.
+
+Refaire la preuve : mêmes commandes que ci-dessous, avec les runs et le digest de ce tableau.
+
+Niveau : CI. Un job réussi par scale set sur la nouvelle image reste à produire après la fusion.
+
 ## Qualification de l'image `tools1-27b431c`
 
 Relevé du 2026-12-23, avant la promotion sur les dix scale sets, `incident-sentinel` compris.

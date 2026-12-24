@@ -8,6 +8,7 @@ resources:
   - http-route.yaml
   - network-policy.yaml
   - external-secrets.yaml
+  - calendar-mcp.yaml
 # The name hash restarts the pod on every config change.
 configMapGenerator:
   - name: mcp-gateway-config
