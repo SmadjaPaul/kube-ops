@@ -3,23 +3,10 @@
 `scripts/optio/pi-merge.sh` décide du merge d'une PR de la factory sans modèle. Il ne lit que des fichiers
 fournis par l'appelant et refuse au moindre doute. Sans `--apply`, il n'écrit rien. Deux verrous le gardent
 inerte : `scripts/optio/pi-merge-policy.json` ne déclare aucun relecteur (`no_independent_reviewer`) et porte
-`"apply": false` (`apply_disabled`, tant que l'isolation des revues n'est pas prouvée). `dispatch.sh` l'appelle
-en essai seulement (voir « Appelant »).
+`"apply": false` (`apply_disabled`, tant que l'isolation des revues n'est pas prouvée). Aucun script ne
+l'appelle : `dispatch.sh` ne l'appelle plus, et le merge de la factory passe par [factory-merge.md](factory-merge.md).
 
 Tests : `tests/harness/optio-pi-merge-test.sh` (hors réseau, joué par `v1-contract`).
-
-## Appelant : `dispatch.sh`, essai seul (PLT-676)
-
-`plan_pi_merges` n'agit que pour une entrée du registre `--pi-merge-registry FILE` (un document JSON, tableau
-d'entrées) : `{repo, pr, head, base_sha, review_task_id, envelope_sha256, envelope_nonce, expires_at}`, tous
-les champs obligatoires, produit par le runner du relecteur. Fichier invalide : aucune décision, erreur comptée.
-Sans coupe-circuit évalué à ce passage, ou sans `pi-merge.sh` à côté de `dispatch.sh` (aucun repli réseau),
-aucune décision. Sont ignorées : entrée expirée, dépôt hors `pi.admit`, `head` différent de `pulls/N.head.sha`. Un dépôt suspendu
-par le coupe-circuit reçoit `refuse` (`breaker_suspended`) sans lecture GitHub. Les lectures (pulls, fichiers,
-revues, check-runs, règles, arbre non tronqué) utilisent `TRIAGE_GITHUB_READ_TOKEN` (alias
-`GITHUB_READ_TOKEN`, format validé, en-tête dans un fichier, jamais en argument ; sans jeton valide l'appel est
-sauté et le journal l'indique). `rules/branches` : un 403 dont le message dit « Upgrade to GitHub Pro » donne `[]`, toute autre erreur arrête l'entrée.
-L'appel n'ajoute jamais `--apply` ; les décisions sortent dans le champ `pi_merge` du compte rendu.
 
 ## Conditions vérifiées
 
@@ -184,16 +171,6 @@ Conditions pour lever `"apply": false` (PR sur chemin réservé, merge de Paul) 
    de revue Pi est terminée. Il fait les contrôles de l'étape 2, puis publie la revue avec le jeton de l'App
    relecteur. Il n'est pas écrit ici : il dépend de la signature des enveloppes dans `dispatch.sh` (PR #2235
    en cours, autre agent).
-2. Merge : dans `dispatch.sh`, après la revue publiée, lire `pulls/N`, `pulls/N/files`, `pulls/N/reviews`,
-   `commits/<tête>/check-runs` et `rules/branches/main`, avec toutes les pages. Puis appeler `pi-merge.sh`
-   avec `--head-sha` (tête de l'enveloppe), `--review-task-id` (tâche enregistrée), `--base-sha`
-   (`compare/<base>...<tête>`, `merge_base_commit.sha`), `--tree` (`git/trees/<tête>?recursive=1`), `--envelope-sha256` et `--envelope-nonce` (registre
-   nonce → tâche du dispatcher), en essai. La sortie porte `apply_allowed` : faux tant que la politique
-   porte `"apply": false`. Ajouter `--apply` seulement après la levée de
-   `"apply": false`, et pour un dépôt non suspendu par le coupe-circuit. Reporter `"security": true` au
-   coupe-circuit.
-3. Le merge exige un jeton qui peut merger (Contents en écriture), absent du dispatcher aujourd'hui : jeton
-   d'installation de l'App factory, lu par le dispatcher seul.
 
 ## Check `factory-review` (PLT-768, actif sur kube-ops)
 

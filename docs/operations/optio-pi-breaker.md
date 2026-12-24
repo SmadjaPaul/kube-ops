@@ -104,9 +104,8 @@ que le script sait recalculer (`evaluate` part d'un état vide : la suspension v
    les remplace (tests).
 
 Limites connues : la suspension ne vit que tant que les tâches fautives restent dans les 1000 dernières tâches
-lues d'Optio ; les événements `security_violation` (décision de `pi-merge.sh`) et `quality_regression` (rapport
-de la factory) n'ont pas encore de source durable, donc ne suspendent pas aujourd'hui ; la décision de
-`pi-merge.sh` n'est suspensive que le temps du passage (`breaker_suspended`). Signaler une suspension sur
+lues d'Optio ; les événements `security_violation` et `quality_regression` (rapport
+de la factory) n'ont pas encore de source durable, donc ne suspendent pas aujourd'hui. Signaler une suspension sur
 Linear reste à faire.
 
 Écart accepté par Paul le 15/12/2026 (homelab-infra D-2026-12-15-01) : `security_violation` et `quality_regression` ne suspendent pas tant qu’ils n’ont pas de source durable.

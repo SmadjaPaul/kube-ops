@@ -230,13 +230,10 @@ pi_evidence_present=false
 pi_breaker_dir=""
 pi_breaker_path=""
 pi_breaker_suspended='{}'
-pi_breaker_ok=false
 pi_roles='[]'
 pi_models='[]'
 # PLT-1027 : créateurs Linear dont les tickets sont ordinaires (release) ; vide = brouillon pour tous.
 ordinary_creators='[]'
-pi_merge_registry=""
-pi_merge_decisions='[]'
 main_reads=0
 other_reads=0
 verdict_result=""
@@ -289,7 +286,7 @@ usage() {
   cat >&2 <<'USAGE'
 usage: optio/dispatch.sh [--apply] [--slots N] [--instructions FILE]
                          [--select-actions FILE] [--api-url URL] [--repo-url URL] [--pi-release FILE]
-                         [--pi-breaker-dir DIR] [--pi-merge-registry FILE]
+                         [--pi-breaker-dir DIR]
 USAGE
 }
 
@@ -366,11 +363,6 @@ parse_args() {
       --pi-breaker-dir)
         [ "$#" -ge 2 ] || die_usage "--pi-breaker-dir needs a directory"
         pi_breaker_dir=$2
-        shift 2
-        ;;
-      --pi-merge-registry)
-        [ "$#" -ge 2 ] || die_usage "--pi-merge-registry needs a file"
-        pi_merge_registry=$2
         shift 2
         ;;
       -h | --help)
@@ -3341,14 +3333,13 @@ emit_output() {
         skipped: []}' >"$plan"
   fi
   skipped="$(jq '.skipped | length' "$plan")"
-  jq -c --argjson apply "$apply_mode" --argjson breaker "$pi_breaker_suspended" \
-    --argjson merges "$pi_merge_decisions" '
+  jq -c --argjson apply "$apply_mode" --argjson breaker "$pi_breaker_suspended" '
     {mode: (if $apply then "apply" else "dry-run" end), apply: $apply,
      tasks: .tasks, resumes: .resumes,
      verifications: .verifications, verdicts: .verdicts,
      closures: .closures, notices: .notices, retries: .retries,
      cancellations: .cancellations, skipped: .skipped,
-     pi_breaker: $breaker, pi_merge: $merges}
+     pi_breaker: $breaker}
   ' "$plan"
   jq --compact-output -n --argjson tickets_read "$tickets_read" --argjson created "$created" \
     --argjson retried "$retried" --argjson cancelled "$cancelled" \
@@ -3493,11 +3484,10 @@ apply_pi_breaker() {
       '. + {($n): ($s[0].suspended[$n] | {since, rule, reason, tasks})}' <<<"$pi_breaker_suspended")"
     pi_admissions="$(jq -c --arg n "$name" 'del(.[$n])' <<<"$pi_admissions")"
   done < <(jq -r --argjson allowed "$allowed" 'keys[] | select(. as $k | $allowed | index($k) == null)' <<<"$pi_admissions")
-  pi_breaker_ok=true
   return 0
 }
 
-# --- décision de merge Pi, essai seul (PLT-676) -----------------------------------
+# --- lecture GitHub ----------------------------------------------------------
 
 # Jeton de lecture GitHub (TRIAGE_GITHUB_READ_TOKEN, alias GITHUB_READ_TOKEN) : jamais en
 # argument, seulement vers api.github.com (curl ne suit aucune redirection), format validé.
@@ -3508,139 +3498,6 @@ read_github_token() {
     "Accept: application/vnd.github+json" "User-Agent: kube-ops-optio-dispatch" \
     "Authorization: Bearer $t"
 }
-
-# gh_pages <url> <sortie> [clé] : toutes les pages ; sans clé, des tableaux concaténés ; avec clé,
-# l'objet {total_count, <clé>: [...]}. Page pleine à la dernière page autorisée : refus.
-gh_pages() {
-  local url=$1 out=$2 key=${3:-} page=1 sep='?' n
-  [[ "$url" == *\?* ]] && sep='&'
-  : >"$work_dir/pages.ndjson"
-  while [ "$page" -le "$MAX_PAGES" ]; do
-    http_request GET "$url${sep}per_page=$PER_PAGE&page=$page" "$work_dir/github-read-headers" || return 1
-    jq -e . "$HTTP_BODY" >/dev/null 2>&1 || return 1
-    jq -c . "$HTTP_BODY" >>"$work_dir/pages.ndjson"
-    if [ -n "$key" ]; then
-      n="$(jq --arg k "$key" '.[$k] | length' "$HTTP_BODY")"
-    else
-      n="$(jq 'length' "$HTTP_BODY")"
-    fi
-    [ "$n" -ge "$PER_PAGE" ] || break
-    page=$((page + 1))
-  done
-  [ "$page" -le "$MAX_PAGES" ] || return 1
-  if [ -n "$key" ]; then
-    jq -s --arg k "$key" '{total_count: (.[0].total_count), ($k): (map(.[$k]) | add)}' \
-      "$work_dir/pages.ndjson" >"$out"
-  else
-    jq -s 'add // []' "$work_dir/pages.ndjson" >"$out"
-  fi
-}
-
-# Une entrée du registre : {repo, pr, head, review_task_id, base_sha, envelope_sha256, envelope_nonce}.
-# Sans registre, sans jeton ou sans entrée, aucune décision (échec fermé). Jamais --apply ici : le
-# merge reste décidé par pi-merge-policy.json et par une PR d'activation séparée.
-plan_pi_merges() {
-  pi_merge_decisions='[]'
-  [ -n "$pi_merge_registry" ] || return 0
-  [ "$pi_admit_json" != '[]' ] || return 0
-  # Échec fermé : sans coupe-circuit évalué à ce passage, aucune décision.
-  if [ "$pi_breaker_ok" != true ]; then
-    warn "the Pi circuit breaker was not evaluated: no Pi merge decision for this pass"
-    return 0
-  fi
-  # pi-merge.sh et ses fichiers voisins : le dossier du script, sans repli réseau.
-  if [ ! -f "$script_dir/pi-merge.sh" ] || [ ! -f "$script_dir/pi-merge-policy.json" ]; then
-    warn "pi-merge.sh is not next to dispatch.sh: no Pi merge decision for this pass"
-    return 0
-  fi
-  if ! jq -e 'type == "array" and all(.[]; (.repo | type == "string") and (.pr | type == "number")
-      and (.head | type == "string") and (.review_task_id | type == "string")
-      and (.base_sha | type == "string") and (.envelope_sha256 | type == "string")
-      and (.envelope_nonce | type == "string")
-      and (.expires_at | type == "string" and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")))' "$pi_merge_registry" >/dev/null 2>&1; then
-    warn "the Pi merge registry is unreadable: no merge decision for this pass"
-    errors=$((errors + 1))
-    return 0
-  fi
-  if ! read_github_token; then
-    warn "no valid GitHub read token (TRIAGE_GITHUB_READ_TOKEN): no Pi merge decision for this pass"
-    return 0
-  fi
-  local entry repo pr head owner base api dir out rc
-  owner="${repo_url%/}"
-  owner="${owner%/*}"
-  owner="${owner##*/}"
-  while IFS= read -r entry; do
-    [ -n "$entry" ] || continue
-    repo="$(jq -r '.repo | ascii_downcase' <<<"$entry")"
-    pr="$(jq -r '.pr' <<<"$entry")"
-    head="$(jq -r '.head' <<<"$entry")"
-    jq -e --arg r "$repo" 'index($r) != null' <<<"$pi_admit_json" >/dev/null || continue
-    # Une entrée expirée est ignorée (horloge du dispatcher).
-    [ "$(jq -r '.expires_at' <<<"$entry")" \> "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ] || continue
-    # Seul un dépôt encore admis pour ce passage est jugé ; un dépôt suspendu est refusé, tout autre est ignoré.
-    if ! jq -e --arg r "$repo" 'has($r)' <<<"$pi_admissions" >/dev/null \
-      && ! jq -e --arg r "$repo" 'has($r)' <<<"$pi_breaker_suspended" >/dev/null; then
-      continue
-    fi
-    if jq -e --arg r "$repo" 'has($r)' <<<"$pi_breaker_suspended" >/dev/null; then
-      pi_merge_decisions="$(jq -c --arg r "$repo" --argjson p "$pr" \
-        '. + [{repo: $r, pr: $p, decision: "refuse", reasons: [{code: "breaker_suspended"}]}]' <<<"$pi_merge_decisions")"
-      continue
-    fi
-    [[ "$repo" =~ ^[a-z0-9][a-z0-9._-]*$ ]] && [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [[ "$pr" =~ ^[0-9]+$ ]] || continue
-    api="https://api.github.com/repos/$owner/$repo"
-    dir="$work_dir/merge-$repo-$pr"
-    mkdir -p "$dir"
-    if ! http_request GET "$api/pulls/$pr" "$work_dir/github-read-headers"; then
-      api_error "GitHub" "pull $repo#$pr: $HTTP_ERROR"
-      continue
-    fi
-    cp "$HTTP_BODY" "$dir/pull.json"
-    # L'entrée est liée à la tête courante : une autre tête, l'entrée est ignorée.
-    [ "$(jq -r '.head.sha // ""' "$dir/pull.json")" = "$head" ] || continue
-    base="$(jq -r '.base.ref // "main"' "$dir/pull.json")"
-    [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]] || continue
-    if ! { gh_pages "$api/pulls/$pr/files" "$dir/files.json" \
-      && gh_pages "$api/pulls/$pr/reviews" "$dir/reviews.json" \
-      && gh_pages "$api/commits/$head/check-runs" "$dir/checks.json" check_runs; }; then
-      api_error "GitHub" "pull $repo#$pr: incomplete listing"
-      continue
-    fi
-    # rules/branches : 403 d'un dépôt privé sans protection serveur, lu comme « aucune règle » ; toute autre erreur arrête.
-    if http_request GET "$api/rules/branches/$base" "$work_dir/github-read-headers"; then
-      cp "$HTTP_BODY" "$dir/rules.json"
-    elif [ "$HTTP_CODE" = 403 ] && jq -e '(.message // "") | test("Upgrade to GitHub Pro|make this repository public")' \
-      "$HTTP_BODY" >/dev/null 2>&1; then
-      echo '[]' >"$dir/rules.json"
-    else
-      api_error "GitHub" "rules $repo: $HTTP_ERROR"
-      continue
-    fi
-    if ! http_request GET "$api/git/trees/$head?recursive=1" "$work_dir/github-read-headers" \
-      || ! jq -e '.truncated == false' "$HTTP_BODY" >/dev/null 2>&1; then
-      api_error "GitHub" "tree $repo@$head unreadable or truncated"
-      continue
-    fi
-    cp "$HTTP_BODY" "$dir/tree.json"
-    out="$dir/decision.json"
-    rc=0
-    bash "$script_dir/pi-merge.sh" --repo "$owner/$repo" --release "$pi_release" \
-      --pull "$dir/pull.json" --files "$dir/files.json" --reviews "$dir/reviews.json" \
-      --checks "$dir/checks.json" --rules "$dir/rules.json" --tree "$dir/tree.json" \
-      --head-sha "$head" --review-task-id "$(jq -r '.review_task_id' <<<"$entry")" \
-      --base-sha "$(jq -r '.base_sha' <<<"$entry")" \
-      --envelope-sha256 "$(jq -r '.envelope_sha256' <<<"$entry")" \
-      --envelope-nonce "$(jq -r '.envelope_nonce' <<<"$entry")" >"$out" 2>/dev/null || rc=$?
-    if [ "$rc" -gt 1 ] || ! jq -e '.decision' "$out" >/dev/null 2>&1; then
-      warn "pi-merge.sh failed for $repo#$pr (code $rc): no decision"
-      errors=$((errors + 1))
-      continue
-    fi
-    pi_merge_decisions="$(jq -c --argjson d "$(jq -c . "$out")" '. + [$d]' <<<"$pi_merge_decisions")"
-  done < <(jq -c '.[]' "$pi_merge_registry")
-}
-
 
 main() {
   parse_args "$@"
@@ -3671,7 +3528,6 @@ main() {
   # records never gate explicit Pi admission or subsequent real tasks.
   check_pi_evidence
   apply_pi_breaker
-  plan_pi_merges
   fetch_optio_repos
   if ! fetch_pr_state; then
     emit_output
