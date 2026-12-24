@@ -17,7 +17,7 @@ observation of the platform and no personal service. The same test refuses an up
 
 ## Family share: personal/famille
 
-The key `rakazo-famille` (`llm-rakazo-famille`) admits `personal/famille` only: MiniMax (`MiniMax-M4`), no
+The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: MiniMax (`MiniMax-M4`), no
 fallback, 2,000,000 tokens per rolling 24 h. The namespace `rakazo` holds its copy (Secret `rakazo-llm-famille`).
 No pod mounts it yet: the default model stays `personal/rakazo`.
 

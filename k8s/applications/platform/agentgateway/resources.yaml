@@ -539,7 +539,7 @@ spec:
             # PLT-985: generated key of the personal agent Rakazo (rakazo-key.yaml).
             - secretRef: {name: llm-rakazo}
             # PLT-1057: generated key of the family share of Rakazo (rakazo-key.yaml).
-            - secretRef: {name: llm-rakazo-famille}
+            - secretRef: {name: llm-rakazo--famille}
             # PLT-1075: generated key of Postmill (postmill-key.yaml).
             - secretRef: {name: llm-postmill}
             # PLT-768: generated key of the factory-review gate (review-llm-key.yaml).

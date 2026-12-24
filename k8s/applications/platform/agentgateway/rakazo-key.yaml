@@ -42,7 +42,7 @@ spec:
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
-  name: llm-rakazo-famille
+  name: llm-rakazo--famille
   namespace: agentgateway
   annotations:
     argocd.argoproj.io/sync-wave: "-6"
@@ -55,7 +55,7 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: llm-rakazo-famille
+  name: llm-rakazo--famille
   namespace: agentgateway
   annotations:
     kube-ops.io/secret-class: T4
@@ -64,7 +64,7 @@ metadata:
 spec:
   refreshPolicy: CreatedOnce
   target:
-    name: llm-rakazo-famille
+    name: llm-rakazo--famille
     creationPolicy: Orphan
     template:
       engineVersion: v2
@@ -75,4 +75,4 @@ spec:
         generatorRef:
           apiVersion: generators.external-secrets.io/v1alpha1
           kind: Password
-          name: llm-rakazo-famille
+          name: llm-rakazo--famille
