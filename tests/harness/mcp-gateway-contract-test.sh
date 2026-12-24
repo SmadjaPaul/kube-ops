@@ -685,7 +685,8 @@ grafana = load("k8s/infrastructure/controllers/grafana-mcp/deployment.yaml")[0][
 if grafana["args"] != ["-t", "streamable-http", "--address", ":8000", "--enabled-tools",
                        "search,datasource,prometheus,loki,alerting,dashboard,navigation,annotations",
                        "--disable-write", "--disable-api", "--disable-rendering", "--allowed-hosts",
-                       "grafana-mcp.agent-observers.svc.cluster.local:8000", "--loki-enforced-matchers",
+                       # Le nom sans port est celui que la passerelle envoie dans Host ; sans lui, 403.
+                       "grafana-mcp.agent-observers.svc.cluster.local,grafana-mcp.agent-observers.svc.cluster.local:8000", "--loki-enforced-matchers",
                        'namespace=~"' + "|".join(LOG_NAMESPACES.split()) + '"', "--usage-stats=disabled"]:
     errors.append("plateforme-rakazo: serveur Grafana sans lecture seule ou sans filtre des journaux")
 # Une seule cle, en lecture ; la passerelle ne recoit que son empreinte, la meme que celle exigee par le serveur.
