@@ -46,28 +46,21 @@ spec:
           tar -xzf "$archive" -C /tmp;
           rm -rf /config/custom_components/openid;
           cp -R /tmp/hass-openid-$OPENID_COMMIT/custom_components/openid /config/custom_components/openid;
-          echo "$OPENID_UI_VIEWS_UPSTREAM_SHA256  /config/custom_components/openid/ui_views.py" | sha256sum -c -;
-          cp /openid-patch/openid-ui_views.py /config/custom_components/openid/ui_views.py;
-          echo "$OPENID_UI_VIEWS_PATCHED_SHA256  /config/custom_components/openid/ui_views.py" | sha256sum -c -;
+          echo "$OPENID_UI_VIEWS_SHA256  /config/custom_components/openid/ui_views.py" | sha256sum -c -;
           test -f /config/custom_components/openid/__init__.py
         env:
         - name: OPENID_COMMIT
-          value: 0135a6f8150693ecb99cd5ba42446e0d1e66994d
+          value: 411894c77e2dbe67c397dc04fff224f56d4bc71b
         - name: OPENID_ARCHIVE_URL
-          value: https://github.com/cavefire/hass-openid/archive/0135a6f8150693ecb99cd5ba42446e0d1e66994d.tar.gz
+          value: https://github.com/cavefire/hass-openid/archive/411894c77e2dbe67c397dc04fff224f56d4bc71b.tar.gz
         - name: OPENID_ARCHIVE_SHA256
-          value: bf742ea17a3111ddb7b060835225dcaebb3d9debe73a89b4ddec62ae880ee6f4
-        # PRD-87b : ui_views.py corrigé (PR cavefire/hass-openid#101, non mergée) ; à retirer quand elle l'est.
-        - name: OPENID_UI_VIEWS_UPSTREAM_SHA256
-          value: 7ba0578671820ac5504fbde3201e12092512a3a1ee101e0a05bad9dad6c27b01
-        - name: OPENID_UI_VIEWS_PATCHED_SHA256
+          value: f1b7688906be504b5f3c772fbfeec6c8877d4a429c115e28443e9900dd950542
+        # hass-openid 1.4.5 ; ui_views.py vérifié : même fichier que tests/fixtures/hass-openid/ui_views.py.
+        - name: OPENID_UI_VIEWS_SHA256
           value: 858d760fe9f52456cf3840f6ecd703234ed756bef244f4a593e32edc8950c807
         volumeMounts:
         - name: data
           mountPath: /config
-        - name: openid-patch
-          mountPath: /openid-patch
-          readOnly: true
       - name: install-dreame-vacuum
         # PRD-111 : composant Tasshack/dreame-vacuum (robot Dreame L20 Ultra, compte Dreamehome).
         # Archive épinglée par commit (tag v2.0.3) et sha256. frontend.py est retiré : module
@@ -277,9 +270,6 @@ spec:
         - name: matter-tmp
           emptyDir:
             sizeLimit: 64Mi
-        - name: openid-patch
-          configMap:
-            name: ha-openid-ui-views-patch
         - name: core-config
           configMap:
             name: ha-core-config
