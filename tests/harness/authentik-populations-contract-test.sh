@@ -41,7 +41,8 @@ def bindings(name):
             for e in es if e.get("model") == "authentik_core.application"}
     result = {}
     for e in es:
-        if e.get("model") != "authentik_policies.policybinding":
+        # A `state: absent` entry removes a binding: it grants nothing.
+        if e.get("model") != "authentik_policies.policybinding" or e.get("state") == "absent":
             continue
         ident = e.get("identifiers") or {}
         target = ident.get("target")
@@ -117,7 +118,6 @@ expected = {
     "apps-lasuite-drive.yaml": ("lasuite-drive", "professional"),
     "apps-vikunja.yaml": ("vikunja", "professional"),
     "apps-rustical.yaml": ("rustical", "professional"),
-    "apps-postmill.yaml": ("postmill", "professional"),
 }
 for filename, (slug, population) in expected.items():
     assert population in bindings(filename).get(slug, set()), f"{filename}: {slug} missing {population} binding"
@@ -143,10 +143,25 @@ for fname in sorted(os.listdir(bp)):
             assert slug == "cloudflare" or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
 assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
 assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
-documented_professional = {"backstage", "cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "postmill", "rustical", "vikunja"}
+documented_professional = {"backstage", "cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vikunja"}
 assert professional_apps == documented_professional, (
     f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
     f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")
+
+# PLT-1087: Postmill is reserved to its own group and to the operator admins.
+postmill = entries("apps-postmill.yaml")
+postmill_group = next((e for e in postmill if e.get("id") == "postmill_group"), {})
+assert postmill_group.get("model") == "authentik_core.group" and postmill_group.get("state", "present") == "present", "postmill group must be declared"
+assert postmill_group.get("identifiers") == {"name": "postmill"}, "postmill group name changed"
+assert postmill_group.get("attrs") == {"name": "postmill", "is_superuser": False}, (
+    "postmill group: no superuser, no parent, and no `users` list (members are managed in Authentik)")
+assert bindings("apps-postmill.yaml").get("postmill") == {"postmill_group", "authentik-admins"}, (
+    f"postmill must admit only postmill and authentik-admins, got {bindings('apps-postmill.yaml').get('postmill')}")
+# Dropping an entry keeps the binding in Authentik: the former one must be removed explicitly.
+assert any(e.get("model") == "authentik_policies.policybinding" and e.get("state") == "absent"
+           and (e.get("identifiers") or {}).get("target") == ["!KeyOf", "postmill_application"]
+           and group_ref((e.get("identifiers") or {}).get("group")) == "professional"
+           for e in postmill), "the former professional binding of postmill must stay state: absent"
 
 cloudflare = bindings("apps-cloudflare.yaml").get("cloudflare", set())
 assert "professional" in cloudflare, "Cloudflare Access must admit professional users"
