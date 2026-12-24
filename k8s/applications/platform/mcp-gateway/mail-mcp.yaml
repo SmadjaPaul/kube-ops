@@ -2,7 +2,7 @@
 # the MCP gateway only. Its write tools stay listed but refuse to run (MAIL_IMAP_WRITE_ENABLED=false),
 # the gateway route that opens it must list the three read tools only, it reads with EXAMINE and
 # BODY.PEEK (nothing is marked as read), and its network reaches IMAP 993, never SMTP.
-# Read-only is enforced by the gateway and the adapter, not by the mailbox identity.
+# Read-only is enforced by the gateway and the adapter.
 # The network policy below admits the gateway only. The namespace is
 # outside the cluster-wide baseline egress, so this policy is the whole egress of the pod.
 apiVersion: external-secrets.io/v1
