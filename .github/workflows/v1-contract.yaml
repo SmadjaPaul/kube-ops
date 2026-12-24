@@ -124,7 +124,7 @@ jobs:
           V1_CONTRACT_ROOTS: ${{ steps.scope.outputs.roots }}
           CHECK_SHARD: ${{ matrix.part }}
           # Les plus longs partent en premier, repartis entre les parts.
-          FIRST: tests/harness/factory-review-publish-test.sh,tests/harness/optio-dispatch-verify-test.sh,tests/harness/optio-dispatch-test.sh,tests/harness/optio-dispatch-pi-test.sh,tests/harness/optio-dispatch-quota-test.sh
+          FIRST: tests/harness/optio-dispatch-verify-test.sh,tests/harness/optio-dispatch-test.sh,tests/harness/optio-dispatch-pi-test.sh,tests/harness/scaffold-app-secrets-test.sh,tests/harness/optio-dispatch-quota-test.sh
         run: npm run check -- --first "$FIRST"
 
   contrats:
