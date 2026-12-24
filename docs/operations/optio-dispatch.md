@@ -219,9 +219,27 @@ principal kube-ops compris, sont créées avec `autoResume: true`. Optio les rep
 seul sur conflit, CI rouge ou demande de changement, 3 fois au plus ; le dispatch ne crée ni `[CORRIGE PR-N]` ni
 `[REVUE PR-N]` pour elles.
 que la reprise native doublerait. Le dispatch ne crée aucune `[REPRISE …]` sur une tâche portant déjà
-`autoResume=true`, même si la liste des dépôts natifs est vidée ; il garde la reprise d'une PR verte (PLT-639),
+`autoResume=true`, même si la liste des dépôts natifs est vidée ; seule exception, une demande de changement
+qu'Optio n'a pas reprise (ci-dessous). Il garde la reprise d'une PR verte (PLT-639),
 la reprise d'une PR rouge ou en conflit d'une tâche qui n'a pas le drapeau (créée avant lui), les relances et
 le claim ; `autoMerge` reste `false`.
+
+« Request changes » sur une tâche native (PLT-963, Optio 0.30.0) : Optio peut enregistrer la demande sans reprendre
+la tâche ([optio#812](https://github.com/jonwiggins/optio/issues/812)). Dix minutes après la demande, si rien n'est
+reparti, le dispatch relance cette même tâche (`POST /api/tasks/:id/force-restart`, consigne de reprise). Aucune
+seconde tâche n'est créée : Optio arrête l'agent précédent. L'API accepte aussi `needs_attention` et `failed` : le
+dispatch relit donc la tâche juste avant l'écriture et exige `pr_opened`, sans reprise depuis le plan. Rien ne repart
+dans ces cas : tâche en cours ou rendue à un humain ; reprise ou relance déjà faite depuis la demande ; commit de tête
+postérieur à la demande ; tête, date ou historique illisibles ; demande d'un tiers sur un dépôt public ; CI rouge,
+conflit ou checks en attente ; dépôt hors de `OPTIO_NATIVE_RESUME_REPOS` ; tâche Pi d'un dépôt non admis à ce passage
+(suspendu, coupe-circuit illisible, credential absent) ; tâche Claude Code d'un dépôt admis sur Pi, dont la consigne
+enregistrée peut ordonner un merge (PLT-639) : le ticket est prévenu. Plafond : le dispatch ne relance plus une PR
+reprise 3 fois, reprises natives comprises, et prévient le ticket. La relance remet à zéro le compteur propre à Optio :
+au pire 6 reprises par PR (2, la 3e par le dispatch, puis 3 natives). Une relance finie sans nouveau commit reste
+« déjà reprise » : elle ne repart pas et le ticket n'est pas prévenu ; une nouvelle demande de changement la rouvre.
+Limite : les PR de kube-ops (dépôt principal) ne sont pas lues par les reprises du dispatch.
+Coupe-circuit : `OPTIO_NATIVE_RESUME_REPOS=""`. Quand optio#812 est corrigé, Optio reprend avant le délai et cette voie
+ne fait plus rien.
 
 La reprise native ignore le brouillon (PLT-1027, Optio 0.26.12, `decideFromPrStatus` : conflit, CI rouge, « Request
 changes »). Elle reçoit le prompt amont (sans `gh pr ready` ni merge), puis la consigne d'origine de la tâche : une

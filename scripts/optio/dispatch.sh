@@ -162,9 +162,10 @@ readonly QUOTA_MEMORY=21600
 readonly NO_MERGE_REPOS=(website atlas)
 # PLT-773 : périmètre borné de la reprise native d'Optio. Les tâches Pi de code de ces dépôts sont
 # créées avec autoResume : Optio les reprend seul sur conflit, CI rouge ou demande de changement,
-# 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). Le dispatch ne crée aucune REPRISE sur une tâche qui porte
-# déjà autoResume, même quand le coupe-circuit est actif : Optio reste son seul propriétaire jusqu'à
-# ce que la tâche soit explicitement remise à autoResume=false. PLT-915 : les tâches Claude Code de
+# 3 fois au plus (OPTIO_MAX_AUTO_RESUMES). Le dispatch ne crée aucune REPRISE sur le conflit ou la CI
+# rouge d'une tâche qui porte déjà autoResume, même quand le coupe-circuit est actif : Optio reste son
+# seul propriétaire. Seule exception, la demande de changement qu'Optio n'a pas reprise après
+# NATIVE_REVIEW_WAIT (optio#812) : le dispatch relance la même tâche, jamais une seconde. PLT-915 : les tâches Claude Code de
 # ticket sont natives aussi, dépôt principal compris : Optio reprend seul leur PR rouge ou en
 # conflit, le dispatch n'y crée pas de REPRISE.
 # Coupe-circuit sans merge : OPTIO_NATIVE_RESUME_REPOS="" dans le job dispatch empêche les nouvelles
@@ -172,6 +173,8 @@ readonly NO_MERGE_REPOS=(website atlas)
 # OPTIO_MAX_AUTO_RESUMES (déploiement Optio) n'est qu'un plafond par défaut, surchargé par dépôt.
 native_resume_repos="${OPTIO_NATIVE_RESUME_REPOS-kube-ops homelab-infra agent-harness website ha-config terraform-provider-polyfin terraform-provider-aiostreams Atlas}"
 readonly NATIVE_RESUME_REASON='reprise native Optio (autoResume, PLT-773)'
+# Optio relit une PR en 30 s, et toutes ses tâches en 5 min : au-delà, il ne reprendra plus la demande.
+readonly NATIVE_REVIEW_WAIT=600
 readonly NO_RETRY_REASON='relance refusée : la consigne enregistrée d une tâche Claude Code d un dépôt admis sur Pi peut ordonner un merge (PLT-639) ; reprendre le ticket par une tâche neuve'
 readonly NO_CHECKS_DELAY=900
 readonly NO_PR_PATTERN='did not open a pull request'
@@ -839,7 +842,7 @@ load_inbox() {
     jq 'def text: strings // "";
       def rows: [(arrays // [])[] | objects | .author |= text];
       [.items[] | objects | .facts | objects
-       | {url: (.url | text), lastPushAt: (.lastPushAt | text),
+       | {url: (.url | text), headSha: (.headSha | text), lastPushAt: (.lastPushAt | text),
           reviews: (.reviews | rows), comments: (.comments | rows)}]' \
       "$HTTP_BODY" >"$work_dir/inbox.json"
   else
@@ -1007,7 +1010,7 @@ build_resume_candidates() {
     | {task: ($t.title // ""), identifier: $id, repoUrl: $t.repoUrl,
        repo: ($p.repoKey | split("/") | last), prNumber: $p.number, prUrl: $p.url,
        draft: $p.draft, sha8: ($p.sha | .[0:8]), createdAt: $p.createdAt,
-       native: (($t.autoResume // false) == true),
+       native: (($t.autoResume // false) == true), taskId: ($t.id // "" | tostring),
        reserved: $p.reserved}]
    ) as $matched
 | ($matched | group_by(.prUrl) | map(.[0])) as $unique
@@ -1017,7 +1020,7 @@ build_resume_candidates() {
    | ([$T[] | select(((.title // "") | startswith($prefix))
                      and ((.repoUrl // "") | norm) == ($c.repoUrl | norm))]) as $done
    | ([$done[] | select((.title // "") | startswith($prefix + $c.sha8 + " "))]) as $same
-   | $c + {name: ($prefix + $c.sha8 + " " + (($done | length) + 1 | tostring) + "]"),
+   | $c + {done: ($done | length), name: ($prefix + $c.sha8 + " " + (($done | length) + 1 | tostring) + "]"),
            key: ($c.repo + "#" + ($c.prNumber | tostring) + " " + $c.sha8)}
    | . + (if any($done[]; idle | not) then {skip: "reprise de PR en cours"}
           elif any($same[]; (.errorMessage // "") | test($turns)) then
@@ -1105,6 +1108,61 @@ owner_gate_verdict() {
   [ -n "$gate_result" ] || gate_result=unread
 }
 
+# Demande de changement sur la PR d'une tâche native. Vide dans native_reason : relancer la tâche.
+# Sinon, la raison de ne rien faire. Un doute (auteur, date, tête, historique) ne relance rien.
+# native_blocked=true : plafond atteint ou relance interdite (PLT-639), le ticket est prévenu.
+# native_change_request <candidat> <url> <dépôt> ; lit la tête dans pr-status.json.
+native_change_request() {
+  local id public=false
+  native_reason="$NATIVE_RESUME_REASON" native_blocked=false
+  # Le coupe-circuit de la reprise native vaut aussi pour cette relance.
+  is_native_resume_repo "$3" || return 0
+  id="$(jq -r '.taskId' <<<"$1")"
+  [[ "$id" =~ ^[0-9A-Za-z-]+$ ]] || return 0
+  ! is_public_repo "$3" || public=true
+  load_inbox
+  native_reason="historique de la tâche illisible"
+  http_request GET "$api_url/api/tasks/$id/events" "$work_dir/optio-headers" || return 0
+  jq -e '(.events? | type) == "array"' "$HTTP_BODY" >/dev/null 2>&1 || return 0
+  native_reason="$(jq -r --argjson entry "$1" --arg id "$id" --arg url "$2" --arg repo "$repo_url" \
+    --arg public "$public" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" \
+    --arg native "$NATIVE_RESUME_REASON" --argjson wait "$NATIVE_REVIEW_WAIT" --argjson max "$MAX_RESUMES" \
+    --argjson admissions "$pi_admissions" --argjson admit "$pi_admit_json" \
+    --arg noretry "$NO_RETRY_REASON" --slurpfile tasks "$work_dir/tasks.json" \
+    --slurpfile inbox "$work_dir/inbox.json" --slurpfile status "$work_dir/pr-status.json" \
+    "$JQ_COMMON$JQ_INBOX"'
+    [.events[] | select((.trigger // "") | test("^(auto_resume_.*|force_restart|force_redo|user_resume|user_retry)$"))] as $runs
+    | ([$tasks[0][] | select((.id | tostring) == $id)] | .[0] // {}) as $t
+    | ($inbox[0] | facts($url)) as $f
+    | ([$f.reviews[]? | select(.state == "changes_requested" and ($public != "true" or trusted))
+        | (.submittedAt // "") | epoch | select(. != null)] | max) as $at
+    | (($f.lastPushAt // "") | epoch) as $push
+    # needs_attention : Optio a vu la demande et a rendu la main (plafond).
+    | if ($t | st) != "pr_opened" then $native
+      # Pi seulement si le dépôt est admis à ce passage : suspension, coupe-circuit illisible ou
+      # credential absent le retirent tous de pi_admissions.
+      elif ($t.agentType // "") == "pi" and ($admissions | has($entry.repo | lc) | not) then
+        "dépôt non admis sur Pi à ce passage"
+      elif $at == null or $push == null or ($f.headSha // "") == ""
+           or $f.headSha != ($status[0].headSha // "") then "demande de changement non datée sur la tête actuelle"
+      elif $push > $at then "demande de changement antérieure à la tête actuelle"
+      elif any($runs[]; ((.createdAt // "") | epoch) as $r | $r == null or $r >= $at) then
+        "demande de changement déjà reprise"
+      elif (now - $at) < $wait
+           or ((($t.lastActivityAt // "") | epoch) as $a | $a != null and (now - $a) < $wait) then $native
+      # PLT-639 : force-restart rejoue aussi la consigne enregistrée, qui peut ordonner un merge.
+      elif ($t.agentType // "") != "pi" and ($admit | index($entry.repo | lc)) != null then $noretry
+      elif ([$runs[] | select(.trigger | test("^(auto_resume_|force_restart)"))] | length) + $entry.done >= $max then
+        "plafond"
+      else "" end' "$HTTP_BODY")" || native_reason="demande de changement illisible"
+  if [ "$native_reason" = plafond ]; then
+    native_reason="reprises de PR au plafond : $MAX_RESUMES"
+    native_blocked=true
+  elif [ "$native_reason" = "$NO_RETRY_REASON" ]; then
+    native_blocked=true
+  fi
+}
+
 plan_resumes() {
   if ! build_resume_candidates; then
     warn "the pull requests to resume could not be listed"
@@ -1159,14 +1217,26 @@ plan_resumes() {
           esac
         fi
         # PLT-773 : autoResume est une réservation de reprise détenue par Optio. Ne jamais
-        # reprendre ici une tâche déjà marquée native, y compris après activation du coupe-circuit.
+        # reprendre ici le conflit ou la CI rouge d'une tâche native, y compris après activation du
+        # coupe-circuit. Une demande de changement qu'Optio a laissée relance cette même tâche.
         # Le coupe-circuit interdit les nouvelles réservations ; il ne transfère pas les anciennes.
         # Une PR verte garde son flux de dispatch (PLT-639).
         if [ "$(jq -r '.native // false' <<<"$entry")" = true ] &&
           { [ "$state" = conflict ] || [ "$state" = failing ] ||
             [ "$(jq -r '.reviewStatus // empty' "$work_dir/pr-status.json")" = changes_requested ]; }; then
-          jq -c --arg reason "$NATIVE_RESUME_REASON" '. + {skip: $reason}' <<<"$entry" \
-            >>"$work_dir/resume-skips.ndjson"
+          native_reason="$NATIVE_RESUME_REASON" native_blocked=false
+          case "$state" in green | no-ci) native_change_request "$entry" "$url" "$repo" ;; esac
+          if [ -n "$native_reason" ]; then
+            jq -c --arg reason "$native_reason" --argjson blocked "$native_blocked" \
+              '. + {skip: $reason, blocked: $blocked}' <<<"$entry" >>"$work_dir/resume-skips.ndjson"
+          else
+            # agentType et model : la relance compte dans la réserve de quota de sa tâche.
+            jq -c --slurpfile tasks "$work_dir/tasks.json" '.taskId as $id
+              | ([$tasks[0][] | select((.id | tostring) == $id)] | .[0]) as $t
+              | . + {restart: {restart: $id, agentType: ($t.agentType // "claude-code"),
+                               model: ($t.metadata.agentOptions.claudeModel // "text/strong")}}' \
+              <<<"$entry" >>"$work_dir/resumes.ndjson"
+          fi
           continue
         fi
         case "$state" in
@@ -2820,7 +2890,7 @@ def sha8($s):
     task_places: $task_places,
     task_max: $d.max_per_pass,
     resumes: [$cand_resumes[] | . as $c | select(.name as $n | ($names | index($n)) == null)
-              | {name, identifier, repo, repoUrl, prNumber, prUrl, sha8}],
+              | {name, identifier, repo, repoUrl, prNumber, prUrl, sha8} + (.restart // {})],
     closures: $closures[0],
     notices: ($notices[0] + $rejections + ($stale_notices[0] // []) + $verify_notices[0]),
     retries: [$ticket_retries[] | {id, name, kind, prNumber, sha8, retryCount: .count, ceiling}],
@@ -3078,10 +3148,10 @@ create_task() {
 }
 
 post_action() {
-  # post_action <chemin> <identifiant>
+  # post_action <chemin> <identifiant> [consigne]
   local path=$1 id=$2
-  printf '%s' '{}' >"$work_dir/empty.json"
-  if ! http_request POST "$api_url/api/tasks/$id/$path" "$work_dir/optio-headers" "$work_dir/empty.json"; then
+  jq -n --arg prompt "${3:-}" 'if $prompt == "" then {} else {prompt: $prompt} end' >"$work_dir/action.json"
+  if ! http_request POST "$api_url/api/tasks/$id/$path" "$work_dir/optio-headers" "$work_dir/action.json"; then
     api_error "Optio" "$HTTP_ERROR"
     return 1
   fi
@@ -3215,7 +3285,7 @@ pr_gone_now() {
 # suivantes ; une lecture impossible arrête le passage.
 apply_creations() {
   # apply_creations <section> ; le compteur est tenu par l'appelant.
-  local section=$1 entry name prompt model repo agent_type
+  local section=$1 entry name prompt model repo agent_type restart
   applied=0
   jq -c ".${section}[]" "$work_dir/plan.json" >"$work_dir/apply-$section.ndjson"
   while IFS= read -r entry; do
@@ -3236,7 +3306,22 @@ apply_creations() {
       add_skip "$name" "PR fermée ou mergée (relue juste avant la création)"
       continue
     fi
-    if ! create_task "$name" "$prompt" "$model" "$repo" "$agent_type" "$section"; then
+    # Une tâche native est relancée elle-même : aucune seconde tâche n'écrit sur la branche. Optio
+    # accepte aussi needs_attention et failed : l'état est relu ici, et startedAt change à chaque reprise.
+    restart="$(jq -r '.restart // ""' <<<"$entry")"
+    if [ -n "$restart" ]; then
+      if ! refresh_task_states; then return 1; fi
+      if ! jq -e --arg id "$restart" --slurpfile before "$work_dir/tasks.json" '
+          def one: [.[] | select((.id | tostring) == $id)] | .[0] // {};
+          one as $now | ($now.state // "" | ascii_downcase) == "pr_opened"
+            and $now.startedAt == ($before[0] | one | .startedAt)' "$work_dir/tasks-now.json" >/dev/null; then
+        remove_from_plan "$section" "$name"
+        add_skip "$name" "la tâche a changé depuis le plan"
+        continue
+      fi
+    fi
+    if ! if [ -n "$restart" ]; then post_action force-restart "$restart" "$prompt"
+      else create_task "$name" "$prompt" "$model" "$repo" "$agent_type" "$section"; fi; then
       remove_from_plan "$section" "$name"
       add_skip "$name" "création refusée par Optio : $HTTP_ERROR"
       continue
