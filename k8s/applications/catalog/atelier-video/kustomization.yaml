@@ -13,6 +13,7 @@ configMapGenerator:
   - name: atelier-video-init
     files:
       - init/acces.py
+      - init/sauvegarde.py
   # Nom fixe : il entre dans un Job, qui ne se modifie pas.
   - name: atelier-video-modele-v2
     # Script change = nouveau nom (-v3), comme le Job : l'atelier encore en marche garde l'ancienne

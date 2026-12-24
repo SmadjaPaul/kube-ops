@@ -1,6 +1,7 @@
 # PLT-1085 : sauvegarde quotidienne de l'atelier video (base et originaux en Kopia vers R2). Le modele
 # est exclu par une annotation du pod ; les Secrets sont exclus (ESO les recree).
-# Restauration NON PROUVEE : essai exige avant tout contenu a conserver.
+# Un hook du pod copie d'abord la base de facon coherente (PLT-1088).
+# Restauration NON PROUVEE sur le cluster : docs/operations/atelier-video-restauration.md.
 apiVersion: velero.io/v1
 kind: Schedule
 metadata:

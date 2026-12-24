@@ -65,6 +65,9 @@ spec:
     # PRD-76: permanent HA restore-drill island (k8s/infrastructure/controllers/velero-ha-restore-drill).
     - namespace: home-assistant-restore-test
       server: https://kubernetes.default.svc
+    # PLT-1088: permanent video-workshop restore island (k8s/infrastructure/controllers/atelier-video-restore-island).
+    - namespace: restore-atelier-video
+      server: https://kubernetes.default.svc
     - namespace: immich
       server: https://kubernetes.default.svc
     - namespace: it-tools

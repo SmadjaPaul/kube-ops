@@ -66,6 +66,8 @@ spec:
           - postmill
           # PLT-1085: the video workshop holds Postmill keys. Its own policy is its whole egress.
           - atelier-video
+          # PLT-1088: restore island of the video workshop (restored personal content). Deny-all.
+          - restore-atelier-video
           # PLT-645: agent application namespaces. Each one's own policy is its whole egress, so it
           # must grant DNS (with the DNS proxy rule when it uses toFQDNs) and, if needed, the API.
           - open-connector
