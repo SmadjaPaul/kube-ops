@@ -450,6 +450,10 @@ FAMILLE_GUARD = " ".join(r"""!(has(mcp.params.arguments) && mcp.params.arguments
   has(mcp.params.arguments.description) && type(mcp.params.arguments.description) == string &&
   size(mcp.params.arguments.description) <= 4000 && mcp.params.arguments.description.matches(r"\S") &&
   !mcp.params.arguments.description.replace("\r\n", "\n").matches(r"[\p{Cc}\p{Zl}\p{Zp}&&[^\n\t]]"))""".split())
+# Liens et mentions deviennent du texte ; seuls le nom et les deux textes continuent.
+FAMILLE_CLEAN = ('[[mcp.params.arguments.title, mcp.params.arguments.description].map(v, v.replace("<", "‹") '
+                 '.replace("／", "∕").replace("/", "∕").replace("@", "＠").replace("&", "＆"))].map(t, '
+                 '{"name": mcp.params.name, "arguments": {"title": t[0], "description": t[1]}})[0]')
 FAMILLE_TICKET = ('mcp.params.merge({"arguments": (mcp.params.name == "save_issue" ? '
                   '{"team": "b14487c3-fd48-48ed-8913-2d58cade3a20", "state": "triage", '
                   '"labels": ["Demande-famille", "Needs-operator", "Attend:décision"]} : '
@@ -573,10 +577,10 @@ for route in routes:
                   " ".join(g.get("transform", "").split())) for g in processors]
         call, listing = {"tools/call": "request"}, {"tools/list": "response"}
         if [step[:4] for step in steps] != [
-                ("expression", call, FAMILLE_GUARD, True), ("expression", call, "", False),
+                ("expression", call, FAMILLE_GUARD, True), ("expression", call, "", False), ("expression", call, "", False),
                 ("expression", listing, "", False), ("expression", {"tools/call": "response"}, "", False)] \
-                or not steps[1][4].startswith(FAMILLE_TICKET) or '" + jwt.sub + "' not in steps[1][4] \
-                or steps[3][4] != FAMILLE_ANSWER:
+                or steps[1][4] != FAMILLE_CLEAN or not steps[2][4].startswith(FAMILLE_TICKET) or '" + jwt.sub + "' not in steps[2][4] \
+                or steps[4][4] != FAMILLE_ANSWER:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle et reponse fixe exiges")
         processors = []
     if "jwtAuth" in pol:
@@ -1547,6 +1551,7 @@ FAILURE = [""]  # panne (ou flux) de l'amont des demandes
 OLD_TOOLS = ["save_issue", "save_comment", "delete_comment", "save_issue_label", "list_issues", "get_issue"]
 NEW_TOOLS = ["CreateIssue", "UpdateIssue", "PostComment", "DeleteIssue", "CreateIssueLabel", "ListIssues"]
 TOOLSET = [OLD_TOOLS]
+PARAMS = []  # parametres complets des appels recus par l'amont des demandes
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -1599,6 +1604,8 @@ class Fake(BaseHTTPRequestHandler):
             result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in TOOLSET[0]]}
         elif method == "tools/call":
             RECEIVED.append((self.path[1:], message["params"]["name"], message["params"].get("arguments")))
+            if self.path == "/demandes":
+                PARAMS.append(message["params"])
             result = {"content": [{"type": "text", "text": ANSWER[0]}]}
         status, reply, kind, encoding = 200, {"result": result}, "application/json", None
         if self.path == "/demandes" and method in ("tools/call", "tools/list") and FAILURE[0]:
@@ -1798,13 +1805,14 @@ def play_famille(work, upstream):
                    "frontendPolicies": config["frontendPolicies"],
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
 
-    def post(bearer, method, params, raw=None):
+    def post(bearer, method, params, raw=None, version="2025-06-18"):
         """Code HTTP, reponse JSON-RPC, en-tetes."""
         request = urllib.request.Request(
             f"http://127.0.0.1:{port}/famille/demandes/mcp", method="POST",
             data=raw or json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
             headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                     "MCP-Protocol-Version": "2025-06-18", "Accept-Encoding": "gzip", **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
+                     "MCP-Protocol-Version": version, "Accept-Encoding": "gzip",
+                     **({"Mcp-Method": method, "Mcp-Name": params["name"]} if version == RAKAZO_VERSION else {}), **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
         try:
             answer = urllib.request.urlopen(request, timeout=20)
         except urllib.error.HTTPError as error:
@@ -1932,6 +1940,36 @@ def play_famille(work, upstream):
                   and not repo_line.search(sent["description"]), f"texte non neutralise : {text!r} -> {got}")
         got, _ = call({**valid, "title": "Bloqué <b>"})
         check(len(got) == 1 and got[0][2]["title"] == "Bloqué ‹b>", f"titre : {got}")
+        # Liens et mentions : du texte, dans le titre et la description, pour les deux noms. Rien d'autre de
+        # l'appelant n'est transmis.
+        texts = ("https://linear.app/x/profiles/quelquun", "https://linear.app/x/issue/PRD-1/titre",
+                 "[ici](https://example.com/a)", "bonjour @quelquun", "a&#47;b", "&commat;quelquun", "／ ＠x",
+                 "<https://example.com/a>", "Dépôt/: kube-ops", "x\nDépôt@: kube-ops", "Dépôt&#58; kube-ops")
+        plain = str.maketrans({"<": "‹", "／": "∕", "/": "∕", "@": "＠", "&": "＆"})
+        for name in ("save_issue", "CreateIssue"):
+            for text in texts:
+                title = text.split("\n")[-1]
+                got, _ = call({"title": title, "description": text}, f"demandes_{name}")
+                sent = got[0][2] if len(got) == 1 else {}
+                quoted = sent.get("description", "").split("\n\n", 2)[-1]
+                check(sent.get("title") == title.translate(plain) and not set("</@&／") & set(quoted)
+                      and not re.search(r"p\W*[oô]\W*t\W*[:\uff1a]", quoted, re.I)
+                      and ("Dépôt" in text or quoted == "> " + text.translate(plain)),
+                      f"{name} : lien ou mention transmis : {text!r} -> {got}")
+            PARAMS.clear()
+            post(token(f"m-{name}"), "tools/call", {"name": f"demandes_{name}", "arguments": valid,
+                 "_meta": {"marque": "de-l-appelant"}, "inputResponses": {"marque": "de-l-appelant"},
+                 "requestState": "de-l-appelant"})
+            check(len(PARAMS) == 1 and "de-l-appelant" not in str(PARAMS), f"{name} : parametres transmis : {PARAMS}")
+        # La version de protocole de Rakazo passe toujours.
+        before = len(RECEIVED)
+        meta = {"io.modelcontextprotocol/protocolVersion": RAKAZO_VERSION,
+                "io.modelcontextprotocol/clientCapabilities": {},
+                "io.modelcontextprotocol/clientInfo": {"name": "rakazo", "version": "0.1.0"}}
+        answer = post(token("r"), "tools/call", {"name": tool, "arguments": valid, "_meta": meta},
+                      version=RAKAZO_VERSION)[1]
+        check(len(RECEIVED) == before + 1 and answer.get("result", {}).get("isError") is False,
+              f"appel en {RAKAZO_VERSION} : {answer}")
         # Refus : tout champ impose ou de liaison, textes absents, vides, trop longs ou d'un autre type.
         for arguments in (
                 *[{**valid, k: v} for k, v in {
