@@ -553,6 +553,8 @@ binds:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
+                  # One upstream down must not close the others.
+                  failureMode: failOpen
                   targets:
                     # Same read-scoped upstream credentials as the engineering route (mounted once).
                     - name: linear
@@ -563,7 +565,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-linear/api-key}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     - name: github
                       mcp:
                         host: https://api.githubcopilot.com/mcp/
@@ -572,7 +574,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-github/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # Knowledge portal (catalog, TechDocs): agent-headless token, read plugins only on the RHDH side.
                     - name: rhdh
                       mcp:
@@ -582,7 +584,7 @@ binds:
                           key:
                             value: {file: /secrets/rhdh/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
           # Read-only route for the Claude cloud sessions, reached through the Cloudflare MCP portal
           # (homelab-infra terraform/cloudflare/mcp-portal.tf). The portal authenticates Paul, then
           # presents this static key; it is the only holder of the key. The path is private: the
@@ -860,6 +862,8 @@ binds:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
+                  # One upstream down must not close the others.
+                  failureMode: failOpen
                   targets:
                     - &linear_target
                       name: linear
