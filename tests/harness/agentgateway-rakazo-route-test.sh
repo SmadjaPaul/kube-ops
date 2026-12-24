@@ -40,7 +40,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["calendar", "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp"],
        ["romm", "http://romm-mcp.romm.svc.cluster.local:8000/mcp"],
        ["immich", "http://immich-mcp.immich.svc.cluster.local:3000/mcp"],
-       ["mail", "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp"]]},
+       ["mail", "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp"],
+       ["sure", "https://sure.smadja.dev/mcp"]]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
