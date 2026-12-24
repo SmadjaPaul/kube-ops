@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Banc d'essai jetable (PLT-1075) : vrai Postmill, vrai agentgateway, route claude-cloud du depot.
 # `run.sh isolation` : etancheite entre organisations et roles (PLT-1087), Postmill seul.
+# `run.sh budget` : limite de jetons de la cle postmill et refus vu par Postmill (PLT-1084, budget.sh).
 # Aucun secret : cles creees sur place, detruites a la sortie. Exige Docker (jamais sur le Mac).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -34,8 +35,15 @@ enckey=$(openssl rand -hex 32)
 # shellcheck source=tests/e2e-postmill-mcp/modeles.sh
 . $here/modeles.sh
 ia 1 BASE_NON_MIGREE # avant le premier demarrage de Postmill
+extra=()
+if [ "${1:-}" = budget ]; then
+  # shellcheck source=tests/e2e-postmill-mcp/budget.sh
+  . $here/budget.sh
+  budget_front
+  budget_passerelle
+fi
 # Banc d'isolation seul : identifiants LinkedIn factices pour pouvoir programmer (2030), aucun appel a LinkedIn.
-start postmill -p 127.0.0.1::5000 \
+start postmill -p 127.0.0.1::5000 ${extra[@]+"${extra[@]}"} \
   -e MAIN_URL=$site -e FRONTEND_URL=$site -e NEXT_PUBLIC_BACKEND_URL=$site/api -e BACKEND_INTERNAL_URL=http://localhost:3000 \
   -e DATABASE_URL=postgresql://postgres:banc@pg:5432/postmill -e REDIS_URL=redis://valkey:6379/0 -e IS_GENERAL=true \
   -e DISABLE_REGISTRATION=false -e API_LIMIT=100000 -e STORAGE_PROVIDER=local -e UPLOAD_DIRECTORY=/uploads --tmpfs /uploads:mode=1777 \
@@ -58,6 +66,7 @@ api -D "$work/h" -o "$work/register" "$pm/api/auth/register" \
   -d "{\"provider\":\"LOCAL\",\"email\":\"banc@example.com\",\"password\":\"$(openssl rand -hex 16)Aa1!\",\"company\":\"banc\",\"name\":\"banc\"}"
 jwt=$(sed -n 's/^[Ss]et-[Cc]ookie: auth=\([^;]*\).*/\1/p' "$work/h" | tr -d '\r')
 [ -n "$jwt" ] || { echo "inscription refusee"; docker logs --tail 40 "$net-postmill"; exit 1; }
+if [ "${1:-}" = budget ]; then budget_postmill; exit; fi
 api -H "auth: $jwt" -o "$work/key" "$pm/api/user/api-keys" -d '{"name":"banc"}'
 pmkey=$(jq -r '.plaintext // empty' "$work/key")
 [ -n "$pmkey" ] || { echo "cle refusee"; exit 1; }
