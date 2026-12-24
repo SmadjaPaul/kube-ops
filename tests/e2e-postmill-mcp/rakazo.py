@@ -67,9 +67,10 @@ GUARDED = [
         {"socialPost": [{"type": "draft"}, {"type": "schedule"}]},
         "only drafts",
     ),
-    # Postmill reconvertit une chaine JSON en tableau : la garde doit la refuser.
-    ("integrationSchedulePostTool", {"socialPost": '[{"type": "now"}]'}, "only drafts"),
-    ("integrationSchedulePostTool", {"socialPost": '[{"type": "draft"}]'}, "only drafts"),
+    # Postmill reconvertit une chaine JSON en tableau : la garde doit la refuser. Sur une chaine, l'expression
+    # echoue et la passerelle ferme (autre motif).
+    ("integrationSchedulePostTool", {"socialPost": '[{"type": "now"}]'}, "guardrail check failed"),
+    ("integrationSchedulePostTool", {"socialPost": '[{"type": "draft"}]'}, "guardrail check failed"),
     ("integrationSchedulePostTool", {"socialPost": [{}]}, "only drafts"),
     ("integrationSchedulePostTool", {"socialPost": [{"type": "Draft"}]}, "only drafts"),
     ("integrationSchedulePostTool", {"socialPost": []}, "only drafts"),
