@@ -13,6 +13,7 @@ configMapGenerator:
   - name: atelier-video-init
     files:
       - init/acces.py
+      - init/sauvegarde.py
   # Nom fixe : il entre dans un Job, qui ne se modifie pas.
   - name: atelier-video-modele
     options: {disableNameSuffixHash: true}

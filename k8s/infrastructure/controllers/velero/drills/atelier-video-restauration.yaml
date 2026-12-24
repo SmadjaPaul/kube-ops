@@ -1,0 +1,77 @@
+# PLT-1088 : essai de restauration de l'atelier video dans le namespace isole restore-atelier-video.
+# NON BRANCHE : aucune kustomization ne liste ce fichier. L'ajouter a celle de velero lance la
+# restauration ; il faut l'accord de Paul (docs/operations/atelier-video-restauration.md).
+# Ce fichier ne porte que des objets du namespace velero (la kustomization impose ce namespace).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atelier-video-verification
+  namespace: velero
+data:
+  # Le pod restaure devient un verificateur : ni secret, ni jeton, ni image privee. Velero applique ce
+  # patch apres avoir ajoute restore-wait. Si un `test` echoue, le pod reste inchange et ne demarre pas
+  # (Secrets absents de la cible).
+  resource-modifier.yaml: |
+    version: v1
+    resourceModifierRules:
+      - conditions:
+          groupResource: persistentvolumeclaims
+          resourceNameRegex: ".*"
+          namespaces: [atelier-video]
+        mergePatches:
+          # Classe jetable (Delete, jamais sauvegardee) ; le PVC ne vise pas le volume de production.
+          - patchData: |
+              {"metadata": {"annotations": {"argocd.argoproj.io/tracking-id": null}, "labels": null},
+               "spec": {"volumeName": null, "storageClassName": "longhorn-drill"}}
+      - conditions:
+          groupResource: pods
+          resourceNameRegex: "^atelier-video-[a-z0-9]+-[a-z0-9]+$"
+          namespaces: [atelier-video]
+        patches:
+          - {operation: test, path: /spec/initContainers/0/name, value: restore-wait}
+          - {operation: test, path: /spec/initContainers/1/name, value: modele}
+          - {operation: test, path: /spec/initContainers/2/name, value: acces}
+          - {operation: test, path: /spec/volumes/0/name, value: donnees}
+          - {operation: test, path: /spec/volumes/1/name, value: modeles}
+          - {operation: test, path: /spec/volumes/2/name, value: init}
+          - {operation: test, path: /spec/volumes/3/name, value: modele}
+          - {operation: test, path: /spec/volumes/4/name, value: config}
+          - {operation: test, path: /spec/volumes/5/name, value: tmp}
+          - {operation: test, path: /spec/volumes/6/name, value: jetons}
+          - {operation: test, path: /spec/volumes/7/name, value: secrets}
+          - {operation: remove, path: /spec/initContainers/2}
+          - {operation: remove, path: /spec/initContainers/1}
+          - {operation: remove, path: /spec/volumes/7}
+          - {operation: remove, path: /spec/volumes/6}
+          - {operation: remove, path: /spec/volumes/5}
+          - {operation: remove, path: /spec/volumes/4}
+          - {operation: remove, path: /spec/volumes/3}
+          - {operation: remove, path: /spec/volumes/1}
+          - operation: add
+            path: /spec/initContainers/0/securityContext
+            value: '{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}'
+          - operation: add
+            path: /spec/containers
+            value: '[{"name":"verification","image":"python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6","command":["sh","-ec","python3 -I /init/sauvegarde.py installer /donnees && python3 -I /init/sauvegarde.py verifier /donnees"],"env":[{"name":"PYTHONDONTWRITEBYTECODE","value":"1"}],"securityContext":{"runAsNonRoot":true,"readOnlyRootFilesystem":true,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"resources":{"requests":{"cpu":"50m","memory":"64Mi"},"limits":{"cpu":"1","memory":"512Mi"}},"volumeMounts":[{"name":"donnees","mountPath":"/donnees"},{"name":"init","mountPath":"/init","readOnly":true}]}]'
+          - {operation: add, path: /spec/restartPolicy, value: Never}
+          - {operation: add, path: /spec/imagePullSecrets, value: "[]"}
+          - operation: add
+            path: /metadata/labels
+            value: '{"app.kubernetes.io/name":"atelier-video-verification"}'
+---
+apiVersion: velero.io/v1
+kind: Restore
+metadata:
+  name: atelier-video-essai-1
+  namespace: velero
+spec:
+  # La derniere sauvegarde reussie (une sauvegarde PartiallyFailed, hook compris, est ecartee).
+  scheduleName: velero-daily-atelier-video
+  includedNamespaces: [atelier-video]
+  namespaceMapping: {atelier-video: restore-atelier-video}
+  includedResources: [pods, persistentvolumeclaims, configmaps]
+  labelSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: NotIn, values: [atelier-video-modele]}
+  existingResourcePolicy: none
+  resourceModifier: {kind: ConfigMap, name: atelier-video-verification}

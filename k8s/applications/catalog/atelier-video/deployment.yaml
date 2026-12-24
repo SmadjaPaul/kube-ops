@@ -19,6 +19,12 @@ spec:
       labels: {app.kubernetes.io/name: atelier-video}
       annotations:
         backup.velero.io/backup-volumes-excludes: modeles,modele,tmp,config,init,jetons,secrets
+        # PLT-1088 : Kopia lit les fichiers un par un, la base vivante (WAL) sortirait illisible.
+        # Le hook en ecrit une copie coherente dans /donnees/sauvegarde (docs/operations/atelier-video-restauration.md).
+        pre.hook.backup.velero.io/container: atelier
+        pre.hook.backup.velero.io/command: '["python3","-I","/init/sauvegarde.py","copier","/donnees"]'
+        pre.hook.backup.velero.io/timeout: 5m
+        pre.hook.backup.velero.io/on-error: Fail
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -98,6 +104,7 @@ spec:
             - {name: modeles, mountPath: /modeles, readOnly: true}
             - {name: config, mountPath: /config, readOnly: true}
             - {name: secrets, mountPath: /secrets, readOnly: true}
+            - {name: init, mountPath: /init, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: donnees

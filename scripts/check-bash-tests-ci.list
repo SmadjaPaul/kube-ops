@@ -300,3 +300,5 @@ tests/harness/grep-q-pipe-form-test.sh
 tests/harness/flaky-jobs-report-test.sh
 # kube-ops#3008 : les noms internes de Paperless restent admis (PAPERLESS_ALLOWED_HOSTS).
 tests/harness/paperless-allowed-hosts-test.sh
+# PLT-1088 : copie coherente, installation et controle du volume de l'atelier video.
+tests/harness/atelier-video-sauvegarde-test.sh
