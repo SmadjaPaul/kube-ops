@@ -592,6 +592,28 @@ binds:
                     fillInterval: 3600s
                     type: requests
                     key: jwt.sub
+              # A failure of Linear is not a result: the guardrails above do not see it. Only a result, or the empty
+              # answer to a notification, goes out. Any other answer to a POST is replaced by a fixed text, so no body of Linear
+              # reaches the caller. The answers of the gateway itself (401, rate limit) do not pass here.
+              transformations:
+                response:
+                  set:
+                    content-type: >-
+                      request.method != "POST" || response.code == 202 || (response.code == 200 && default(has(json(string(response.body).startsWith("{") ?
+                      string(response.body) : string(response.body).split("\ndata: ")[1]).result) &&
+                      (string(response.body).startsWith("{") || size(string(response.body).split("\ndata: ")) == 2), false)) ?
+                      response.headers["content-type"] : "application/json"
+                    ":status": >-
+                      request.method != "POST" || response.code == 202 ? response.code : 200
+                  body: >-
+                    request.method != "POST" || response.code == 202 || (response.code == 200 && default(has(json(string(response.body).startsWith("{") ?
+                    string(response.body) : string(response.body).split("\ndata: ")[1]).result) &&
+                    (string(response.body).startsWith("{") || size(string(response.body).split("\ndata: ")) == 2), false)) ?
+                    string(response.body) :
+                    toJson(json(request.body).method == "tools/call" ?
+                    {"jsonrpc": "2.0", "id": json(request.body).id, "result": {"isError": true, "content": [{"type": "text",
+                    "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} :
+                    {"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})
               requestHeaderModifier: *headers
               timeout: *timeouts
             backends:

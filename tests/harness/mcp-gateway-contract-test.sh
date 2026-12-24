@@ -456,6 +456,19 @@ FAMILLE_LIMITS = {"conditional": [
     {"condition": 'request.method != "POST" || json(request.body).method != "tools/call"',
      "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"},
     {"maxTokens": 5, "tokensPerFill": 5, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"}]}
+# Seconde reecriture admise : sur la route famille, tout corps de reponse a un POST qui n'est pas un resultat est
+# remplace par un texte fixe.
+FAMILLE_PASS = (r'request.method != "POST" || response.code == 202 || (response.code == 200 && default(has(json('
+                r'string(response.body).startsWith("{") ? string(response.body) : string(response.body).split("\ndata: ")[1]'
+                r').result) && (string(response.body).startsWith("{") || '
+                r'size(string(response.body).split("\ndata: ")) == 2), false)) ? ')
+FAMILLE_REWRITE = {"response": {
+    "set": {"content-type": FAMILLE_PASS + 'response.headers["content-type"] : "application/json"',
+            ":status": 'request.method != "POST" || response.code == 202 ? response.code : 200'},
+    "body": FAMILLE_PASS + 'string(response.body) : toJson(json(request.body).method == "tools/call" ? '
+            '{"jsonrpc": "2.0", "id": json(request.body).id, "result": {"isError": true, "content": [{"type": "text", '
+            '"text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} : '
+            '{"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})'}}
 if MAIL_ON:
     RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
                                     "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
@@ -532,8 +545,9 @@ for route in routes:
                       if name in RAKAZO else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
-    # Seule reecriture admise : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare).
-    if pol.get("transformations") != (EMPTY_LISTINGS if name == "claude-cloud" else None):
+    # Reecritures admises : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare), et la
+    # reponse de la route famille.
+    if pol.get("transformations") != {"claude-cloud": EMPTY_LISTINGS, "famille-demandes": FAMILLE_REWRITE}.get(name):
         errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     if name == "plateforme-rakazo":
@@ -1513,7 +1527,7 @@ RESPONSES = [
     ("linear_ListIssues", {"title": "MAM : x"}, {"title": "MAM : x"}),
 ]
 ANSWER = ["ok"]  # texte rendu par les amonts factices
-FAILURE = [""]  # panne de l'amont des demandes : isError, rpc, http500 ou delai
+FAILURE = [""]  # panne (ou flux) de l'amont des demandes
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -1565,21 +1579,25 @@ class Fake(BaseHTTPRequestHandler):
         elif method == "tools/call":
             RECEIVED.append((self.path[1:], message["params"]["name"], message["params"].get("arguments")))
             result = {"content": [{"type": "text", "text": ANSWER[0]}]}
-        status, reply = 200, {"result": result}
-        if self.path == "/demandes" and method == "tools/call" and FAILURE[0]:
+        status, reply, kind = 200, {"result": result}, "application/json"
+        if self.path == "/demandes" and method in ("tools/call", "tools/list") and FAILURE[0]:
             raw_text = "message brut de l'amont"
             if FAILURE[0] == "delai":
                 time.sleep(17)  # au-dela du requestTimeout de la route
                 return
             if FAILURE[0] == "isError":
                 reply = {"result": {"isError": True, "content": [{"type": "text", "text": raw_text}]}}
-            elif FAILURE[0] == "rpc":
+            elif FAILURE[0].startswith("rpc"):
                 reply = {"error": {"code": -32000, "message": raw_text}}
-            else:
-                status, reply = 500, {"message": raw_text}
+            elif FAILURE[0].startswith("http"):
+                status, reply = int(FAILURE[0][4:]), {"message": raw_text}
         body = json.dumps({"jsonrpc": "2.0", "id": message["id"], **reply}).encode()
+        if self.path == "/demandes" and method == "tools/call" and FAILURE[0].endswith("flux"):  # Linear repond en flux
+            body, kind = b"event: message\ndata: " + body + b"\n\n", "text/event-stream"
+        if self.path == "/demandes" and method in ("tools/call", "tools/list") and FAILURE[0] == "page":
+            body, kind = b"<p>message brut de l'amont</p>", "text/html"
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1715,7 +1733,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake")
 
 
 # Demandes de la famille : route entiere, authentification comprise (cle de signature locale), amont factice.
-def play_famille(work, upstream, gaps):
+def play_famille(work, upstream):
     def b64(raw):
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
@@ -1874,22 +1892,26 @@ def play_famille(work, upstream, gaps):
             check(not got, f"outil non refuse : {other}")
         for method, params in (("resources/read", {"uri": "x"}), ("prompts/get", {"name": "x"})):
             check("error" in post(token("a"), method, params)[1], f"{method} non refuse")
-        # Panne de l'amont : un seul envoi, jamais un succes, et la phrase fixe sans message brut. La passerelle ne
-        # filtre que les resultats : les pannes hors resultat sont des manques connus, affiches NOT_PROVEN. Ils sont
-        # toleres tant que la route dort, et refusent son activation.
-        for failure in ("isError", "rpc", "http500", "delai"):
+        # Panne de l'amont : un seul envoi, la phrase fixe, jamais le corps brut. Un succes en flux reste un succes.
+        sent = [{"type": "text", "text": "Demande transmise à Paul."}]
+        unsent = [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]
+        for failure in ("flux", "isError", "rpc", "rpc-flux", "http401", "http429", "http500", "page", "delai"):
             FAILURE[0] = failure
             got, (status, answer, _) = call(valid)
+            listed = post(token("a"), "tools/list", {})[1] if failure not in ("flux", "isError", "delai") else {}
             FAILURE[0] = ""
             result = answer.get("result", {})
-            check(len(got) == 1 and "Demande transmise" not in str(answer)
-                  and (status >= 400 or "error" in answer or result.get("isError") is True),
-                  f"panne {failure} prise pour un envoi : {status} {answer}")
-            if not (result.get("isError") is True and result.get("content") == [{"type": "text",
-                    "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]
-                    and "message brut" not in str(answer)):
-                gaps.append(failure)
-                check(failure != "isError", f"panne {failure} : {status} {answer}")
+            check(status == 200 and result.get("content") == (sent if failure == "flux" else unsent)
+                  and result.get("isError") is (failure != "flux") and len(got) == 1
+                  and "message brut" not in str(answer) + str(listed), f"panne {failure} : {status} {answer} {listed}")
+        # Hors POST, la passerelle refuse elle-meme : la reponse ne change pas.
+        for method in ("GET", "DELETE"):
+            try:
+                status = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/famille/demandes/mcp",
+                    method=method, headers={"Authorization": f"Bearer {token("a")}"}), timeout=20).status
+            except urllib.error.HTTPError as error:
+                status = error.code
+            check(status == 405, f"{method} : {status}")
         # Cinq creations par personne ; la sixieme est refusee, une autre personne et les listes passent.
         carol = token("carol")
         create = {"name": tool, "arguments": valid}
@@ -1921,20 +1943,13 @@ def play_famille(work, upstream, gaps):
 
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
-famille_gaps = []
 with tempfile.TemporaryDirectory() as work:
     errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
     for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire")):
         errors += play(name, work, fake.server_address[1], mute=target)
     errors += play("paul-agent", work, fake.server_address[1], sure_token="")
     errors += play("paul-agent", work, fake.server_address[1], grist_token="")
-    errors += play_famille(work, fake.server_address[1], famille_gaps)
-famille_on = "famille-demandes-secret.dormant.yaml" in yaml.safe_load(
-    open("k8s/applications/platform/mcp-gateway/kustomization.yaml"))["resources"]
-if famille_gaps and famille_on:
-    errors.append(f"famille-demandes: route activee alors que la phrase fixe manque : {famille_gaps}")
-if famille_gaps:
-    print(f"FAMILLE_PANNE_AMONT=NOT_PROVEN cases={','.join(famille_gaps)} (bloque l'activation)")
+    errors += play_famille(work, fake.server_address[1])
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
