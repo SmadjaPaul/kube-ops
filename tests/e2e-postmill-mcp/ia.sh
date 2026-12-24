@@ -28,6 +28,13 @@ attente() { # le conteneur register-ai-attente du Deployment, lance avant l'insc
     -e DATABASE_URL -e ENCRYPTION_KEY -e LLM_API_KEY -v "$PWD/k8s/applications/catalog/postmill:/patch:ro" \
     --entrypoint sh "$postmill" -c "$boucle"
   attendre SANS_ORGANISATION
+  # Arret pendant une tentative bloquee : le signal doit etre suivi sans attendre la fin de node.
+  local debut fin
+  docker run -d --name "$net-arret" --entrypoint sh "$postmill" \
+    -c "${boucle//node \/patch\/register-ai.cjs --attente/sleep 60}" >/dev/null
+  sleep 2; debut=$(date +%s); docker stop -t 20 "$net-arret" >/dev/null; fin=$(date +%s)
+  [ $((fin - debut)) -lt 10 ] || { echo "FAIL arret trop lent pendant une tentative"; exit 1; }
+  echo "OK arret immediat pendant une tentative"
 }
 attendre() { # <code> : le conteneur d'attente l'a journalise (il reessaie chaque minute)
   for _ in $(seq 30); do docker logs "$net-attente" 2>&1 | grep -qx "POSTMILL_IA=$1" && { echo "OK attente $1"; return; }; sleep 4; done
@@ -84,15 +91,14 @@ ia_scenario() {
   [ -z "$(rows openai-compatible)" ] || { echo "FAIL cle donnee au hasard"; exit 1; }
   sql "delete from \"Organization\" where id='client'" >/dev/null
 
-  # Choix deja enregistre pour un fournisseur absent : garde tel quel, et Postmill sert quand meme un modele d'ici.
+  # Choix deja enregistre pour un fournisseur absent : remplace, sinon Postmill demande un modele refuse.
   sql "delete from \"OrgDefaultModel\"; insert into \"OrgDefaultModel\"(id,\"organizationId\",domain,category,\"providerId\",model,\"updatedAt\")
     select 'ancien',id,'ai','high-reasoning','anthropic','ancien-modele',now() from \"Organization\"" >/dev/null
   ia 1 AJOUTE_PRINCIPAL
-  [ "$(sql "select \"providerId\" from \"OrgDefaultModel\" where id='ancien'")" = anthropic ] || { echo "FAIL choix existant modifie"; exit 1; }
   api -H "auth: $jwt" "$pm/api/settings/ai/defaults" | jq -ce '.categories[] | select(.category == "high-reasoning")
-    | select(.providerId == "openai-compatible") | {providerId, model}' ||
+    | select(.providerId == "openai-compatible" and .model == "text/strong") | {providerId, model}' ||
     { echo "FAIL modele d'un fournisseur absent"; api -H "auth: $jwt" "$pm/api/settings/ai/defaults" | head -c 600; exit 1; }
-  echo "OK ancien choix ignore par Postmill, modele d'ici servi"
+  echo "OK choix mort remplace, modele fort servi"
 
   # Remise a zero propre au banc, pour la suite.
   sql 'delete from "AIOrgProviderConfig"; delete from "OrgDefaultModel"' >/dev/null

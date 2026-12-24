@@ -1,6 +1,6 @@
 // PLT-1084 : enregistre dans Postmill v2.0.0 le fournisseur « OpenAI Compatible » (Agentgateway) avec
 // la cle llm-postmill generee dans le cluster. Joue en initContainer, avec le chiffrement de l'image.
-// Ajoute seulement : ne supprime rien, ne touche pas aux autres fournisseurs, et ne met a jour que la
+// Ne touche pas aux autres fournisseurs, ne remplace qu'un modele par defaut mort, et ne met a jour que la
 // cle de la ligne qu'il a creee, tant que personne n'a change sa cle ou son adresse.
 // Journal : un code, jamais une valeur. Sort toujours en 0 : Postmill doit demarrer. Avec --attente
 // (conteneur register-ai-attente), sort en 1 si un nouvel essai peut reussir : le conteneur recommence.
@@ -21,7 +21,8 @@ const { AuthService } = require(`${DIST}/libraries/helpers/src/auth/auth.service
 const PRISMA_CODE = /^P\d{4}$/;
 
 const IDENTIFIER = 'openai-compatible';
-// Appele par Postmill, pas par ce script. Sortie admise par networkpolicy.yaml (Gateway interne 443 et pod
+// Appele par Postmill, pas par ce script. Nom servi par la HTTPRoute agentgateway-llm (agentgateway/http-route.yaml),
+// vers le pod agentgateway. Sortie admise par networkpolicy.yaml, deja sur main (Gateway interne 443 et pod
 // agentgateway 4000) ; identite `postmill` : cle stricte, text/fast et text/strong, budget. Verifie par tests/harness/agentgateway-llm-route-test.sh.
 const BASE_URL = 'https://llm.smadja.dev/v1';
 const MODELS = { 'low-reasoning': 'text/fast', 'high-reasoning': 'text/strong', workflow: 'text/fast' };
@@ -64,8 +65,17 @@ async function register(apiKey) {
           },
         });
         if (!primary) return 'AJOUTE';
-        // Seul fournisseur principal : sans ces lignes, Postmill prend le premier modele de la liste. Un choix deja
-        // enregistre est garde ; si son fournisseur n'est plus actif, Postmill l'ignore et prend un modele d'ici.
+        // Seul fournisseur principal : sans ces lignes, Postmill demande le modele « default », refuse par la passerelle.
+        // Un choix deja enregistre est garde si son fournisseur sert encore ; sinon il est mort et remplace.
+        const enabled = await tx.aIOrgProviderConfig.findMany({
+          where: { organizationId, enabled: true, identifier: { not: IDENTIFIER } }, select: { identifier: true },
+        });
+        await tx.orgDefaultModel.deleteMany({
+          where: {
+            organizationId, domain: 'ai', category: { in: Object.keys(MODELS) },
+            providerId: { notIn: enabled.map((row) => row.identifier) },
+          },
+        });
         await tx.orgDefaultModel.createMany({
           data: Object.entries(MODELS).map(([category, model]) => ({
             organizationId, domain: 'ai', category, providerId: IDENTIFIER, version: 'v1', model,
