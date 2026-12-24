@@ -404,6 +404,11 @@ L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écr
 Tout autre champ est refusé. Aucun ticket n'est lisible, et la réponse est une phrase fixe, sans contenu de Linear. Limite :
 cinq appels de création par heure et par personne, comptés dans la mémoire de la passerelle (un redémarrage remet à zéro).
 
+Manque connu, à corriger avant la mise en service : la phrase « Envoi non confirmé » n'est prouvée que pour un résultat
+`isError` de Linear. Une erreur JSON-RPC ou une réponse 500 de l'amont passe avec son message brut ; un délai dépassé rend
+une erreur de la passerelle. Aucun de ces cas n'est annoncé comme un envoi réussi. Le contrat les affiche `NOT_PROVEN` et
+refuse l'activation tant qu'ils restent.
+
 Mise en service, dans cet ordre (NOT_TESTED) :
 
 1. Fusionner l'identité `mcp-famille-demandes`, puis vérifier dans Authentik que le blueprint est appliqué. La route vient

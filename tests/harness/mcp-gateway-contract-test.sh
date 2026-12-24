@@ -1513,6 +1513,7 @@ RESPONSES = [
     ("linear_ListIssues", {"title": "MAM : x"}, {"title": "MAM : x"}),
 ]
 ANSWER = ["ok"]  # texte rendu par les amonts factices
+FAILURE = [""]  # panne de l'amont des demandes : isError, rpc, http500 ou delai
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -1564,8 +1565,20 @@ class Fake(BaseHTTPRequestHandler):
         elif method == "tools/call":
             RECEIVED.append((self.path[1:], message["params"]["name"], message["params"].get("arguments")))
             result = {"content": [{"type": "text", "text": ANSWER[0]}]}
-        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
-        self.send_response(200)
+        status, reply = 200, {"result": result}
+        if self.path == "/demandes" and method == "tools/call" and FAILURE[0]:
+            raw_text = "message brut de l'amont"
+            if FAILURE[0] == "delai":
+                time.sleep(17)  # au-dela du requestTimeout de la route
+                return
+            if FAILURE[0] == "isError":
+                reply = {"result": {"isError": True, "content": [{"type": "text", "text": raw_text}]}}
+            elif FAILURE[0] == "rpc":
+                reply = {"error": {"code": -32000, "message": raw_text}}
+            else:
+                status, reply = 500, {"message": raw_text}
+        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], **reply}).encode()
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -1702,7 +1715,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake")
 
 
 # Demandes de la famille : route entiere, authentification comprise (cle de signature locale), amont factice.
-def play_famille(work, upstream):
+def play_famille(work, upstream, gaps):
     def b64(raw):
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
@@ -1861,6 +1874,22 @@ def play_famille(work, upstream):
             check(not got, f"outil non refuse : {other}")
         for method, params in (("resources/read", {"uri": "x"}), ("prompts/get", {"name": "x"})):
             check("error" in post(token("a"), method, params)[1], f"{method} non refuse")
+        # Panne de l'amont : un seul envoi, jamais un succes, et la phrase fixe sans message brut. La passerelle ne
+        # filtre que les resultats : les pannes hors resultat sont des manques connus, affiches NOT_PROVEN. Ils sont
+        # toleres tant que la route dort, et refusent son activation.
+        for failure in ("isError", "rpc", "http500", "delai"):
+            FAILURE[0] = failure
+            got, (status, answer, _) = call(valid)
+            FAILURE[0] = ""
+            result = answer.get("result", {})
+            check(len(got) == 1 and "Demande transmise" not in str(answer)
+                  and (status >= 400 or "error" in answer or result.get("isError") is True),
+                  f"panne {failure} prise pour un envoi : {status} {answer}")
+            if not (result.get("isError") is True and result.get("content") == [{"type": "text",
+                    "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]
+                    and "message brut" not in str(answer)):
+                gaps.append(failure)
+                check(failure != "isError", f"panne {failure} : {status} {answer}")
         # Cinq creations par personne ; la sixieme est refusee, une autre personne et les listes passent.
         carol = token("carol")
         create = {"name": tool, "arguments": valid}
@@ -1892,13 +1921,20 @@ def play_famille(work, upstream):
 
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
+famille_gaps = []
 with tempfile.TemporaryDirectory() as work:
     errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
     for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire")):
         errors += play(name, work, fake.server_address[1], mute=target)
     errors += play("paul-agent", work, fake.server_address[1], sure_token="")
     errors += play("paul-agent", work, fake.server_address[1], grist_token="")
-    errors += play_famille(work, fake.server_address[1])
+    errors += play_famille(work, fake.server_address[1], famille_gaps)
+famille_on = "famille-demandes-secret.dormant.yaml" in yaml.safe_load(
+    open("k8s/applications/platform/mcp-gateway/kustomization.yaml"))["resources"]
+if famille_gaps and famille_on:
+    errors.append(f"famille-demandes: route activee alors que la phrase fixe manque : {famille_gaps}")
+if famille_gaps:
+    print(f"FAMILLE_PANNE_AMONT=NOT_PROVEN cases={','.join(famille_gaps)} (bloque l'activation)")
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)

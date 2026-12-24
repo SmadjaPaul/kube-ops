@@ -575,9 +575,9 @@ binds:
                   - kind: expression
                     methods: {"tools/call": response}
                     transform: >-
-                      has(mcp.result.isError) && mcp.result.isError
-                      ? {"isError": true, "content": [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}
-                      : {"isError": false, "content": [{"type": "text", "text": "Demande transmise à Paul."}]}
+                      has(mcp.result.isError) && mcp.result.isError ?
+                      {"isError": true, "content": [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]} :
+                      {"isError": false, "content": [{"type": "text", "text": "Demande transmise à Paul."}]}
               # Per person, creations only: 5 per hour. Any other call follows the usual limit. A call that cannot
               # be read counts as a creation.
               localRateLimit:
