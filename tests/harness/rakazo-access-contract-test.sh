@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # PLT-1057: who may enter Rakazo, and in which organization. Refuses open signups with an empty
 # allowlist (password registration would open to anyone), an Authentik binding other than the
-# family and authentik-admins groups, and a shared enrollment organization. Read-only, no cluster
-# access. Self-test: unsafe copies must be refused.
+# family and authentik-admins groups, a shared enrollment organization, and a model key other than
+# the family one in the API or the worker. Read-only, no cluster access. Self-test: unsafe copies must be refused.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 for tool in yq kustomize python3; do
@@ -79,6 +79,12 @@ def violations(es, objs):
         others = [o for o in objs if not (o["kind"] == "ConfigMap" and o["metadata"]["name"] == "rakazo-config")]
         if name in json.dumps(others):
             found.append(f"{name} set outside rakazo-config")
+    # An account without a connection of its own runs on the instance key.
+    for name in ("rakazo-api", "rakazo-worker"):
+        workload = next(o for o in objs if o["kind"] == "Deployment" and o["metadata"]["name"] == name)
+        pod = json.dumps(workload["spec"])
+        if '"rakazo-llm-famille"' not in pod or '"rakazo-llm"' in pod:
+            found.append(f"{name} must hold the family model key only")
     return found
 
 errors = violations(entries, objects)
@@ -105,6 +111,9 @@ for group in ("friends", "professional"):
 refused("shared organization in the ConfigMap", lambda es, objs: config(objs).update({ENROLL: "org"}))
 refused("shared organization in a workload", lambda es, objs: objs.append(
     {"kind": "Deployment", "metadata": {"name": "x"}, "env": [{"name": ENROLL, "value": "org"}]}))
+refused("owner model key in the API", lambda es, objs: next(
+    o for o in objs if o["kind"] == "Deployment" and o["metadata"]["name"] == "rakazo-api"
+)["spec"]["template"]["spec"]["containers"][0]["envFrom"].append({"secretRef": {"name": "rakazo-llm"}}))
 refused("allowlist override", lambda es, objs: objs.append(
     {"kind": "Deployment", "metadata": {"name": "x"}, "env": [{"name": "SIGNUP_ALLOWLIST", "value": ""}]}))
 print("RAKAZO_ACCESS_CONTRACT=PASS STATIC")

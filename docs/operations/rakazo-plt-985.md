@@ -79,12 +79,14 @@ Statut RUNTIME et USER : NOT_TESTED. La route reste sur `Gateway/internal` : LAN
 | `SIGNUP_ALLOWLIST` non vide | L'inscription par mot de passe reste fermée : adresse hors liste refusée, adresse de la liste refusée faute d'envoi de courriel (`EMAIL_PROVIDER=none`). Une liste vide l'ouvre. |
 | `AUTH_ENROLLMENT_ORGANIZATION_ID` absent | Chaque nouveau compte reçoit sa propre organisation « Personal ». |
 
+Modèle : un nouveau compte utilise `personal/famille`, avec son propre plafond (voir « Modèle »).
+
 Garde : `tests/harness/rakazo-access-contract-test.sh`.
 
 ### Preuve à deux comptes (après la fusion)
 
-Préalables : liaison `family` appliquée dans Authentik (au moins 12 minutes après la synchronisation, voir
-`authentik-access-model.md`) ; pod `rakazo-api` redémarré avec les nouveaux réglages. Prendre deux comptes A et B de
+Préalables : connexion personnelle du propriétaire faite (voir « Modèle ») ; liaison `family` appliquée dans Authentik
+(au moins 12 minutes après la synchronisation, voir `authentik-access-model.md`) ; pod `rakazo-api` redémarré avec les nouveaux réglages. Prendre deux comptes A et B de
 `family`, non administrateurs, chacun dans son profil de navigateur.
 
 1. A et B se connectent par SSO. Chacun arrive dans sa propre organisation ; aucun ne voit l'organisation de l'autre ni
@@ -98,18 +100,22 @@ Préalables : liaison `family` appliquée dans Authentik (au moins 12 minutes ap
 6. Un compte Authentik hors de `family` et de `authentik-admins` tente le SSO : Authentik refuse, aucun compte Rakazo
    n'est créé.
 7. Une inscription par mot de passe avec une adresse inconnue est refusée.
-8. Supprimer les objets de test. Noter le résultat de chaque point dans PLT-1057.
+8. A envoie un message à son bot : le tableau de bord Agentgateway le compte sous la clé `rakazo-famille`, modèle
+   `MiniMax-M4`, et rien ne s'ajoute à la clé `rakazo`. Un bot du propriétaire reste compté sous `rakazo`.
+9. Supprimer les objets de test. Noter le résultat de chaque point dans PLT-1057.
 
 Un seul écart : appliquer le retour arrière ci-dessous.
 
 ### Retour arrière de l'ouverture (NOT_TESTED)
 
 1. Une PR : `state: absent` sur la liaison `family` de `apps-rakazo.yaml` (retirer seulement l'entrée la laisserait en
-   place), `SIGNUPS_ENABLED: "false"`, `OIDC_ALLOW_SIGNUP_BYPASS` retiré. Garder `SIGNUP_ALLOWLIST`.
+   place), `SIGNUPS_ENABLED: "false"`, `OIDC_ALLOW_SIGNUP_BYPASS` retiré. Garder `SIGNUP_ALLOWLIST` et le
+   modèle par défaut `personal/famille`.
 2. Vérifier la liaison absente dans Authentik et le redémarrage de `rakazo-api`.
-3. Les comptes créés et leurs sessions Rakazo ouvertes restent : Rakazo ne relit pas le groupe Authentik. Pour les
-   fermer, un administrateur supprime chaque compte avec la commande d'administration Rakazo `account delete`
-   (suppression définitive des données du compte : accord de Paul avant).
+3. Fermer aussi les comptes déjà créés et leurs sessions : désactiver chaque compte, sans perte de données, dans le pod
+   `rakazo-api`, dossier `/app/apps/api` :
+   `node dist/cli/account-status.js deactivate <adresse>` (`reactivate` l'annule). La suppression
+   (`node dist/cli/admin.js account delete <adresse> --confirm`) est définitive : accord de Paul avant.
 
 ## Exposition publique : MANDAT requis (non fait ici)
 
@@ -152,29 +158,43 @@ CiliumNetworkPolicy sont donc appliqués.
 Chaque pod du Job de migration attend la base et les rôles 10 min, deux pods au plus. Il n'attend pas les
 Secrets : si `rakazo-db-owner` ou
 `rakazo-db-runtime` est encore en erreur (source créée par l'Application de la base), la synchronisation s'arrête avant
-lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets et `rakazo-llm` (clé du modèle) sont
+lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets et `rakazo-llm-famille` (clé du modèle) sont
 `Ready`, puis relancer la synchronisation de `app-rakazo`. Aucune donnée n'est touchée avant la migration.
 
-## Modèle Claude
+## Modèle
 
-Le modèle par défaut de l'instance est l'alias `personal/rakazo` d'Agentgateway
-(`docs/operations/agentgateway-rakazo.md` : modèle servi, repli, budget). Rakazo l'appelle par son fournisseur
-`local` (API compatible OpenAI), réglé dans `rakazo-config`. L'ExternalSecret `rakazo-llm` copie la clé depuis
-`agentgateway/llm-rakazo`. Seuls `rakazo-api` et `rakazo-worker` la reçoivent et joignent la passerelle (port 4000).
-Aucune clé de fournisseur n'est à saisir dans l'interface.
+| Compte | Alias d'Agentgateway | Clé | Plafond par 24 h |
+|---|---|---|---|
+| Sans connexion propre (défaut de l'instance) | `personal/famille` (MiniMax) | `rakazo-famille` | 2 M de jetons, partagés |
+| Propriétaire, par sa connexion personnelle | `personal/rakazo` (Claude, puis MiniMax) | `rakazo` | 10 M de jetons |
 
-Taille : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons (`RAKAZO_LOCAL_MAX_TOKENS`).
-Défauts amont : 32 768 et 4 096, trop peu : la description des 125 outils en prend près de 29 000. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
+Le défaut passe par le fournisseur `local` (API compatible OpenAI), réglé dans `rakazo-config`. `rakazo-api` et
+`rakazo-worker` reçoivent la seule clé `rakazo-famille` (ExternalSecret `rakazo-llm-famille`). Détail des alias :
+`docs/operations/agentgateway-rakazo.md`. Garde : `tests/harness/rakazo-access-contract-test.sh`.
+
+Connexion personnelle du propriétaire, une fois, **avant la fusion de PLT-1057** (sinon ses bots passent au modèle par
+défaut). Dans Rakazo, réglages, « Models », « OpenAI-compatible » :
+
+| Champ | Valeur |
+|---|---|
+| Server URL | `http://agentgateway.agentgateway.svc.cluster.local:4000/v1` |
+| Model | `personal/rakazo` |
+| API key | champ `RAKAZO_LOCAL_MODELS_API_KEY` du Secret `rakazo-llm`, par le même geste réservé à Paul que le mot de passe du propriétaire (presse-papiers) |
+
+Choisir ce modèle comme modèle principal dans chaque espace du propriétaire, « Platform » compris, puis envoyer un
+message : le tableau de bord Agentgateway doit le compter sous la clé `rakazo`. NOT_TESTED.
+
+Taille du défaut : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons
+(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 27 requêtes pleines par 24 h pour la famille. Ces deux variables ne règlent
+pas la connexion personnelle : y saisir les mêmes limites (« Context limit », sortie). La description des 125 outils de l'agent
+personnel prend près de 29 000 jetons. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
 accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
 contexte (réponse maximale non publiée sur cette page).
 
-Coût d'une requête pleine sur Claude, sans cache : 0,13 USD d'entrée et 0,08 USD de réponse, soit 0,21 USD (0,11 USD aux
-défauts amont). Entrée relue du cache : 0,006 USD. La clé `rakazo` s'arrête à 10 M de jetons par 24 h, soit environ 138
-requêtes pleines, repli compris. Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota
-Claude est épuisé, elle rend l'erreur une fois et la suivante va à MiniMax.
-
-Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
-`docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
+Coût sur Claude, sans cache, pour 64 000 jetons d'entrée et 8 192 de réponse : 0,13 USD et 0,08 USD, soit 0,21 USD.
+Entrée relue du cache : 0,006 USD. La clé `rakazo` permet environ 138 requêtes de cette taille par 24 h, repli compris.
+Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota Claude est épuisé, elle rend l'erreur
+une fois et la suivante va à MiniMax.
 
 ## Agent personnel
 
