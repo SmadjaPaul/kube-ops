@@ -20,7 +20,10 @@ spec:
           replicas: 1
           resources: {requests: {cpu: 25m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
           # Sans --concurrency, Celery lance un processus par coeur du noeud et depasse la memoire (OOMKilled).
-          celery: {replicas: 1, args: ["celery", "-A", "impress.celery_app", "worker", "-l", "INFO", "-n", "impress@%h", "--concurrency=2"], resources: {requests: {cpu: 25m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}}
+          # Chaque sonde lance un Python complet (environ 1,3 s CPU) : les defauts du chart (toutes les
+          # 10 s, delai 5 s) redemarraient un worker sain. Periode et delai repris du chart Drive amont.
+          # exec et initialDelaySeconds restent ceux du chart Docs (fusion des valeurs Helm).
+          celery: {replicas: 1, args: ["celery", "-A", "impress.celery_app", "worker", "-l", "INFO", "-n", "impress@%h", "--concurrency=2"], resources: {requests: {cpu: 25m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}, probes: {liveness: {periodSeconds: 60, timeoutSeconds: 15, failureThreshold: 3}, readiness: {periodSeconds: 30, timeoutSeconds: 15, failureThreshold: 3}}}
           # Aucun compte local : les connexions passent par OIDC. Le Job du chart echoue sans e-mail et
           # ses pods entrent dans le Service du backend (503 intermittents).
           createsuperuser: {enabled: false}
