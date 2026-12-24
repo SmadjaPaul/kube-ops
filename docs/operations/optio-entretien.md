@@ -59,9 +59,24 @@ Nettoyage, quand l'alerte `OptioAgentVolumesNearlyFull` sonne ou avant qu'elle s
 4. Revérifier le quota : `kubectl get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`).
 
 Outil (PLT-942) : `bash scripts/optio/orphan-pvc-janitor.sh` (simulation) puis `… --apply`, avec une
-identité admin. Il refuse tout volume trop récent (48 h), monté par un pod, portant du travail non poussé
-(`scripts/optio/orphan-pvc-scan.sh` : lecture seule, échec fermé) ou dont le StatefulSet a été recréé
-entre le scan et la suppression (relecture juste avant). Il ne touche jamais au quota.
+identité admin. `--apply` supprime les **deux** volumes de l'instance, `workspace` et `home`. Il refuse :
+
+- une instance dont les PVC ne sont pas exactement `home-<sts>-0` et `workspace-<sts>-0` ;
+- un volume créé, ou monté par un pod, il y a moins de 48 h (`lastPodRefAt` du volume Longhorn). L'heure de
+  suppression du StatefulSet n'est enregistrée nulle part : le délai part du dernier usage. Un scan compte
+  comme un usage : après une simulation, `--apply` attend 48 h ;
+- un volume monté, ou dont le StatefulSet a été recréé entre le scan et la suppression ;
+- un contenu que `scripts/optio/orphan-pvc-scan.sh` (lecture seule) ne reconnaît pas. La liste est fermée :
+  dépôt et worktrees déclarés, sans fichier modifié, non suivi ou ignoré (hors caches), chaque commit atteint
+  par une référence `origin`, sans opération git en cours ni réglage git inconnu ; dans `home`, seulement ce qu'Optio et `.optio/setup.sh` recréent. Un journal de
+  session d'agent dans `home` bloque donc. La sortie donne des motifs et des comptes, jamais un nom de fichier.
+
+L'URL `origin` doit être celle d'un dépôt de `scripts/optio/pi-release.json`. Le dépôt propre à chaque volume
+n'est pas vérifiable : le PVC n'en porte pas le nom.
+
+Non vus : un commit qu'aucune référence n'atteint plus et le contenu des dossiers de cache. Une branche
+supprimée sur GitHub reste « poussée » dans les références du volume : vérifier sur GitHub avant de supprimer.
+Le script ne touche jamais au quota.
 
 Le nom `optio-repo-<hash>` est `sha256(JSON.stringify([repoUrl, clé d'isolation]))` tronqué à 24
 caractères (Optio 0.26.12, `apps/api/src/services/pod-isolation.ts`) ; la clé d'isolation (label de pod

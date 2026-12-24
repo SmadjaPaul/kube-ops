@@ -3,10 +3,13 @@
 #
 # Un PVC `home-<sts>-<n>` ou `workspace-<sts>-<n>` dont `<sts>` n'est plus un StatefulSet est orphelin.
 # Le script ne supprime un orphelin que si TOUTES les gardes passent :
-#   1. âge : le plus récent de ses PVC a au moins MIN_AGE_HOURS heures (défaut 48) ;
+#   0. ses PVC sont exactement `home-<sts>-0` et `workspace-<sts>-0`, les deux volumes que le scan lit ;
+#   1. âge : créés, et libérés par leur dernier pod (`lastPodRefAt` du volume Longhorn), depuis au moins
+#      MIN_AGE_HOURS heures (défaut 48). Un scan compte comme un usage : un volume gardé n'est relu
+#      qu'après ce délai ;
 #   2. aucun pod ne monte l'un de ses PVC ;
 #   3. aucun travail non poussé : ORPHAN_SCAN_CMD <sts> doit afficher `SCAN=CLEAN`
-#      (défaut scripts/optio/orphan-pvc-scan.sh : worktrees lus en lecture seule) ;
+#      (défaut scripts/optio/orphan-pvc-scan.sh : les deux volumes, en lecture seule) ;
 #   4. relecture juste avant la suppression : le StatefulSet n'a pas été recréé et aucun pod
 #      ne monte le volume entre-temps (Optio recrée un StatefulSet au même nom, 19/12/2026).
 # Échec fermé : une garde illisible ou inconnue bloque la suppression.
@@ -56,6 +59,7 @@ mounted_claims() {
 }
 
 pvc_json="$(k get pvc -n "$ns" -l managed-by=optio -o json)" || fail "lecture des PVC impossible"
+lh_json="$(k get volumes.longhorn.io -n longhorn-system -o json)" || fail "lecture des volumes Longhorn impossible"
 live="$(live_statefulsets)" || fail "lecture des StatefulSets impossible"
 
 # instance<TAB>nom du PVC<TAB>epoch de création<TAB>suppression en cours (true/false)
@@ -72,6 +76,11 @@ while IFS= read -r sts; do
   fi
   claims="$(awk -F '\t' -v s="$sts" '$1 == s { print $2 }' <<<"$rows")"
   newest="$(awk -F '\t' -v s="$sts" '$1 == s && $3 > m { m = $3 } END { print m + 0 }' <<<"$rows")"
+  # Dernier usage par un pod : epoch le plus récent, ou « inconnu » si un volume n'en a pas.
+  last_use="$(jq -r --arg s "$sts" --slurpfile lh <(printf '%s' "$lh_json") '
+    ($lh[0].items | map({(.metadata.name): .status.kubernetesStatus.lastPodRefAt}) | add // {}) as $t
+    | [.items[] | select(.metadata.labels["app.kubernetes.io/instance"] == $s) | $t[.spec.volumeName // ""] // ""]
+    | if any(. == "") then "inconnu" else map(fromdateiso8601) | max end' <<<"$pvc_json" 2>/dev/null)" || last_use=inconnu
   already_deleting="$(awk -F '\t' -v s="$sts" '$1 == s && $4 == "true" { n++ } END { print n + 0 }' <<<"$rows")"
 
   skip() {
@@ -80,6 +89,9 @@ while IFS= read -r sts; do
   }
 
   if ((already_deleting > 0)); then skip deletion_in_progress; continue; fi
+  if [[ "$(sort <<<"$claims")" != "home-$sts-0"$'\n'"workspace-$sts-0" ]]; then skip unexpected_volumes; continue; fi
+  if [[ ! "$last_use" =~ ^[0-9]+$ ]]; then skip last_use_unknown; continue; fi
+  ((last_use <= newest)) || newest="$last_use"
   if ((now - newest < min_age_hours * 3600)); then skip too_recent; continue; fi
   # Lecture des pods séparée du filtre : une lecture en échec bloque (échec fermé), elle ne vaut pas « non monté ».
   if ! mounted="$(mounted_claims)"; then skip pods_unreadable; continue; fi
