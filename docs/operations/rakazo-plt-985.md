@@ -442,7 +442,7 @@ Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN
 ## Demandes de la famille
 
 La route `famille-demandes` laisse l'agent d'un membre du groupe `family` transmettre à Paul un bug ou une demande. Elle a
-un seul outil, qui crée un ticket Linear. Statut : STATIC, activée par sa clé Linear dédiée ; création réelle NOT_TESTED.
+un seul outil, qui crée un ticket Linear. Statut : RUNTIME (24/12/2026, 19 h 06 UTC), détail en fin de section.
 
 L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écrit le reste :
 
@@ -461,7 +461,9 @@ changer cela. La route n'en montre qu'un, avec le même schéma. La passerelle �
 avec un `id`, `save_issue` modifierait un ticket existant.
 
 En version `2026-07-28` du protocole, Linear exige dans `_meta` la version et les capacités du client, et répond 400 sans
-elles (RUNTIME, lecture seule, 24/12/2026). La passerelle transmet la version et des capacités vides, rien d'autre.
+elles (RUNTIME, lecture seule, 24/12/2026). À l’appel d’outil, la passerelle ne met dans `_meta` que la version et des
+capacités vides, et ne recopie pas le
+contexte de trace de l’appelant (`traceparent`, `tracestate`, `baggage`).
 
 Toute autre panne de Linear (erreur JSON-RPC, code HTTP d’erreur, page illisible, délai) et un résultat sans contenu
 rendent la même phrase : la route
@@ -480,8 +482,17 @@ Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son
 | URL | `https://mcp.smadja.dev/famille/demandes/mcp` |
 | OAuth client ID | `mcp-famille-demandes` (client public avec PKCE, aucun secret) |
 
-Preuve : une demande réelle arrive dans Triage avec les trois étiquettes ; la file de la Factory ne la prend pas. Retour
-arrière : annuler le commit de la route, puis révoquer la clé.
+Preuves RUNTIME au 24/12/2026, 19 h 06 UTC :
+
+| Essai | Résultat |
+|---|---|
+| Création par la route | PASS |
+| Texte piégé traité comme une donnée | PASS |
+| Refus de Linear | PASS |
+| Second compte refusé sur les routes de Paul | PASS |
+| Délai dépassé | NOT_TESTED |
+
+Retour arrière : annuler le commit de la route, puis révoquer la clé.
 
 ## Prérequis et preuves restantes
 
