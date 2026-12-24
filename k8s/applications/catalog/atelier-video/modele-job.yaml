@@ -1,6 +1,6 @@
 # Telecharge les modeles (transcription et voix) une fois, dans un pod sans aucun secret de l'atelier : lui seul
 # joint Hugging Face (networkpolicy.yaml). Le Deployment (vague 1) attend sa fin et verifie les empreintes.
-# Un Job ne se modifie pas : autre modele ou autre image = nouveau nom (-v3).
+# Un Job ne se modifie pas : autre modele = nouveau nom (-v3). Son image peut etre plus ancienne que celle du Deployment.
 apiVersion: batch/v1
 kind: Job
 metadata:
