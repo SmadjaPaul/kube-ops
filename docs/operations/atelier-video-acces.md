@@ -24,6 +24,13 @@ Les deux secrets vont dans le projet Doppler `cluster`, config `prd` : l'atelier
 - Le Job se place sur le nœud de l'atelier en marche, car le volume est `ReadWriteOnce`.
 - Les outils de voix off ne sont pas ouverts par la passerelle MCP dans ce changement.
 
+## Image `cad8a43c1` : imports, exports et sous-titres corrigés (PLT-1083)
+
+- Mêmes outils et mêmes modèles que `cbf0b1231` : le Job des modèles n'est pas rejoué.
+- Imports : un seul copie à la fois. Un import peut attendre la fin d'un téléchargement depuis Postmill, 10 min au plus.
+- Export fini puis montage corrigé : la version corrigée est rendue, plus l'ancienne.
+- Retour à `cbf0b1231` : `git revert` de la PR, sans autre étape. La fusion et le retour redémarrent l'atelier : éviter la sauvegarde de 05:40 UTC.
+
 ## Image `cbf0b1231` : sous-titres de la voix off et limite des imports (PLT-1083)
 
 - Mêmes outils et mêmes modèles que `7feb7251e` : le Job `atelier-video-modele-v2` reste sur son image et n'est pas rejoué.
