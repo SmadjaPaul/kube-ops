@@ -138,6 +138,30 @@ GUARDRAILS = [" ".join(g.split()) for g in (
       (has(mcp.params.arguments.match) ||
       has(mcp.params.arguments.matching_algorithm))""")]
 GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
+# Karakeep (PLT-806) : arguments declares seulement, et un identifiant d'un seul segment de chemin.
+GUARDRAILS += [" ".join(g.split()) for g in (
+    r'''mcp.params.name.endsWith("searchBookmarks") && has(mcp.params.arguments) &&
+!(mcp.params.arguments.all(k, k == "query") &&
+(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["q", "sortOrder", "limit", "cursor"]) &&
+(!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
+mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))''',
+    r'''mcp.params.name.endsWith("listLists") && has(mcp.params.arguments) &&
+size(mcp.params.arguments) > 0''',
+    r'''mcp.params.name.endsWith("listBookmarksOfList") &&
+!(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
+has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "listId") &&
+has(mcp.params.arguments.path.listId) && mcp.params.arguments.path.listId.matches(r"^[A-Za-z0-9_-]+$") &&
+(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["limit", "cursor"]) &&
+(!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
+mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))''',
+    r'''mcp.params.name.endsWith("readBookmarkContent") &&
+!(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
+has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "bookmarkId") &&
+has(mcp.params.arguments.path.bookmarkId) && mcp.params.arguments.path.bookmarkId.matches(r"^[A-Za-z0-9_-]+$") &&
+(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["maxChars", "cursor"]) &&
+(!has(mcp.params.arguments.query.maxChars) || (type(mcp.params.arguments.query.maxChars) == uint &&
+mcp.params.arguments.query.maxChars >= 1u && mcp.params.arguments.query.maxChars <= 50000u)))))''',
+)]
 # PLT-781: `.` and `-` admitted in a name because RHDH tools are `<plugin>.<action>` with hyphens; the lists stay exact.
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_.-]+",?\s*)+)\]$')
 RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs",
@@ -1428,6 +1452,15 @@ CASES = {
         ("mail_imap_update_message_flags", {}), ("mail_imap_move_message", {}), ("mail_imap_delete_message", {}),
         ("mail_imap_get_message_raw", {}),
         # Services en lecture : ni ecriture, ni suppression, ni partage.
+        ("karakeep_searchBookmarks", {"query": {"q": "x", "includeContent": "true"}}),
+        ("karakeep_searchBookmarks", {"query": {"q": "x", "limit": 100}}),
+        ("karakeep_searchBookmarks", {"query": {"q": "x"}, "header": {"x": "y"}}),
+        ("karakeep_listLists", {"query": {"limit": 100}}),
+        ("karakeep_listBookmarksOfList", {"path": {"listId": "l1"}, "query": {"includeContent": "true"}}),
+        ("karakeep_listBookmarksOfList", {"path": {"listId": "l1"}, "query": {"limit": 100}}),
+        ("karakeep_listBookmarksOfList", {"path": {"listId": "../x"}}),
+        ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1"}, "query": {"includeContent": "true"}}),
+        ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1?x=1"}}),
         ("karakeep_createBookmark", {}), ("karakeep_deleteBookmark", {"path": {"bookmarkId": "b1"}}),
         ("karakeep_summarizeBookmark", {"path": {"bookmarkId": "b1"}}),
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
@@ -1777,7 +1810,7 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake"):
+def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake"):
     """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
     sure_token="" ou grist_token="" : secret absent, la passerelle demarre et seule cette cible manque."""
     errors, (accepted, refused) = [], CASES[name]
@@ -1798,7 +1831,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake")
         if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
-            target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/mute"
+            target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"
     port = free_port()
     path = os.path.join(work, f"{name}.json")
     with open(path, "w") as f:
@@ -1808,8 +1841,8 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake")
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
     log = open(os.path.join(work, f"{name}.log"), "w+")
     gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
-                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN")},
-                                    "KARAKEEP_MCP_TOKEN": "fake",
+                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN", "KARAKEEP_MCP_TOKEN")},
+                                    **({"KARAKEEP_MCP_TOKEN": karakeep_token} if karakeep_token else {}),
                                     **({"GRIST_MCP_TOKEN": grist_token} if grist_token else {}),
                                     **({"SURE_MCP_TOKEN": sure_token} if sure_token else {})})
     try:
@@ -1822,6 +1855,17 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake")
             except OSError:
                 pass
         names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+        # Karakeep muet, ou sans cle : sa liste vient du fichier OpenAPI et reste entiere ; les autres repondent,
+        # et aucune lecture de Karakeep n'aboutit.
+        # La passerelle rend le corps d'un refus amont tel quel (vide ici), sans isError.
+        if mute == "karakeep" or not karakeep_token:
+            before = len(RECEIVED)
+            other = rpc(port, "tools/call", {"name": "pl_search_documents", "arguments": {"query": "x"}})
+            answered = RECEIVED[before:] == [("pl", "search_documents", {"query": "x"})] and "error" not in other
+            missing = not karakeep_token and rpc(port, "tools/call", {"name": "karakeep_listLists", "arguments": {}})
+            refused = not missing or missing.get("result", {}).get("content") == []
+            return [] if names == allowed(name) and answered and refused and len(RECEIVED) == before + 1 \
+                else [f"{name}: karakeep muet ou sans cle : {sorted(names ^ allowed(name))} {other} {missing}"[:600]]
         if mute:
             expected = {tool for tool in allowed(name) if not tool.startswith(f"{mute}_")}
             return [] if names == expected else [f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600]]
@@ -2192,10 +2236,12 @@ fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
     errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
-    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire")):
+    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire"),
+                         ("paul-agent", "karakeep")):
         errors += play(name, work, fake.server_address[1], mute=target)
     errors += play("paul-agent", work, fake.server_address[1], sure_token="")
     errors += play("paul-agent", work, fake.server_address[1], grist_token="")
+    errors += play("paul-agent", work, fake.server_address[1], karakeep_token="")
     errors += play_famille(work, fake.server_address[1])
 fake.shutdown()
 for error in errors:

@@ -352,10 +352,10 @@ adaptateur. Quatre lectures : recherche, listes, favoris d'une liste, texte d'un
 La note consolidée est la réponse de l'agent ; elle n'est pas écrite dans Karakeep. L'agent résume avec son modèle,
 `personal/rakazo` : le texte d'un favori lu part donc vers ce modèle. Mise en service (NOT_TESTED) :
 
-1. Dans Karakeep, réglages, « API Keys » : clé `rakazo`, portées « Bookmarks » et « Lists » en lecture seule.
-2. Paul dépose la clé dans Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_KARAKEEP_API_KEY`.
-3. Fusion après la création de la clé, puis synchronisation Argo de `mcp-gateway` et des politiques réseau. Si les appels
-   `karakeep_` rendent 401, redémarrer une fois le Deployment `mcp-gateway`, comme pour Sure.
+- Préalable : la clé Karakeep `rakazo`, portées « Bookmarks » et « Lists » en lecture seule, présente dans Doppler
+  `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_KARAKEEP_API_KEY` avant la fusion.
+- Après la fusion : synchronisation Argo de `mcp-gateway` et des politiques réseau. Si les appels `karakeep_` rendent
+  un refus (`UNAUTHORIZED`), redémarrer une fois le Deployment `mcp-gateway`, comme pour Sure.
 
 Retour arrière : annuler le commit, puis supprimer la clé dans Karakeep et dans Doppler.
 

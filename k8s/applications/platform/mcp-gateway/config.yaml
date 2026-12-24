@@ -287,6 +287,44 @@ binds:
                       (has(mcp.params.arguments.match) ||
                       has(mcp.params.arguments.matching_algorithm))
                     reject: automatic matching rules are not admitted
+                  # Karakeep (PLT-806): each tool takes its declared arguments only. An id is one path segment.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("searchBookmarks") && has(mcp.params.arguments) &&
+                      !(mcp.params.arguments.all(k, k == "query") &&
+                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["q", "sortOrder", "limit", "cursor"]) &&
+                      (!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
+                      mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))
+                    reject: only the declared search arguments
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("listLists") && has(mcp.params.arguments) &&
+                      size(mcp.params.arguments) > 0
+                    reject: listLists takes no argument
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("listBookmarksOfList") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
+                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "listId") &&
+                      has(mcp.params.arguments.path.listId) && mcp.params.arguments.path.listId.matches(r"^[A-Za-z0-9_-]+$") &&
+                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["limit", "cursor"]) &&
+                      (!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
+                      mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))
+                    reject: only a list id and the declared arguments
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("readBookmarkContent") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
+                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "bookmarkId") &&
+                      has(mcp.params.arguments.path.bookmarkId) && mcp.params.arguments.path.bookmarkId.matches(r"^[A-Za-z0-9_-]+$") &&
+                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["maxChars", "cursor"]) &&
+                      (!has(mcp.params.arguments.query.maxChars) || (type(mcp.params.arguments.query.maxChars) == uint &&
+                      mcp.params.arguments.query.maxChars >= 1u && mcp.params.arguments.query.maxChars <= 50000u)))))
+                    reject: only a bookmark id and the declared arguments
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers
