@@ -52,7 +52,9 @@ spec:
               exec 2>/dev/null
               umask 077
               # Priment sur un ALTER DATABASE ou ROLE restauré qui rétablirait le texte au journal.
-              export PGOPTIONS='-c log_min_error_statement=panic -c log_statement=none -c log_min_duration_statement=-1 -c log_min_duration_sample=-1 -c log_transaction_sample_rate=0'
+              # log_min_messages=panic : une erreur cite une valeur dans son message, et le csvlog de
+              # CNPG écrit DETAIL et CONTEXT même en `terse`.
+              export PGOPTIONS='-c log_min_error_statement=panic -c log_statement=none -c log_min_duration_statement=-1 -c log_min_duration_sample=-1 -c log_transaction_sample_rate=0 -c log_error_verbosity=terse -c log_min_messages=panic'
               report=''
               emit() {
                 echo "$1"
@@ -80,7 +82,7 @@ spec:
                 extensions=$(q "$db" "select format('create extension if not exists %I cascade;', extname) from pg_extension where extname <> 'plpgsql' order by 1") || fail "extension_$db"
                 [ -z "$extensions" ] || q "$copy_db" "$extensions" >/dev/null || fail "extension_$db"
                 pg_dump -Fc -d "$db" -f "$work/$db.dump" >/dev/null || fail "pg_dump_$db"
-                pg_restore --no-owner --no-comments --role="$db" -d "$copy_db" "$work/$db.dump" >/dev/null || fail "pg_restore_$db"
+                pg_restore --exit-on-error --no-owner --no-comments --role="$db" -d "$copy_db" "$work/$db.dump" >/dev/null || fail "pg_restore_$db"
                 rm -f "${work:?}/${db:?}.dump"
                 restored=$(q "$db" "$counts") || fail "count_restored_$db"
                 # Relue sous le rôle applicatif : un objet laissé à postgres échoue ici.

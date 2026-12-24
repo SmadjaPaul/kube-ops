@@ -184,14 +184,18 @@ leaks "$work/mutation-job/out" || fail "reason=job_mutation_not_detected"
 # et ne sort que des nombres et un verdict.
 pm="$work/postmill"
 data="$pm/data"
-mkdir -p "$data" "$pm/sock" "$pm/shim"
+mkdir -p "$data" "$pm/sock"
 kustomize build "$repo_root/k8s/applications/platform/postmill-restore-drill" >"$pm/render.yaml"
 yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
   "$pm/render.yaml" >"$pm/parameters"
 yq -r 'select(.kind == "Job") | .spec.template.spec.containers[0].args[0]' "$pm/render.yaml" >"$pm/job.sh"
-cmp -s "$pm/parameters" "$work/parameters" || fail "reason=postmill_server_log_settings"
-[ "$(grep '^export PGOPTIONS=' "$pm/job.sh")" = "$(grep '^export PGOPTIONS=' "$work/job.sh")" ] ||
-  fail "reason=postmill_session_log_settings"
+# Les réglages `orilue`, plus `terse` au serveur et `terse` + `panic` aux sessions du Job.
+[ "$(sort "$pm/parameters")" = "$({ cat "$work/parameters"; echo log_error_verbosity=terse; } | sort)" ] ||
+  fail "reason=postmill_server_log_settings"
+expected="$(grep '^export PGOPTIONS=' "$work/job.sh")"
+expected="${expected%\'} -c log_error_verbosity=terse -c log_min_messages=panic'"
+[ "$(grep '^export PGOPTIONS=' "$pm/job.sh")" = "$expected" ] || fail "reason=postmill_session_log_settings"
+grep -q '^ *pg_restore --exit-on-error ' "$pm/job.sh" || fail "reason=postmill_restore_continues_on_error"
 grep -qx 'exec 2>/dev/null' "$pm/job.sh" || fail "reason=postmill_stderr_not_discarded"
 [ "$(yq -r 'select(.kind == "Cluster") | .spec.storage.storageClass' "$pm/render.yaml")" = longhorn-drill ] ||
   fail "reason=postmill_copy_survives_removal"
@@ -199,12 +203,19 @@ grep -qx 'exec 2>/dev/null' "$pm/job.sh" || fail "reason=postmill_stderr_not_dis
 [ "${#as_pg[@]}" = 0 ] || chown -R nobody:nogroup "$pm"
 opts=""
 while IFS= read -r line; do opts="$opts -c $line"; done <"$pm/parameters"
-(
-  cd "$pm"
-  "${as_pg[@]+"${as_pg[@]}"}" "$bindir/initdb" -D "$data" -U postgres -A trust --no-sync >/dev/null
-  "${as_pg[@]+"${as_pg[@]}"}" "$bindir/pg_ctl" -D "$data" -w -l "$data/server.log" \
-    -o "-k $pm/sock -c listen_addresses= -c fsync=off $opts" start >/dev/null
-)
+(cd "$pm" && "${as_pg[@]+"${as_pg[@]}"}" "$bindir/initdb" -D "$data" -U postgres -A trust --no-sync >/dev/null)
+# Journal au format CNPG (collecteur, csvlog) : lisible en entier après l'arrêt.
+pm_start() {
+  rm -rf "${data:?}/log" "$data/server.log"
+  (cd "$pm" && "${as_pg[@]+"${as_pg[@]}"}" "$bindir/pg_ctl" -D "$data" -w -l "$data/server.log" \
+    -o "-k $pm/sock -c listen_addresses= -c fsync=off -c logging_collector=on -c log_destination=csvlog $opts" \
+    start >/dev/null)
+}
+pm_stop() {
+  "${as_pg[@]+"${as_pg[@]}"}" "$bindir/pg_ctl" -D "$data" -m fast stop >/dev/null
+  cat "$data/server.log" "$data"/log/*.csv >"$pm/server.all"
+}
+pm_start
 sql() { "$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$pm/sock" -U postgres "$@"; }
 for db in postmill postmillinngest; do
   sql -c "create role $db login" -c "create database $db owner $db"
@@ -213,38 +224,62 @@ for table in User Organization File ApiKey; do
   sql -d postmill -c "set role postmill; create table \"$table\" (v text); insert into \"$table\" values ('$secret')"
 done
 sql -d postmillinngest -c "set role postmillinngest; create table runs (v text); insert into runs values ('$secret'), ('$secret')"
-sql -c 'alter system set log_connections = on' -c 'select pg_reload_conf()' >/dev/null
-: >"$data/server.log"
+sql -c 'alter system set log_connections = on'
+pm_stop
+pm_start
 
-run_job() { # sortie dans $pm/out, message de fin du conteneur dans $pm/end
-  PATH="$pm/shim:$bindir:$PATH" PGHOST="$pm/sock" PGUSER=postgres TERMINATION_LOG="$pm/end" \
-    bash -ec "$(cat "$pm/job.sh")" >"$pm/out" 2>&1
+run_job() { # $1 script ; sortie dans $pm/out, message de fin du conteneur dans $pm/end
+  PATH="$bindir:$PATH" PGHOST="$pm/sock" PGUSER=postgres TERMINATION_LOG="$pm/end" \
+    bash -ec "$(cat "$1")" >"$pm/out" 2>&1
 }
 only_numbers() {
   if grep -Evq '^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|(FAIL|NOT_PROVEN) reason=[a-z_]+))$' "$pm/out"; then return 1; fi
 }
 
-run_job || fail "reason=postmill_nominal $(tail -1 "$pm/out")"
+run_job "$pm/job.sh" || fail "reason=postmill_nominal $(tail -1 "$pm/out")"
 { only_numbers && grep -qx 'POSTMILL_RESTORE=PASS' "$pm/out" && grep -qx 'postmill_rows=4' "$pm/out" &&
   grep -qx 'postmillinngest_rows=2' "$pm/out" && grep -qx 'postmill_table_ApiKey=1' "$pm/out"; } ||
   fail "reason=postmill_nominal_output"
 grep -q 'POSTMILL_RESTORE=PASS' "$pm/end" || fail "reason=postmill_termination_message"
-read_dbs=$(sed -n 's/.*connection authorized:.* database=\([a-z_]*\).*/\1/p' "$data/server.log" | sort -u | tr '\n' ' ')
+pm_stop
+read_dbs=$(sed -n 's/.*connection authorized:.* database=\([a-z_]*\).*/\1/p' "$pm/server.all" | sort -u | tr '\n' ' ')
 [ "$read_dbs" = "postmill postmill_relu postmillinngest postmillinngest_relu " ] ||
   fail "reason=postmill_databases_read $read_dbs"
 
-# Restauration en échec : verdict FAIL, aucune valeur dans la sortie ni dans le journal serveur.
+# Ligne fautive à la relecture : la contrainte accepte la source et refuse la copie, et l'erreur cite
+# la valeur dans son message même (`invalid input syntax`), que `terse` ne retire pas.
+pm_start
 sql -c 'drop database postmill_relu' -c 'drop database postmillinngest_relu'
-cat >"$pm/shim/pg_restore" <<SHIM
-#!/usr/bin/env bash
-"$bindir/psql" -X -q -h "$pm/sock" -U postgres -d postmill_relu -c 'create table "User" (v text)'
-exec "$bindir/pg_restore" "\$@"
-SHIM
-chmod +x "$pm/shim/pg_restore"
-if run_job; then fail "reason=postmill_failure_accepted"; fi
-{ only_numbers && grep -qx 'POSTMILL_RESTORE=FAIL reason=pg_restore_postmill' "$pm/out"; } ||
-  fail "reason=postmill_failure_output"
-grep -q 'already exists' "$data/server.log" || fail "reason=postmill_expected_server_error_absent"
-if grep -qF "$secret" "$pm/out" "$pm/end" "$data/server.log"; then fail "reason=postmill_value_leaked"; fi
+sql -d postmill >/dev/null <<'SQL'
+set role postmill;
+create function refuse_relu(v text) returns boolean language plpgsql as
+  $$ begin if current_database() = 'postmill_relu' then perform v::int; end if; return true; end $$;
+alter table "User" add constraint refuse_relu check (public.refuse_relu(v));
+SQL
+pm_stop
+
+# $1 script du Job : le joue sur un journal serveur vide, la restauration doit échouer.
+run_failing_job() {
+  pm_start
+  sql -c 'drop database if exists postmill_relu'
+  if run_job "$1"; then fail "reason=postmill_failure_accepted"; fi
+  pm_stop
+  grep -qx 'POSTMILL_RESTORE=FAIL reason=pg_restore_postmill' "$pm/out" || fail "reason=postmill_failure_output"
+}
+run_failing_job "$pm/job.sh"
+only_numbers || fail "reason=postmill_failure_output_not_numbers"
+if grep -qF "$secret" "$pm/out" "$pm/end" "$pm/server.all"; then fail "reason=postmill_value_leaked"; fi
+
+# Mutations : la valeur est bien dans la ligne fautive. Sans `panic`, le journal serveur la porte
+# malgré `terse` ; sans le rejet de stderr, le journal du Job la porte.
+sed 's| -c log_min_messages=panic||' "$pm/job.sh" >"$pm/job.messages.sh"
+sed '/^exec 2>\/dev\/null$/d' "$pm/job.sh" >"$pm/job.stderr.sh"
+for mutant in messages stderr; do
+  if cmp -s "$pm/job.sh" "$pm/job.$mutant.sh"; then fail "reason=postmill_${mutant}_mutation_did_not_apply"; fi
+done
+run_failing_job "$pm/job.messages.sh"
+grep -qF "$secret" "$pm/server.all" || fail "reason=postmill_messages_mutation_not_detected"
+run_failing_job "$pm/job.stderr.sh"
+grep -qF "$secret" "$pm/out" || fail "reason=postmill_stderr_mutation_not_detected"
 
 echo "ORILUE_RESTORE_DRILL_LOGS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"

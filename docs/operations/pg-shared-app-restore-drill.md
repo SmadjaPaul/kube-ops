@@ -302,7 +302,9 @@ refus B4 du 22/12. Il n'autorise ni la cible `orilue` ni un autre essai. La port
 Le Job `postmill-restore-verify` se connecte aux seules bases `postmill` et `postmillinngest` (et à
 leurs relectures `_relu`), sous le superutilisateur de la copie. Les comptes comparent la copie
 restaurée à sa relecture, pas à la base vivante. Protections de journaux : celles de la cible
-`orilue` (ci-dessus). Les dumps restent sur `emptyDir` le temps de la relecture.
+`orilue` (ci-dessus), plus `log_error_verbosity=terse`, et `log_min_messages=panic` sur les sessions
+du Job (leurs erreurs n'entrent pas au journal serveur). `pg_restore` s'arrête à la première erreur ;
+seuls le code d'étape et des nombres sortent. Les dumps restent sur `emptyDir` le temps de la relecture.
 
 | État du Job | Sens |
 | --- | --- |
@@ -319,12 +321,44 @@ Argo ne les supprime pas. Lancer l'essai quand Paul est disponible, pour que la 
 1. **PR 1** : retirer `cluster.yaml`, `objectstore.yaml` et `verify-job.yaml` de `kustomization.yaml`.
    **Garder `namespace.yaml` et `networkpolicy.yaml`** : le namespace est exclu de la politique
    générale, donc sans sa propre politique la copie aurait un accès réseau ouvert. Retirer le dossier
-   de `active_drill_roots`, la ligne `postmill-restore` de `cnpg-cluster-inventory.md` et la section
-   PLT-1088 de `tests/harness/orilue-restore-drill-logs-test.sh`.
-2. Geste de Paul : supprimer le Cluster `postmill-restore` du namespace `postmill-restore-drill`.
-3. Vérifier en lecture seule que Cluster, PVC, PV et volume Longhorn ont disparu.
-4. **PR 2**, seulement après l'étape 3 : retirer le dossier, sa ligne dans la kustomization
-   `platform` et l'exclusion réseau.
+   de `active_drill_roots` et la section PLT-1088 de `tests/harness/orilue-restore-drill-logs-test.sh`.
+   **Garder la ligne `postmill-restore` de `cnpg-cluster-inventory.md`** : `cluster.yaml` reste sous
+   `k8s/` et `cnpg-cluster-allowlist-test.sh` lit tous les YAML.
+2. Geste de Paul, depuis le dossier qui contient les dépôts. **Précondition** : Argo a synchronisé la
+   PR 1 et le Job est absent. Sinon `selfHeal` recrée la copie.
+
+   ```bash
+   cd homelab-infra && just kubectl get application.argoproj.io app-postmill-restore-drill -n argocd \
+     -o jsonpath='{.status.sync.revision}{"\n"}{.status.operationState.phase}{"\n"}{.status.operationState.syncResult.revision}{"\n"}{range .status.resources[*]}{.kind}{"/"}{.name}{" "}{.status}{" prune="}{.requiresPruning}{"\n"}{end}'
+   cd homelab-infra && just kubectl get jobs.batch -n postmill-restore-drill
+   cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io -n postmill-restore-drill
+   ```
+
+   Exiger : les deux révisions sont le commit de fusion de la PR 1 ou un commit de `main` qui le
+   contient ; la phase est `Succeeded` ; la liste des Jobs n'a pas `postmill-restore-verify` ; le
+   Cluster `postmill-restore` porte `prune=true`. L'application reste `OutOfSync` à cause de ce seul
+   Cluster (`Prune=false`) : c'est attendu. Sinon, ne rien supprimer.
+
+   Suppression de ce seul Cluster, puis contrôle (`postmill-restore` doit être absent) :
+
+   ```bash
+   cd homelab-infra && just kubectl delete clusters.postgresql.cnpg.io postmill-restore -n postmill-restore-drill
+   cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io -n postmill-restore-drill
+   ```
+
+3. Vérifier en lecture seule que PVC, PV et volume Longhorn ont aussi disparu :
+
+   ```bash
+   cd homelab-infra && just kubectl get pvc -n postmill-restore-drill
+   cd homelab-infra && just kubectl get pv
+   cd homelab-infra && just kubectl get volumes.longhorn.io -n longhorn-system
+   ```
+
+   Aucun PV ne doit avoir un `CLAIM` en `postmill-restore-drill/`, ni aucun volume Longhorn le nom
+   d'un tel PV.
+4. **PR 2**, seulement après l'étape 3 : retirer le dossier, la ligne `postmill-restore` de
+   `cnpg-cluster-inventory.md`, la ligne de l'application dans la kustomization `platform` et
+   l'exclusion réseau.
 5. Le namespace vide reste ; sa suppression est un geste de Paul.
 
 ## Preuves

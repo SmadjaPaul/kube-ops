@@ -22,6 +22,7 @@ spec:
       # Le journal serveur est collecté (Alloy -> Loki, 168 h) : aucun texte d'instruction.
       log_statement: none
       log_min_error_statement: panic
+      log_error_verbosity: terse
       log_min_duration_statement: "-1"
       log_min_duration_sample: "-1"
   bootstrap:
