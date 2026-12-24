@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# PLT-1088 : le nettoyage de l'essai de restauration, sur un faux `just kubectl`. Aucun cluster.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SCRIPT="$ROOT/scripts/atelier-video-nettoyage-essai.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/infra"
+touch "$work/infra/.justfile"
+
+# Faux `just` : n'admet que `just kubectl`, lit et modifie des fichiers JSON, note les ecritures.
+# Il consomme son stdin comme le ferait la vraie recette.
+cat >"$work/bin/just" <<'FAUX'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = kubectl ] && [ -f .justfile ] || { echo "hors recette" >&2; exit 9; }
+shift
+cat >/dev/null
+e="$ETAT"
+appel="$*"
+if [ -n "${FAUX_ECHEC_APRES:-}" ] && [ -s "$e/ecritures" ] && grep -q -- "$FAUX_ECHEC_APRES" <<<"$appel"; then exit 1; fi
+if [ -n "${FAUX_ECHEC:-}" ] && grep -q -- "$FAUX_ECHEC" <<<"$appel"; then exit 1; fi
+if [ -n "${FAUX_VIDE:-}" ] && grep -q -- "$FAUX_VIDE" <<<"$appel"; then exit 0; fi
+selecteur=""
+for a in "$@"; do case "$a" in velero.io/restore-name=*) selecteur="${a#*=}" ;; esac; done
+muter() { jq "$2" "$e/$1.json" >"$e/$1.tmp" && mv "$e/$1.tmp" "$e/$1.json"; }
+case "$appel" in
+  "config current-context") cat "$e/contexte" ;;
+  "get nodes -o name") cat "$e/noeuds" ;;
+  "get namespace "*) cat "$e/namespace.json" ;;
+  "get pv -o json") cat "$e/pv.json" ;;
+  "get pv "*) jq --arg n "$3" '.items[] | select(.metadata.name == $n)' "$e/pv.json" ;;
+  "get volumes.longhorn.io "*) cat "$e/volumes.json" ;;
+  "get persistentvolumeclaim "* | "get pod "* | "get configmap "*)
+    jq --arg s "$selecteur" '.items |= map(select($s == "" or .metadata.labels["velero.io/restore-name"] == $s))' "$e/$2.json" ;;
+  "patch pv "*)
+    echo "$appel" >>"$e/ecritures"
+    [ -n "${FAUX_PATCH_SANS_EFFET:-}" ] ||
+      muter pv "(.items[] | select(.metadata.name == \"$3\") | .spec.persistentVolumeReclaimPolicy) = \"Delete\""
+    [ -z "${FAUX_CLAIM_CHANGE:-}" ] ||
+      muter pv "(.items[] | select(.metadata.name == \"$3\") | .spec.claimRef.namespace) = \"atelier-video\"" ;;
+  "delete "*)
+    echo "$appel" >>"$e/ecritures"
+    [ "$4 $5" = "-n restore-atelier-video" ] || exit 7
+    [ -n "${FAUX_DELETE_SANS_EFFET:-}" ] && exit 0
+    muter "$2" ".items |= map(select(.metadata.name != \"$3\"))"
+    # Longhorn : PVC supprime et PV en Delete, le PV et son volume partent.
+    if [ "$2" = persistentvolumeclaim ] && [ "$3" = atelier-video-donnees ]; then
+      muter pv '.items |= map(select((.spec.claimRef.namespace == "restore-atelier-video" and .spec.persistentVolumeReclaimPolicy == "Delete") | not))'
+      jq -e '.items | any(.metadata.name == "pv-essai")' "$e/pv.json" >/dev/null ||
+        muter volumes '.items |= map(select(.metadata.name != "vol-essai"))'
+    fi ;;
+  *) echo "appel inconnu : $appel" >&2; exit 8 ;;
+esac
+FAUX
+chmod +x "$work/bin/just"
+
+objet() { # nom essai [volumeName]
+  printf '{"metadata":{"name":"%s","namespace":"restore-atelier-video","labels":{"velero.io/restore-name":"%s"}},"spec":{"volumeName":"%s"}}' "$1" "$2" "${3:-}"
+}
+pv() { # nom espace claim volume
+  printf '{"metadata":{"name":"%s"},"spec":{"claimRef":{"namespace":"%s","name":"%s"},"csi":{"volumeHandle":"%s"},"persistentVolumeReclaimPolicy":"Retain"}}' "$@"
+}
+PROD="$(pv pv-prod atelier-video atelier-video-donnees vol-prod)"
+ESSAI_PV="$(pv pv-essai restore-atelier-video atelier-video-donnees vol-essai)"
+N=atelier-video-essai-1
+
+neuf() {
+  ETAT="$work/etat"
+  export ETAT
+  rm -rf "$ETAT"
+  mkdir "$ETAT"
+  : >"$ETAT/ecritures"
+  echo admin@homeops >"$ETAT/contexte"
+  printf 'node/homeops-01\nnode/homeops-02\n' >"$ETAT/noeuds"
+  echo '{"metadata":{"name":"restore-atelier-video","labels":{"backup.smadja.dev/restore-drill":"true"}}}' >"$ETAT/namespace.json"
+  echo "{\"items\":[$PROD,$ESSAI_PV]}" >"$ETAT/pv.json"
+  echo '{"items":[{"metadata":{"name":"vol-prod"},"status":{"kubernetesStatus":{"namespace":"atelier-video"}}},{"metadata":{"name":"vol-essai"},"status":{"kubernetesStatus":{"namespace":"restore-atelier-video"}}}]}' >"$ETAT/volumes.json"
+  echo "{\"items\":[$(objet atelier-video-donnees $N pv-essai),$(objet atelier-video-modeles $N)]}" >"$ETAT/persistentvolumeclaim.json"
+  echo "{\"items\":[$(objet atelier-video-abc-def $N)]}" >"$ETAT/pod.json"
+  echo "{\"items\":[$(objet atelier-video-init-x $N),$(objet atelier-video-modele-v2 $N)]}" >"$ETAT/configmap.json"
+}
+lancer() {
+  PATH="$work/bin:$PATH" HOMELAB_INFRA="$work/infra" NETTOYAGE_RELECTURES=2 NETTOYAGE_PAUSE_S=0 \
+    bash "$SCRIPT" "$@" >"$work/sortie" 2>&1
+}
+rate() { echo "FAIL $1" >&2; cat "$work/sortie" >&2; exit 1; }
+# Arret attendu, sans aucune ecriture. $1 = cas, $2 = texte attendu.
+arret() {
+  if lancer $N --supprimer; then rate "$1 : aurait du s'arreter"; fi
+  grep -q -- "$2" "$work/sortie" || rate "$1 : message « $2 » absent"
+  [ ! -s "$ETAT/ecritures" ] || rate "$1 : une ecriture est partie"
+  cas=$((cas + 1))
+}
+cas=0
+
+neuf; echo admin@oracle-a1 >"$ETAT/contexte"; arret "autre contexte" "contexte"
+neuf; echo node/oke-1 >>"$ETAT/noeuds"; arret "autres noeuds" "hors homelab"
+neuf; echo '{"metadata":{"name":"restore-atelier-video","labels":{}}}' >"$ETAT/namespace.json"; arret "espace sans marque" "pas l'ilot"
+neuf; echo '{"metadata":{"name":"atelier-video","labels":{"backup.smadja.dev/restore-drill":"true"}}}' >"$ETAT/namespace.json"; arret "autre espace" "pas l'ilot"
+for appel in "config current-context" "get nodes" "get namespace" "get pv" "get pod" "get configmap" "get persistentvolumeclaim" "get volumes"; do
+  neuf; FAUX_ECHEC="$appel" arret "lecture ratee ($appel)" "lecture ratee"
+  neuf; FAUX_VIDE="$appel" arret "reponse vide ($appel)" "reponse vide"
+done
+neuf; echo '{"items":[]}' >"$ETAT/pv.json"; arret "liste des PV vide" "liste des PV vide"
+neuf; echo "{\"items\":[$PROD,$ESSAI_PV,$(pv pv-autre restore-atelier-video atelier-video-donnees vol-2)]}" >"$ETAT/pv.json"
+arret "deux volumes candidats" "plusieurs PV"
+neuf; echo "{\"items\":[$PROD,$ESSAI_PV,$(pv pv-partage atelier-video atelier-video-donnees-r1 vol-essai)]}" >"$ETAT/pv.json"
+arret "volume partage" "partage avec : pv-partage"
+neuf; echo "{\"items\":[$PROD,$(pv pv-essai restore-atelier-video autre vol-essai)]}" >"$ETAT/pv.json"; arret "mauvais PVC" "ne porte pas"
+neuf; echo "{\"items\":[$PROD,$(pv pv-essai restore-atelier-video atelier-video-donnees "")]}" >"$ETAT/pv.json"; arret "volume vide" "n'a pas de volume"
+neuf; echo "{\"items\":[$(objet atelier-video-donnees atelier-video-essai-9 pv-essai)]}" >"$ETAT/persistentvolumeclaim.json"
+arret "PVC d'un autre essai" "autre essai"
+neuf; echo "{\"items\":[$PROD]}" >"$ETAT/pv.json"; arret "PVC lie sans PV dans l'ilot" "pas dans la liste"
+
+# Arguments : sans nom, nom libre, option inconnue.
+for argument in "" "atelier-video" "atelier-video-essai-*" "--force"; do
+  neuf
+  if lancer ${argument:+"$argument"} --supprimer; then rate "argument « $argument » admis"; fi
+  [ ! -s "$ETAT/ecritures" ] || rate "argument « $argument » : ecriture"
+  cas=$((cas + 1))
+done
+
+# Apercu par defaut : liste tout, n'ecrit rien.
+neuf
+lancer $N || rate "apercu"
+[ ! -s "$ETAT/ecritures" ] || rate "apercu : une ecriture est partie"
+for attendu in "PV pv-essai" "configmap/atelier-video-modele-v2"; do grep -q "$attendu" "$work/sortie" || rate "apercu incomplet : $attendu"; done
+
+# Ecriture du PV refusee, sans effet, ou claimRef change : aucune suppression.
+for panne in FAUX_ECHEC=patch FAUX_PATCH_SANS_EFFET=1 FAUX_CLAIM_CHANGE=1; do
+  neuf
+  if (export "${panne?}"; lancer $N --supprimer); then rate "$panne : aurait du s'arreter"; fi
+  if grep -q '^delete' "$ETAT/ecritures"; then rate "$panne : une suppression est partie"; fi
+  cas=$((cas + 1))
+done
+
+# Cas normal : ordre PV, PVC, reste ; preuve ; la production est intacte.
+neuf
+lancer $N --supprimer || rate "cas normal"
+grep -q "^PREUVE" "$work/sortie" || rate "preuve absente"
+ordre="$(awk '{print $1 " " $2}' "$ETAT/ecritures" | tr '\n' ,)"
+[ "$ordre" = "patch pv,delete persistentvolumeclaim,delete persistentvolumeclaim,delete pod,delete configmap,delete configmap," ] ||
+  rate "ordre : $ordre"
+if grep -qE -- '-n atelier-video( |$)|pv-prod|vol-prod' "$ETAT/ecritures"; then rate "la production est visee"; fi
+jq -e '[.items[].metadata.name] == ["pv-prod"]' "$ETAT/pv.json" >/dev/null || rate "PV restants"
+
+# Relance apres succes : zero ecriture, code 0.
+: >"$ETAT/ecritures"
+lancer $N --supprimer || rate "relance"
+[ ! -s "$ETAT/ecritures" ] || rate "relance : une ecriture est partie"
+
+# Relance apres une coupure : PV deja en Delete, PVC encore la.
+neuf
+if FAUX_ECHEC="delete persistentvolumeclaim" lancer $N --supprimer; then rate "coupure : aurait du s'arreter"; fi
+if grep -qE '^delete (pod|configmap)' "$ETAT/ecritures"; then rate "coupure : a continue apres l'erreur"; fi
+lancer $N --supprimer || rate "relance apres coupure"
+
+# La preuve ne passe jamais sur un reste ou une lecture ratee.
+neuf
+if FAUX_DELETE_SANS_EFFET=1 lancer $N --supprimer; then rate "reste non signale"; fi
+grep -q "il reste" "$work/sortie" || rate "message du reste"
+for appel in "get volumes" "get pv -o" "get pod"; do
+  neuf
+  if FAUX_ECHEC_APRES="$appel" lancer $N --supprimer; then rate "preuve sur lecture ratee ($appel)"; fi
+  if grep -q "^PREUVE" "$work/sortie"; then rate "preuve affichee sur lecture ratee ($appel)"; fi
+done
+
+echo "PASS atelier-video-nettoyage-essai ($cas cas d'arret)"

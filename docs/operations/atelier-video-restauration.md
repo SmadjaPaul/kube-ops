@@ -73,27 +73,20 @@ L'essai attend l'accord de Paul. Ne rien lancer sans lui.
 
 L'îlot garde une copie du contenu de l'atelier : pod, PVC `atelier-video-donnees` et son volume, PVC `atelier-video-modeles` (`Pending`, attendu : aucun pod ne le monte, classe `WaitForFirstConsumer`), ConfigMaps. Le volume sort en `Retain` bien que sa classe d'essai soit en `Delete` : Velero 1.18.5 recopie la politique du volume d'origine ([`patchDynamicPVWithVolumeInfo`](https://github.com/vmware-tanzu/velero/blob/v1.18.5/pkg/controller/restore_finalizer_controller.go#L318), source lue). La fonction ne regarde aucun réglage du `Restore`. Supprimer le pod et le PVC seuls laisserait un PV et un volume Longhorn.
 
-Ne **pas** faire ce nettoyage après l'étape B : la production utiliserait ce volume. Les noms des PVC sont les mêmes qu'en production : chaque commande porte le namespace de l'îlot en clair.
+Ne **pas** faire ce nettoyage après l'étape B : la production utiliserait ce volume. Les noms des PVC sont les mêmes qu’en production : le script fixe le namespace de l’îlot et n’accepte pas d’autre cible.
+
+Un seul script fait le nettoyage : [`scripts/atelier-video-nettoyage-essai.sh`](../../scripts/atelier-video-nettoyage-essai.sh). Depuis le clone principal de kube-ops, à côté de `homelab-infra` (sinon définir `HOMELAB_INFRA`) :
 
 ```bash
-# 1. Le ou les PV de l'ilot, choisis par leur claimRef. Attendu : une ligne.
-kubectl get pv -o json | jq -r '.items[] | select(.spec.claimRef.namespace == "restore-atelier-video")
-  | [.metadata.name, .spec.claimRef.name, .spec.csi.volumeHandle] | @tsv'
-# 2. Garde : aucun autre PV ne doit viser le meme volume Longhorn. Attendu : aucune ligne. Sinon, arreter.
-kubectl get pv -o json | jq -r '[.items[] | select(.spec.claimRef.namespace == "restore-atelier-video") | .spec.csi.volumeHandle] as $essai
-  | .items[] | select(.spec.claimRef.namespace != "restore-atelier-video" and (.spec.csi.volumeHandle | IN($essai[]))) | .metadata.name'
-# 3. Passer ces PV en Delete, AVANT de supprimer le PVC.
-kubectl get pv -o json | jq -r '.items[] | select(.spec.claimRef.namespace == "restore-atelier-video") | .metadata.name' |
-  while read -r pv; do kubectl patch pv "$pv" --type merge -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'; done
-# 4. Supprimer ce que cet essai a restaure, et rien d'autre.
-kubectl -n restore-atelier-video delete pod,pvc,configmap -l velero.io/restore-name=atelier-video-essai-1
+# Apercu : lit, controle, affiche ce qui serait supprime. N'ecrit rien.
+bash scripts/atelier-video-nettoyage-essai.sh atelier-video-essai-1
+# Apres accord de Paul et lecture de l'apercu :
+bash scripts/atelier-video-nettoyage-essai.sh atelier-video-essai-1 --supprimer
 ```
 
-Preuve qu'il ne reste rien, toutes à `0` :
+Il passe par `just kubectl`. Il s'arrête avant toute écriture si le contexte ou les nœuds ne sont pas ceux du homelab, si une lecture échoue ou rend vide, s'il y a plus d'un PV dans l'îlot, si le volume est partagé avec un autre PV, ou si le PVC vient d'un autre essai. Il passe le PV en `Delete`, relit, puis supprime les PVC, le pod et les ConfigMaps de l'essai, et rien hors de `restore-atelier-video`. Il s'arrête à la première erreur et peut être relancé. Il finit par `PREUVE : ...` quand une relecture ne trouve ni PV, ni volume Longhorn, ni PVC, ni pod, ni ConfigMap de l'essai. Sans cette ligne, le nettoyage n'est pas fait.
 
-```bash
-kubectl get pv -o json | jq '[.items[] | select(.spec.claimRef.namespace == "restore-atelier-video")] | length'
-```
+Preuve indépendante par Grafana Cloud, toutes à `0` :
 
 ```promql
 count(longhorn_volume_robustness{pvc_namespace="restore-atelier-video"}) or vector(0)
