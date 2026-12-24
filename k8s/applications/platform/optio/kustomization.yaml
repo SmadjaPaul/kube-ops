@@ -12,6 +12,8 @@ resources:
   - secret-sync.yaml
   - triage-watch.yaml
   - servicemonitor.yaml
+  - volume-scan.yaml
+  - ../../../../scripts/optio
 
 # PLT-963: Optio manifests (config as code), mounted by configAsCode.configMap (values.yaml).
 # No name suffix: the chart references the ConfigMap by its fixed name, and a changed ConfigMap

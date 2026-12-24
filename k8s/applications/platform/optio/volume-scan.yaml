@@ -1,0 +1,101 @@
+# PLT-942 : simulation quotidienne du nettoyage des volumes d'agents orphelins. Ne supprime rien : aucun droit de
+# suppression de volume, et la commande n'a pas `--apply` (docs/operations/optio-entretien.md).
+# Le compte vit dans ce namespace : l'API Optio y a déjà tous ces droits, et plus (Role optio-pod-manager) ; un agent
+# n'a pas de jeton. Ses écritures sont bornées par k8s/infrastructure/security/optio-agents/volume-scan-scope.yaml.
+# Retour arrière : `suspend: true`.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: optio-volume-scan
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: optio-volume-scan
+rules:
+  - {apiGroups: [apps], resources: [statefulsets], verbs: [list]}
+  - {apiGroups: [""], resources: [persistentvolumeclaims], verbs: [list]}
+  - {apiGroups: [""], resources: [pods], verbs: [get, list, watch, create, delete]}
+  # `kubectl exec` : l'API vérifie `get` (WebSocket) et `create`.
+  - {apiGroups: [""], resources: [pods/exec], verbs: [get, create]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: optio-volume-scan
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: optio-volume-scan}
+subjects:
+  - {kind: ServiceAccount, name: optio-volume-scan, namespace: optio}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: optio-volume-scan
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: optio-volume-scan}
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: optio-volume-scan
+  labels: {app.kubernetes.io/name: optio-volume-scan}
+spec:
+  # Hors sauvegardes (01:30-05:00 UTC) et hors dimanche matin.
+  schedule: "23 13 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: optio-volume-scan}
+        spec:
+          restartPolicy: Never
+          # Hors du quota de pods des agents (quota.yaml) ; le pod de scan, lui, y compte.
+          priorityClassName: optio-maintenance
+          serviceAccountName: optio-volume-scan
+          automountServiceAccountToken: true
+          enableServiceLinks: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: simulate
+              image: docker.io/alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0 # renovate: docker=alpine/k8s
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "/scripts/orphan-pvc-janitor.sh"]
+              env:
+                - {name: HOME, value: /tmp}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 10m, memory: 64Mi}
+                limits: {cpu: 500m, memory: 256Mi}
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: scripts
+              # 0555 : le janitor lance le scan comme une commande.
+              configMap: {name: optio-volume-scan-scripts, defaultMode: 365}
+            - name: tmp
+              emptyDir: {sizeLimit: 64Mi}

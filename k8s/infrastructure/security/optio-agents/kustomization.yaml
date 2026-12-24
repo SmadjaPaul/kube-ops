@@ -7,3 +7,4 @@ resources:
   - job-pod-nonroot.yaml
   - pi-image.yaml
   - review-job-admission.yaml
+  - volume-scan-scope.yaml

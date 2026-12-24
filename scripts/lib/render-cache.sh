@@ -10,7 +10,7 @@
 #   scripts/lib/render-cache.sh key [racine]           affiche la cle (diagnostic)
 #
 # Correction (jamais de rendu perime) : la cle d'une racine est le sha256 de
-#   - le contenu de TOUS les fichiers de k8s/ (suivis + non suivis non ignores, etat de l'arbre de
+#   - le contenu de TOUS les fichiers de k8s/ et de scripts/optio/ (base Kustomize, PLT-942) (suivis + non suivis non ignores, etat de l'arbre de
 #     travail, donc modifications non commitees incluses) : chemin + hash de contenu ;
 #   - le nom de la racine et les versions de kustomize et helm.
 # Toute modification dans k8s/ invalide donc toutes les racines (choix volontaire : plus sur que
@@ -50,8 +50,8 @@ _rc_tree_key() {
   list="$(mktemp "${TMPDIR:-/tmp}/render-cache-list.XXXXXX")" || return 1
   # fichiers presents (suivis ou non suivis non ignores), moins les suivis supprimes
   if ! (cd "$repo" && {
-    git ls-files -z -co --exclude-standard -- k8s | tr '\0' '\n' | LC_ALL=C sort -u >"$list.all"
-    git ls-files -d -- k8s | LC_ALL=C sort -u >"$list.del"
+    git ls-files -z -co --exclude-standard -- k8s scripts/optio | tr '\0' '\n' | LC_ALL=C sort -u >"$list.all"
+    git ls-files -d -- k8s scripts/optio | LC_ALL=C sort -u >"$list.del"
     LC_ALL=C comm -23 "$list.all" "$list.del" >"$list"
     # un lien symbolique casse ferait echouer hash-object : on le signale en echec (pas de cache)
     git hash-object --stdin-paths <"$list" >"$list.sum"
