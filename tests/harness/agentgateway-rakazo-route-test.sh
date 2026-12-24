@@ -59,9 +59,9 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   | ([$c.policies[]? | select(.name.name == "rakazo-retry")][0].policy.retry // {}) as $retry
   | check(($rakazo | length) == 1 and $rakazo[0].allowedModels == ["personal/rakazo"];
       "the rakazo key must exist once and admit personal/rakazo only"),
-    check(($rakazo[0].budgets | map(del(.name))) == [{limit: {unit: "Tokens", amount: 5000000},
+    check(($rakazo[0].budgets | map(del(.name))) == [{limit: {unit: "Tokens", amount: 10000000},
         window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
-      "the rakazo key must have one blocking budget of 5,000,000 tokens per rolling 24 h"),
+      "the rakazo key must have one blocking budget of 10,000,000 tokens per rolling 24 h"),
     check([$keys[] | select((.allowedModels // []) | any(startswith("personal/rakazo"))) | .metadata.name] == ["rakazo"];
       "personal/rakazo must be admitted by the rakazo key only"),
     check(($targets | sort_by(.priority) | map(.model)) == ["personal/rakazo-claude", "personal/rakazo-minimax"]
