@@ -18,4 +18,9 @@ printf '%s\n' "$rendered" |
     .spec.endpoints[0].scrapeTimeout == "10s"
   ' >/dev/null
 
+# PLT-1074 : delai moteur-replique v1 a 25 s (le dernier replique attend le double, sous les 60 s SCSI).
+printf '%s\n' "$rendered" |
+  yq -r 'select(.kind == "ConfigMap" and .metadata.name == "longhorn-default-setting") | .data."default-setting.yaml"' |
+  yq -e '."engine-replica-timeout" == "{\"v1\":\"25\",\"v2\":\"8\"}"' >/dev/null
+
 printf '%s\n' 'LONGHORN_SERVICEMONITOR_CONTRACT=PASS'

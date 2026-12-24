@@ -15,7 +15,7 @@ spec:
     requests:
       storage: 20Gi
 ---
-# Modele de transcription (574 Mo), telecharge par modele-job.yaml, verifie au demarrage : pas de sauvegarde.
+# Modeles de transcription (574 Mo) et de voix (120 Mo), telecharges par modele-job.yaml, verifies au demarrage : pas de sauvegarde.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

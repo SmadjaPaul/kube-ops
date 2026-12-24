@@ -1908,16 +1908,16 @@ class OrderTest(unittest.TestCase):
         return order
 
     def test_without_the_label_the_previous_order_is_kept(self):
-        """Priorité, palier, tickets débloqués, ancienneté ; sortOrder seul ne compte pas."""
+        """Priorité, tickets débloqués, ancienneté ; ni sortOrder seul ni un ancien label Palier ne comptent."""
         unblocking = {"nodes": [{"type": "blocks", "relatedIssue": {"identifier": "X", "state": {"type": "backlog"}}}]}
         older = "2026-01-01T00:00:00.000Z"
-        self.assertEqual(["PLT-1", "PLT-2", "PLT-5", "PLT-3", "PLT-4"], self.ranked([
+        self.assertEqual(["PLT-2", "PLT-5", "PLT-1", "PLT-3", "PLT-4"], self.ranked([
             issue("PLT-4", priority=0, sortOrder=-900.5), issue("PLT-3", labels=["J5"], sortOrder=-800),
             issue("PLT-5", labels=["J5"], createdAt=older, sortOrder=4),
             issue("PLT-2", labels=["J5"], relations=unblocking, sortOrder=3), issue("PLT-1", labels=["J2"], sortOrder=9)]))
 
     def test_urgent_then_the_manual_order_then_the_others(self):
-        self.assertEqual(["PLT-7", "PLT-6", "PLT-5", "PLT-4", "PLT-3", "PLT-2", "PLT-1"], self.ranked([
+        self.assertEqual(["PLT-7", "PLT-6", "PLT-5", "PLT-4", "PLT-3", "PLT-1", "PLT-2"], self.ranked([
             issue("PLT-1", priority=2, sortOrder=-999),
             issue("PLT-2", priority=2, labels=["P0"], sortOrder=-998),
             issue("PLT-3", priority=2, labels=["Rangé", "J1"], sortOrder=12.5),
@@ -2038,11 +2038,16 @@ class RejudgeTest(unittest.TestCase):
         for verdict in ("take", "split"):
             self.assertTrue(self.judged(self.marked(verdict, 15)), verdict)
 
-    def test_palier_priority_or_state_change_triggers_a_new_judgement(self):
+    def test_priority_or_state_change_triggers_a_new_judgement(self):
         ticket = self.marked("later", 1)
         moved = lambda **kw: dict(ticket, **kw)
         labels = lambda *names: {"nodes": [{"id": "l-" + n, "name": n} for n in names]}
-        self.assertFalse(self.judged(moved(labels=labels("J3"))))
+        # PLT-1058 : un label Palier ne compte plus, ni posé maintenant ni inscrit dans un ancien marqueur.
+        self.assertTrue(self.judged(moved(labels=labels("J3"))))
+        legacy = dict(ticket["comments"]["nodes"][0])
+        legacy["body"] = legacy["body"].replace("(|3|", "(J5|3|")
+        self.assertTrue(self.judged(moved(comments={"nodes": [legacy]})))
+        self.assertFalse(self.judged(moved(comments={"nodes": [legacy]}, priority=2)))
         self.assertFalse(self.judged(moved(priority=2)))
         self.assertFalse(self.judged(moved(state={"id": "s", "type": "backlog", "name": "Backlog"})))
         self.assertTrue(self.judged(self.marked("take", 1, labels=("J5",))))
