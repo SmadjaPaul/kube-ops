@@ -348,10 +348,10 @@ binds:
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
                       has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "name") &&
                       has(mcp.params.arguments.path.name) &&
-                      mcp.params.arguments.path.name.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$") &&
+                      mcp.params.arguments.path.name.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9_-]{1,69}$") &&
                       has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
                       size(mcp.params.arguments.body) <= 20000 && !mcp.params.arguments.body.contains("````````"))
-                    reject: only a new note name and a text of 20000 characters at most
+                    reject: only a new note name as YYYY-MM-DD-subject and a text of 20000 bytes at most
                   # The file API lists the whole space: only the names under Agent/ leave the gateway.
                   # An evaluation error rejects the answer.
                   - kind: expression

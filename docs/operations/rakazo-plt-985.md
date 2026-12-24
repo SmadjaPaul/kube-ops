@@ -361,11 +361,11 @@ Retour arrière : annuler le commit, puis supprimer la clé dans Karakeep et dan
 
 Notes SilverBullet (PLT-806) : la passerelle expose l'API de fichiers (`silverbullet-openapi.json`, préfixe `notes_`),
 sans adaptateur. Trois outils : créer une note, lire une note, lister les noms, tous dans le seul dossier `Agent/`.
-La passerelle impose `If-None-Match: *` : une note existante n'est ni remplacée ni supprimée. Le nom est limité à 80
-lettres, chiffres, `-` et `_` ; le texte à 20 000 caractères. La note est enregistrée dans un bloc de texte : elle
-s'affiche telle quelle, sans lien, image ni code exécuté. Le jeton vaut pour tout l'espace : la limite au dossier est
-portée par la passerelle. Les autres notes ne sont pas lisibles par l'agent ; déplacer une note dans `Agent/` la lui
-rend lisible. Mise en service (NOT_TESTED) :
+La passerelle impose `If-None-Match: *` : une note existante n'est ni remplacée ni supprimée. Une note créée
+s'appelle `AAAA-MM-JJ-sujet` (lettres, chiffres, `-` et `_` après la date, 80 au plus en tout) ; le texte est limité à
+20 000 octets. La note est enregistrée dans un bloc de texte : elle s'affiche telle quelle, sans lien, image ni code
+exécuté. Les autres notes ne sont pas lisibles par l'agent ; déplacer une note dans `Agent/` la lui rend lisible.
+Mise en service (NOT_TESTED) :
 
 - Dans le Dashboard de `notes.smadja.dev`, en administrateur : **Users**, compte local `rakazo`, non administrateur,
   membre `write` de `knowledge`, Runtime API coupée ; puis **API tokens**, créer un jeton `mcp-gateway`.

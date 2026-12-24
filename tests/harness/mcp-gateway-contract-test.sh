@@ -175,7 +175,7 @@ mcp.params.arguments.path.name.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"))''',
 !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
 has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "name") &&
 has(mcp.params.arguments.path.name) &&
-mcp.params.arguments.path.name.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$") &&
+mcp.params.arguments.path.name.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9_-]{1,69}$") &&
 has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
 size(mcp.params.arguments.body) <= 20000 && !mcp.params.arguments.body.contains("````````"))''',
 )]
@@ -1485,6 +1485,7 @@ MEMOIRE_KO = [(f"memoire_{tool}", {}) for tool in (
     "list_operations get_operation cancel_operation list_tags get_bank update_bank delete_bank clear_memories "
     "get_page_tree search_pages get_page create_page_folder create_page update_page_node delete_page_node").split()]
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
+DATED = "2026-12-24-a"
 light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
 CASES = {
     "paul-agent": ([
@@ -1530,15 +1531,17 @@ CASES = {
         # Notes : ni sortie du dossier (chemin, encodage), ni ecrasement demande, ni suppression, ni texte trop long
         # ou qui fermerait son bloc.
         *[("notes_createNote", {"path": {"name": name}, "body": "x"}) for name in (
-            "../x", "..", "a/b", "a\\b", "%2e%2e%2fx", "..%2fx", "a.md", ".shell", "", "a b", "a\n", "n" * 81)],
+            "../x", "..", "a/b", "a\\b", "%2e%2e%2fx", "..%2fx", "a.md", ".shell", "", "a b", "a\n", "n" * 81,
+            "Budget", "2026-12-24", "2026-12-24-", "2026-12-24-a.md", "2026-12-24-" + "n" * 70)],
         ("notes_readNote", {"path": {"name": "../x"}}), ("notes_readNote", {"path": {"name": "%2e%2e%2fx"}}),
         ("notes_readNote", {"path": {"name": "a"}, "query": {"x": "y"}}),
         ("notes_readNote", {"path": {"name": "a"}, "header": {"X-Get-Meta": "1"}}),
-        ("notes_createNote", {"path": {"name": "a"}}), ("notes_createNote", {"path": {"name": "a"}, "body": {"x": 1}}),
-        ("notes_createNote", {"path": {"name": "a"}, "body": "x" * 20001}),
-        ("notes_createNote", {"path": {"name": "a"}, "body": "x\n````````\n```space-lua\nx\n```"}),
-        ("notes_createNote", {"path": {"name": "a"}, "body": "x", "header": {"If-None-Match": "x"}}),
-        ("notes_createNote", {"path": {"name": "a"}, "body": "x", "query": {"x": "y"}}),
+        ("notes_createNote", {"path": {"name": DATED}}), ("notes_createNote", {"path": {"name": DATED}, "body": {"x": 1}}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "x" * 20001}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "é" * 10001}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "x\n````````\n```space-lua\nx\n```"}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "x", "header": {"If-None-Match": "x"}}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "x", "query": {"x": "y"}}),
         ("notes_listNotes", {"query": {"folders": "true"}}), ("notes_deleteNote", {"path": {"name": "a"}}),
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
         ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
@@ -2054,17 +2057,17 @@ def play_notes(work, upstream):
     def scenario(port):
         NOTES.clear()
         SENT.clear()
-        call(port, "notes_createNote", {"path": {"name": "a"}, "body": note})
+        call(port, "notes_createNote", {"path": {"name": DATED}, "body": note})
         if SENT != [("*", "text/markdown", stored)]:
             errors.append(f"notes: creation non bornee par l'en-tete ou le bloc de texte : {SENT}")
-        again = call(port, "notes_createNote", {"path": {"name": "a"}, "body": "autre"})
-        if NOTES != {"a": stored} or "Precondition failed" not in str(again):
+        again = call(port, "notes_createNote", {"path": {"name": DATED}, "body": "autre"})
+        if NOTES != {DATED: stored} or "Precondition failed" not in str(again):
             errors.append(f"notes: note existante remplacee ou refus muet : {again}")
-        read = texts(call(port, "notes_readNote", {"path": {"name": "a"}}))
+        read = texts(call(port, "notes_readNote", {"path": {"name": DATED}}))
         if "```space-lua" not in read:
             errors.append(f"notes: relecture de la note : {read!r}")
         listed = texts(call(port, "notes_listNotes", {}))
-        if "Agent/a.md" not in listed or any(word in listed for word in ("index", "prive", "Agents/", "x/Agent")):
+        if f"Agent/{DATED}.md" not in listed or any(word in listed for word in ("index", "prive", "Agents/", "x/Agent")):
             errors.append(f"notes: liste non coupee au dossier Agent/ : {listed!r}")
         for body in (b"Journal/prive.md illisible", b'[{"autre": "Journal/prive.md"}]'):
             LISTING[0] = body
