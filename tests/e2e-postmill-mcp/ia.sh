@@ -84,6 +84,16 @@ ia_scenario() {
   [ -z "$(rows openai-compatible)" ] || { echo "FAIL cle donnee au hasard"; exit 1; }
   sql "delete from \"Organization\" where id='client'" >/dev/null
 
+  # Choix deja enregistre pour un fournisseur absent : garde tel quel, et Postmill sert quand meme un modele d'ici.
+  sql "delete from \"OrgDefaultModel\"; insert into \"OrgDefaultModel\"(id,\"organizationId\",domain,category,\"providerId\",model,\"updatedAt\")
+    select 'ancien',id,'ai','high-reasoning','anthropic','ancien-modele',now() from \"Organization\"" >/dev/null
+  ia 1 AJOUTE_PRINCIPAL
+  [ "$(sql "select \"providerId\" from \"OrgDefaultModel\" where id='ancien'")" = anthropic ] || { echo "FAIL choix existant modifie"; exit 1; }
+  api -H "auth: $jwt" "$pm/api/settings/ai/defaults" | jq -ce '.categories[] | select(.category == "high-reasoning")
+    | select(.providerId == "openai-compatible") | {providerId, model}' ||
+    { echo "FAIL modele d'un fournisseur absent"; api -H "auth: $jwt" "$pm/api/settings/ai/defaults" | head -c 600; exit 1; }
+  echo "OK ancien choix ignore par Postmill, modele d'ici servi"
+
   # Remise a zero propre au banc, pour la suite.
   sql 'delete from "AIOrgProviderConfig"; delete from "OrgDefaultModel"' >/dev/null
   api -X PUT -H "auth: $jwt" -o /dev/null "$pm/api/settings/ai/config/anthropic" \

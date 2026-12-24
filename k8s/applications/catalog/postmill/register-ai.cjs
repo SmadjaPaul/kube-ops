@@ -64,7 +64,8 @@ async function register(apiKey) {
           },
         });
         if (!primary) return 'AJOUTE';
-        // Seul fournisseur principal : sans ces lignes, Postmill prend le premier modele de la liste.
+        // Seul fournisseur principal : sans ces lignes, Postmill prend le premier modele de la liste. Un choix deja
+        // enregistre est garde ; si son fournisseur n'est plus actif, Postmill l'ignore et prend un modele d'ici.
         await tx.orgDefaultModel.createMany({
           data: Object.entries(MODELS).map(([category, model]) => ({
             organizationId, domain: 'ai', category, providerId: IDENTIFIER, version: 'v1', model,
