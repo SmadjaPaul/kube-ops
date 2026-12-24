@@ -4,9 +4,7 @@ import hashlib
 import os
 import urllib.request
 
-# Adresse et empreinte : celles de content-factory (e2e-image-http.yml).
-URL = ("https://huggingface.co/ggerganov/whisper.cpp/resolve/"
-       "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin")
+# Empreinte et adresse (plus bas) : celles de content-factory (e2e-image-http.yml).
 ATTENDU = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 CIBLE = "/modeles/ggml-large-v3-turbo-q5_0.bin"
 
@@ -17,7 +15,9 @@ def empreinte(chemin):
 
 
 if not (os.path.isfile(CIBLE) and empreinte(CIBLE) == ATTENDU):
-    urllib.request.urlretrieve(URL, CIBLE + ".tmp")
+    urllib.request.urlretrieve("https://huggingface.co/ggerganov/whisper.cpp/resolve/"
+                               "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+                               CIBLE + ".tmp")
     if empreinte(CIBLE + ".tmp") != ATTENDU:
         os.remove(CIBLE + ".tmp")
         raise SystemExit("modele refuse : empreinte differente")

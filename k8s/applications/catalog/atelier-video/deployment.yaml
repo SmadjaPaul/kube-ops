@@ -20,6 +20,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
       imagePullSecrets: [{name: atelier-video-ghcr-pull}]
       securityContext:
         runAsNonRoot: true
