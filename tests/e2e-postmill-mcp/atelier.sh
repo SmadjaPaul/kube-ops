@@ -30,7 +30,9 @@ fail() {
 
 kubectl kustomize "$app" >"$work/rendu.yaml"
 yq -o=json 'select(.kind == "Deployment")' "$work/rendu.yaml" >"$work/deploiement.json"
-pod() { jq -r ".spec.template.spec | $1" "$work/deploiement.json"; }
+yq -o=json 'select(.kind == "Job")' "$work/rendu.yaml" >"$work/job.json"
+manifeste=deploiement
+pod() { jq -r ".spec.template.spec | $1" "$work/$manifeste.json"; }
 image=$(pod '.containers[0].image')
 docker pull -q "$image" >/dev/null 2>&1 || not_tested "image illisible par la CI de kube-ops"
 
@@ -67,6 +69,7 @@ options() { # <expression jq du conteneur>
   while IFS=$'\t' read -r nom chemin lecture; do
     case "$nom" in
       tmp) opts+=(--tmpfs "$chemin:mode=1777") ;;
+      modele) opts+=(-v "$work/init:$chemin:ro") ;;
       init | jetons | secrets) opts+=(-v "$work/$nom:$chemin:ro") ;;
       *)
         if [ "$lecture" = true ]; then lecture=:ro; else lecture=; fi
@@ -112,6 +115,12 @@ outil() { rpc tools/call "{\"name\":\"$1\",\"arguments\":$2}"; }
 etat() { docker run --rm -v "$net-donnees:/d:ro" --entrypoint cat "$image" /d/acces-paul.json | jq -r ".$1"; }
 
 docker network create "$net" >/dev/null
+manifeste=job
+options ".containers[0]"
+mapfile -t commande < <(pod ".containers[0].command[]")
+docker run --rm "${opts[@]}" --entrypoint "${commande[0]}" "$image" "${commande[@]:1}" || fail "Job du modele"
+manifeste=deploiement
+echo "modele telecharge par le Job, sans secret : PASS"
 init
 demarrer
 echo "sante : PASS"
