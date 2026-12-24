@@ -101,3 +101,10 @@ patches:
             --from-file=proof_key=/work/proof_key --from-file=proof_key.pub=/work/proof_key.pub
   - path: lasuite-e2e/patches/media.yaml
   - path: lasuite-e2e/patches/storage.yaml
+  - path: lasuite-e2e/patches/stopped.yaml
+  # Liste Helm : un patch de fusion la remplacerait entiere.
+  - target: {group: argoproj.io, kind: Application, name: personal-drive}
+    patch: |-
+      - op: replace
+        path: /spec/source/helm/valuesObject/backend/celeryWorkers/0/replicas
+        value: 0
