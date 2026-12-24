@@ -58,20 +58,33 @@ Nettoyage, quand l'alerte `OptioAgentVolumesNearlyFull` sonne ou avant qu'elle s
 3. Supprimer le PVC orphelin : `kubectl delete pvc <nom> -n optio` (le volume Longhorn suit : `Delete`).
 4. Revérifier le quota : `kubectl get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`).
 
-Outil (PLT-942) : `bash scripts/optio/orphan-pvc-janitor.sh` (simulation) puis `… --apply`, avec une
-identité admin. `--apply` supprime les **deux** volumes de l'instance, `workspace` et `home`. Il refuse :
+Outil (PLT-942), avec une identité admin :
+
+- `bash scripts/optio/orphan-pvc-janitor.sh [<statefulset>]` : simulation, tous les orphelins ou un seul. La
+  dernière ligne donne la version des scripts (`ORPHAN_SCRIPTS=<sha>`).
+- `bash scripts/optio/orphan-pvc-janitor.sh --apply <statefulset>` : supprime les **deux** volumes de cette seule
+  instance, `workspace` et `home`. Un nom absent, invalide, inconnu ou non orphelin est refusé avant tout scan.
+
+Conditions avant `--apply`, à vérifier à la main :
+
+1. même `ORPHAN_SCRIPTS` que la simulation, sans `+modifié` ;
+2. au moins 48 h depuis la simulation (un scan compte comme un usage) ;
+3. les branches du volume existent encore sur GitHub, ou leur PR est fusionnée ;
+4. aucune tâche Optio en attente sur le dépôt (`needs_attention`, `pr_opened`) ;
+5. un volume à la fois : une instance par commande, résultat relu avant la suivante.
+
+Le script refuse de lui-même :
 
 - une instance dont les PVC ne sont pas exactement `home-<sts>-0` et `workspace-<sts>-0` ;
 - un volume créé, ou monté par un pod, il y a moins de 48 h (`lastPodRefAt` du volume Longhorn). L'heure de
-  suppression du StatefulSet n'est enregistrée nulle part : le délai part du dernier usage. Un scan compte
-  comme un usage : après une simulation, `--apply` attend 48 h ;
+  suppression du StatefulSet n'est enregistrée nulle part : le délai part du dernier usage ;
 - un volume monté, ou dont le StatefulSet a été recréé entre le scan et la suppression ;
 - un contenu que `scripts/optio/orphan-pvc-scan.sh` (lecture seule) ne reconnaît pas. La liste est fermée :
   dépôt et worktrees déclarés, sans fichier modifié, non suivi ou ignoré (hors caches), chaque commit atteint
-  par une référence `origin`, sans opération git en cours ni réglage git inconnu ; dans `home`, seulement ce qu'Optio et `.optio/setup.sh` recréent. Un journal de
-  session d'agent dans `home` bloque donc. La sortie donne des motifs et des comptes, jamais un nom de fichier.
+  par une référence `origin`, sans opération git en cours ni réglage git inconnu ; dans `home`, seulement ce
+  qu'Optio et `.optio/setup.sh` recréent. Un journal de session d'agent bloque donc. La sortie donne des motifs et des comptes, jamais un nom de fichier.
 
-L'URL `origin` doit être celle d'un dépôt de `scripts/optio/pi-release.json`. Le dépôt propre à chaque volume
+L'URL `origin` doit être celle d'un dépôt admis (`pi.admit` de `scripts/optio/pi-release.json`). Le dépôt propre à chaque volume
 n'est pas vérifiable : le PVC n'en porte pas le nom.
 
 Non vus : un commit qu'aucune référence n'atteint plus et le contenu des dossiers de cache. Une branche

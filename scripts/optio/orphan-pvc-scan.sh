@@ -30,7 +30,7 @@ pod="${pod:0:40}"
 
 k() { "$kubectl_bin" "$@"; }
 # URL `origin` admises, en minuscules, une par ligne.
-origins="$(jq -er '.owner as $o | .repos[] | "https://github.com/\($o)/\(.name)" | ascii_downcase' \
+origins="$(jq -er '.owner as $o | .pi.admit[] | "https://github.com/\($o)/\(.)" | ascii_downcase' \
   "$(dirname "${BASH_SOURCE[0]}")/pi-release.json" 2>/dev/null)" || { echo "SCAN=BLOCKED reason=origins_unreadable"; exit 0; }
 # Suppression attendue : un pod de scan encore en Terminating ne doit pas survivre au scan (le janitor
 # l'exclut aussi, par son nom et son label).

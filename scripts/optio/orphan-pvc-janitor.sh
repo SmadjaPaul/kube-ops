@@ -14,11 +14,14 @@
 #      ne monte le volume entre-temps (Optio recrée un StatefulSet au même nom, 19/12/2026).
 # Échec fermé : une garde illisible ou inconnue bloque la suppression.
 #
-# Par défaut : simulation (aucune suppression). `--apply` supprime.
+# Usage : orphan-pvc-janitor.sh [<sts>]        simulation (aucune suppression), tous les orphelins ou un seul
+#         orphan-pvc-janitor.sh --apply <sts>  supprime les deux volumes de cette seule instance
+# Un nom absent, invalide, inconnu ou non orphelin est refusé avant tout scan.
 # Ce script ne lit ni ne modifie jamais un ResourceQuota : le quota ne se relève pas pour masquer une fuite.
 #
 # Sortie : une ligne `ORPHAN_PVC=DELETED|WOULD_DELETE|SKIP sts=<nom> reason=<raison>` par orphelin,
-# puis `ORPHAN_JANITOR=PASS|FAIL deleted=<n> skipped=<n> mode=dry-run|apply`.
+# puis `ORPHAN_JANITOR=PASS|FAIL deleted=<n> skipped=<n> mode=dry-run|apply`,
+# puis `ORPHAN_SCRIPTS=<sha>` : dernier commit des scripts (`+modifié` : non commité ; `inconnu` : hors de git).
 # Variables : OPTIO_NS (optio), KUBECTL (kubectl), MIN_AGE_HOURS (48), NOW_EPOCH, ORPHAN_SCAN_CMD.
 set -euo pipefail
 
@@ -26,15 +29,18 @@ ns="${OPTIO_NS:-optio}"
 kubectl_bin="${KUBECTL:-kubectl}"
 min_age_hours="${MIN_AGE_HOURS:-48}"
 now="${NOW_EPOCH:-$(date +%s)}"
-scan_cmd="${ORPHAN_SCAN_CMD:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/orphan-pvc-scan.sh}"
-apply=0
-case "${1:-}" in
-  --apply) apply=1 ;;
-  "") ;;
-  *) echo "usage: $0 [--apply]" >&2; exit 64 ;;
-esac
-mode=dry-run
-((apply)) && mode=apply
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+scan_cmd="${ORPHAN_SCAN_CMD:-$here/orphan-pvc-scan.sh}"
+usage() { echo "ORPHAN_JANITOR=FAIL reason=$1 usage: $0 [<sts>] | --apply <sts>" >&2; exit 64; }
+apply=0 mode=dry-run
+if [[ "${1:-}" == --apply ]]; then
+  apply=1 mode=apply
+  shift
+  (($# > 0)) || usage missing_name
+fi
+(($# <= 1)) || usage too_many_arguments
+only="${1:-}"
+(($# == 0)) || [[ "$only" =~ ^optio-repo-[0-9a-f]{24}$ ]] || usage bad_name
 
 k() { "$kubectl_bin" "$@"; }
 
@@ -68,6 +74,11 @@ rows="$(jq -r '.items[] | [(.metadata.labels["app.kubernetes.io/instance"] // ""
 deleted=0
 skipped=0
 instances="$(cut -f1 <<<"$rows" | sort -u)"
+if [[ -n "$only" ]]; then
+  grep -qxF "$only" <<<"$instances" || fail unknown_instance
+  if grep -qxF "$only" <<<"$live"; then fail not_orphan; fi
+  instances="$only"
+fi
 
 while IFS= read -r sts; do
   [[ -n "$sts" ]] || continue
@@ -119,3 +130,7 @@ while IFS= read -r sts; do
 done <<<"$instances"
 
 echo "ORPHAN_JANITOR=PASS deleted=$deleted skipped=$skipped mode=$mode"
+files=(orphan-pvc-janitor.sh orphan-pvc-scan.sh pi-release.json)
+sha="$(git -C "$here" log -1 --format=%H -- "${files[@]}" 2>/dev/null)" || sha=""
+[[ -z "$sha" || -z "$(git -C "$here" status --porcelain -- "${files[@]}" 2>&1)" ]] || sha+="+modifié"
+echo "ORPHAN_SCRIPTS=${sha:-inconnu}"

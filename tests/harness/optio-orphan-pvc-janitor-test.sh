@@ -81,6 +81,7 @@ cat >"$work/scan" <<'EOF'
 #!/usr/bin/env bash
 # Faux scan : verdict lu dans $FIX/scan-<sts>, rien si absent.
 case "$1" in *aaaaaaaa*) touch "$FIX/scanned" ;; esac
+echo "$1" >>"$FIX/scans.log"
 [ -f "$FIX/scan-$1" ] && cat "$FIX/scan-$1"
 exit 0
 EOF
@@ -93,7 +94,7 @@ echo "SCAN=CLEAN" >"$work/scan-$fresh"
 # $blind : pas de fichier, donc aucun verdict
 
 run() {
-  rm -f "$work/sts.count" "$work/deleted.log" "$work/calls.log" "$work/unexpected.log" "$work/scanned"
+  rm -f "$work/sts.count" "$work/deleted.log" "$work/calls.log" "$work/unexpected.log" "$work/scanned" "$work/scans.log"
   KUBECTL="$work/bin/kubectl" ORPHAN_SCAN_CMD="$work/scan" NOW_EPOCH="$now" MIN_AGE_HOURS=48 bash "$janitor" "$@"
 }
 expect() { grep -qxF -- "$1" <<<"$out" || fail "sortie sans « $1 » :
@@ -103,17 +104,27 @@ $out"; }
 out="$(run)"
 expect "ORPHAN_PVC=WOULD_DELETE sts=$clean reason=clean_orphan"
 expect "ORPHAN_JANITOR=PASS deleted=1 skipped=5 mode=dry-run"
-[[ ! -e "$work/deleted.log" ]] || fail "la simulation a supprimé"
-
-# 2. --apply : seul l'orphelin propre est supprimé, ses deux PVC.
-out="$(run --apply)"
-expect "ORPHAN_PVC=DELETED sts=$clean reason=clean_orphan"
+[[ "$(tail -n 1 <<<"$out")" =~ ^ORPHAN_SCRIPTS=([0-9a-f]{40}(\+modifié)?|inconnu)$ ]] || fail "version des scripts absente : $out"
 expect "ORPHAN_PVC=SKIP sts=$dirty reason=unpushed_work_or_unreadable(SCAN=BLOCKED reason=unpushed=0a7a456a dirty=0a7a456a)"
 expect "ORPHAN_PVC=SKIP sts=$fresh reason=too_recent"
 expect "ORPHAN_PVC=SKIP sts=$back reason=statefulset_recreated"
 expect "ORPHAN_PVC=SKIP sts=$used reason=mounted_by_pod"
 expect "ORPHAN_PVC=SKIP sts=$blind reason=unpushed_work_or_unreadable(no_verdict)"
-expect "ORPHAN_JANITOR=PASS deleted=1 skipped=5 mode=apply"
+[[ ! -e "$work/deleted.log" ]] || fail "la simulation a supprimé"
+out="$(run "$dirty")"
+expect "ORPHAN_JANITOR=PASS deleted=0 skipped=1 mode=dry-run"
+[[ "$(cat "$work/scans.log")" == "$dirty" ]] || fail "simulation d'une instance : autre scan"
+
+# 2. --apply <sts> : seule l'instance nommée est scannée et supprimée, ses deux PVC. Un second orphelin
+# propre ($back, dont le StatefulSet ne revient pas ici) reste.
+cp "$work/sts-after.json" "$work/sts-after.bak"; cp "$work/sts.json" "$work/sts-after.json"
+out="$(run)"
+expect "ORPHAN_PVC=WOULD_DELETE sts=$back reason=clean_orphan"
+out="$(run --apply "$clean")"
+mv "$work/sts-after.bak" "$work/sts-after.json"
+expect "ORPHAN_PVC=DELETED sts=$clean reason=clean_orphan"
+expect "ORPHAN_JANITOR=PASS deleted=1 skipped=0 mode=apply"
+[[ "$(cat "$work/scans.log")" == "$clean" ]] || fail "--apply a scanné une autre instance"
 [[ "$(wc -l <"$work/deleted.log" | tr -d ' ')" == 1 ]] || fail "plus d'une suppression : $(cat "$work/deleted.log")"
 grep -qF "delete pvc -n optio home-$clean-0 workspace-$clean-0 --wait=false" "$work/deleted.log" || fail "mauvaise suppression : $(cat "$work/deleted.log")"
 for protected in "$dirty" "$fresh" "$back" "$used" "$live" "$blind"; do
@@ -127,25 +138,39 @@ if grep -qi quota "$work/calls.log"; then fail "appel au quota : $(cat "$work/ca
 code_only="$(grep -v '^[[:space:]]*#' "$janitor")"
 if grep -qi 'quota' <<<"$code_only"; then fail "le janitor référence un ResourceQuota"; fi
 
-# 4. Argument inconnu : refusé.
-if KUBECTL="$work/bin/kubectl" bash "$janitor" --force >/dev/null 2>&1; then fail "argument inconnu accepté"; fi
+# 4. Nom absent, invalide, inconnu ou non orphelin : refusé avant tout scan, rien n'est supprimé.
+refused() { # refused <raison> <arguments…>
+  local reason="$1"; shift
+  if out="$(run "$@" 2>&1)"; then fail "accepté : $*"; fi
+  [[ "$out" == "ORPHAN_JANITOR=FAIL reason=$reason"* ]] || fail "refus « $reason » attendu pour « $* » : $out"
+  [[ ! -e "$work/scans.log" && ! -e "$work/deleted.log" ]] || fail "scan ou suppression malgré le refus : $*"
+}
+refused missing_name --apply
+refused bad_name --apply ""
+refused bad_name --apply "${clean}0"
+refused bad_name --apply "workspace-$clean-0"
+refused bad_name --force
+refused too_many_arguments --apply "$clean" "$back"
+refused unknown_instance --apply optio-repo-999999999999999999999999
+refused not_orphan --apply "$live"
+refused not_orphan "$live"
 
 # 5. Lecture des pods en échec : échec fermé, aucun volume supprimé.
 touch "$work/pods.fail"
-out="$(run --apply)"
+out="$(run --apply "$clean")"
 rm -f "$work/pods.fail"
-for s in "$clean" "$dirty" "$back" "$used" "$blind"; do expect "ORPHAN_PVC=SKIP sts=$s reason=pods_unreadable"; done
-expect "ORPHAN_JANITOR=PASS deleted=0 skipped=6 mode=apply"
+expect "ORPHAN_PVC=SKIP sts=$clean reason=pods_unreadable"
+expect "ORPHAN_JANITOR=PASS deleted=0 skipped=1 mode=apply"
 [[ ! -e "$work/deleted.log" ]] || fail "suppression malgré des pods illisibles : $(cat "$work/deleted.log")"
 
 # 5 bis. Relecture en échec, ou pod apparu pendant le scan : rien n'est supprimé.
 touch "$work/pods.fail-after"
-out="$(run --apply)"
+out="$(run --apply "$clean")"
 rm -f "$work/pods.fail-after"
 expect "ORPHAN_PVC=SKIP sts=$clean reason=pods_unreadable_recheck"
 jq --arg c "home-$clean-0" '.items += [{metadata:{name:"agent-1"}, spec:{volumes:[{persistentVolumeClaim:{claimName:$c}}]}}]' \
   "$work/pods.json" >"$work/pods-after.json"
-out="$(run --apply)"
+out="$(run --apply "$clean")"
 rm -f "$work/pods-after.json"
 expect "ORPHAN_PVC=SKIP sts=$clean reason=mounted_by_pod_recheck"
 [[ ! -e "$work/deleted.log" ]] || fail "suppression malgré un pod apparu : $(cat "$work/deleted.log")"
@@ -154,7 +179,7 @@ expect "ORPHAN_PVC=SKIP sts=$clean reason=mounted_by_pod_recheck"
 kept() { # kept <raison> <fichier> <filtre jq> (variable $c : le StatefulSet propre)
   cp "$work/$2" "$work/$2.bak"
   jq --arg c "$clean" "$3" "$work/$2.bak" >"$work/$2"
-  out="$(run --apply)"
+  out="$(run --apply "$clean")"
   mv "$work/$2.bak" "$work/$2"
   expect "ORPHAN_PVC=SKIP sts=$clean reason=$1"
   if grep -qF "$clean" "$work/deleted.log" 2>/dev/null; then fail "supprimé malgré $1"; fi
@@ -253,11 +278,11 @@ g -C "$V/repo" remote add autre https://example.invalid/a.git
 g -C "$V/repo" update-ref refs/remotes/autre/x "$(g -C "$V/repo" commit-tree -m l "HEAD^{tree}")"; blocks config_unknown=2,unpushed=1 "référence d'un autre dépôt distant"
 
 # Origine et réglages git : une seule URL, du dépôt attendu ; ni pushurl, ni réécriture, ni filtre.
-for url in /tmp/r https://github.com/autre/kube-ops https://github.com/SmadjaPaul/inconnu https://jeton-test@github.com/SmadjaPaul/kube-ops; do
+for url in /tmp/r https://github.com/autre/kube-ops https://github.com/SmadjaPaul/inconnu https://github.com/SmadjaPaul/content-factory https://jeton-test@github.com/SmadjaPaul/kube-ops; do
   g -C "$V/repo" remote set-url origin "$url"; blocks origin_unknown=1 "origine inattendue"
 done
-g -C "$V/repo" remote set-url origin https://github.com/SmadjaPaul/kube-ops # voisin du suivant dans la liste
-g -C "$V/repo" remote set-url --add origin https://github.com/SmadjaPaul/homelab-infra; blocks origin_unknown=1 "deux URL"
+g -C "$V/repo" remote set-url origin https://github.com/SmadjaPaul/agent-harness # voisin du suivant dans la liste
+g -C "$V/repo" remote set-url --add origin https://github.com/SmadjaPaul/website; blocks origin_unknown=1 "deux URL"
 g -C "$V/repo" config remote.origin.fetch '+refs/heads/*:refs/remotes/autre/*'; blocks origin_unknown=1 "refspec inattendu"
 g -C "$V/repo" remote set-url --push origin /tmp/r; blocks config_unknown=1 "pushurl"
 g -C "$V/repo" config url./tmp/r.insteadOf https://github.com/; blocks config_unknown=1 "insteadOf"
