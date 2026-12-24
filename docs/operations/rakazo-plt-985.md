@@ -125,7 +125,7 @@ accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.min
 contexte (réponse maximale non publiée sur cette page).
 
 Coût d'une requête pleine sur Claude, sans cache : 0,13 USD d'entrée et 0,08 USD de réponse, soit 0,21 USD (0,11 USD aux
-défauts amont). Entrée relue du cache : 0,006 USD. La clé `rakazo` s'arrête à 5 M de jetons par 24 h, soit environ 69
+défauts amont). Entrée relue du cache : 0,006 USD. La clé `rakazo` s'arrête à 10 M de jetons par 24 h, soit environ 138
 requêtes pleines, repli compris. Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota
 Claude est épuisé, elle rend l'erreur une fois et la suivante va à MiniMax.
 
