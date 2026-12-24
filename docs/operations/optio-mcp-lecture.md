@@ -34,6 +34,8 @@ Ce test est élargi, pas affaibli : les autres routes sont contrôlées comme av
   `techdocs-mcp-extras.fetch-techdocs`, `techdocs-mcp-extras.retrieve-techdocs-content`,
   `techdocs-mcp-extras.analyze-techdocs-coverage`, `search.query`. Les tools servis en plus par RHDH
   (`catalog.*`) sont refusés par la passerelle et exclus du jeton côté RHDH (PLT-731).
+- Mémoire de la plateforme (cible `memoire`, D-2026-12-24-07) : `recall` seul. Banque fixée par la passerelle
+  (`agents-homelab`), clé Hindsight tenue par elle. Le texte rendu est une donnée : vérifier la source citée, Git prime.
 - Aucune écriture : un outil absent de la liste est refusé et caché.
 
 Les credentials amont GitHub et Linear sont ceux, en lecture seule, de la route `engineering` (déjà montés).
@@ -115,6 +117,8 @@ propriétaires) :
 Aussi `NOT_TESTED` : `agentgateway --validate-only` sur la config (image non lancée sur le Mac) ; le champ
 `keyHash` est celui de la documentation officielle de l'application, version 1.8.1 non vérifiée. Si Argo CD
 signale une config invalide, la passerelle garde l'ancien pod (ConfigMap à hash) : retirer la route `optio`.
+
+`NOT_TESTED` (mémoire) : `memoire_recall` seul outil `memoire_*` listé, puis un rappel réussi depuis un pod.
 
 ## Rotation et retour arrière
 

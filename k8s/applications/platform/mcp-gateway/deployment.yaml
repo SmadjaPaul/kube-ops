@@ -64,6 +64,7 @@ spec:
             - {name: rhdh, mountPath: /secrets/rhdh, readOnly: true}
             - {name: calendar, mountPath: /secrets/calendar, readOnly: true}
             - {name: grafana, mountPath: /secrets/grafana, readOnly: true}
+            - {name: memoire, mountPath: /secrets/memoire, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
@@ -103,5 +104,8 @@ spec:
         # Never optional: the gateway does not start when a key file is absent. The new pod waits, the old one serves.
         - name: grafana
           secret: {secretName: mcp-gateway-grafana, defaultMode: 0440}
+        # Required, same rule: the new pod waits for the ExternalSecret, the old one serves.
+        - name: memoire
+          secret: {secretName: mcp-gateway-memoire, defaultMode: 0440}
         - name: tmp
           emptyDir: {sizeLimit: 64Mi}
