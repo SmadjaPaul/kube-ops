@@ -30,6 +30,62 @@ context, not a pending request to add BookOrbit to the Media root again. This
 README is not a runtime report; preserve separate STATIC, RECONCILED, RUNTIME,
 and USER evidence.
 
+## Lire sur une liseuse ou un téléphone
+
+**Parcours non essayé sur un appareil réel.** Étapes tirées de la documentation
+et du code de BookOrbit 3.13.0.
+
+### Ce qu'il faut
+
+- Votre propre compte BookOrbit.
+- Un appareil relié au réseau de la maison, ou à NetBird.
+- Une application de lecture : une application compatible OPDS, ou KOReader.
+  Son installation n'est pas décrite ici.
+- L'administrateur active pour votre compte « Accès OPDS », ou
+  « Synchronisation KOReader », selon la méthode.
+
+### Choisir et télécharger des livres (OPDS)
+
+OPDS est un catalogue : votre application y parcourt et télécharge les livres.
+
+1. Dans BookOrbit, sur le web, ouvrez les paramètres, puis **OPDS**.
+2. Ajoutez un compte OPDS. Choisissez un nom et un mot de passe d'au moins
+   8 caractères. Gardez-les pour vous.
+3. Dans votre application de lecture, ajoutez un catalogue OPDS avec cette
+   adresse, ce nom et ce mot de passe :
+
+   ```text
+   https://book.smadja.dev/api/v1/opds
+   ```
+
+### Lire et reprendre où l'on en était (KOReader)
+
+1. Dans BookOrbit, sur le web, ouvrez les paramètres, puis **KOReader**.
+2. Créez vos identifiants de synchronisation. Ils sont propres à chaque
+   personne.
+3. Cliquez sur **Télécharger le plugin**. Le fichier contient déjà l'adresse et
+   vos identifiants : ne le partagez pas.
+4. Décompressez le fichier. Copiez le dossier `bookorbit.koplugin` dans
+   `koreader/plugins/` sur l'appareil.
+5. Redémarrez KOReader. Le plugin se configure seul.
+6. Pour synchroniser sans y penser, activez **Settings > Sync > Auto-sync**
+   dans le plugin. Ne configurez pas en plus le plugin « Progress sync » de
+   KOReader.
+
+La synchronisation ne concerne que les livres que BookOrbit connaît déjà.
+
+### Ce qui ne marche pas
+
+La synchronisation « Kobo » de BookOrbit est faite pour les liseuses Kobo. Elle
+ne concerne pas la Kindle.
+
+### Sources (version 3.13.0)
+
+- [Plugin KOReader](https://github.com/bookorbit/bookorbit/blob/v3.13.0/koreader-plugin/README.md)
+- [Page de réglages OPDS](https://github.com/bookorbit/bookorbit/blob/v3.13.0/client/src/features/settings/OpdsSettings.vue)
+- [Contrôle d'accès OPDS](https://github.com/bookorbit/bookorbit/blob/v3.13.0/server/src/modules/opds/opds-auth.guard.ts)
+- [Page de réglages KOReader](https://github.com/bookorbit/bookorbit/blob/v3.13.0/client/src/features/settings/KoreaderSettings.vue)
+
 ## Historical private restore/admission procedure (PLT-251)
 
 This checklist records the original admission gates. It is retained for audit
