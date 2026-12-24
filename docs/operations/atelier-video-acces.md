@@ -24,6 +24,12 @@ Les deux secrets vont dans le projet Doppler `cluster`, config `prd` : l'atelier
 - Le Job se place sur le nœud de l'atelier en marche, car le volume est `ReadWriteOnce`.
 - Les outils de voix off ne sont pas ouverts par la passerelle MCP dans ce changement.
 
+## Image `cbf0b1231` : sous-titres de la voix off et limite des imports (PLT-1083)
+
+- Mêmes outils et mêmes modèles que `7feb7251e` : le Job `atelier-video-modele-v2` reste sur son image et n'est pas rejoué.
+- Imports : trois en cours au plus par accès. Un import est refusé s'il laisse moins de 2048 Mio libres sur le volume de 20 Gi (`CF_IMPORT_MARGE_MO`, valeur par défaut).
+- Retour à `7feb7251e` : `git revert` de la PR, sans autre étape. Un montage avec des sous-titres de voix off n'est alors plus lisible : `previsualiser` et `exporter` le refusent. Sortie : `revenir_a` sur une version sans ces sous-titres.
+
 ## Retour à l'image précédente (`58dd9a9a`)
 
 Ce retour ne demande pas les fichiers de voix et ne télécharge rien.

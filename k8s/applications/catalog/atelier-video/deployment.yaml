@@ -46,7 +46,7 @@ spec:
       initContainers:
         - name: modele
           # Publiee par content-factory (publish-image.yml). L'ancre sert les trois conteneurs.
-          image: &image ghcr.io/smadjapaul/content-factory:7feb7251e6c6476ee2ab0b582b39bbeb035e0ac4@sha256:bc5042eb8c82a2b606f104c15538e2d943bf8674760977d64f14e1d38a868155
+          image: &image ghcr.io/smadjapaul/content-factory:cbf0b1231a7b7459d789f14e0946ed0fd8ec6f40@sha256:a2440d6b4929025022fea62efcac3812bc7e10f594dfb733f1ceaf163368759b
           command: [python3, /modele/modele.py, verifier]
           resources:
             requests: {cpu: 50m, memory: 64Mi}
