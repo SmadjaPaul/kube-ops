@@ -27,14 +27,15 @@ The router CiliumNetworkPolicy allows DNS through CoreDNS, NetBird Cloud control
 | Proxmox `10.0.20.51` | TCP 8006 |
 | Talos/Kubernetes API `10.0.20.60` (entity `host`) | TCP 6443, TCP 50000 |
 | Internal Gateway `10.0.20.192` | TCP 443 |
+| Home Assistant, Gateway backend on the node (entity `host`) | TCP 8123 |
 
 `10.0.20.60` is the address of `homeops-01`, and the homelab Cilium does not match node IPs with CIDR selectors (`policy-cidr-match-mode` is empty). The policy therefore selects the local node with the `host` entity; a `/32` rule would drop the traffic. Replacing this with a `toCIDRSet` rule, or running the peer on another node, breaks API access.
 
 ## Gateway backend leg (owner decision)
 
-Envoy also judges a Pod's request to `10.0.20.192` against the source Pod's egress to the routed backend (cilium/cilium#47617, PLT-825). With the endpoints above alone, the internal HTTPS hosts answered `403` (measured on 13/12 from a temporary namespace). The policy therefore also allows the namespaces and Pod ports of the internal Gateway backends, plus Hubble UI on 8081, and denies the data-store ports 1883, 3306, 5432, 6379 and 27017. A new backend namespace or port must be added to the list. This is wider than the PLT-843 wording ("no Pod or Service CIDR access"): NetBird routes no Pod CIDR to clients, but the router Pod can reach those namespaces on those ports. A static comparison with the live HTTPRoutes (14/12) finds every internal backend covered except Home Assistant. On 14/12 the listed form answered through the peer for 51 internal Gateway hosts (PLT-843); `hassio` is the only Envoy refusal.
+Envoy also judges a Pod's request to `10.0.20.192` against the source Pod's egress to the routed backend (cilium/cilium#47617, PLT-825). With the endpoints above alone, the internal HTTPS hosts answered `403` (measured on 13/12 from a temporary namespace). The policy therefore also allows the namespaces and Pod ports of the internal Gateway backends, plus Hubble UI on 8081, and denies the data-store ports 1883, 3306, 5432, 6379 and 27017. A new backend namespace or port must be added to the list. This is wider than the PLT-843 wording ("no Pod or Service CIDR access"): NetBird routes no Pod CIDR to clients, but the router Pod can reach those namespaces on those ports. A static comparison with the live HTTPRoutes (14/12) finds every internal Pod backend covered. On 14/12 the listed form answered through the peer for 51 internal Gateway hosts (PLT-843).
 
-Home Assistant runs with hostNetwork, so its backend is the node: `hassio.smadja.dev` still answers `403` through this policy, which does not allow `host` on 8123.
+Home Assistant runs with hostNetwork, so its backend is the node: the policy allows `host` on TCP 8123 for `hassio.smadja.dev` (remote access through NetBird: D-2026-11-15-12). NetBird publishes only TCP 6443 and 50000 on `10.0.20.60`: clients use the Gateway name, not the node port.
 
 A client that accepts the peer routes reaches the four `/32` endpoints through it instead of the LAN. Keep `netbird down` as the fallback for operator access from the LAN.
 
