@@ -30,6 +30,7 @@ application	matrix-mas
 application	mcp-engineering
 application	mcp-famille-demandes
 application	mcp-paul-agent
+application	mcp-paul-agent-postmill
 application	mcp-paul-claude-code
 application	mcp-paul-hermes
 application	mcp-plateforme-rakazo
@@ -96,6 +97,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/famille-demandes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent-postmill
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/plateforme-rakazo

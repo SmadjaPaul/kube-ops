@@ -21,7 +21,7 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "5000" }
-    # MCP (/api/mcp) depuis la passerelle MCP des agents, route claude-cloud.
+    # MCP (/api/mcp) depuis la passerelle MCP des agents, routes claude-cloud et paul-agent-postmill.
     - fromEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway }
       toPorts:

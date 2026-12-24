@@ -365,6 +365,45 @@ blueprint Authentik `apps-mcp-gateway.yaml`. Vérifier que le blueprint est appl
 
 Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La connexion de bout en bout est NOT_TESTED.
 
+## Postmill
+
+Rakazo pilote Postmill par une seconde route de la passerelle MCP, avec une identité limitée à Postmill (PLT-1075).
+Lecture, génération et création de **brouillons** seulement : ni publication directe, ni suppression, ni approbation.
+Même réseau et même procédure que l'agent personnel. Ajout du serveur MCP dans Rakazo, une fois, par Paul :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/paul-agent-postmill/mcp` |
+| Transport | Streamable HTTP |
+| Authentification | OAuth |
+| OAuth client ID | `mcp-paul-agent-postmill` (client public avec PKCE, aucun secret) |
+
+Effets des 13 outils (préfixe `postmill_`) :
+
+| Outils | Effet |
+|---|---|
+| `integrationList`, `integrationSchema` | lit les comptes reliés et leurs champs |
+| `listPosts`, `getPost` | lit les publications et les brouillons |
+| `analyticsOverview`, `analyticsPost`, `bestTime`, `recommendations`, `watchlist` | lit les statistiques et les suggestions (classés en lecture par la liste revue ; effet non vérifié en service) |
+| `filesSearch` | lit la médiathèque |
+| `generatePostContent` | génère un texte ; consomme le budget de modèle de Postmill |
+| `generateImageTool` | génère une image ; consomme le budget de modèle et peut ajouter un média |
+| `integrationSchedulePostTool` | crée un brouillon, jamais une publication ni une programmation |
+
+`uploadFromUrlTool` n'est pas servi sur cette route : outil non nécessaire au premier parcours, droits réduits au besoin.
+
+**Portée de la clé** : la clé `APP_POSTMILL_MCP_KEY`, la même que pour `claude-cloud`, est celle d'un compte administrateur
+de l'espace Postmill (D-2026-12-23-04). Elle reste dans la passerelle, jamais dans Rakazo. Seuls la liste fermée et les
+gardes de la passerelle bornent l'agent.
+
+**Visibilité des médias** (D-2026-12-23-03) : tout fichier déposé dans Postmill, brouillon compris, est lisible sans
+connexion à `https://postmill-media.smadja.dev` par qui a son lien exact. Le bucket ne se liste pas. Ne déposer aucun
+fichier confidentiel.
+
+Essai de la route avec la passerelle épinglée, un amont factice et un émetteur OAuth de test :
+`tests/e2e-postmill-mcp/rakazo.py`, joué en CI par `run.sh` (Docker sur Linux). Connexion réelle depuis Rakazo
+NOT_TESTED.
+
 ## Agent plateforme
 
 L'agent de l'organisation « Platform » de Rakazo a sa propre adresse et son propre client OAuth. Un jeton de l'agent

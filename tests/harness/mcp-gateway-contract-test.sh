@@ -161,6 +161,10 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "http://127.0.0.1:8457/callback"},
         {"matching_mode": "strict", "url": "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant"},
     ],
+    "mcp-paul-agent-postmill": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:8460/callback"},
+        {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
+    ],
     "mcp-engineering": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
         {"matching_mode": "strict", "url": "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering"},
@@ -198,7 +202,7 @@ PAUL_AGENT_HA = set((
     "script__maison_musique_volume").split())
 # D-2026-12-22-09 : lecture de l'agenda, ouverte a cet agent seulement (aucun autre profil ne l'a).
 PAUL_AGENT_HA.add("calendar__get_events")
-# PLT-1075 : Postmill par le portail Cloudflare seul. Ni suppression, ni approbation, ni replanification, ni
+# PLT-1075 : Postmill par le portail Cloudflare et par Rakazo. Ni suppression, ni approbation, ni replanification, ni
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
                 "recommendations watchlist filesSearch generatePostContent generateImageTool uploadFromUrlTool "
@@ -440,6 +444,10 @@ RAKAZO = {
                   "grist_list_records grist_query_document",
                   "https://grist.smadja.dev/api/mcp", GRIST_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
+    # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
+    "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
+        "postmill": (" ".join(sorted(POSTMILL - {"uploadFromUrlTool"})), "http://postmill.postmill.svc.cluster.local/api/mcp",
+                     "/secrets/postmill/api-key")}),
     # Demandes de la famille : creation seule, aucune lecture, cle Linear propre a la route.
     "famille-demandes": ("famille/demandes", "mcp-famille-demandes", {
         "demandes": ("CreateIssue save_issue", "https://mcp.linear.app/mcp", FAMILLE_ENV)}),
@@ -596,7 +604,8 @@ for route in routes:
                        else [x for g in PLATFORM_GUARDS for x in {"LIST_APPLICATIONS": [applications_guard], "LINEAR_READS": LINEAR_READ_GUARDS}.get(g, [g])]
                        if name == "plateforme-rakazo"
                        else LINEAR_READ_GUARDS if name == "optio"
-                       else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else [] if name == "famille-demandes" else GUARDRAILS)
+                       else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
+                       else POSTMILL_GUARDS[:1] if name == "paul-agent-postmill" else [] if name == "famille-demandes" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -733,6 +742,12 @@ for route in routes:
                 {"exact": f"/.well-known/oauth-protected-resource/{path}/mcp"},
                 {"pathPrefix": f"/.well-known/oauth-authorization-server/{path}/mcp"})]:
             errors.append(f"{name}: chemins differents")
+    if name == "paul-agent-postmill":
+        expected = [{"name": "postmill", "mcp": {"host": "http://postmill.postmill.svc.cluster.local/api/mcp"},
+                     "policies": {"backendAuth": {"key": {"value": {"file": "/secrets/postmill/api-key"}}},
+                                  "http": {"requestTimeout": "170s"}}}]
+        if targets != expected:
+            errors.append(f"{name}: seul amont Postmill admis, avec sa propre cle")
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -771,8 +786,8 @@ for route in routes:
                              "postmill": ("http://postmill.postmill.svc.cluster.local/api/mcp", {"file": "/secrets/postmill/api-key"}),
                              "video": ("http://atelier-video.atelier-video.svc.cluster.local:8000/mcp", {"file": "/secrets/atelier/jeton"})}:
             errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, Postmill et atelier en brouillon, avec leurs credentials dedies")
-    elif any(t["name"] == "postmill" or "postmill" in t["mcp"]["host"] for t in targets):
-        errors.append(f"{name}: Postmill reserve a la route claude-cloud")
+    elif name != "paul-agent-postmill" and any(t["name"] == "postmill" or "postmill" in t["mcp"]["host"] for t in targets):
+        errors.append(f"{name}: Postmill reserve aux routes claude-cloud et paul-agent-postmill")
     if name != "claude-cloud" and any(t["name"] == "video" or "atelier-video" in t["mcp"]["host"] for t in targets):
         errors.append(f"{name}: atelier video reserve a la route claude-cloud")
     if name not in MEMOIRE_ROUTES and ("memoire" in allowed or any(
@@ -1523,6 +1538,21 @@ CASES = {
         ("mail_imap_search_messages", {}), RECALL,
     ]),
     "optio": ([*LINEAR_OK, RECALL], [*LINEAR_KO, *MEMOIRE_KO, (save, ticket), (note, comment), ("mail_imap_search_messages", {})]),
+    "paul-agent-postmill": ([
+        ("postmill_listPosts", {}), ("postmill_integrationSchedulePostTool", {"socialPost": [{"type": "draft"}]}),
+    ], [
+        # Brouillon seulement : ni publication, ni programmation, ni melange.
+        *[("postmill_integrationSchedulePostTool", {"socialPost": posts}) for posts in (
+            [{"type": "now"}], [{"type": "schedule"}], [{}], [], [{"type": "draft"}, {"type": "now"}])],
+        ("postmill_integrationSchedulePostTool", {}),
+        # Outil non necessaire au premier parcours : hors de la liste de cette route.
+        ("postmill_uploadFromUrlTool", {"url": "https://images.example.com/a.png"}),
+        ("postmill_deletePost", {}), ("postmill_approveDraft", {}), ("postmill_reschedulePost", {}),
+        ("postmill_commentReply", {}), ("postmill_triggerTool", {}), ("postmill_ask_postmill", {}),
+        # Aucun autre service sur cette route.
+        ("pl_search_documents", {"query": "x"}), ("ha_homeassistant__GetLiveContext", {}),
+        ("argo_list_applications", {"limit": 5}),
+    ]),
 }
 if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
     CASES["paul-agent"][0].extend((f"mail_imap_{tool}", {}) for tool in ("list_mailboxes", "search_messages", "get_message"))
