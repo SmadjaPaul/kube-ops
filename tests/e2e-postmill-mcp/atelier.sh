@@ -39,7 +39,7 @@ docker pull -q "$image" >/dev/null 2>&1 || not_tested "image illisible par la CI
 # Volumes du pod : ConfigMap et secrets en dossiers, le reste en volumes jetables.
 mkdir "$work/init" "$work/jetons" "$work/secrets"
 for fichier in $(yq -r 'select(.kind == "ConfigMap") | .data | keys | .[]' "$work/rendu.yaml"); do
-  F=$fichier yq -r 'select(.kind == "ConfigMap") | .data[strenv(F)]' "$work/rendu.yaml" >"$work/init/$fichier"
+  F=$fichier yq -r 'select(.kind == "ConfigMap" and (.data | has(strenv(F)))) | .data[strenv(F)]' "$work/rendu.yaml" >"$work/init/$fichier"
 done
 (umask 077 && openssl rand -hex 32 | tr -d '\n' >"$work/jeton")
 for volume in jetons secrets; do
