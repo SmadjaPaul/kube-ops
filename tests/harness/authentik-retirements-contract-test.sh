@@ -233,3 +233,13 @@ retire_grafana(*case)
 check(*case)
 print(f"AUTHENTIK_RETIREMENTS=PASS STATIC inventory={len(inventory)} negatives={len(NEGATIVES)}")
 PY
+
+# A blueprint change rolls the worker: without a surge pod, the old worker gets SIGTERM
+# before its successor exists, so it does not apply the change from its old file.
+# Not Recreate: it breaks Argo CD server-side apply on the live rollingUpdate (PLT-470).
+strategy="$(yq -o=json -I=0 '.worker.deploymentStrategy' k8s/infrastructure/auth/authentik/values.yaml)"
+if [ "$strategy" != '{"type":"RollingUpdate","rollingUpdate":{"maxSurge":0,"maxUnavailable":1}}' ]; then
+  echo "AUTHENTIK_WORKER_HANDOVER=FAIL worker.deploymentStrategy=$strategy" >&2
+  exit 1
+fi
+echo "AUTHENTIK_WORKER_HANDOVER=PASS STATIC"
