@@ -116,9 +116,10 @@ spec:
             # Sans lui, Grist signe les sessions avec une valeur publique de son code.
             - {name: GRIST_SESSION_SECRET, valueFrom: {secretKeyRef: {name: grist-session, key: GRIST_SESSION_SECRET}}}
           ports: [{name: http, containerPort: 8484}]
-          # Sonde TCP (pas de sante sans session) ; preuve : `just app-test grist grist --phase runtime`.
-          startupProbe: {tcpSocket: {port: http}, periodSeconds: 5, failureThreshold: 60}
-          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10}
+          # /status?ready=1 repond 200, sans session, une fois Grist pret. Une sonde TCP passait trop tot : la premiere visite apres un
+          # reveil KEDA recevait 503 (PLT-1074) ; preuve : `just app-test grist grist --phase runtime`.
+          startupProbe: {httpGet: {path: "/status?ready=1", port: http}, timeoutSeconds: 3, periodSeconds: 5, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: "/status?ready=1", port: http}, timeoutSeconds: 3, periodSeconds: 10}
           livenessProbe: {tcpSocket: {port: http}, periodSeconds: 20, failureThreshold: 3}
           securityContext:
             allowPrivilegeEscalation: false
