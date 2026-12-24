@@ -34,10 +34,12 @@ enckey=$(openssl rand -hex 32)
 # shellcheck source=tests/e2e-postmill-mcp/modeles.sh
 . $here/modeles.sh
 ia 1 BASE_NON_MIGREE # avant le premier demarrage de Postmill
+# Banc d'isolation seul : identifiants LinkedIn factices pour pouvoir programmer (2030), aucun appel a LinkedIn.
 start postmill -p 127.0.0.1::5000 \
   -e MAIN_URL=$site -e FRONTEND_URL=$site -e NEXT_PUBLIC_BACKEND_URL=$site/api -e BACKEND_INTERNAL_URL=http://localhost:3000 \
   -e DATABASE_URL=postgresql://postgres:banc@pg:5432/postmill -e REDIS_URL=redis://valkey:6379/0 -e IS_GENERAL=true \
   -e DISABLE_REGISTRATION=false -e API_LIMIT=100000 -e STORAGE_PROVIDER=local -e UPLOAD_DIRECTORY=/uploads --tmpfs /uploads:mode=1777 \
+  -e "LINKEDIN_CLIENT_ID=${1:+factice}" -e "LINKEDIN_CLIENT_SECRET=${1:+factice}" \
   -e "JWT_SECRET=$(openssl rand -hex 32)" -e "ENCRYPTION_KEY=$enckey" "$postmill"
 pm=$(url postmill 5000)
 for _ in $(seq 90); do curl -fsS -m 5 -o /dev/null "$pm/api/health/live" 2>/dev/null && break; sleep 4; done
