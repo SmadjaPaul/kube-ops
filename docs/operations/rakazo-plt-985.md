@@ -39,8 +39,8 @@ dans les migrations).
 
 ## Premier administrateur (sans configuration métier manuelle)
 
-`SIGNUPS_ENABLED=false`. Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
-(Secret `rakazo-owner`) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN ou par
+Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
+(Secret `rakazo-owner`) ; la commande amont ferme les inscriptions pour son propre processus. Connexion : `https://ai.smadja.dev` depuis le LAN ou par
 NetBird (route interne ; règle `rakazo-web:5173` dans
 `k8s/clusters/homelab/netbird-router/ciliumnetworkpolicy.yaml`). Geste réservé à Paul, sur son Mac, depuis
 homelab-infra (la valeur va au presse-papiers, jamais à l'écran ; un agent reste limité à `get secret -o name`) :
@@ -51,7 +51,7 @@ et routines se créent dans Rakazo (PLT-983), jamais par PostgreSQL.
 
 ## Connexion Authentik (PLT-988)
 
-Le blueprint `apps-rakazo.yaml` déclare le client confidentiel `rakazo`, réservé à `authentik-admins`. Le secret client
+Le blueprint `apps-rakazo.yaml` déclare le client confidentiel `rakazo`, réservé à `authentik-admins` et `family`. Le secret client
 naît dans le cluster (`auth/oidc-rakazo`, ESO) ; `rakazo/rakazo-oidc` le copie avec l'émetteur et l'identifiant. Aucune
 clé Doppler. Le mot de passe du propriétaire reste actif. Sans le Secret `rakazo-oidc`, l'API démarre sans SSO.
 `rakazo/rakazo-oidc` est en vague 1, après l'API, le web et le worker : si la source manque, seule cette copie reste en
@@ -65,7 +65,51 @@ n'apparaît pas. Ensuite, Reloader suit les modifications du Secret. Ordre réel
 
 Rakazo ne rattache jamais un compte par l'adresse seule. Une fois : se connecter avec le mot de passe, puis réglages
 du compte, « Link Authentik ». L'adresse du compte Authentik doit être égale à `OWNER_EMAIL`. Avant ce rattachement, le
-bouton SSO refuse la connexion sans créer de compte.
+bouton SSO refuse la connexion sans créer de compte. Ce rattachement concerne le compte propriétaire, créé avant le
+SSO ; un autre compte admis est créé à sa première connexion OIDC.
+
+## Ouverture à `family` (PLT-1057)
+
+Statut RUNTIME et USER : NOT_TESTED. La route reste sur `Gateway/internal` : LAN ou NetBird.
+
+| Réglage de `rakazo-config` | Effet (code v0.39.0) |
+|---|---|
+| `SIGNUPS_ENABLED=true` | Autorise la création d'un compte (`packages/auth/src/index.ts`). |
+| `OIDC_ALLOW_SIGNUP_BYPASS=true` | La création par OIDC ne consulte pas la liste. |
+| `SIGNUP_ALLOWLIST` non vide | L'inscription par mot de passe reste fermée : adresse hors liste refusée, adresse de la liste refusée faute d'envoi de courriel (`EMAIL_PROVIDER=none`). Une liste vide l'ouvre. |
+| `AUTH_ENROLLMENT_ORGANIZATION_ID` absent | Chaque nouveau compte reçoit sa propre organisation « Personal ». |
+
+Garde : `tests/harness/rakazo-access-contract-test.sh`.
+
+### Preuve à deux comptes (après la fusion)
+
+Préalables : liaison `family` appliquée dans Authentik (au moins 12 minutes après la synchronisation, voir
+`authentik-access-model.md`) ; pod `rakazo-api` redémarré avec les nouveaux réglages. Prendre deux comptes A et B de
+`family`, non administrateurs, chacun dans son profil de navigateur.
+
+1. A et B se connectent par SSO. Chacun arrive dans sa propre organisation ; aucun ne voit l'organisation de l'autre ni
+   l'organisation « Platform ».
+2. A crée un bot, un fil et un serveur MCP de test, et note leurs adresses ou identifiants.
+3. B ne les voit dans aucune liste. L'ouverture de chaque adresse ou identifiant de A par B est refusée : bot, fil et
+   serveur MCP.
+4. Refaire les points 2 et 3 en sens inverse.
+5. B ajoute le serveur MCP de l'agent personnel (client `mcp-paul-agent`, voir « Agent personnel ») : Authentik refuse
+   l'autorisation. Même essai avec `mcp-plateforme-rakazo` : refus.
+6. Un compte Authentik hors de `family` et de `authentik-admins` tente le SSO : Authentik refuse, aucun compte Rakazo
+   n'est créé.
+7. Une inscription par mot de passe avec une adresse inconnue est refusée.
+8. Supprimer les objets de test. Noter le résultat de chaque point dans PLT-1057.
+
+Un seul écart : appliquer le retour arrière ci-dessous.
+
+### Retour arrière de l'ouverture (NOT_TESTED)
+
+1. Une PR : `state: absent` sur la liaison `family` de `apps-rakazo.yaml` (retirer seulement l'entrée la laisserait en
+   place), `SIGNUPS_ENABLED: "false"`, `OIDC_ALLOW_SIGNUP_BYPASS` retiré. Garder `SIGNUP_ALLOWLIST`.
+2. Vérifier la liaison absente dans Authentik et le redémarrage de `rakazo-api`.
+3. Les comptes créés et leurs sessions Rakazo ouvertes restent : Rakazo ne relit pas le groupe Authentik. Pour les
+   fermer, un administrateur supprime chaque compte avec la commande d'administration Rakazo `account delete`
+   (suppression définitive des données du compte : accord de Paul avant).
 
 ## Exposition publique : MANDAT requis (non fait ici)
 
@@ -264,7 +308,8 @@ continueraient, et le revert de l'exclusion `clusterwide-dns-kubeapi` leur ouvri
    Attendre la fin réelle de tous les pods (jusqu'à 50 min pour le worker) : l'étape 2 retire leurs politiques réseau, et
    un pod encore vivant aurait alors un réseau ouvert.
 2. Retrait : PR qui ne laisse que `namespace.yaml` et `pvc.yaml` dans la kustomization. Elle supprime aussi
-   `tests/harness/rakazo-route-contract-test.sh`, `tests/harness/rakazo-sync-order-contract-test.sh` et leurs
+   `tests/harness/rakazo-route-contract-test.sh`, `tests/harness/rakazo-sync-order-contract-test.sh`,
+   `tests/harness/rakazo-access-contract-test.sh` et leurs
    lignes dans `scripts/check-bash-tests.list` et
    `scripts/check-bash-tests-ci.list` : ces tests exigent une route, les politiques réseau et le Job.
 3. Ensuite seulement, revert de la fusion par une PR ordinaire. Il entre en conflit sur les fichiers modifiés aux
@@ -276,7 +321,7 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 
 - Version : tag de release `v0.39.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
   reste sur v0.32.0 ; il sert de modèle de structure, pas de pin.
-- Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; `SIGNUPS_ENABLED=false` est relu à
+- Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; les réglages d'inscription sont relus à
   chaque démarrage. Aucun réglage par l'interface comme source de vérité.
 - Versions : PostgreSQL 18.4 (`pg-shared-homelab`, conforme au 18 amont). Kubernetes v1.36.3 (lu le 23/12),
   suffisant pour la phase 2 (`ValidatingAdmissionPolicy`, 1.35+).

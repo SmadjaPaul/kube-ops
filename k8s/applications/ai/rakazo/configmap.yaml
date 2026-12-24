@@ -1,5 +1,6 @@
 # PLT-985 : reglages non secrets (T10). Origine unique https://ai.smadja.dev pour l'API, le web et
-# l'ecran. Inscriptions fermees ; le premier compte est cree par le Job rakazo-bootstrap.
+# l'ecran. PLT-1057 : une connexion OIDC cree le compte, avec sa propre organisation ; Authentik decide qui entre
+# (apps-rakazo.yaml). Le compte proprietaire est cree par le Job rakazo-bootstrap.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -32,7 +33,10 @@ data:
   WEB_ORIGIN: https://ai.smadja.dev
   API_URL: https://ai.smadja.dev
   AUTH_PASSWORD_ENABLED: "true"
-  SIGNUPS_ENABLED: "false"
+  SIGNUPS_ENABLED: "true"
+  OIDC_ALLOW_SIGNUP_BYPASS: "true"
+  # Ne jamais vider : une liste vide ouvre l'inscription par mot de passe. Ne pas poser
+  # AUTH_ENROLLMENT_ORGANIZATION_ID : les comptes partageraient une organisation.
   SIGNUP_ALLOWLIST: paul@smadja.dev
   OWNER_EMAIL: paul@smadja.dev
   EMAIL_PROVIDER: none
