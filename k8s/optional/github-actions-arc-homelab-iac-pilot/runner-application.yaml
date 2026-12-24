@@ -37,7 +37,7 @@ spec:
             # PLT-417: job workspace and /tmp go to a per-pod Longhorn bulk (HDD)
             # volume deleted with the pod, not to the Talos system disk that also
             # holds etcd (single QLC NVMe: CI was ~40 % of the node's disk writes).
-            # longhorn-bulk-scratch is Delete/WaitForFirstConsumer; longhorn-bulk is
+            # longhorn-ci-scratch is Delete/WaitForFirstConsumer; longhorn-bulk is
             # Retain and would leak one volume per job. Rollback: revert the PR.
             volumes:
               - name: work
@@ -45,7 +45,7 @@ spec:
                   volumeClaimTemplate:
                     spec:
                       accessModes: [ReadWriteOnce]
-                      storageClassName: longhorn-bulk-scratch
+                      storageClassName: longhorn-ci-scratch
                       resources:
                         requests: {storage: 10Gi}
               - name: tmp
@@ -53,12 +53,12 @@ spec:
                   volumeClaimTemplate:
                     spec:
                       accessModes: [ReadWriteOnce]
-                      storageClassName: longhorn-bulk-scratch
+                      storageClassName: longhorn-ci-scratch
                       resources:
                         requests: {storage: 5Gi}
             containers:
               - name: runner
-                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-27b431c@sha256:e02f688fafc04e69158811f071d07d07dbfbf3dd4bc55bc2f7c30eeffe564d4d
+                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-b929a0c@sha256:c33583e43bdcb9e49049efbf4ab675a11a8a56aae96e9ce04f1853515f461878
                 command: ["/home/runner/run.sh"]
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work}

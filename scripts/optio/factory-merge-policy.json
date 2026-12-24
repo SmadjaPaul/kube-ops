@@ -1,17 +1,18 @@
 {
-  "_doc": "PLT-639 : registre des politiques du mergeur factory-merge, une entrée par dépôt. Absent ou enabled=false : refus repo_not_qualified, aucun appel. Admission : docs/operations/factory-merge.md. Modifier ce fichier demande une PR relue (le mergeur se juge lui-même).",
+  "_doc": "PLT-639 : registre des politiques du mergeur factory-merge, une entrée par dépôt. Absent ou enabled=false : refus repo_not_qualified, aucun appel. Admission : docs/operations/factory-merge.md. Modifier ce fichier demande une PR relue (le mergeur se juge lui-même). Auteur SmadjaPaul (id 42036416, branches claude/ seulement) : autorisé par homelab-infra docs/decisions.md, D-2026-12-22-06 (ACTÉE) : sur kube-ops, ses PR prêtes, aux mêmes conditions que la factory ; les sept autres dépôts y sont confirmés tels quels. Fin : 31/01/2027 à 23:59 Europe/Paris (D-2026-12-22-08), portée en UTC par `until` : dès cet instant, ou si la date est illisible, le mergeur refuse ce compte (author_expired). Une PR le retire ensuite des huit dépôts.",
   "mergerAppId": 6107916,
   "reference": "SmadjaPaul/kube-ops",
   "repos": [
     {
-      "repo": "SmadjaPaul/kube-ops", "base": "main", "prefix": "optio/", "enabled": true,
-      "worker": { "login": "homelab-optio-factory[bot]", "id": 361336813 },
+      "_doc": "Auteur SmadjaPaul autorisé par D-2026-12-22-06 (ACTÉE), amendée par D-2026-12-22-08 (homelab-infra docs/decisions.md, « Décisions amendées » : « elles finissent le 31/01/2027 à 23:59 Europe/Paris »). Texte de -06 : « sur `kube-ops`, `smadja-factory-merger` merge aussi les PR prêtes de `SmadjaPaul` (id 42036416) sur les branches `claude/` ». D-2026-12-23-01 ne change que le brouillon des PR d'Optio. Portée, conditions et retrait : docs/operations/factory-merge.md. Contrat de la porte (`pr-gate.sh --strict`, non modifiée, appelée pour chaque auteur sur le merge réel) : code 0 admise ; 1 refusée (plus de 400 lignes ou de 15 fichiers, chemin réservé, manifeste avec un objet RBAC ou sans `patch`) ; 2 entrée invalide ; seul 0 admet. Preuve : test « contrat de pr-gate.sh --strict » de tests/harness/factory-merge-decide.mjs, qui appelle le vrai script. Périmètre : ce dépôt, branches claude/ seulement, PR prêtes, mêmes conditions qu'Optio. Fin : 31/01/2027 à 23:59 Europe/Paris, soit `until` ci-dessous.",
+      "repo": "SmadjaPaul/kube-ops", "base": "main", "enabled": true,
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
       "checks": { "factory-review": 6102460, "docs-required": 15368, "pr-scope-check": 15368, "v1-contract": 15368, "workflow-integrity": 15368 },
       "paths": { "mode": "kube-ops-scope" }
     },
     {
       "repo": "SmadjaPaul/agent-harness", "base": "main", "enabled": true, "protection": "none", "review": "none",
-      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
       "checks": { "validate": 15368, "gitleaks": 15368, "semgrep": 15368, "osv-scanner": 15368, "harness-score": 15368, "policy-check": 15368 },
       "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [
         "plugins/*/hooks/", "plugins/harness-core/bin/agent-auth-guard.sh", "bin/agent-env", "plugins/*/bin/mcp-secret.py",
@@ -32,14 +33,14 @@
     },
     {
       "repo": "SmadjaPaul/website", "base": "main", "enabled": true, "protection": "none", "review": "none",
-      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
       "checks": { "validate": 15368 },
       "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [
         "apps/partner/", "apps/partner-studio/", "design-systems/partner/", "content/partner/"] }
     },
     {
       "repo": "SmadjaPaul/homelab-infra", "base": "main", "enabled": true, "protection": "none", "review": "none",
-      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
       "checks": { "Markdown links and hygiene": 15368 },
       "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [
         ".github/", "scripts/", "terraform/", "tools/", "mise.*"] }
@@ -47,25 +48,25 @@
     { "repo": "SmadjaPaul/Atlas", "enabled": false, "reason": "CI hébergée suspendue (décision de Paul, 23/11/2026) : aucun check sur les PR, donc aucun plancher « checks requis verts » déclarable ; activer après la reprise de la CI" },
     {
       "repo": "SmadjaPaul/mes-mots", "base": "main", "enabled": true, "protection": "none", "review": "none",
-      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
       "checks": { "check": 15368, "browser": 15368, "scan": 15368 },
       "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": ["**/wrangler.jsonc", "**/wrangler.toml", "**/package.json", "**/package-lock.json"] }
     },
     {
       "repo": "SmadjaPaul/ha-config", "base": "main", "enabled": true, "protection": "none", "review": "none",
-      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
-      "checks": { "yamllint": 15368, "shell-and-bootstrap": 15368, "check-config (2026.11.2)": 15368, "template-tests (2026.11.2)": 15368 },
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
+      "checks": { "yamllint": 15368, "shell-and-bootstrap": 15368, "check-config (2026.12.3)": 15368, "template-tests (2026.12.3)": 15368 },
       "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [] }
     },
     {
       "repo": "SmadjaPaul/terraform-provider-polyfin", "base": "main", "enabled": true, "protection": "none", "review": "none",
-      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
       "checks": { "provider-go-tests": 15368, "workflow-integrity": 15368 },
       "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [] }
     },
     {
       "repo": "SmadjaPaul/terraform-provider-aiostreams", "base": "main", "enabled": true, "protection": "none", "review": "none",
-      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/" }],
+      "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
       "checks": { "provider-go-tests": 15368, "workflow-integrity": 15368 },
       "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [] }
     }

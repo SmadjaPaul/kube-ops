@@ -1,8 +1,8 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
 **Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
-désactivés). Niveau de preuve : STATIC.** Aucun composant de Rakazo n'est prouvé en RUNTIME ; la route publique, les computers et OIDC
-sont volontairement hors de cette PR.
+désactivés). Niveau de preuve : STATIC.** Aucun composant de Rakazo n'est prouvé en RUNTIME ; la route publique et les computers
+sont volontairement hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
 
 ## Voie Kubernetes amont
 
@@ -39,24 +39,116 @@ dans les migrations).
 
 ## Premier administrateur (sans configuration métier manuelle)
 
-`SIGNUPS_ENABLED=false`. Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
-(Secret `rakazo-owner`) sans jamais ouvrir les inscriptions. Connexion : `https://ai.smadja.dev` depuis le LAN ou par
+Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
+(Secret `rakazo-owner`) ; la commande amont ferme les inscriptions pour son propre processus. Connexion : `https://ai.smadja.dev` depuis le LAN ou par
 NetBird (route interne ; règle `rakazo-web:5173` dans
 `k8s/clusters/homelab/netbird-router/ciliumnetworkpolicy.yaml`). Geste réservé à Paul, sur son Mac, depuis
 homelab-infra (la valeur va au presse-papiers, jamais à l'écran ; un agent reste limité à `get secret -o name`) :
 `just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
 Ce secret n'est pas sauvegarde : apres une reconstruction, il ne correspond plus au compte restaure (SSO ou
-reinitialisation). Ensuite seulement : OIDC Authentik natif (blueprint, client
-confidentiel, groupe `authentik-admins`), puis retrait du mot de passe local. Git déclare l'instance seulement : bots
+reinitialisation). Git déclare l'instance seulement : bots
 et routines se créent dans Rakazo (PLT-983), jamais par PostgreSQL.
+
+## Connexion Authentik (PLT-988)
+
+Le blueprint `apps-rakazo.yaml` déclare le client confidentiel `rakazo`, réservé à `authentik-admins` et `family`. Le secret client
+naît dans le cluster (`auth/oidc-rakazo`, ESO) ; `rakazo/rakazo-oidc` le copie avec l'émetteur et l'identifiant. Aucune
+clé Doppler. Le mot de passe du propriétaire reste actif. Sans le Secret `rakazo-oidc`, l'API démarre sans SSO.
+`rakazo/rakazo-oidc` est en vague 1, après l'API, le web et le worker : si la source manque, seule cette copie reste en
+erreur et l'API démarre sans SSO. Le Job PostSync `rakazo-bootstrap` attend alors une synchronisation réussie. Si Argo a
+épuisé ses trois reprises, relancer la synchronisation Rakazo une fois Authentik synchronisé.
+
+Au premier déploiement, l'API démarre avant le Secret, et Reloader ne redémarre pas sur sa création
+(`reloadOnCreate: false`, réglage du cluster, inchangé). Une seule fois, quand `rakazo-oidc` existe, redémarrer l'API
+depuis homelab-infra : `just kubectl -n rakazo rollout restart deployment/rakazo-api`. Sans cela, le bouton SSO
+n'apparaît pas. Ensuite, Reloader suit les modifications du Secret. Ordre réel : NOT_TESTED.
+
+Rakazo ne rattache jamais un compte par l'adresse seule. Une fois : se connecter avec le mot de passe, puis réglages
+du compte, « Link Authentik ». L'adresse du compte Authentik doit être égale à `OWNER_EMAIL`. Avant ce rattachement, le
+bouton SSO refuse la connexion sans créer de compte. Ce rattachement concerne le compte propriétaire, créé avant le
+SSO ; un autre compte admis est créé à sa première connexion OIDC.
+
+## Ouverture à `family` (PLT-1057)
+
+Statut RUNTIME et USER : NOT_TESTED. La route reste sur `Gateway/internal` : LAN ou NetBird. Cloudflare Access sur
+`ai.smadja.dev` admet la famille et les amis (homelab-infra#1197, fusionnée, apply NOT_PROVEN). Dans Rakazo, la liaison
+Authentik reste limitée à `family` et `authentik-admins`.
+
+| Réglage de `rakazo-config` | Effet (code v0.39.0) |
+|---|---|
+| `SIGNUPS_ENABLED=true` | Autorise la création d'un compte (`packages/auth/src/index.ts`). |
+| `OIDC_ALLOW_SIGNUP_BYPASS=true` | La création par OIDC ne consulte pas la liste. |
+| `SIGNUP_ALLOWLIST` non vide | L'inscription par mot de passe reste fermée : adresse hors liste refusée, adresse de la liste refusée faute d'envoi de courriel (`EMAIL_PROVIDER=none`). Une liste vide l'ouvre. |
+| `AUTH_ENROLLMENT_ORGANIZATION_ID` absent | Chaque nouveau compte reçoit sa propre organisation « Personal ». |
+
+Modèle : un nouveau compte utilise `personal/famille`, avec son propre plafond (voir « Modèle »).
+
+Garde : `tests/harness/rakazo-access-contract-test.sh`.
+
+### Préalable obligatoire, avant la fusion
+
+La connexion propre du propriétaire (« Connexion de modèle du compte propriétaire ») est fusionnée et `app-rakazo` est
+synchronisée avant. Vérifier les quatre points. Un point manquant : ne pas fusionner.
+
+1. Le journal du Job rend `RAKAZO_MODELE_PROPRIETAIRE=CREE` ou `DEJA_PRESENT`. Depuis homelab-infra :
+   `just kubectl -n rakazo logs job/rakazo-owner-model` (Job gardé 24 h ; ensuite, resynchroniser).
+2. Dans Rakazo, réglages, « Models » : la connexion personnelle vers la passerelle (`personal/rakazo`) est le modèle
+   principal ET le modèle d'approbation du compte. `DEJA_PRESENT` ne le prouve pas : le Job garde un choix déjà fait.
+3. Aucun espace ni agent du propriétaire, « Platform » compris, n'est épinglé sur le fournisseur `local`.
+4. Envoyer un message : le tableau de bord Agentgateway le compte sous la clé `rakazo`. Avant la fusion, le défaut de
+   l'instance utilise aussi cette clé : ce point prouve le chemin, les points 2 et 3 prouvent le choix du modèle.
+
+### Preuve à deux comptes (après la fusion)
+
+Préalables : liaison `family` appliquée dans Authentik (au moins 12 minutes après la synchronisation, voir
+`authentik-access-model.md`) ; pod `rakazo-api` redémarré avec les nouveaux réglages. Prendre deux comptes A et B de
+`family`, non administrateurs, chacun dans son profil de navigateur.
+
+1. A et B se connectent par SSO. Chacun arrive dans sa propre organisation ; aucun ne voit l'organisation de l'autre ni
+   l'organisation « Platform ».
+2. A crée un bot, un fil et un serveur MCP de test, et note leurs adresses ou identifiants.
+3. B ne les voit dans aucune liste. L'ouverture de chaque adresse ou identifiant de A par B est refusée : bot, fil et
+   serveur MCP.
+4. Refaire les points 2 et 3 en sens inverse.
+5. B ajoute le serveur MCP de l'agent personnel (client `mcp-paul-agent`, voir « Agent personnel ») : Authentik refuse
+   l'autorisation. Même essai avec `mcp-plateforme-rakazo` : refus.
+6. Un compte Authentik hors de `family` et de `authentik-admins` tente le SSO : Authentik refuse, aucun compte Rakazo
+   n'est créé.
+7. Une inscription par mot de passe avec une adresse inconnue est refusée.
+8. A envoie un message à son bot : le tableau de bord Agentgateway le compte sous la clé `rakazo-famille`, modèle
+   `MiniMax-M4`, et rien ne s'ajoute à la clé `rakazo`. Un bot du propriétaire reste compté sous `rakazo`. Son
+   approbation automatique suit la même connexion : sans autre activité, faire exécuter par son bot une action approuvée
+   automatiquement ; rien ne s'ajoute à la clé `rakazo-famille`.
+9. Supprimer les objets de test. Noter le résultat de chaque point dans PLT-1057.
+
+Un seul écart : appliquer le retour arrière ci-dessous.
+
+### Retour arrière de l'ouverture (NOT_TESTED)
+
+Les points 1 à 3 ferment l'ouverture. Le point 4 rend le retour complet.
+
+1. Une PR : `state: absent` sur la liaison `family` de `apps-rakazo.yaml` (retirer seulement l'entrée la laisserait en
+   place), `SIGNUPS_ENABLED: "false"`, `OIDC_ALLOW_SIGNUP_BYPASS` retiré. Garder `SIGNUP_ALLOWLIST` et le
+   modèle par défaut `personal/famille`.
+2. Vérifier la liaison absente dans Authentik et le redémarrage de `rakazo-api`.
+3. Fermer aussi les comptes déjà créés et leurs sessions : désactiver chaque compte, sans perte de données, dans le pod
+   `rakazo-api`, dossier `/app/apps/api` :
+   `node dist/cli/account-status.js deactivate <adresse>` (`reactivate` l'annule). La suppression
+   (`node dist/cli/admin.js account delete <adresse> --confirm`) est définitive : accord de Paul avant.
+4. Seulement quand le groupe `family` est fermé (points 1 à 3 vérifiés), une seconde PR remet `personal/rakazo` par
+   défaut. ConfigMap et Secret changent ensemble : `PI_DEFAULT_MODEL` et `RAKAZO_LOCAL_MODELS` à `personal/rakazo`, et
+   `rakazo-api` et `rakazo-worker` sur le Secret `rakazo-llm`. Chaque clé n'admet que son alias : un seul des deux
+   changements fait refuser tous les appels du défaut. La même PR adapte les gardes qui exigent la clé famille
+   (`rakazo-access-contract-test.sh`, `rakazo-owner-model-test.sh`, `agentgateway-rakazo-route-test.sh`) et
+   `agentgateway-rakazo.md`.
 
 ## Exposition publique : MANDAT requis (non fait ici)
 
 La route de cette PR est sur `Gateway/internal` uniquement. Un wildcard `*.smadja.dev` pointe vers `external` : une
 route externe serait publique dès le merge. Ordre à suivre, une PR par étape :
 
-1. homelab-infra (OpenTofu) : application Cloudflare Access sur `ai.smadja.dev` restreinte à `authentik-admins`,
-   avec un chemin `/novnc/session/*` hors écran de login seulement quand les computers existent ;
+1. homelab-infra (OpenTofu) : application Cloudflare Access sur `ai.smadja.dev`, politique famille et amis
+   (homelab-infra#1197, fusionnée, apply NOT_PROVEN), avec un chemin `/novnc/session/*` hors écran de login seulement quand les computers existent ;
 2. preuve que l'accès anonyme est refusé (RUNTIME) ;
 3. PR kube-ops : lister `http-route-external.dormant.yaml` (renommé) ; **MANDAT de Paul**, inventaire des routes
    publiques de homelab-infra à jour (`harness-core:inventory-guard`).
@@ -91,28 +183,157 @@ CiliumNetworkPolicy sont donc appliqués.
 Chaque pod du Job de migration attend la base et les rôles 10 min, deux pods au plus. Il n'attend pas les
 Secrets : si `rakazo-db-owner` ou
 `rakazo-db-runtime` est encore en erreur (source créée par l'Application de la base), la synchronisation s'arrête avant
-lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets et `rakazo-llm` (clé du modèle) sont
+lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets et `rakazo-llm-famille` (clé du modèle) sont
 `Ready`, puis relancer la synchronisation de `app-rakazo`. Aucune donnée n'est touchée avant la migration.
 
-## Modèle Claude
+## Modèle
 
-Le modèle par défaut de l'instance est l'alias `personal/rakazo` d'Agentgateway
-(`docs/operations/agentgateway-rakazo.md` : modèle servi, repli, budget). Rakazo l'appelle par son fournisseur
-`local` (API compatible OpenAI), réglé dans `rakazo-config`. L'ExternalSecret `rakazo-llm` copie la clé depuis
-`agentgateway/llm-rakazo`. Seuls `rakazo-api` et `rakazo-worker` la reçoivent et joignent la passerelle (port 4000).
-Aucune clé de fournisseur n'est à saisir dans l'interface.
+| Compte | Alias d'Agentgateway | Clé | Plafond par 24 h |
+|---|---|---|---|
+| Sans connexion propre (défaut de l'instance) | `personal/famille` (MiniMax) | `rakazo-famille` | 2 M de jetons, partagés |
+| Propriétaire, par sa connexion personnelle | `personal/rakazo` (Claude, puis MiniMax) | `rakazo` | 10 M de jetons |
 
-Réglages laissés au défaut amont : contexte 32 768 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 4 096 jetons
-(`RAKAZO_LOCAL_MAX_TOKENS`).
+Le défaut passe par le fournisseur `local` (API compatible OpenAI), réglé dans `rakazo-config`. `rakazo-api` et
+`rakazo-worker` reçoivent la seule clé `rakazo-famille` (ExternalSecret `rakazo-llm-famille`). Détail des alias :
+`docs/operations/agentgateway-rakazo.md`. Garde : `tests/harness/rakazo-access-contract-test.sh`.
 
-Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
-`docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
+L'ExternalSecret `rakazo-llm` copie la clé `rakazo` depuis `agentgateway/llm-rakazo`. Seul le Job
+`rakazo-owner-model` la reçoit, sans accès à la passerelle (section suivante, compte propriétaire). Aucune clé de
+fournisseur n'est à saisir dans l'interface.
 
-## Home Assistant
+Secours, si le Job ne peut pas créer la connexion du propriétaire : dans Rakazo, réglages, « Models »,
+« OpenAI-compatible ».
 
-Rakazo lit Home Assistant par la passerelle MCP, route `paul-agent` (Home Assistant seul), avec le compte Authentik
-de Paul. Aucun jeton Home Assistant n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
+| Champ | Valeur |
+|---|---|
+| Server URL | `http://agentgateway.agentgateway.svc.cluster.local:4000/v1` |
+| Model | `personal/rakazo` |
+| API key | champ `RAKAZO_LOCAL_MODELS_API_KEY` du Secret `rakazo-llm`, par le même geste réservé à Paul que le mot de passe du propriétaire (presse-papiers) |
+
+Choisir ensuite ce modèle comme modèle principal et comme modèle d'approbation du compte.
+
+Taille du défaut : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons
+(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 27 requêtes pleines par 24 h pour la famille. Ces deux variables ne règlent
+pas la connexion personnelle : y saisir les mêmes limites (« Context limit », sortie). La description des 125 outils de l'agent
+personnel prend près de 29 000 jetons. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
+accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
+contexte (réponse maximale non publiée sur cette page).
+
+Coût sur Claude, sans cache, pour 64 000 jetons d'entrée et 8 192 de réponse : 0,13 USD et 0,08 USD, soit 0,21 USD.
+Entrée relue du cache : 0,006 USD. La clé `rakazo` permet environ 138 requêtes de cette taille par 24 h, repli compris.
+Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota Claude est épuisé, elle rend l'erreur
+une fois et la suivante va à MiniMax.
+
+## Connexion de modèle du compte propriétaire (PLT-1057)
+
+Le Job PostSync `rakazo-owner-model` donne au compte `OWNER_EMAIL` sa propre connexion de modèle : fournisseur
+compatible OpenAI, adresse interne de la passerelle, modèle `personal/rakazo`, contexte 64 000, réponse 8 192, nom
+« Claude (passerelle) ». Elle devient son modèle principal et son modèle d'approbation, au niveau du compte. Ses agents
+restent ainsi sur `personal/rakazo` quand le modèle par défaut de l'instance change. Le Job passe par l'API de
+l'application, avec le mot de passe du Secret `rakazo-owner`. Il copie la clé de `rakazo-llm` dans le stockage chiffré
+de Rakazo. Lui seul monte les deux Secrets.
+
+Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur secrète. Depuis homelab-infra :
+`just kubectl -n rakazo logs job/rakazo-owner-model` (le Job est gardé 24 h).
+
+| Ligne `RAKAZO_MODELE_PROPRIETAIRE=` | Sens |
+|---|---|
+| `CREE` | connexion créée et choisie |
+| `DEJA_PRESENT` | connexion déjà là ; seul un rôle sans choix est complété |
+| `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `role-principal` ou `role-approbation` |
+
+**La synchronisation Argo reste verte après un `ECHEC`** : le script sort en 0 pour ne rien bloquer. Lire `CREE` ou
+`DEJA_PRESENT` avant de changer le modèle par défaut. Un essai de connexion par synchronisation, sans reprise
+(l'application limite les essais). Pour rejouer : synchroniser `app-rakazo`. Un Job qui ne démarre pas (image ou Secret
+absent) est arrêté après 7 min et, lui, fait échouer la synchronisation ; les Deployments en place restent.
+
+Changement de mot de passe du propriétaire : le Secret `rakazo-owner` ne suit pas. Le Job rend alors
+`ECHEC connexion` à chaque synchronisation. La connexion déjà créée reste et fonctionne. Seule sa recréation
+automatique est perdue : la créer à la main dans les réglages de modèles, ou retirer le Job de Git.
+
+Limites : le Job ne met pas à jour une connexion existante. Après une rotation de la clé `rakazo` de la passerelle,
+supprimer la connexion dans Rakazo, puis synchroniser. Un Space qui a ses propres réglages de modèles ne suit pas le
+réglage du compte. Une connexion supprimée dans l'interface est recréée à la synchronisation suivante et redevient le
+modèle choisi.
+
+Retour arrière : d'abord annuler le commit (le Job et sa politique réseau), sinon la connexion revient. Vérifier ce qui
+reste avec `just kubectl -n rakazo get job,cm,cnp -o name`. Puis, dans Rakazo, supprimer la connexion
+« Claude (passerelle) » : le compte reprend le modèle par défaut de l'instance (`personal/famille`, plafond famille).
+
+## Agent personnel
+
+L'agent personnel joint les services de Paul par la passerelle MCP, route `paul-agent`, avec le compte Authentik de
+Paul : Home Assistant (`ha_`), Paperless (`pl_`) et SparkyFitness (`sf_`), en lecture et en écriture courante.
+En lecture seule : BookOrbit (`bookorbit_`), RustiCal (`calendar_`), RomM (`romm_`), Immich (`immich_`),
+et Sure (`sure_`).
+Aucun outil de plateforme. Suppression, partage, envoi, serrures et alarme restent refusés par la passerelle.
+Ajouter un service ou un agent, le prouver ou l'annuler : [mcp-ajouter.md](mcp-ajouter.md).
+
+Aucun jeton de ces services n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
 interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
+
+Livres (D-2026-12-22-09) : `k8s/applications/media/bookorbit/mcp.yaml` déploie un adaptateur en lecture seule, que
+seule la passerelle joint. La route `paul-agent` l'ouvre en lecture. Avant la fusion, Paul crée dans BookOrbit une clé
+`read`, sans permission ni accès administrateur, et la dépose dans Doppler `cluster/prd` sous
+`APP_MCP_GATEWAY_PAUL_BOOKORBIT_API_KEY`. Retour arrière : annuler le commit, puis révoquer la clé.
+
+Agenda RustiCal (D-2026-12-23-05) : `k8s/applications/platform/mcp-gateway/calendar-mcp.yaml` déploie un adaptateur
+CalDAV en lecture seule (`MCP_ACCESS=read-only` : il n'offre aucun outil d'écriture), que seule la passerelle joint. La
+route `paul-agent` l'ouvre en lecture : `list_calendars` et `list_events`. La création et la modification d'événements
+viendront dans un second lot. Avant la fusion, Paul crée dans RustiCal un jeton d'application pour cet agent et dépose
+l'identifiant et le jeton dans Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_RUSTICAL_USER` et
+`APP_MCP_GATEWAY_PAUL_RUSTICAL_APP_TOKEN`. Retour arrière : annuler le commit, puis supprimer le jeton dans RustiCal.
+
+Jeux (D-2026-12-23-05) : `romm-mcp` lit RomM avec un jeton client limité aux portées de lecture. La route `paul-agent`
+l'ouvre en lecture. Avant la fusion, Paul dépose dans Doppler `cluster/prd` `APP_MCP_GATEWAY_PAUL_ROMM_API_KEY`. Retour
+arrière : annuler le commit, supprimer le jeton dans RomM puis la clé.
+
+Photos (PLT-797) : `k8s/applications/media/immich/mcp.yaml` déploie un adaptateur en lecture seule, que seule la
+passerelle joint. La route `paul-agent` l'ouvre en lecture. Avant la fusion, Paul dépose dans Doppler `cluster/prd` une
+clé Immich aux droits de lecture sous `APP_MCP_GATEWAY_PAUL_IMMICH_API_KEY`. Retour arrière : annuler le commit, puis
+révoquer la clé.
+
+Courriels (D-2026-12-23-05) : `k8s/applications/platform/mcp-gateway/mail-mcp.yaml` décrit un adaptateur IMAP en
+lecture seule, que seule la passerelle joint. La route `paul-agent` ouvre en lecture `imap_list_mailboxes`,
+`imap_search_messages` et `imap_get_message` (préfixe `mail_`). L'identité Migadu (IMAP seul, sans envoi) est dans
+Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER` et `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD`.
+La lecture seule est imposée par la passerelle et par l’adaptateur.
+Retour arrière : annuler le commit d'activation, puis supprimer l'identité.
+
+Finances (PLT-985) : serveur MCP intégré à Sure 0.7.5-hotfix.3, que la passerelle joint à
+`https://sure.smadja.dev/mcp`. Lecture seule, par la liste d'outils de la passerelle. Pas de compte par agent : les
+agents s'identifient par Authentik auprès de la passerelle. La route `paul-agent` ouvre `get_transactions`,
+`get_recurring_transactions`, `get_accounts`, `get_holdings`, `get_balance_sheet`, `get_income_statement`, `get_tags`,
+`get_categories` et `get_merchants`.
+
+Mise en service (NOT_TESTED) :
+
+1. Paul crée dans Doppler `cluster/prd` `APP_SURE_MCP_API_TOKEN` (`openssl rand -hex 32` : la valeur est substituée dans le YAML de la passerelle, sans guillemet ni `\`) et
+   `APP_SURE_MCP_USER_EMAIL` (adresse exacte de son compte Sure).
+2. Fusion, puis synchronisation Argo de `sure` et de `mcp-gateway`.
+3. Reloader ne redémarre pas sur la création d'un Secret (`reloadOnCreate: false`). Si les outils `sure_` manquent,
+   redémarrer une fois le Deployment `mcp-gateway` : il a pu démarrer avant le Secret, ou avant la clé Doppler
+   (relue en 1 h au plus). Sure prend le Secret à son réveil suivant.
+
+Sure et Grist restent levés (`minReplicaCount: 1`). Rakazo n'attend que 20 s la liste complète des outils ; un seul
+service endormi la bloque, même avec un délai court (constaté le 24/12/2026 : 7,5 s pour `initialize`, puis 18 s pour
+`notifications/initialized`). Ne pas ajouter à cette route une cible qui dort. Le délai de ces deux cibles reste de 6 s.
+Ce délai borne aussi chaque appel d'outil de Sure et de Grist. Retour arrière : annuler le commit, puis supprimer les
+deux clés Doppler.
+
+Grist (PLT-970) : serveur MCP intégré à l'édition complète, que la passerelle joint à
+`https://grist.smadja.dev/api/mcp`. Lecture seule, par la liste d'outils (préfixe `grist_grist_`) et par le rôle Viewer
+du compte. Mise en service (NOT_TESTED), une fois l'édition complète active :
+
+1. Connecté à Grist avec son compte, Paul crée un compte de service par l'API : `POST /api/service-accounts` avec
+   `label`, `description` et `expiresAt` (date ISO). La réponse donne `login` et `key`.
+2. Il partage le seul document voulu avec `login`, en Viewer, et dépose `key` dans Doppler `cluster/prd` sous
+   `APP_MCP_GATEWAY_PAUL_GRIST_API_KEY`.
+3. Fusion après la création de la clé, puis synchronisation Argo de `mcp-gateway`. Si les outils `grist_` manquent,
+   redémarrer une fois ce Deployment, comme pour Sure.
+
+Grist reste levé, comme Sure. Retour arrière : annuler le commit, puis supprimer le
+compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
@@ -131,6 +352,41 @@ Adresse de retour OAuth de Rakazo : `https://ai.smadja.dev/mcp/oauth/callback`, 
 blueprint Authentik `apps-mcp-gateway.yaml`. Vérifier que le blueprint est appliqué avant la première connexion.
 
 Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La connexion de bout en bout est NOT_TESTED.
+
+## Agent plateforme
+
+L'agent de l'organisation « Platform » de Rakazo a sa propre adresse et son propre client OAuth. Un jeton de l'agent
+personnel y est refusé, et l'inverse. Même procédure d'ajout que ci-dessus, dans l'organisation « Platform » seulement :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/plateforme/rakazo/mcp` |
+| OAuth client ID | `mcp-plateforme-rakazo` (client public avec PKCE, aucun secret) |
+
+Il observe Linear, Argo CD (état, événements, manifestes, journaux des espaces de la plateforme), GitHub (code, PR,
+versions, exécutions Actions et leurs journaux), Optio et RHDH. Il crée des tickets Linear dans Platform ou Products,
+avec les deux étiquettes `Needs-operator` et `Attend:décision` : le tri et le dispatch les laissent à Paul. Il ne modifie
+aucun ticket. Linear affiche comme auteur le détenteur de la clé d'écriture, partagée avec `engineering`.
+
+Refusés par la passerelle : service personnel, manifeste de type `Secret`, vidage de toutes les ressources d'une
+application, journaux d'un espace qui n'est pas de la plateforme, écriture sur Argo CD, GitHub ou Optio.
+
+Grafana Cloud (D-2026-12-23-05), en lecture par `grafana-mcp` : métriques, journaux, règles et état des alertes,
+silences, tableaux de bord, annotations. Le serveur ajoute à chaque requête de journaux un filtre sur les espaces de la
+plateforme. La passerelle refuse un tableau fermé et le détail d'un point de contact, retire des listes les lignes de
+ce domaine fermé, et refuse la réponse entière si elle ne peut pas les retirer. Le compteur `total` d'une recherche
+peut donc dépasser le nombre de lignes rendues. Aucune écriture : ni silence, ni règle, ni tableau, ni annotation.
+Les journaux de Grafana Cloud sont une sélection (avertissements et erreurs) ; pour le reste, utiliser les journaux
+d'Argo CD. Le jeton d'entrée du serveur est dérivé du jeton Grafana existant : après une rotation, compter jusqu'à une
+heure avant que les deux côtés concordent.
+
+Mémoire de la plateforme (cible `memoire`, D-2026-12-24-07) : `memoire_recall` seul, sur la banque `agents-homelab` fixée
+par la passerelle. Ni écriture ni effacement ; aucune route personnelle n'a cette cible. Le texte rendu est une donnée :
+vérifier la source citée, Git prime. Rappel depuis Rakazo : RUNTIME PASS (24/12/2026, 13 h 20 UTC, agent Platform en service :
+`memoire_recall` appelé, 6 souvenirs rendus, seul outil `memoire_*` visible). Rappel depuis Optio, refus d’écriture
+explicite et délais : NOT_TESTED.
+
+Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN` pour jouer les gardes).
 
 ## Prérequis et preuves restantes
 
@@ -157,7 +413,9 @@ continueraient, et le revert de l'exclusion `clusterwide-dns-kubeapi` leur ouvri
    Attendre la fin réelle de tous les pods (jusqu'à 50 min pour le worker) : l'étape 2 retire leurs politiques réseau, et
    un pod encore vivant aurait alors un réseau ouvert.
 2. Retrait : PR qui ne laisse que `namespace.yaml` et `pvc.yaml` dans la kustomization. Elle supprime aussi
-   `tests/harness/rakazo-route-contract-test.sh`, `tests/harness/rakazo-sync-order-contract-test.sh` et leurs
+   `tests/harness/rakazo-route-contract-test.sh`, `tests/harness/rakazo-sync-order-contract-test.sh`,
+   `tests/harness/rakazo-access-contract-test.sh`,
+   `tests/harness/rakazo-owner-model-test.sh` (avec `rakazo-owner-model-fake.mjs`) et leurs
    lignes dans `scripts/check-bash-tests.list` et
    `scripts/check-bash-tests-ci.list` : ces tests exigent une route, les politiques réseau et le Job.
 3. Ensuite seulement, revert de la fusion par une PR ordinaire. Il entre en conflit sur les fichiers modifiés aux
@@ -169,7 +427,7 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 
 - Version : tag de release `v0.39.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
   reste sur v0.32.0 ; il sert de modèle de structure, pas de pin.
-- Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; `SIGNUPS_ENABLED=false` est relu à
+- Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; les réglages d'inscription sont relus à
   chaque démarrage. Aucun réglage par l'interface comme source de vérité.
 - Versions : PostgreSQL 18.4 (`pg-shared-homelab`, conforme au 18 amont). Kubernetes v1.36.3 (lu le 23/12),
   suffisant pour la phase 2 (`ValidatingAdmissionPolicy`, 1.35+).
@@ -179,8 +437,8 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 - Migrations : vers l'avant seulement ; `RAKAZO_DEPLOYED_MIGRATIONS` (jobs.yaml) est vide pour l'installation neuve et
   doit suivre la dernière release déployée à chaque mise à jour, dans la même PR que le digest (le hook Argo CD
   `BeforeHookCreation` recrée le Job). Pas de retour arrière du schéma : le rollback passe par la restauration.
-- OIDC Authentik (étape suivante) : issuer avec `/` final, `OIDC_DISCOVERY_URL` si besoin, redirect URI exacte
-  `https://ai.smadja.dev/api/auth/callback/oidc`, `matching_mode: strict`, client confidentiel.
+- OIDC Authentik : émetteur `https://auth.smadja.dev/application/o/rakazo/`, redirect URI stricte
+  `https://ai.smadja.dev/api/auth/callback/oidc`, client confidentiel (PLT-988). Statut RUNTIME et USER : NOT_TESTED.
 - `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Elle est bloquée à la Gateway,
   route interne comprise : une règle sans backend répond 503, pour le préfixe et pour ses formes non normalisées
   (`service-route.yaml`, mêmes règles dans la route externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`).

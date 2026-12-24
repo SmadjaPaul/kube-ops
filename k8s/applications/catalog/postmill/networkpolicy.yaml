@@ -1,0 +1,118 @@
+# PLT-1075 : default deny ingress et egress. Le namespace postmill est exclu de la baseline
+# clusterwide (LAN, API Kubernetes) : ces regles sont toute sa sortie.
+# Sortie publique HTTPS seulement : API sociales, fournisseurs de modeles et URL saisies par
+# l'utilisateur ; les plages privees restent refusees, sauf la VIP de la Gateway interne.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: postmill-app, namespace: postmill }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: postmill }
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5000" }
+    # Sonde de disponibilite (/api/health/ready).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus-blackbox-exporter
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5000" }
+    # MCP (/api/mcp) depuis la passerelle MCP des agents, route claude-cloud.
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5000" }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5432" }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: postmill, app.kubernetes.io/name: postmill-valkey }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "6379" }
+    # OIDC et medias relus par leur URL : VIP de la Gateway interne. Cilium juge aussi le pod servi
+    # derriere elle (cilium#47617) : seuls Authentik, Postmill, Matrix et Agentgateway sont joignables par la.
+    # N'ajouter ici un service interne que si tout utilisateur de Postmill peut l'appeler.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik, app.kubernetes.io/component: server }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "9000" }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: postmill, app.kubernetes.io/name: postmill }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5000" }
+    # Publication vers le Matrix interne (matrix.smadja.dev). Le Service matrix-synapse vise le pod
+    # HAProxy. Les API d'administration /_synapse y sont aussi : elles exigent un jeton admin, donc
+    # ne jamais connecter a Postmill un compte Matrix administrateur.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: matrix
+            app.kubernetes.io/component: matrix-stack-ingress
+            app.kubernetes.io/instance: matrix-haproxy
+            app.kubernetes.io/name: haproxy
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8008" }
+    # Modeles de texte par llm.smadja.dev (route agentgateway-llm). La cle, les alias permis et la
+    # limite de jetons sont verifies par Agentgateway.
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "4000" }
+    - toFQDNs:
+        - matchName: auth.smadja.dev
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 224.0.0.0/4
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: postmill-valkey, namespace: postmill }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: postmill-valkey }
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: postmill, app.kubernetes.io/name: postmill }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "6379" }
+  egressDeny:
+    - toEntities: [all]

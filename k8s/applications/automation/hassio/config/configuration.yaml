@@ -84,7 +84,3 @@ history:
       - sensor.date
       - sensor.time
       - sensor.date_time
-
-## Lovelace Config ##
-lovelace:
-  mode: storage

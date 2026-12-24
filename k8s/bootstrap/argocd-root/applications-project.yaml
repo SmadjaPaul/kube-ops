@@ -91,6 +91,10 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: miniflux
       server: https://kubernetes.default.svc
+    - namespace: postmill
+      server: https://kubernetes.default.svc
+    - namespace: atelier-video
+      server: https://kubernetes.default.svc
     - namespace: mealie
       server: https://kubernetes.default.svc
     - namespace: media

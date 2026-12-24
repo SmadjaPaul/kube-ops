@@ -71,7 +71,12 @@ sync=none; health=none; phase=none; rev_seen=none; match=no; reason=none; verdic
 check_once() {
   fetch_round=0; verdict=FAIL; reason=none; match=no; soft_ok=no
   local json rc=0
-  json=$(ro --cluster "$cluster" get application "$app" -n argocd -o json 2>"$err") || rc=$?
+  local try
+  for try in 1 2 3; do # a read that times out is tried again, three times at most
+    rc=0; json=$(ro --cluster "$cluster" get application "$app" -n argocd -o json 2>"$err") || rc=$?
+    (( rc != 0 && try < 3 )) && grep -qiE 'timeout|timed out|deadline exceeded|connection (refused|reset)|unexpected EOF' "$err" || break
+    sleep "${VERIFY_REVISION_RETRY_DELAY:-5}"
+  done
   if (( rc != 0 )); then
     if grep -q 'NotFound' "$err"; then reason="Application $app not found"; return; fi
     blocked "cluster read failed (exit $rc): $(tr '\n' ' ' <"$err" | cut -c1-200)"

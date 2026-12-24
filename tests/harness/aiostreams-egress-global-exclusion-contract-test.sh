@@ -15,12 +15,26 @@ check() {
 check '.spec.endpointSelector.matchExpressions | length' "$global" 1
 check '.spec.endpointSelector.matchExpressions[0].key' "$global" 'app.kubernetes.io/name'
 check '.spec.endpointSelector.matchExpressions[0].operator' "$global" NotIn
-check '.spec.endpointSelector.matchExpressions[0].values | length' "$global" 5
-check '.spec.endpointSelector.matchExpressions[0].values[0]' "$global" aiostreams
-check '.spec.endpointSelector.matchExpressions[0].values[1]' "$global" bookorbit
-check '.spec.endpointSelector.matchExpressions[0].values[2]' "$global" qbittorrent-mam
-check '.spec.endpointSelector.matchExpressions[0].values[3]' "$global" rdt-client
-check '.spec.endpointSelector.matchExpressions[0].values[4]' "$global" polyfin
+# Presence, not count nor order: another workload may add its own exclusion.
+excluded() { # <policy file> <name>: exact list item
+  local values
+  values="$(yq -r '.spec.endpointSelector.matchExpressions[0].values[]' "$1")"
+  grep -Fxq -- "$2" <<<"$values"
+}
+for name in aiostreams bookorbit qbittorrent-mam rdt-client polyfin bookorbit-mcp; do
+  excluded "$global" "$name" || {
+    echo "AIOSTREAMS_EGRESS_STATIC=FAIL $global does not exclude $name" >&2
+    exit 1
+  }
+done
+# Negative case: the same policy without this exclusion must be refused.
+without="$(mktemp)"
+trap 'rm -f "$without"' EXIT
+sed '/^[[:space:]]*-[[:space:]]*aiostreams[[:space:]]*$/d' "$global" >"$without"
+if excluded "$without" aiostreams; then
+  echo 'AIOSTREAMS_EGRESS_STATIC=FAIL missing aiostreams exclusion is not detected' >&2
+  exit 1
+fi
 check '.spec.template.metadata.labels."app.kubernetes.io/name"' "$deployment" aiostreams
 check '.spec.endpointSelector.matchLabels."app.kubernetes.io/name"' "$specific" aiostreams
 check '.spec.egress | length' "$specific" 5

@@ -13,6 +13,8 @@ tests/harness/trilium-probe-test.sh
 # PRD-152 : les sondes de Miniflux visent ses points natifs (/readyz, /healthz), pas la
 # racine / qui ne touche jamais PostgreSQL.
 tests/harness/miniflux-probe-test.sh
+# PLT-1083 : script des modeles de l'atelier video change = ConfigMap renommee.
+tests/harness/atelier-video-modele-configmap-test.sh
 tests/harness/miniflux-agent-fixture-contract-test.sh
 tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 # PRD-151 : le provider Authentik Miniflux utilise le callback strict, les groupes permis
@@ -146,6 +148,7 @@ tests/harness/optio-pr-gate-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-dispatch-quota-test.sh
 tests/harness/optio-dispatch-verify-test.sh
+tests/harness/optio-dispatch-pi-test.sh
 # PLT-750 : le verdict de quota partagé entre la sélection et la reprise.
 tests/harness/optio-quota-verdict-test.sh
 tests/harness/optio-canceled-pagination-test.sh
@@ -165,6 +168,7 @@ tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/agentgateway-code-standard-route-test.sh
 tests/harness/agentgateway-rakazo-route-test.sh
+tests/harness/agentgateway-llm-route-test.sh
 tests/harness/mcp-gateway-contract-test.sh
 tests/harness/run-checks-parallel-test.sh
 # PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas).
@@ -178,6 +182,7 @@ tests/harness/gpt-researcher-keda-scale-to-zero-contract-test.sh
 tests/harness/keda-backup-window-contract-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-image-test.sh
+tests/harness/trivy-scan-tmp-scratch-test.sh
 tests/harness/fleet-mysql-frm-orphan-check-test.sh
 tests/harness/optio-pi-release-test.sh
 tests/harness/gitleaks-scan-test.sh
@@ -296,11 +301,19 @@ tests/harness/mise-args-no-shell-reinterpretation-test.sh
 tests/harness/optio-orphan-pvc-janitor-test.sh
 # PLT-997 : alerte a 80 % du cache de providers OpenTofu des jobs homelab-infra (series Longhorn, allow-list, purge).
 tests/harness/ci-tf-plugin-cache-test.sh
+# PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
+tests/harness/arc-runners-network-contract-test.sh
 tests/harness/invoice-restore-isolation-test.sh
 tests/harness/pg-shared-homelab-isolation-guard-test.sh
+tests/harness/rakazo-access-contract-test.sh
+tests/harness/rakazo-owner-model-test.sh
 tests/harness/rakazo-route-contract-test.sh
 tests/harness/rakazo-sync-order-contract-test.sh
 # PLT-1030 : Falco vers Alertmanager (sortie, route, regles locales chargees), lu dans le rendu des charts.
 tests/harness/falco-alerting-contract-test.sh
 # PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
 tests/harness/grep-q-pipe-form-test.sh
+# PLT-1044 : releve des jobs passes de rouge a vert sur un meme commit (donnees fictives).
+tests/harness/flaky-jobs-report-test.sh
+# kube-ops#3008 : les noms internes de Paperless restent admis (PAPERLESS_ALLOWED_HOSTS).
+tests/harness/paperless-allowed-hosts-test.sh

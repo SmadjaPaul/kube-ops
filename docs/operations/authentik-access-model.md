@@ -8,7 +8,7 @@ Les populations donnent l'accès au catalogue ; les groupes techniques ne sont c
 | Population | Groupe Authentik | Portée |
 |---|---|---|
 | Famille | `family` | Tout le catalogue end-user, sans privilège administratif. Les comptes famille ne sont pas membres de `local-only`. |
-| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Backstage, Grist, La Suite Docs/Drive, Vikunja et RustiCal. Le futur Content Factory sera ajouté à cette population. |
+| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Backstage, Grist, La Suite Docs/Drive, Vikunja, RustiCal et Postmill (content factory, PLT-1075). |
 | Amis | `friends` | Seulement les applications approuvées à coût marginal nul : Polyfin, BookOrbit, RomM, SearXNG et Stirling-PDF. Pas d'accès implicite à `family` ou `professional`. |
 | Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (intention documentaire : usage musique local ; ce n'est pas une ACL, `local-only` n'agit que sur la connexion OIDC à Polyfin, voir la ligne Polyfin ci-dessous). Membres : Paul et Maureen seulement (décision de Paul, 2026-12-15), jamais par invitation. Cette population n'est pas admise par l'application Cloudflare Access. |
 
@@ -30,10 +30,12 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | La Suite Docs/Drive | `family`, `professional` | L'accès reste ouvert aux deux populations pendant la phase de transition. |
 | OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
 | Backstage | `professional`, `authentik-admins` | Les opérations d'administration restent séparées dans Backstage/Kubernetes. |
+| Postmill | `professional`, `authentik-admins` | Content factory. Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. Depuis Internet, Cloudflare Access passe avant (D-2026-12-23-02). |
 | Argo CD, Kubernetes API, Grafana | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
 | Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
+| Rakazo | `family`, `authentik-admins` | Route interne seulement. La première connexion OIDC crée le compte et sa propre organisation ; la liaison de groupe est la barrière d'entrée. Ni `friends` ni `professional`. Preuve et retour arrière : `docs/operations/rakazo-plt-985.md`. |
 
 Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana Admins`, `Grafana Users`, `Litellm Admins/Users`, `Open WebUI Users`, `Kubectl Users` et les groupes owner Hermes ne sont pas supprimés par cette simplification : ils servent encore à la compatibilité runtime, aux rôles applicatifs ou à l'isolation des données. Ils seront retirés uniquement après inventaire des memberships et des claims réellement consommés.
 
@@ -124,6 +126,6 @@ Aucun compte d'amorçage permanent. Si plus aucun administrateur ne peut se conn
 
 `OpenCode Users` et `Immich Users` ont 0 membre : le remplacement du binding OpenCode par `professional` ne retire l'accès à aucun compte existant. `Immich Users` est conservé tant qu'il reste vide de sens : retrait à décider dans un ticket séparé, avec un nouvel inventaire des membres au moment du retrait (critère : 0 membre actif hors `family`). Les comptes administrateurs gardent l'accès par le binding `authentik-admins`.
 
-## Hors périmètre de cette PR
+## Hors périmètre de la PR d'origine de ce document
 
-Aucun changement runtime, aucune rotation de secret, aucun déploiement ni modification de route réseau. L'application des blueprints et la preuve des parcours OIDC doivent suivre après revue et merge, avec tests positifs et négatifs.
+Cette limite vaut pour la première version du document, pas pour les changements suivants. Aucun changement runtime, aucune rotation de secret, aucun déploiement ni modification de route réseau. L'application des blueprints et la preuve des parcours OIDC doivent suivre après revue et merge, avec tests positifs et négatifs.

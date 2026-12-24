@@ -22,14 +22,16 @@ After Atlas routes the mission here: this file → one skill from the table → 
 
 | Task | Entry |
 |---|---|
+| "I want to…" (app, network, SSO, backup, secret, database, alert, upgrade, MCP) | `docs/golden-paths.md` |
 | unfamiliar repository | `.agents/skills/repo-navigation` |
 | add a service (golden path, `just app-test`, preview, post-merge revert) | `.agents/skills/deploy-a-service` |
 | retire a service | `docs/operations/service-onboarding.md` |
+| add a service or an agent to the MCP gateway | `docs/operations/mcp-ajouter.md` |
 | any live-cluster question: Argo sync/health, workload failure, incident triage, runtime or post-merge proof, cluster state from Grafana Cloud, deliver on homelab or oracle-a1 | `.agents/skills/cluster-investigation` |
 | Cilium policy drops | `.agents/skills/cilium-hubble` |
 | OIDC/Authentik | `.agents/skills/oidc-integration` |
 | backup/restore | `.agents/skills/backup-restore` |
-| ticket start/end memory (Hindsight MCP configured) | `.agents/skills/agent-memory` |
+| platform memory recall (`memoire_recall`, read only) | `.agents/skills/agent-memory` |
 
 `.agents/` is the single agent knowledge tree; Claude reaches it through the `.claude/skills` symlink.
 

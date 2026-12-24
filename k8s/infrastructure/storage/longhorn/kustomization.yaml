@@ -10,6 +10,7 @@ resources:
   - sandbox-storageclass.yaml
   - workspace-storageclass.yaml
   - scratch-storageclass.yaml
+  - ci-scratch-storageclass.yaml
   - drill-storageclass.yaml
   - backup-credentials.yaml
   - backup-credentials-r2.yaml

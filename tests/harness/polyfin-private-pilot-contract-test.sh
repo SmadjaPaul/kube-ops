@@ -40,9 +40,24 @@ eq '.spec.template.spec.containers[0].resources.requests.memory' "$root/deployme
 eq '.spec.template.spec.containers[0].resources.limits.memory' "$root/deployment.yaml" 2Gi
 eq '.spec.endpointSelector.matchLabels."app.kubernetes.io/name"' "$root/networkpolicy.yaml" polyfin
 eq '.spec.egress | length' "$root/networkpolicy.yaml" 4
-eq '.spec.endpointSelector.matchExpressions[0].values | length' "$global" 5
-eq '.spec.endpointSelector.matchExpressions[0].values[2]' "$global" qbittorrent-mam
-eq '.spec.endpointSelector.matchExpressions[0].values[4]' "$global" polyfin
+# Presence, not count nor position: another workload may add its own exclusion.
+eq '.spec.endpointSelector.matchExpressions | length' "$global" 1
+eq '.spec.endpointSelector.matchExpressions[0].key' "$global" app.kubernetes.io/name
+eq '.spec.endpointSelector.matchExpressions[0].operator' "$global" NotIn
+excluded() { # <policy file> <name>: exact list item
+  local values
+  values="$(yq -r '.spec.endpointSelector.matchExpressions[0].values[]' "$1")"
+  grep -Fxq -- "$2" <<<"$values"
+}
+for name in polyfin qbittorrent-mam; do
+  excluded "$global" "$name" || { echo "POLYFIN_STATIC=FAIL $global does not exclude $name" >&2; exit 1; }
+done
+# Negative case: the same policy without this exclusion must be refused.
+sed '/^[[:space:]]*-[[:space:]]*polyfin[[:space:]]*$/d' "$global" >"$tmpfindings"
+if excluded "$tmpfindings" polyfin; then
+  echo 'POLYFIN_STATIC=FAIL missing polyfin exclusion is not detected' >&2
+  exit 1
+fi
 eq '.spec.data[0].remoteRef.key' "$root/external-secret.yaml" APP_POLYFIN_SECRET_KEY
 eq '.spec.bootstrap.initdb.database' "$root/cluster.yaml" polyfin
 eq '.spec.storage.storageClass' "$root/cluster.yaml" longhorn-fast

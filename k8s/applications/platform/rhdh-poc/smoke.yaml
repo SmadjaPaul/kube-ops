@@ -48,6 +48,10 @@ data:
     # Le message d'erreur cite aussi « atlas » : refus explicite de not found et de isError.
     if echo "$out" | grep -qi 'not found\|"isError":true'; then ko "S07 MCP $R : $(echo "$out" | head -c 300)"
     elif echo "$out" | grep -qi 'atlas'; then ok "S07 MCP $R atlas"; else ko "S07 MCP $R : $(echo "$out" | head -c 300)"; fi
+    # Pages TechDocs dans la recherche : le premier passage peut précéder l'ingestion, le suivant vient 10 minutes après.
+    i=0
+    until curl -s --max-time 30 -H "$A" "$B/api/search/query?term=atlas&types%5B0%5D=techdocs" | grep -q '"type":"techdocs"' || [ $i -ge 72 ]; do i=$((i + 1)); sleep 10; done
+    [ $i -lt 72 ] && ok "S15 recherche techdocs" || ko "S15 recherche techdocs absente"
     c=$(code -H "$A" "$B/api/scaffolder/v2/actions")
     [ "$c" = 401 ] || [ "$c" = 403 ] || [ "$c" = 404 ] && ok "S08 scaffolder refusé au jeton agent ($c)" || ko "S08 scaffolder $c"
     c=$(code "$B/api/catalog/entities?limit=1")
@@ -57,6 +61,11 @@ data:
       "302 https://auth.smadja.dev/application/o/authorize/?"*client_id=backstage*) ok "S10 OIDC 302 vers Authentik client_id=backstage" ;;
       *) ko "S10 OIDC : $(echo "$r" | sed 's/[?&]state=[^&]*//; s/[?&]nonce=[^&]*//' | head -c 200)" ;;
     esac
+    # PLT-731 : sans identité, les autres API de consultation répondent aussi 401 (GET seuls).
+    for u in 'search/query?term=atlas' techdocs/static/docs/default/component/atlas/index.html kubernetes/clusters scorecard/metrics; do
+      c=$(code "$B/api/$u")
+      [ "$c" = 401 ] && ok "S14 sans jeton 401 /api/${u%%\?*}" || ko "S14 sans jeton $c /api/${u%%\?*}"
+    done
     # PLT-731 : API catalogue fermée au jeton. Sondes sans écriture même si le refus manquait (dryRun, entrée vide).
     c=$(code -X POST -H "$A" -H "$J" "$B/api/catalog/locations?dryRun=true" -d '{"type":"url","target":"https://github.com/SmadjaPaul/Atlas/blob/main/catalog-info.yaml"}')
     [ "$c" = 403 ] && ok "S11 écriture catalogue refusée au jeton agent (403)" || ko "S11 écriture catalogue dryRun $c"

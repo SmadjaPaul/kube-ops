@@ -28,7 +28,7 @@ const untested = [];
 const notes = [];
 
 // Images privées de ce dépôt : la CI ne peut pas les lire, leur existence reste NOT_TESTED.
-const PRIVATE = new Set(["ghcr.io/smadjapaul/factory-optio-pi", "ghcr.io/smadjapaul/orilue-api"]);
+const PRIVATE = new Set(["ghcr.io/smadjapaul/factory-optio-pi", "ghcr.io/smadjapaul/orilue-api", "ghcr.io/smadjapaul/content-factory"]);
 // Exceptions de la règle 2 : fichier → la seule commande admise et sa raison. Une exception devenue inutile est refusée.
 const EXCEPTIONS = new Map([
   ["images/gpt-researcher-nextjs/Dockerfile", { command: "npm" + " install --legacy-peer-deps", reason: "le projet amont ne fournit pas de lockfile ; aucun manifeste n'utilise cette image" }],

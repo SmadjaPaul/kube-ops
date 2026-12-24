@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-825 : contrat Grist : interne seul, sortie bornee, OIDC Community sans secret en Git, image
+# PLT-825 : contrat Grist : interne seul, sortie bornee, OIDC et cle d'activation sans secret en Git, image
 # epinglee, durcissement du pod, PVC sauvegarde hors site, modele sans score. Lecture seule, aucun
 # acces cluster, aucune ecriture dans le depot.
 set -euo pipefail
@@ -98,10 +98,11 @@ check({"toEntities": ["kube-apiserver"]} in deny, "reason=apiserver_not_denied")
 check({"toCIDRSet": [{"cidr": "10.0.0.0/8", "except": ["10.0.20.192/32"]}]} in deny, "reason=private_net_not_denied")
 https = [{"ports": [{"protocol": "TCP", "port": "443"}]}]
 check([(e["toFQDNs"], e.get("toPorts")) for e in app_pol["spec"]["egress"] if "toFQDNs" in e] == [([{"matchName": "auth.smadja.dev"}], https)], "reason=fqdn_egress")
-# Sorties vers des pods : DNS, Authentik:9000 et Grist lui-meme:8484 (retour Gateway des controles /admin), rien d'autre.
+# Sorties vers des pods : DNS, Authentik:9000 et le proxy KEDA:8080 (retour Gateway des controles /admin,
+# PLT-1074), rien d'autre.
 ep = sorted((tuple(sorted(e["toEndpoints"][0]["matchLabels"].items())), yaml.safe_dump(e.get("toPorts"))) for e in app_pol["spec"]["egress"] if "toEndpoints" in e)
-self_rule = ((("app.kubernetes.io/name", "grist"), ("k8s:io.kubernetes.pod.namespace", "grist")), yaml.safe_dump([{"ports": [{"protocol": "TCP", "port": "8484"}]}]))
-check(self_rule in ep, "reason=self_hairpin_egress")
+hairpin_rule = ((("app.kubernetes.io/component", "interceptor"), ("app.kubernetes.io/name", "http-add-on"), ("k8s:io.kubernetes.pod.namespace", "keda")), yaml.safe_dump([{"ports": [{"protocol": "TCP", "port": "8080"}]}]))
+check(hairpin_rule in ep, "reason=hairpin_egress")
 check(len(ep) == 3, "reason=endpoint_egress_count")
 deps = kind(workloads, "Deployment")
 check(len(deps) == 1, "reason=one_deployment")
@@ -121,7 +122,15 @@ sec = env.get("GRIST_OIDC_IDP_CLIENT_SECRET", {})
 check("valueFrom" in sec and sec["valueFrom"]["secretKeyRef"]["name"] == "grist-oidc", "reason=oidc_secret_not_from_secret")
 check("value" not in sec, "reason=oidc_secret_literal")
 check(env.get("GRIST_FORCE_LOGIN", {}).get("value") == "true", "reason=force_login")
-check(not {"GRIST_SERVER_EDITION", "GRIST_ACTIVATION", "GRIST_FORCE_ENABLE_ENTERPRISE"} & set(env), "reason=not_community")
+# PLT-970 : edition complete, cle facultative (son absence ne bloque pas le pod), MCP sans serveur OAuth.
+check(env.get("GRIST_SERVER_EDITION", {}).get("value") == "full", "reason=not_full_edition")
+check(env.get("GRIST_ACTIVATION") == {"name": "GRIST_ACTIVATION", "valueFrom": {"secretKeyRef": {
+    "name": "grist-activation", "key": "GRIST_ACTIVATION", "optional": True}}}, "reason=activation_not_optional_secret")
+check([[(x["secretKey"], x["remoteRef"]["key"]) for x in e["spec"]["data"]] for e in kind(workloads, "ExternalSecret")
+       if e["metadata"]["name"] == "grist-activation"] == [[("GRIST_ACTIVATION", "APP_GRIST_ACTIVATION")]], "reason=activation_key")
+check(env.get("GRIST_MCP_ENABLED", {}).get("value") == "true", "reason=mcp_disabled")
+check(env.get("GRIST_ENABLE_SERVICE_ACCOUNTS", {}).get("value") == "true", "reason=service_accounts_disabled")
+check(not {"GRIST_FORCE_ENABLE_ENTERPRISE", "GRIST_ENABLE_OIDC_SERVER", "GRIST_ENABLE_OIDC_DCR"} & set(env), "reason=unexpected_edition_flag")
 for n, s in (("GRIST_SESSION_SECRET", "grist-session"), ("GRIST_ADMIN_EMAIL", "grist-oidc")):
     check(env.get(n, {}).get("valueFrom", {}).get("secretKeyRef", {}).get("name") == s, f"reason=not_from_secret {n}")
 check([p["metadata"]["name"] for p in kind(workloads, "Password")] == ["grist-session"], "reason=session_not_generated")

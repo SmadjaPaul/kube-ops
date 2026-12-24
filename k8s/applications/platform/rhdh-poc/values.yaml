@@ -44,7 +44,7 @@ podSecurityContext:
 
 resources:
   requests:
-    cpu: 250m
+    cpu: 100m
     memory: 768Mi
   limits:
     cpu: "2"
@@ -59,7 +59,7 @@ dynamicPlugins:
   initContainer:
     resources:
       requests:
-        cpu: 250m
+        cpu: 100m
         memory: 256Mi
       limits:
         cpu: "1"
@@ -92,6 +92,10 @@ dynamicPlugins:
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/red-hat-developer-hub-backstage-plugin-software-catalog-mcp-extras@sha256:b44c3163f1e523cebfefce2c7e967f744f66d6441eb38a1d5151528a35199c55
       enabled: true
     - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/red-hat-developer-hub-backstage-plugin-techdocs-mcp-extras@sha256:86766e51baf311cba516cbe422ff917dbc2dddebcc1c261625e7d0705369b0e2
+      enabled: true
+    # Recherche : indexe les pages TechDocs (absent de l'image RHDH 2.1) ; fréquence dans appConfig.search.
+    # Tag bs_1.54.9__0.4.17.
+    - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-plugin-search-backend-module-techdocs@sha256:cf133fdd071973254c7552247deabe0d3292d7ad91ca34736786c5a7eaa665b6
       enabled: true
     # Scorecards (Tech Preview, RHDH 2.1) : présence du contrat lock ; les Components sans
     # toolchain déclarée sont exclus par l'annotation générée par Atlas et restent unknown.
@@ -270,6 +274,14 @@ appConfig:
       # knowledge/generated, PLT-701). Dépôt privé : lu avec le jeton de integrations.github (Secret rhdh-poc-github).
       - type: url
         target: https://github.com/SmadjaPaul/Atlas/blob/main/catalog-info.yaml
+  # Indexation des pages TechDocs : toutes les 10 minutes, comme la synchronisation git-sync du site.
+  search:
+    collators:
+      techdocs:
+        schedule:
+          frequency: { minutes: 10 }
+          timeout: { minutes: 15 }
+          initialDelay: { seconds: 3 }
   techdocs:
     builder: external
     generator:

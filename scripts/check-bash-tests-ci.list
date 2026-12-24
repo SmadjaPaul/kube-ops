@@ -6,6 +6,7 @@ tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-dispatch-quota-test.sh
 tests/harness/optio-dispatch-verify-test.sh
+tests/harness/optio-dispatch-pi-test.sh
 tests/harness/eso-generated-secrets-contract-test.sh
 tests/harness/scaffold-app-secrets-test.sh
 tests/harness/node-toolchain-contract-test.sh
@@ -16,6 +17,7 @@ tests/harness/optio-linear-funnel-report-test.sh
 tests/harness/optio-pi-run-records-test.sh
 tests/harness/optio-metrics-contract-test.sh
 tests/harness/optio-pi-image-test.sh
+tests/harness/trivy-scan-tmp-scratch-test.sh
 tests/harness/optio-pi-prerequisites-test.sh
 tests/harness/optio-pi-release-test.sh
 tests/harness/optio-pr-gate-test.sh
@@ -73,6 +75,7 @@ tests/harness/agentgateway-cost-catalog-test.sh
 tests/harness/agentgateway-m4-route-test.sh
 tests/harness/agentgateway-code-standard-route-test.sh
 tests/harness/agentgateway-rakazo-route-test.sh
+tests/harness/agentgateway-llm-route-test.sh
 tests/harness/vikunja-mcp-fixture-contract-test.sh
 tests/harness/miniflux-agent-fixture-contract-test.sh
 tests/harness/mealie-agentgateway-openapi-fixture-test.sh
@@ -174,6 +177,8 @@ tests/harness/qbittorrent-mam-contract-test.sh
 # la liveness et le startup) est joue par la CI : un retour en arriere vers la racine /
 # fait vire la CI au rouge.
 tests/harness/miniflux-probe-test.sh
+# PLT-1083 : script des modeles de l'atelier video change = ConfigMap renommee.
+tests/harness/atelier-video-modele-configmap-test.sh
 # PRD-151 : contrat du blueprint OIDC Miniflux, Secret ESO isolé et non-régression des clients existants.
 tests/harness/miniflux-authentik-blueprint-contract-test.sh
 
@@ -236,6 +241,8 @@ tests/harness/mise-args-no-shell-reinterpretation-test.sh
 tests/harness/orilue-api-dormant-contract-test.sh
 # PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
 tests/harness/ci-tf-plugin-cache-test.sh
+# PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
+tests/harness/arc-runners-network-contract-test.sh
 # Audit des tests : contrats joués seulement en local jusque-là. Les deux plus longs sont en tête de liste.
 tests/agent-guard/agent-operator-view-optio-test.sh
 tests/harness/aiostreams-egress-global-exclusion-contract-test.sh
@@ -287,9 +294,15 @@ tests/harness/runtime-inventory-test.sh
 tests/harness/runtime-smoke-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/v1-contract-scope-test.sh
+tests/harness/rakazo-access-contract-test.sh
+tests/harness/rakazo-owner-model-test.sh
 tests/harness/rakazo-route-contract-test.sh
 tests/harness/rakazo-sync-order-contract-test.sh
 # PLT-1030 : Falco vers Alertmanager (sortie, route, regles locales chargees), lu dans le rendu des charts.
 tests/harness/falco-alerting-contract-test.sh
 # PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
 tests/harness/grep-q-pipe-form-test.sh
+# PLT-1044 : releve des jobs passes de rouge a vert sur un meme commit (donnees fictives).
+tests/harness/flaky-jobs-report-test.sh
+# kube-ops#3008 : les noms internes de Paperless restent admis (PAPERLESS_ALLOWED_HOSTS).
+tests/harness/paperless-allowed-hosts-test.sh

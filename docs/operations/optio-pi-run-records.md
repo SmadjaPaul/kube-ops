@@ -39,6 +39,21 @@ pas le déposer dans ce dépôt, qui est public.
   journal illisible, un journal à 100 lignes ou une liste de 200 tâches qui ne couvre pas la période.
   Les événements lus sortent quand même ; réduire `--hours` et lancer plus souvent.
 - Zéro enregistrement est normal tant que l'image Pi promue n'émet pas la ligne.
-- Rien n'est planifié ni stocké par ce dépôt : le travail Optio et la destination restent à choisir.
+- Rien n'est planifié ni stocké par ce dépôt (voir « Branchement à SkillOpt-Sleep »).
 
 Test, hors réseau : `bash tests/harness/optio-pi-run-records-test.sh`.
+
+## Branchement à SkillOpt-Sleep (à faire)
+
+Constat du 24/12 : le travail Optio « SkillOpt-Sleep hebdomadaire » (défini dans Optio, voir agent-harness,
+`docs/skillopt-loop.md`) ne reçoit pas de jeton pour l'API d'Optio. Il ne peut donc pas lancer cette
+collecte, et aucun accès n'est ajouté ici. Il manque :
+
+1. un accès en lecture à l'API d'Optio pour ce travail, décidé par le propriétaire
+   ([jeton dédié au reporting](factory-cost-report.md#jeton-dédié-à-faire-par-paul-aucune-valeur-dans-le-dépôt)).
+   Ce script lit `OPTIO_API_TOKEN` seulement ;
+2. dans agent-harness, la lecture du fichier par `agents/eval/skillopt/loop.py` : le J+7 par
+   `run_records.rows()`, la nuit par des tâches tirées de `run_records.harvest()`. `harvest_pi.py` de
+   SkillOpt lit des sessions Pi, pas ce format ;
+3. ensuite, dans la commande du travail, la collecte avant `weekly.sh`. Un échec (code 1 ou 2), une collecte
+   partielle (code 3) ou un fichier vide s'écrit dans le journal sans arrêter le passage.

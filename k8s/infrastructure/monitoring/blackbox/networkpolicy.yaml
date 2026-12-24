@@ -111,3 +111,21 @@ spec:
         - ports:
             - port: "9443"
               protocol: TCP
+    # PLT-1075: internal readiness probe of Postmill (Service, not the Gateway)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: postmill
+            app.kubernetes.io/name: postmill
+      toPorts:
+        - ports:
+            - port: "5000"
+              protocol: TCP
+    # PLT-1088: internal /sante probe of atelier-video (Service)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: atelier-video
+            app.kubernetes.io/name: atelier-video
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP

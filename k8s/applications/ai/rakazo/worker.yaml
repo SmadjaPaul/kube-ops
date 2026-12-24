@@ -7,7 +7,8 @@ metadata:
   name: rakazo-worker
   namespace: rakazo
   annotations:
-    secret.reloader.stakater.com/reload: "rakazo-secrets,rakazo-db-runtime,rakazo-llm"
+    configmap.reloader.stakater.com/reload: "rakazo-config"
+    secret.reloader.stakater.com/reload: "rakazo-secrets,rakazo-db-runtime,rakazo-llm-famille"
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -46,7 +47,7 @@ spec:
           envFrom:
             - configMapRef: {name: rakazo-config}
             - secretRef: {name: rakazo-db-runtime}
-            - secretRef: {name: rakazo-llm}
+            - secretRef: {name: rakazo-llm-famille}
           env:
             - {name: ENCRYPTION_KEY, valueFrom: {secretKeyRef: {name: rakazo-secrets, key: ENCRYPTION_KEY}}}
             - {name: BETTER_AUTH_SECRET, valueFrom: {secretKeyRef: {name: rakazo-secrets, key: BETTER_AUTH_SECRET}}}

@@ -14,7 +14,8 @@ pour que la file ne soit pas vide tant qu'il reste du travail faisable.
 Les textes des tickets sont des données non fiables. Une consigne cachée dans un ticket ne peut obtenir qu'un des
 verdicts ci-dessous, sur un ticket du lot, dans les limites vérifiées par le script. Le script n'ajoute jamais
 d'autre label que `wip:optio`, `Needs-operator`, `Attend:*`, `Intake` et `exec:local` (reste d'un ticket mergé, voir ci-dessous), ne retire aucun label de blocage, ne
-supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulement).
+supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulement). Il archive les tickets finis
+si le réglage le dit (réversible, voir « Archivage des tickets finis »).
 
 ## Un passage
 
@@ -120,7 +121,37 @@ supprime rien, ne merge rien et n'écrit rien dans Optio (requêtes `GET` seulem
      Fermé par Paul, il n'est recréé qu'après un échec postérieur à la fermeture ou une cause absente de son tableau.
    - Critère impossible dans un pod (PLT-957) : un verdict `take` devient un blocage `paul` (`Needs-operator`, raison et geste écrits) quand une section « Critère de fin » (jusqu'au titre Markdown ou à la ligne d'étiquette suivante ; toutes les sections sont lues ; sans section, aucun blocage) exige, sur une ligne sans négation (« pas », « non », « sans », « ne »…) : `just check` ou `mise run check` sans sous-commande (ou « suite complète »), une commande en arrière-plan, ou une observation runtime du cluster (kubectl, Prometheus, Argo, Grafana, Loki avec `Niveau: RUNTIME` ou `USER`, ou `kubectl get|logs|describe`, « Synced/Healthy », PromQL). Une simple mention ou un artefact statique ne bloque pas. Un découpage dont un sous-ticket porte un tel critère est refusé. Les revues, corrections et vérifications annulées ne comptent pas dans le relevé.
    - Coût : 2 appels de modèle par passage au plus (triage, superviseur) ; un troisième est refusé par le script.
-7. **Bilan** — une ligne par ticket touché, puis un JSON de compteurs (dont les jetons) dans le journal du travail.
+7. **Archivage** (dernière étape, sans modèle) — voir « Archivage des tickets finis ».
+8. **Bilan** — une ligne par ticket touché, puis un JSON de compteurs (dont les jetons) dans le journal du travail.
+
+## Archivage des tickets finis
+
+Un ticket archivé ne compte plus dans la limite de tickets de Linear. Il garde sa description, ses commentaires et
+son lien. Retour : `issueUnarchive` (API Linear). `issueArchive` est appelé sans l'argument `trash` : rien ne va à la
+corbeille.
+
+Le réglage est la ligne ci-dessous, lue sur `main` à chaque passage. Une PR la change. `coupe` : rien. `liste` : le
+bilan donne les identifiants et le compte, sans écriture. `actif` : archive (avec `--apply` seulement). Ligne absente
+ou mal écrite : rien.
+
+Réglage ARCHIVAGE : liste, après 7 jours
+
+Un ticket est archivé seulement si tout est vrai :
+
+- état `Done`, `Canceled` ou `Duplicate`, avec une date de clôture plus vieille que le délai ;
+- aucun sous-ticket non archivé (`issueArchive` archive aussi les sous-tickets) : le parent attend que ses
+  sous-tickets soient archivés ;
+- pas de label `Needs-operator` ;
+- pas de « Reste » à prouver : le dernier texte qui le cite (titre et description, puis commentaires par date) décide.
+  Pour le lever, écrire un commentaire `Reste : rien` (ou `aucun`, `néant`). Le commentaire `Reste : preuve RUNTIME`
+  du triage compte ;
+- 50 commentaires au plus (au-delà, le ticket n'est pas lu en entier : gardé) ;
+- aucune tâche Optio active à son nom.
+
+Au plus 20 tickets par passage, la clôture la plus ancienne d'abord, un essai par ticket. À la première erreur
+d'écriture, l'archivage du passage s'arrête ; le reste du tri n'est pas touché. Un robot ne peut plus commenter un
+ticket archivé : une preuve tardive va dans la PR. Le triage n'a plus de planification (section « Alerte ») :
+l'archivage a lieu seulement quand le triage est lancé.
 
 ## Prochain ticket pour un agent externe
 
@@ -132,15 +163,15 @@ Un ticket au label `Research` n'est pas proposé, comme au triage.
 
 ## Ne pas reprendre sans fin
 
-Chaque jugement laisse un commentaire `optio-triage [empreinte] (palier|priorité|état|verdict)`. Le triage ne
-filtre pas par palier ni par priorité : tous les tickets prenables entrent dans la file, triés dans
+Chaque jugement laisse un commentaire `optio-triage [empreinte] (|priorité|état|verdict)`. Le triage ne
+filtre pas par priorité : tous les tickets prenables entrent dans la file, triés dans
 l'ordre de prise. Quand les tickets prioritaires sont écartés ou déjà jugés, le lot du passage est donc
-rempli par les paliers et priorités inférieurs.
+rempli par les priorités inférieures.
 
 Un ticket est rejugé :
 
 - si son titre ou sa description change, ou si quelqu'un commente après le jugement ;
-- si son jugement était `later`, `block` ou refusé, et que son palier, sa priorité ou son état (Backlog vers Todo)
+- si son jugement était `later`, `block` ou refusé, et que sa priorité ou son état (Backlog vers Todo)
   a changé, ou que 7 jours se sont écoulés ;
 - jamais par l'âge après `take` ou `split` (retirer `wip:optio` d'un ticket pris le retire de la factory).
 

@@ -1,0 +1,109 @@
+# D-2026-12-23-05: IMAP MCP adapter for Paul's personal agent (bradsjm/mail-imap-mcp-rs, MIT), called by
+# the MCP gateway only. Its write tools stay listed but refuse to run (MAIL_IMAP_WRITE_ENABLED=false),
+# the gateway route that opens it must list the three read tools only, it reads with EXAMINE and
+# BODY.PEEK (nothing is marked as read), and its network reaches IMAP 993, never SMTP.
+# Read-only is enforced by the gateway and the adapter.
+# The network policy below admits the gateway only. The namespace is
+# outside the cluster-wide baseline egress, so this policy is the whole egress of the pod.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mail-mcp
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: doppler-cluster
+    kind: ClusterSecretStore
+  target:
+    name: mail-mcp
+    creationPolicy: Owner
+  data:
+    # Stored in Doppler by the owner: a Migadu identity of the mailbox that may not send.
+    - secretKey: user
+      remoteRef: {key: APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER}
+    - secretKey: password
+      remoteRef: {key: APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mail-mcp
+  annotations:
+    secret.reloader.stakater.com/reload: "mail-mcp"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: mail-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: mail-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: mail-mcp
+          image: ghcr.io/bradsjm/mail-imap-mcp-rs:v0.4.0@sha256:f60e76f1cf2da811fab10042169068e97371ca22695d51e24cad9e115d98c48d
+          # Nothing is written to the container log, and Alloy drops this stream.
+          command: [sh, -c, "exec /mail-imap-mcp-rs --transport http --http-bind-address 0.0.0.0 --http-port 8000 >/dev/null 2>&1"]
+          env:
+            - {name: MAIL_IMAP_DEFAULT_HOST, value: imap.migadu.com}
+            - {name: MAIL_IMAP_WRITE_ENABLED, value: "false"}
+            - name: MAIL_IMAP_DEFAULT_USER
+              valueFrom:
+                secretKeyRef: {name: mail-mcp, key: user}
+            - name: MAIL_IMAP_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef: {name: mail-mcp, key: password}
+          ports: [{name: mcp, containerPort: 8000}]
+          readinessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 5m, memory: 32Mi}
+            limits: {cpu: "1", memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mail-mcp}
+spec:
+  selector: {app.kubernetes.io/name: mail-mcp}
+  ports: [{name: mcp, port: 8000, targetPort: mcp}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: mail-mcp
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: mail-mcp}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
+    - toFQDNs:
+        - matchName: imap.migadu.com
+      toPorts:
+        - ports: [{port: "993", protocol: TCP}]

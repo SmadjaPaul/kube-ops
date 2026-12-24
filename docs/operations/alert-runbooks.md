@@ -77,6 +77,21 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : l'état de la route publique et du service cible (`get httproute`, `get endpointslice`).
 - **Action** : rétablir le service cible. Ne pas désactiver la sonde pour faire passer l'alerte.
 
+### PostmillReadinessProbeFailed
+- **Signal** : `http://postmill.postmill.svc/api/health/ready` échoue depuis 10 min (backend, base ou Valkey injoignable, ou flux réseau coupé).
+- **Première vérification** : `get pods,endpointslice -n postmill`, puis `logs -n postmill deploy/postmill -c postmill --tail=100`.
+- **Action** : rétablir la dépendance en cause ; après une montée de version, voir [postmill-upgrade.md](../runbooks/postmill-upgrade.md). Ne pas désactiver la sonde.
+
+### AtelierVideoReadinessProbeFailed
+- **Signal** : `http://atelier-video.atelier-video.svc:8000/sante` échoue depuis 10 min (pod absent, données non inscriptibles, modèle absent ou flux réseau coupé).
+- **Première vérification** : `get pods,endpointslice -n atelier-video`, puis `logs -n atelier-video deploy/atelier-video -c atelier --tail=100`.
+- **Action** : rétablir le volume, le modèle (Job `atelier-video-modele-*`) ou le flux en cause. Ne pas désactiver la sonde.
+
+### AtelierVideoRestarted
+- **Signal** : dans l'heure, le conteneur `atelier` a été tué faute de mémoire (OOMKilled) ou a redémarré au moins 2 fois.
+- **Première vérification** : `describe pod -n atelier-video` (dernière raison de fin), puis `logs -n atelier-video deploy/atelier-video -c atelier --previous`.
+- **Action** : relancer le rendu perdu. Si la mémoire manque, relever la limite du conteneur dans `deployment.yaml` ou réduire le travail demandé.
+
 ### DnsExactResolverDown
 - **Signal** : le résolveur dns-exact-resolver n'est plus scrapé ou est indisponible depuis 5 min.
 - **Première vérification** : `get pods -n dns-exact-resolver` et `events`.

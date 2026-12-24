@@ -15,16 +15,23 @@ spec:
         - protocol: TCP
           port: 8000
 ---
-# PLT-645: the whole egress of grafana-mcp (staged at zero replicas): DNS and the in-cluster Grafana.
+# The MCP gateway is the only caller from another namespace. PLT-645: the whole egress is DNS and Grafana Cloud.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: grafana-mcp-egress
+  name: grafana-mcp
   namespace: agent-observers
 spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: grafana-mcp
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
   egress:
     - toEndpoints:
         - matchLabels:
@@ -32,9 +39,10 @@ spec:
             k8s:k8s-app: kube-dns
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: monitoring
-            app.kubernetes.io/name: grafana
+          # The DNS proxy fills the toFQDNs rule below.
+          rules:
+            dns: [{matchPattern: "*"}]
+    - toFQDNs:
+        - matchName: smadja.grafana.net
       toPorts:
-        - ports: [{port: "3000", protocol: TCP}]
+        - ports: [{port: "443", protocol: TCP}]

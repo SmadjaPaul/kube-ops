@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# PLT-627 : porte d'inscription des tests bash : chacun est joué en CI, ou porte une raison écrite.
+# PLT-627, PLT-1034 : porte d'inscription des tests : chacun est joué en CI, ou porte une raison écrite.
 #
 # Un test que la CI n'appelle pas ne prouve rien sur une PR. La liste locale
 # (scripts/check-bash-tests.list) ne vaut donc pas inscription, une simple mention non plus.
-# Contrôlés : tests/harness/*-test.sh, tests/agent-guard/*-test.sh et la liste locale.
+# Contrôlés : tests/harness/*-test.sh, tests/agent-guard/*-test.sh, la liste locale et, dans tout le
+# dépôt, les tests Python et Node nommés test_*.py ou *[._-]test.{py,mjs,cjs}.
 #
 # Joué en CI :
 #   - une ligne de scripts/check-bash-tests-ci.list ;
 #   - une commande `bash <chemin>` d'un workflow (.github/workflows/) ou d'un sous-check npm que
 #     `npm run check` atteint ;
-#   - une commande `bash <chemin>` d'un script ou d'un test lui-même joué en CI.
+#   - une commande `bash <chemin>` d'un script ou d'un test lui-même joué en CI ;
+#   - pour Python et Node : une commande `python3 <chemin>` ou `node <chemin>` de ces mêmes sources,
+#     ou une découverte `unittest discover -s <dossier> -p <motif>` (fichiers directs du dossier).
 # Sinon : scripts/check-bash-tests.exemptions.tsv, <chemin><TAB><raison>.
 #
 # Statique : aucun réseau, aucune écriture dans le dépôt, aucun port fixe.
@@ -75,11 +78,63 @@ played_in_ci() {
   done
 }
 
+# code_tests <racine> : les tests Python et Node, hors dossiers cachés (sauf .github) et node_modules.
+code_tests() {
+  (cd "$1" && find . \( -name node_modules -o \( -type d -name '.?*' ! -name .github \) \) -prune -o \
+    -type f \( -name 'test_*.py' -o -name '*[._-]test.py' -o -name '*[._-]test.mjs' -o -name '*[._-]test.cjs' \) \
+    -print | sed 's|^\./||')
+}
+
+# ci_commands <racine> <liste des scripts bash joués> : les lignes jouées en CI, sans commentaire,
+# continuations recollées. Les scripts `node scripts/*.mjs` de `npm run check` en font partie.
+ci_commands() {
+  local root="$1" path file
+  {
+    npm_check_commands "$root/package.json"
+    for file in "$root"/.github/workflows/*.y*ml; do
+      if [[ -f "$file" ]]; then cat "$file"; fi
+    done
+    (cd "$root" && xargs cat) <"$2"
+    while IFS= read -r path; do
+      if [[ -f "$root/$path" ]]; then cat "$root/$path"; fi
+    done < <(npm_check_commands "$root/package.json" | { grep -oE 'scripts/[A-Za-z0-9._/-]+\.mjs' || true; })
+  } | awk '/^[[:space:]]*(#|\/\/)/ { next } /\\$/ { sub(/\\$/, ""); printf "%s ", $0; next } { print }'
+}
+
+# code_tests_played <racine> <commandes CI> : les tests Python et Node que ces commandes jouent.
+code_tests_played() {
+  local path call dir pattern
+  local start="(^|run:|&&|;|\(|\|\|)[[:space:]]*([A-Z_]+=[^[:space:]]*[[:space:]]+)*"
+  local interpreter="\"?([^[:space:]\"]*/)?(python3?|node|\\$\{?[A-Z_]*PYTHON\}?)\"?[[:space:]]"
+  local node_api="execFileSync\(process\.execPath, \['--test', "
+  # Entre la commande et le chemin : d'autres arguments, puis au besoin une variable de racine.
+  local prefix="([^&;|]*([[:space:]\"']|\\$\{?[A-Za-z_]+\}?/))?"
+  local -a discoveries=()
+  mapfile -t discoveries < <({ grep -oE 'unittest +discover[^&;|]*' "$2" || true; })
+  while IFS= read -r path; do
+    if grep -qE -- "(${start}${interpreter}|${node_api})${prefix}${path//./\\.}([[:space:]\"']|$)" <(grep -F -- "$path" "$2"); then
+      printf '%s\n' "$path"
+      continue
+    fi
+    for call in "${discoveries[@]}"; do
+      dir="$(sed -nE "s/.* -s +[\"']?([^ \"']+).*/\1/p" <<<"$call")"
+      pattern="$(sed -nE "s/.* -p +[\"']?([^ \"']+).*/\1/p" <<<"$call")"
+      # shellcheck disable=SC2053 # le motif de découverte est un glob
+      if [[ "${path%/*}" == "${dir%/}" && "${path##*/}" == ${pattern:-test*.py} ]]; then
+        printf '%s\n' "$path"
+        break
+      fi
+    done
+  done < <(code_tests "$1")
+}
+
 # check_root <racine> <dossier de travail> : un motif par problème ; code 1 si la porte refuse.
 check_root() {
   local root="$1" work="$2" problems=0 path reason
   mkdir -p "$work"
   played_in_ci "$root" | sort -u >"$work/played"
+  ci_commands "$root" "$work/played" >"$work/commands"
+  code_tests_played "$root" "$work/commands" >>"$work/played"
   : >"$work/exempted"
 
   # 1. Chaque exemption vise un test réel, a une raison et sert encore.
@@ -111,6 +166,7 @@ check_root() {
   done < <(
     {
       entries "$root/$list_rel"
+      code_tests "$root"
       cd "$root" && find tests/harness tests/agent-guard -maxdepth 1 -type f -name '*-test.sh' 2>/dev/null
     } | sort -u
   )
@@ -189,4 +245,36 @@ printf 'tests/harness/absent-test.sh\n' >"$fixture/$list_rel"
 expect entree-fantome missing_listed_test
 
 count="$(find "$repo_root/tests/harness" "$repo_root/tests/agent-guard" -maxdepth 1 -type f -name '*-test.sh' | wc -l | tr -d ' ')"
+# Python et Node (PLT-1034). Les chemins restent dans des variables : ce script est lui-même lu.
+py="k8s/x/test_fixture.py"
+mjs="tests/fixtures/x/fixture.test.mjs"
+reset_code_fixture() {
+  reset_fixture
+  printf '%s\n' "$orphan" >"$fixture/$ci_list_rel"
+  mkdir -p "$fixture/${1%/*}"
+  : >"$fixture/$1"
+}
+for code in "$py" "$mjs"; do
+  reset_code_fixture "$code"
+  expect "orphelin-${code##*.}" not_played_in_ci
+  printf '# node %s\necho "python3 %s"\n' "$code" "$code" >"$fixture/scripts/a.sh"
+  expect "mention-${code##*.}" not_played_in_ci
+  printf '%s\traison de fixture\n' "$code" >"$fixture/$exemptions_rel"
+  expect "exemption-${code##*.}" accepté
+done
+reset_code_fixture "$py"
+# shellcheck disable=SC2016 # la variable reste littérale dans la fixture
+printf 'python3 -I "$ROOT/%s"\n' "$py" >"$fixture/scripts/a.sh"
+expect appel-python accepté
+reset_code_fixture "$mjs"
+printf '      - run: node --test %s\n' "$mjs" >"$fixture/.github/workflows/w.yaml"
+expect appel-node accepté
+reset_code_fixture "$py"
+# shellcheck disable=SC2016
+printf '          "$PLAN_PYTHON" -m unittest discover \\\n            -s %s -p %s\n' "${py%/*}" "'test_*.py'" \
+  >"$fixture/.github/workflows/w.yaml"
+expect decouverte accepté
+printf '      - run: python3 -m unittest discover -s k8s -p %s\n' "'test_*.py'" >"$fixture/.github/workflows/w.yaml"
+expect decouverte-parente not_played_in_ci
+
 echo "HARNESS_TEST_REGISTRATION=PASS tests=$count exempted=$(wc -l <"$tmp/real/exempted" | tr -d ' ')"

@@ -4,8 +4,8 @@
 
 - **STATIC / desired state:** `k8s/applications/media/kustomization.yaml` includes
   `bookorbit`; `argocd-app.yaml` declares the dedicated `media/bookorbit`
-  Application. The workload manifest pins BookOrbit **v3.9.0** to digest
-  `sha256:79cd9c66c990a82944514e3e82d5be5987f21eda96cb37a378ed1484043716fc`.
+  Application. The workload manifest pins BookOrbit **v3.13.0** to digest
+  `sha256:35efa51e56a50dc37df2d864da497395f3900cf8dd747ce8d8dc12e721b3d898`.
   The aggregate Media kustomization is an inventory/equivalence input; Argo
   manages the app through its dedicated descriptor.
 - **RECONCILED:** this Git state does not establish that Argo is Synced and
@@ -29,6 +29,62 @@ PLT-251. The 2026-10/11 candidate and admission checklist below are historical
 context, not a pending request to add BookOrbit to the Media root again. This
 README is not a runtime report; preserve separate STATIC, RECONCILED, RUNTIME,
 and USER evidence.
+
+## Lire sur une liseuse ou un téléphone
+
+**Parcours non essayé sur un appareil réel.** Étapes tirées de la documentation
+et du code de BookOrbit 3.13.0.
+
+### Ce qu'il faut
+
+- Votre propre compte BookOrbit.
+- Un appareil relié au réseau de la maison, ou à NetBird.
+- Une application de lecture : une application compatible OPDS, ou KOReader.
+  Son installation n'est pas décrite ici.
+- L'administrateur active pour votre compte « Accès OPDS », ou
+  « Synchronisation KOReader », selon la méthode.
+
+### Choisir et télécharger des livres (OPDS)
+
+OPDS est un catalogue : votre application y parcourt et télécharge les livres.
+
+1. Dans BookOrbit, sur le web, ouvrez les paramètres, puis **OPDS**.
+2. Ajoutez un compte OPDS. Choisissez un nom (3 caractères ou plus) et un mot de passe d'au moins
+   8 caractères. Gardez-les pour vous.
+3. Dans votre application de lecture, ajoutez un catalogue OPDS avec cette
+   adresse, ce nom et ce mot de passe :
+
+   ```text
+   https://book.smadja.dev/api/v1/opds
+   ```
+
+### Lire et reprendre où l'on en était (KOReader)
+
+1. Dans BookOrbit, sur le web, ouvrez les paramètres, puis **KOReader**.
+2. Créez vos identifiants de synchronisation. Ils sont propres à chaque
+   personne.
+3. Cliquez sur **Télécharger le plugin**. Le fichier contient déjà l'adresse et
+   vos identifiants : ne le partagez pas.
+4. Décompressez le fichier. Copiez le dossier `bookorbit.koplugin` dans
+   `koreader/plugins/` sur l'appareil.
+5. Redémarrez KOReader. Le plugin se configure seul.
+6. Pour synchroniser sans y penser, activez **Settings > Sync > Auto-sync**
+   dans le plugin. Ne configurez pas en plus le plugin « Progress sync » de
+   KOReader.
+
+La synchronisation ne concerne que les livres que BookOrbit connaît déjà.
+
+### Ce qui ne marche pas
+
+La synchronisation « Kobo » de BookOrbit est faite pour les liseuses Kobo. Elle
+ne concerne pas la Kindle.
+
+### Sources (version 3.13.0)
+
+- [Plugin KOReader](https://github.com/bookorbit/bookorbit/blob/v3.13.0/koreader-plugin/README.md)
+- [Page de réglages OPDS](https://github.com/bookorbit/bookorbit/blob/v3.13.0/client/src/features/settings/OpdsSettings.vue)
+- [Contrôle d'accès OPDS](https://github.com/bookorbit/bookorbit/blob/v3.13.0/server/src/modules/opds/opds-auth.guard.ts)
+- [Page de réglages KOReader](https://github.com/bookorbit/bookorbit/blob/v3.13.0/client/src/features/settings/KoreaderSettings.vue)
 
 ## Historical private restore/admission procedure (PLT-251)
 
@@ -81,8 +137,9 @@ new authorization to mutate the cluster or rerun a production migration.
   or any other source access.
 - Historical only: BookOrbit 3.2 / Decypharr v2.5 qBittorrent auth behavior
   was investigated before Decypharr was retired. That investigation is not
-  evidence about the current 3.9.0 integration or the MAM qBittorrent service.
-- Current manifest paths: `BOOK_DOCK_PATH=/data/book-dock`, library:
+  evidence about the current 3.13.0 integration or the MAM qBittorrent service.
+- Current manifest paths: `BOOK_DOCK_PATH=/data/book-dock`, library browse root
+  `/data/media`; library folders are siblings (PRD-124), starting with
   `/data/media/books`. Parent `/data` on same filesystem => hardlinks
   possible, but only a real hardlink test can prove it.
 - `BOOK_REQUEST_ENCRYPTION_KEY` is mandatory to store client credentials
@@ -98,7 +155,7 @@ new authorization to mutate the cluster or rerun a production migration.
 ## Historical admission gates (PLT-251)
 
 1. The original gate resolved and pinned v3.6.0; current desired state is
-   v3.9.0 at the digest above. Check upgrade-specific API, health route,
+   v3.13.0 at the digest above. Check upgrade-specific API, health route,
    extension/Postgres dependencies and supported CPU arch.
 2. Verify CNPG 1.29+, PostgreSQL 18 `uuid-ossp`, `pg_trgm`,
    `unaccent`, `vector` and Barman Cloud backup ObjectStore, with
@@ -140,7 +197,7 @@ new authorization to mutate the cluster or rerun a production migration.
 ## Historical v3.6.0 candidate
 
 This staging snapshot predates the PLT-251 admission and is retained for history.
-It no longer describes the current imported workload, which is pinned to v3.9.0
+It no longer describes the current imported workload, which is pinned to v3.13.0
 above.
 
 ## MyAnonaMouse account guard (PRD-119)

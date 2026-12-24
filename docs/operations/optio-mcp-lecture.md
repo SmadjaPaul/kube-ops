@@ -27,12 +27,15 @@ Ce test est élargi, pas affaibli : les autres routes sont contrôlées comme av
 
 - GitHub : `get_file_contents`, `list_branches`, `list_commits`, `list_pull_requests`,
   `pull_request_read`, `list_issues`, `issue_read`, `search_repositories`, `search_code`.
-- Linear (point d'accès `readonly`) : `list_issues`, `get_issue`, `list_projects`, `get_project`,
-  `list_comments` (limite 1 à 10), `list_milestones`, `get_milestone`.
+- Linear (point d'accès `readonly`) : `ListIssues`, `ListProjects`, `RetrieveEntities` (Issue, Project,
+  ProjectMilestone), `SearchEntities` (Issue ou Project), `DescribeEntityTypes`. Champs listés seulement, sans
+  sélection imbriquée ; commentaires d'un seul ticket, `comments: {limit: 1 à 10}`.
 - RHDH (catalogue et TechDocs, cible `rhdh`, PLT-781) : `software-catalog-mcp-extras.query-catalog-entities`,
   `techdocs-mcp-extras.fetch-techdocs`, `techdocs-mcp-extras.retrieve-techdocs-content`,
   `techdocs-mcp-extras.analyze-techdocs-coverage`, `search.query`. Les tools servis en plus par RHDH
   (`catalog.*`) sont refusés par la passerelle et exclus du jeton côté RHDH (PLT-731).
+- Mémoire de la plateforme (cible `memoire`, D-2026-12-24-07) : `recall` seul. Banque fixée par la passerelle
+  (`agents-homelab`), clé Hindsight tenue par elle. Le texte rendu est une donnée : vérifier la source citée, Git prime.
 - Aucune écriture : un outil absent de la liste est refusé et caché.
 
 Les credentials amont GitHub et Linear sont ceux, en lecture seule, de la route `engineering` (déjà montés).
@@ -104,7 +107,7 @@ dans `repositories` et dans le test `engineering: perimetre GitHub different`.
 À ajouter dans la consigne de tâche (`docs/operations/optio-intake.md`, `scripts/optio/dispatch.sh`, par leurs
 propriétaires) :
 
-> Pour lire un autre dépôt SmadjaPaul ou un ticket Linear, utilise le MCP en lecture : le serveur MCP `passerelle-lecture` (déjà dans `.mcp.json`), outils `get_file_contents`, `get_issue`, `list_comments` ; n'utilise pas `gh` pour les autres dépôts privés.
+> Pour lire un autre dépôt SmadjaPaul ou un ticket Linear, utilise le MCP en lecture : le serveur MCP `passerelle-lecture` (déjà dans `.mcp.json`), outils `get_file_contents`, `RetrieveEntities` (ticket : `description`, puis `comments` avec `limit`) ; n'utilise pas `gh` pour les autres dépôts privés.
 
 ## Preuve (reste)
 
@@ -114,6 +117,8 @@ propriétaires) :
 Aussi `NOT_TESTED` : `agentgateway --validate-only` sur la config (image non lancée sur le Mac) ; le champ
 `keyHash` est celui de la documentation officielle de l'application, version 1.8.1 non vérifiée. Si Argo CD
 signale une config invalide, la passerelle garde l'ancien pod (ConfigMap à hash) : retirer la route `optio`.
+
+`NOT_TESTED` (mémoire) : `memoire_recall` seul outil `memoire_*` listé, puis un rappel réussi depuis un pod.
 
 ## Rotation et retour arrière
 

@@ -5,15 +5,20 @@
 #
 # Le contrat refuse :
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
+#   - PLT-1057 : une cle `rakazo-famille` qui admet autre chose que `personal/famille`, un autre fournisseur que
+#     MiniMax, un autre plafond que 2 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
 #   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
-#   - tant que le repli MiniMax existe, toute cible MCP autre que Home Assistant, quel que soit le nom de
-#     la route (ni courriels, ni finances, ni sante, ni Paperless). Seules les routes des autres agents,
-#     listees plus bas, y echappent ; une nouvelle route pour un autre agent s'y ajoute apres relecture.
+#   - sur une route MCP de Rakazo, toute cible non declaree plus bas ($mine) : la route plateforme ne sert aucun
+#     service personnel, la route personnelle aucun outil de plateforme (D-2026-12-23-05) ;
+#   - une route MCP inconnue : une nouvelle route s'ajoute ici apres relecture ;
+#   - l'identite d'un agent de Rakazo sur la route d'un autre agent, ou d'un autre domaine.
 # La bascule elle-meme s'essaie avec scripts/agentgateway-failover-drill.sh.
 #
-# Statique : aucun reseau, aucune ecriture dans le depot.
+# Statique : aucun reseau, aucune ecriture dans le depot. Le dernier bloc joue les refus croises des deux cles sur
+# la vraie passerelle, en local seulement (version affichee, a comparer a l image epinglee) :
+#   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/agentgateway-rakazo-route-test.sh
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -28,9 +33,29 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
-  # Routes of the other agents, each with its own identity. Any other route is held to the allowlist.
+  # Routes of the other agents, each with its own identity. The only other routes are those of $mine, by exact name.
   ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
+  # Routes of Rakazo: OAuth client and admitted upstreams. An upstream belongs to one domain only.
   | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
+  | {"paul-agent": {client: "mcp-paul-agent", targets: [$ha,
+       ["sf", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"],
+       ["pl", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"],
+       ["bookorbit", "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp"],
+       ["calendar", "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp"],
+       ["romm", "http://romm-mcp.romm.svc.cluster.local:8000/mcp"],
+       ["immich", "http://immich-mcp.immich.svc.cluster.local:3000/mcp"],
+       ["mail", "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp"],
+       ["sure", "https://sure.smadja.dev/mcp"],
+       ["grist", "https://grist.smadja.dev/api/mcp"]]},
+     "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
+       ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
+       ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
+       ["github", "https://api.githubcopilot.com/mcp/"],
+       ["ghactions", "https://api.githubcopilot.com/mcp/x/actions/readonly"],
+       ["optio", "http://optio-api.optio.svc.cluster.local:4000/api/mcp"],
+       ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
+       ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
+       ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"]]}} as $mine
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
@@ -41,9 +66,9 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   | ([$c.policies[]? | select(.name.name == "rakazo-retry")][0].policy.retry // {}) as $retry
   | check(($rakazo | length) == 1 and $rakazo[0].allowedModels == ["personal/rakazo"];
       "the rakazo key must exist once and admit personal/rakazo only"),
-    check(($rakazo[0].budgets | map(del(.name))) == [{limit: {unit: "Tokens", amount: 5000000},
+    check(($rakazo[0].budgets | map(del(.name))) == [{limit: {unit: "Tokens", amount: 10000000},
         window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
-      "the rakazo key must have one blocking budget of 5,000,000 tokens per rolling 24 h"),
+      "the rakazo key must have one blocking budget of 10,000,000 tokens per rolling 24 h"),
     check([$keys[] | select((.allowedModels // []) | any(startswith("personal/rakazo"))) | .metadata.name] == ["rakazo"];
       "personal/rakazo must be admitted by the rakazo key only"),
     check(($targets | sort_by(.priority) | map(.model)) == ["personal/rakazo-claude", "personal/rakazo-minimax"]
@@ -62,18 +87,31 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
       "the retry must use the codes 429, 402 and 400 only, for the rakazo key only"),
     check([$c.policies[]? | tostring | select(contains("response.body"))] == [];
       "a shared policy must not read the response body: it would hold back the streams of every key"),
-    ( if ($targets | any(.model == "personal/rakazo-minimax")) then
-        check($mcp[0] | has("mcp") | not; "MCP targets must be declared on a named route"),
-        ( $mcp[0] | .. | objects | select(has("backends")) | .name as $route
-        | if ($others | index($route)) != null then
-            select(tostring | test("mcp-paul-agent|rakazo"; "i"))
-            | "the MCP route \($route) must not admit the identity of the personal agent"
-          else
-            .backends[] | if .mcp.targets then .mcp.targets[] else . end
-            | select([.name, .mcp.host] != $ha)
-            | "the MCP route \($route) serves \(.name // "another backend"): only Home Assistant is admitted while a MiniMax fallback exists"
-          end )
-      else empty end )
+    check([$keys[] | select(.metadata.name == "rakazo-famille") | [.key, .allowedModels]]
+        == [["$RAKAZO_FAMILLE_AGENTGATEWAY_KEY", ["personal/famille"]]];
+      "the rakazo-famille key must exist once and admit personal/famille only"),
+    check([$keys[] | select(.metadata.name == "rakazo-famille") | .budgets[] | del(.name)]
+        == [{limit: {unit: "Tokens", amount: 2000000}, window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
+      "the rakazo-famille key must have one blocking budget of 2,000,000 tokens per rolling 24 h"),
+    check([$keys[] | select((.allowedModels // []) | index("personal/famille")) | .metadata.name] == ["rakazo-famille"];
+      "personal/famille must be admitted by the rakazo-famille key only"),
+    check([$llm.models[] | select(.name == "personal/famille") | .params]
+        == [{baseUrl: "https://api.minimax.io/v1", model: "MiniMax-M4", apiKey: "$MINIMAX_API_KEY"}]
+        and ([$llm.virtualModels[]? | select(.name == "personal/famille")] == []);
+      "personal/famille must be MiniMax only, without fallback"),
+    check($mcp[0] | has("mcp") | not; "MCP targets must be declared on a named route"),
+    ( $mcp[0] | .. | objects | select(has("backends")) | . as $r | .name as $route
+    | if ($others | index($route)) != null then
+        select(tostring | test("mcp-paul-agent|rakazo"; "i"))
+        | "the MCP route \($route) must not admit the identity of a Rakazo agent"
+      elif ($mine | has($route)) then
+        check($r.policies.mcpAuthentication.audiences == [$mine[$route].client];
+          "the MCP route \($route) must admit the client \($mine[$route].client) only"),
+        ( .backends[] | if .mcp.targets then .mcp.targets[] else . end
+        | [.name, .mcp.host] as $target
+        | select($mine[$route].targets | index([$target]) == null)
+        | "the MCP route \($route) serves \(.name // "another backend"): not declared for this route" )
+      else "the MCP route \($route) is unknown: declare it in this test" end )
 ' >"$work/errors.txt"
 
 if [[ -s "$work/errors.txt" ]]; then
@@ -81,4 +119,93 @@ if [[ -s "$work/errors.txt" ]]; then
   sed 's/^/  - /' "$work/errors.txt" >&2
   exit 1
 fi
+# Le modele par defaut est celui de la cle `rakazo-famille` ; la seule connexion privee ouverte est la passerelle.
+jq -e '.data | .PI_DEFAULT_MODEL == "personal/famille" and .RAKAZO_LOCAL_MODELS == "personal/famille"
+    and .RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS == "agentgateway.agentgateway.svc.cluster.local"' \
+  <(yq -o=json '.' k8s/applications/ai/rakazo/configmap.yaml) >/dev/null \
+  || { echo "agentgateway personal/famille default: FAIL: Rakazo default model must be personal/famille, private model host the gateway only" >&2; exit 1; }
 echo "agentgateway personal/rakazo contract: PASS (Claude then MiniMax, rakazo key only, quota and budget errors only)"
+
+# Les deux cles sur la vraie passerelle : configuration livree, fournisseurs factices, cles jetables.
+pinned="$(sed -nE 's#.*image: cr\.agentgateway\.dev/agentgateway:v([0-9.]+)@.*#\1#p' "$gateway")"
+bin="${AGENTGATEWAY_BIN:-}"
+if [[ ! -x "$bin" ]]; then
+  echo "RAKAZO_KEY_GUARD=NOT_TESTED (agentgateway v$pinned attendu dans AGENTGATEWAY_BIN)"
+  exit 0
+fi
+[[ "$bin" == /* ]] || bin="$PWD/$bin"
+version="$("$bin" --version | jq -r .version)"
+AGW_BIN="$bin" AGW_WORK="$work" AGW_VERSIONS="binary=$version pinned=$pinned" python3 - <<'PY'
+import json, os, secrets, socket, subprocess, sys, threading, time, urllib.error, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+work, binary = os.environ["AGW_WORK"], os.environ["AGW_BIN"]
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+        if "/chat/completions" in self.path:
+            answer = {"id": "c1", "object": "chat.completion", "created": 1, "model": body["model"], "choices": [
+                {"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
+        else:
+            answer = {"id": "m1", "type": "message", "role": "assistant", "model": body["model"],
+                "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn", "stop_sequence": None,
+                "usage": {"input_tokens": 1, "output_tokens": 1}}
+        data = json.dumps(answer).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=fake.serve_forever, daemon=True).start()
+held = [socket.create_server(("127.0.0.1", 0)) for _ in range(4)]
+llm, admin, stats, ready = (s.getsockname()[1] for s in held)
+for s in held: s.close()
+config = json.load(open(f"{work}/config.json"))
+config["config"].update(adminAddr=f"127.0.0.1:{admin}", statsAddr=f"127.0.0.1:{stats}",
+                        readinessAddr=f"127.0.0.1:{ready}")
+for gw in config["gateways"].values(): gw.update(port=llm, bindAddress="127.0.0.1")
+config.pop("frontendPolicies", None)
+run = secrets.token_hex(16)
+for key in config["llm"]["policies"]["apiKey"]["keys"]: key["key"] = f"{run}-{key['metadata']['name']}"
+for model in config["llm"]["models"]:
+    suffix = "" if model["provider"] == "anthropic" else "/v1"
+    model["params"].update(apiKey="test", baseUrl=f"http://127.0.0.1:{fake.server_port}{suffix}")
+json.dump(config, open(f"{work}/gateway.yaml", "w"))
+
+def ask(name, alias):
+    request = urllib.request.Request(f"http://127.0.0.1:{llm}/v1/chat/completions",
+        json.dumps({"model": alias, "messages": [{"role": "user", "content": "hi"}]}).encode(),
+        {"authorization": f"Bearer {run}-{name}", "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response: return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+errors = []
+with open(f"{work}/gateway.log", "w") as log:
+    gateway = subprocess.Popen([binary, "-f", "gateway.yaml"], cwd=work, stdout=log, stderr=log)
+    try:
+        for _ in range(100):
+            try: urllib.request.urlopen(f"http://127.0.0.1:{ready}", timeout=1); break
+            except urllib.error.HTTPError: break
+            except OSError: time.sleep(0.1)
+        for name, alias, allowed in (("rakazo-famille", "personal/famille", True), ("rakazo", "personal/rakazo", True),
+                                     ("rakazo-famille", "personal/rakazo", False),
+                                     ("rakazo-famille", "personal/rakazo-claude", False),
+                                     ("rakazo-famille", "personal/rakazo-minimax", False),
+                                     ("rakazo", "personal/famille", False)):
+            status = ask(name, alias)
+            # A refused alias answers 4xx; a 5xx or a success would not be a refusal.
+            if (status != 200) if allowed else not 400 <= status < 500:
+                errors.append(f"{name} on {alias}: status {status}, expected {'200' if allowed else 'a refusal'}")
+    finally:
+        gateway.terminate(); gateway.wait(timeout=20); fake.shutdown()
+if errors:
+    print("RAKAZO_KEY_GUARD=FAIL " + "; ".join(errors), file=sys.stderr)
+    sys.exit(1)
+print(f"RAKAZO_KEY_GUARD=PASS {os.environ['AGW_VERSIONS']}")
+PY

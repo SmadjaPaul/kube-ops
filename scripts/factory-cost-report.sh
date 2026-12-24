@@ -30,6 +30,8 @@
 set -euo pipefail
 
 readonly DEFAULT_API_URL="http://optio-api.optio.svc.cluster.local:4000"
+# Le jeton Optio ne part que vers le service du cluster (nom complet) ou vers un port-forward local.
+readonly API_URL_ALLOWED='^http://(optio-api\.optio\.svc\.cluster\.local:4000|(127\.0\.0\.1|localhost):[0-9]{1,5})$'
 readonly TASK_LIMIT=200
 
 hours=168
@@ -63,7 +65,8 @@ command -v jq >/dev/null || { warn "jq is required"; exit 2; }
 # Une lecture en GET ; les en-têtes (jeton) passent par un fichier en mode 600.
 http_get() {
   local url=$1 out=$2 code
-  if ! code="$(curl -sS -o "$out" -w '%{http_code}' -H "@$work_dir/headers" "$url" 2>/dev/null)"; then
+  # API Optio, en http : ni ~/.curlrc (-q, en premier) ni proxy, qui lirait le jeton.
+  if ! code="$(curl -q --noproxy '*' -sS -o "$out" -w '%{http_code}' -H "@$work_dir/headers" "$url" 2>/dev/null)"; then
     warn "the Optio API is unreachable"
     return 1
   fi
@@ -200,6 +203,8 @@ main() {
     [ -n "$token" ] || die_usage "OPTIO_REPORT_TOKEN or OPTIO_API_TOKEN is required"
     ws="${OPTIO_WORKSPACE_ID:-}"
     api_url="${api_url_override:-${OPTIO_API_URL:-$DEFAULT_API_URL}}"
+    [[ "$api_url" =~ $API_URL_ALLOWED ]] ||
+      die_usage "the API URL must be the in-cluster Optio service or http://127.0.0.1:<port>"
     work_dir="$(mktemp -d)"
     trap 'rm -rf "$work_dir"' EXIT
     (umask 077 && : >"$work_dir/headers")

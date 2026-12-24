@@ -11,7 +11,7 @@ _.path = ["{{env.HOME}}/.cache/kube-ops-venv/bin"]  # PyYAML venv of `mise run s
 [tools]
 node = "26.15.1"        # .nvmrc, package.json engines (bundles npm)
 python = "3.15.3"      # tests/harness/*.py, scripts
-just = "1.59.0"         # .justfile
+just = "1.60.0"         # .justfile
 jq = "1.8.2"
 yq = "4.55.1"           # scripts/ci-install-tools.sh pin
 kustomize = "5.8.3"
@@ -22,7 +22,7 @@ kubectl = "1.37.4"      # scripts/ci-install-tools.sh pin; read-only access via 
 shellcheck = "0.12.0"
 ripgrep = "16.0.0"
 vale = "3.32.0"         # .pre-commit-config.yaml (errata-ai/vale v3.32.0)
-prek = "0.6.1"         # runs .pre-commit-config.yaml
+prek = "0.6.2"         # runs .pre-commit-config.yaml
 gitleaks = "8.30.1"     # scripts/gitleaks-scan.sh (hook pre-commit)
 
 [settings]

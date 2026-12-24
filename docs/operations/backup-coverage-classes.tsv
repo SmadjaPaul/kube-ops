@@ -54,6 +54,10 @@ paperless	paperless-postgresql-1	IRREPLACEABLE	Document metadata database
 pinepods	pinepods-backups	REBUILDABLE	Application export copies, DB on CNPG
 pinepods	pinepods-db-1	USEFUL	Podcast subscriptions and progress
 pinepods	pinepods-downloads	REBUILDABLE	Re-downloadable episodes
+postmill	postmill-uploads	USEFUL	Media uploaded to Postmill before the move to R2; this volume keeps its backup
+postmill	postmill-valkey	USEFUL	Inngest queue with scheduled posts
+atelier-video	atelier-video-donnees	USEFUL	SQLite database, source videos and renders; restore not proven
+atelier-video	atelier-video-modeles	REBUILDABLE	Transcription model, downloaded again with a pinned SHA-256
 romm	romm-assets	USEFUL	Saves, states and screenshots
 romm	romm-library	USEFUL	ROM library, hard to rebuild
 romm	romm-postgresql-1	USEFUL	RomM metadata database

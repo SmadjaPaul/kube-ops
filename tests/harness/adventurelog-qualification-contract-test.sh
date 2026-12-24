@@ -86,6 +86,20 @@ rm -rf "$fixture/k8s/applications/catalog/adventurelog"
 make_app calendrier-bis "autre surface CalDAV"
 grep -q "^GATE agenda_authority FAIL" <<<"$(run_gate "$fixture")" || fail "reason=second_agenda_not_detected"
 rm -rf "$fixture/k8s/applications/catalog/calendrier-bis"
+# Le client MCP est admis s'il vise RustiCal ; pas vers un autre serveur, ni sous un autre nom, ni sans adresse.
+agenda_verdict() { # <nom> <adresse, vide si absente>
+  local folder="$fixture/k8s/applications/catalog/$1" verdict
+  make_app "$1" "client CalDAV"
+  [[ -z "$2" ]] || printf 'env:\n  - {name: CALDAV_BASE_URL, value: "%s"}\n' "$2" >"$folder/client.yaml"
+  verdict="$(run_gate "$fixture" | awk '$2 == "agenda_authority" {print $3}')"
+  rm -rf "$folder"
+  echo "$verdict"
+}
+rustical_url="https://calendar.smadja.dev/caldav"
+[[ "$(agenda_verdict mcp-gateway "$rustical_url")" == PASS ]] || fail "reason=agenda_client_refused"
+[[ "$(agenda_verdict mcp-gateway "https://autre.example/caldav")" == FAIL ]] || fail "reason=foreign_agenda_client_admitted"
+[[ "$(agenda_verdict mcp-gateway "")" == FAIL ]] || fail "reason=agenda_client_without_url_admitted"
+[[ "$(agenda_verdict client-bis "$rustical_url")" == FAIL ]] || fail "reason=unnamed_agenda_client_admitted"
 mkdir -p "$fixture/k8s/applications/catalog/scraper"
 printf 'source: ffrandonnee\n' >"$fixture/k8s/applications/catalog/scraper/feed.yaml"
 grep -q "^GATE no_scrape_sources FAIL" <<<"$(run_gate "$fixture")" || fail "reason=forbidden_source_not_detected"

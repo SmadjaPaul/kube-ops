@@ -23,6 +23,13 @@ spec:
     - fromEntities: [host, remote-node, ingress]
       toPorts:
         - ports: [{port: "8888", protocol: TCP}]
+    # Platform memory (D-2026-12-24-07): the MCP gateway pods, on the API port only.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "8888", protocol: TCP}]
   egress:
     - toEndpoints:
         - matchLabels:

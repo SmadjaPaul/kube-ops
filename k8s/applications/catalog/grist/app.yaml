@@ -20,7 +20,9 @@ metadata: {name: grist, namespace: grist}
 spec:
   parentRefs: [{name: internal, namespace: gateway}]
   hostnames: [grist.smadja.dev]
-  rules: [{backendRefs: [{name: grist, port: 80}]}]
+  # PLT-1074 : le trafic passe par le proxy KEDA, seul a savoir reveiller Grist a zero
+  # (ReferenceGrant : k8s/infrastructure/controllers/keda).
+  rules: [{backendRefs: [{name: keda-add-ons-http-interceptor-proxy, namespace: keda, port: 8080}]}]
 ---
 # Le pod execute les formules Python des utilisateurs : clusterwide-dns-kubeapi lui ouvre l'API
 # Kubernetes et 10.0.0.0/8, egressDeny les ferme (modele silverbullet). Sortie : DNS, OIDC et retour Gateway vers lui-meme.
@@ -32,6 +34,9 @@ spec:
   ingress:
     - fromEntities: [host, remote-node, ingress]
       toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
+    # PLT-1074 : le proxy KEDA relaie le trafic vers Grist et le reveille a zero.
+    - fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: keda, app.kubernetes.io/name: http-add-on, app.kubernetes.io/component: interceptor}}]
+      toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
   egress:
     - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
       toPorts: [{ports: [{protocol: UDP, port: "53"}, {protocol: TCP, port: "53"}], rules: {dns: [{matchPattern: "*"}]}}]
@@ -42,14 +47,15 @@ spec:
     - toFQDNs: [{matchName: auth.smadja.dev}]
       toPorts: [{ports: [{protocol: TCP, port: "443"}]}]
     # Retour Gateway (hairpin) : Envoy juge la sortie du pod vers le backend final. Les controles /admin
-    # « health-check » et « websockets » appellent https://grist.smadja.dev, servi par ce meme pod.
-    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: grist, app.kubernetes.io/name: grist}}]
-      toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
+    # « health-check » et « websockets » appellent https://grist.smadja.dev, route vers le proxy KEDA
+    # (PLT-1074).
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: keda, app.kubernetes.io/name: http-add-on, app.kubernetes.io/component: interceptor}}]
+      toPorts: [{ports: [{protocol: TCP, port: "8080"}]}]
   egressDeny:
     - toEntities: [kube-apiserver]
     - toCIDRSet: [{cidr: 10.0.0.0/8, except: [10.0.20.192/32]}]
 ---
-# PLT-825 : Grist Community, autorite des saisies. Mono-replica, bases SQLite sur un PVC (/persist),
+# PLT-825 : Grist, autorite des saisies. Mono-replica, bases SQLite sur un PVC (/persist),
 # sans Redis (comme l'exemple officiel). Sandbox pyodide (WASM dans le processus) : ni gVisor ni
 # namespace utilisateur, compatible avec la baseline PSA.
 apiVersion: v1
@@ -73,9 +79,9 @@ kind: Deployment
 metadata:
   name: grist
   namespace: grist
-  annotations: {secret.reloader.stakater.com/reload: grist-oidc}
+  annotations: {secret.reloader.stakater.com/reload: "grist-oidc,grist-activation"}
 spec:
-  replicas: 1
+  # Le nombre de replicas appartient a KEDA (interceptorroute.yaml).
   strategy: {type: Recreate}
   selector: {matchLabels: {app.kubernetes.io/name: grist}}
   template:
@@ -99,7 +105,18 @@ spec:
             - {name: GRIST_FORCE_LOGIN, value: "true"}
             # La recherche de version sortante est bloquee par la CiliumNetworkPolicy.
             - {name: GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING, value: "false"}
-            # OIDC natif Authentik, inclus dans l'edition Community (defaut de l'image).
+            # PLT-970 : edition complete, deja dans l'image (aucun telechargement). La cle est verifiee sur place,
+            # sans sortie reseau. Facultative : sans elle, Grist demarre en essai de 30 jours. Cle echue ou essai
+            # fini : documents en lecture seule. Retour : retirer ces variables (edition Community, donnees intactes).
+            # Une cle refusee met les pages et l'API en erreur alors que le pod reste Ready : ouvrir un document apres
+            # tout changement de cle.
+            - {name: GRIST_SERVER_EDITION, value: full}
+            - {name: GRIST_ACTIVATION, valueFrom: {secretKeyRef: {name: grist-activation, key: GRIST_ACTIVATION, optional: true}}}
+            # Serveur MCP integre (/api/mcp), par cle API ; le serveur OAuth de Grist reste eteint.
+            - {name: GRIST_MCP_ENABLED, value: "true"}
+            # Comptes de service Grist : identite de l'agent personnel, limitee aux documents partages avec elle.
+            - {name: GRIST_ENABLE_SERVICE_ACCOUNTS, value: "true"}
+            # OIDC natif Authentik, inclus dans l'image.
             - {name: GRIST_OIDC_IDP_ISSUER, value: "https://auth.smadja.dev/application/o/grist/"}
             - {name: GRIST_OIDC_IDP_CLIENT_ID, value: grist}
             - {name: GRIST_OIDC_IDP_SCOPES, value: "openid email profile"}
@@ -110,9 +127,10 @@ spec:
             # Sans lui, Grist signe les sessions avec une valeur publique de son code.
             - {name: GRIST_SESSION_SECRET, valueFrom: {secretKeyRef: {name: grist-session, key: GRIST_SESSION_SECRET}}}
           ports: [{name: http, containerPort: 8484}]
-          # Sonde TCP (pas de sante sans session) ; preuve : `just app-test grist grist --phase runtime`.
-          startupProbe: {tcpSocket: {port: http}, periodSeconds: 5, failureThreshold: 60}
-          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10}
+          # /status?ready=1 repond 200, sans session, une fois Grist pret. Une sonde TCP passait trop tot : la premiere visite apres un
+          # reveil KEDA recevait 503 (PLT-1074) ; preuve : `just app-test grist grist --phase runtime`.
+          startupProbe: {httpGet: {path: "/status?ready=1", port: http}, timeoutSeconds: 3, periodSeconds: 5, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: "/status?ready=1", port: http}, timeoutSeconds: 3, periodSeconds: 10}
           livenessProbe: {tcpSocket: {port: http}, periodSeconds: 20, failureThreshold: 3}
           securityContext:
             allowPrivilegeEscalation: false
@@ -120,8 +138,8 @@ spec:
             capabilities: {drop: ["ALL"]}
           # Demarrage pyodide (formules) : ~7 s et bride a 2 CPU ; /admin lance deux tests en parallele,
           # chacun abandonne apres 10 s et le resultat reste en cache jusqu'au redemarrage. 4 CPU en pointe.
-          # Request 250m : le noeud unique est a 99 % de requests CPU, 500m ne s'ordonnance pas.
-          resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
+          # Request 100m : usage nul au repos (pointe 31m sur 7 jours) ; la pointe passe par la limite.
+          resources: {requests: {cpu: 100m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
           volumeMounts: [{name: data, mountPath: /persist}, {name: tmp, mountPath: /tmp}]
       volumes: [{name: data, persistentVolumeClaim: {claimName: grist-data}}, {name: tmp, emptyDir: {sizeLimit: 512Mi}}]
 ---
@@ -166,6 +184,17 @@ spec:
   data:
     - {secretKey: OIDC_CLIENT_SECRET, remoteRef: {key: APP_GRIST_OIDC_CLIENT_SECRET}}
     - {secretKey: ADMIN_EMAIL, remoteRef: {key: APP_GRIST_ADMIN_EMAIL}}
+---
+# PLT-970 : cle d'activation, separee de grist-oidc : absente de Doppler, elle ne bloque pas la connexion.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: grist-activation, namespace: grist}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: doppler-cluster, kind: ClusterSecretStore}
+  target: {name: grist-activation, creationPolicy: Owner}
+  data:
+    - {secretKey: GRIST_ACTIVATION, remoteRef: {key: APP_GRIST_ACTIVATION}}
 ---
 # Cle de session nee dans le cluster (aucun consommateur externe, rien de persiste chiffre avec).
 apiVersion: generators.external-secrets.io/v1alpha1

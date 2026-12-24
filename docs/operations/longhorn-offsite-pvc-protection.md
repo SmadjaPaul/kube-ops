@@ -142,3 +142,27 @@ Revert the PR to remove the target, ExternalSecret, recurring job and labels.
 Do not delete the existing PVCs or Longhorn volumes. Existing external backup
 objects remain an operator retention decision and must be inventoried before
 any deletion.
+
+## Engine replica timeout (PLT-1074)
+
+`defaultSettings.engineReplicaTimeout` is `{"v1":"25","v2":"8"}` (chart default:
+8 s, allowed range 8 to 30).
+
+Reason: host storage sometimes stalls for more than 16 s. A V1 engine fails its
+last replica after twice the value, so a single-replica volume went to error and
+its filesystem turned read-only. With 25 s the engine waits 50 s, under the 60 s
+SCSI timeout. A stall longer than that still fails the volume. With more than one
+replica, a slow replica is now ejected after 25 s instead of 8 s.
+
+Effect: longhorn-manager applies the changed `longhorn-default-setting` ConfigMap
+to the `engine-replica-timeout` Setting, on existing installations too. A value
+set in the UI for a setting listed in that ConfigMap is overwritten. No Longhorn
+pod restarts. A running engine keeps its old value: the new one applies when the
+volume is next detached and attached again.
+
+Check after sync:
+`bash scripts/kubectl-ro.sh get settings.longhorn.io engine-replica-timeout -n longhorn-system -o jsonpath='{.value}'`.
+
+Rollback: set `'{"v1":"8","v2":"8"}'` and merge. Do not only delete the line:
+Longhorn keeps the last applied value. Attached volumes switch back at their next
+attach.

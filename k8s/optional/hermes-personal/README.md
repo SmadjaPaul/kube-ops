@@ -1,5 +1,7 @@
 # Hermes Personal Agent — first tenant rollout
 
+**État au 24/12/2026 : arrêté** (`replicaCount: 0`, PLT-1057). Les données (PVC, sauvegardes, clés, comptes, route) sont gardées. Retour arrière : revert du commit, puis synchronisation manuelle **sans prune**. La suite de ce document décrit l'instance en marche.
+
 **First tenant staged**: the root (k8s/bootstrap/argocd-root, PLT-394) imports the Hermès AppProject and
 ApplicationSet. Opaque tenant `t-6e91c2a8` is prepared in Git; it becomes a running user agent only
 after the isolated Agentgateway key, Authentik policy and Argo reconciliation are verified.

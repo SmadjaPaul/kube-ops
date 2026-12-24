@@ -1,0 +1,66 @@
+# Telecharge les modeles (transcription et voix) une fois, dans un pod sans aucun secret de l'atelier : lui seul
+# joint Hugging Face (networkpolicy.yaml). Le Deployment (vague 1) attend sa fin et verifie les empreintes.
+# Un Job ne se modifie pas : autre modele ou autre image = nouveau nom (-v3).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: atelier-video-modele-v2
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  backoffLimit: 4
+  activeDeadlineSeconds: 7200
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: atelier-video-modele}
+      annotations:
+        backup.velero.io/backup-volumes-excludes: modeles,tmp,modele
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      # Cherche le nom exact d'abord : la regle DNS n'admet que ces noms.
+      dnsConfig: {options: [{name: ndots, value: "1"}]}
+      # Volume RWO deja monte par l'atelier en marche : meme noeud que lui. Ce pod satisfait sa propre
+      # regle : aucun blocage quand l'atelier n'existe pas encore.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchExpressions:
+                  - {key: app.kubernetes.io/name, operator: In, values: [atelier-video, atelier-video-modele]}
+      imagePullSecrets: [{name: atelier-video-ghcr-pull}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: modele
+          image: ghcr.io/smadjapaul/content-factory:7feb7251e6c6476ee2ab0b582b39bbeb035e0ac4@sha256:bc5042eb8c82a2b606f104c15538e2d943bf8674760977d64f14e1d38a868155
+          command: [python3, /modele/modele.py, telecharger]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: modele, mountPath: /modele, readOnly: true}
+            - {name: modeles, mountPath: /modeles}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: modeles
+          persistentVolumeClaim: {claimName: atelier-video-modeles}
+        - name: modele
+          configMap: {name: atelier-video-modele-v2}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}

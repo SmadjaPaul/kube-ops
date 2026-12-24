@@ -10,7 +10,8 @@
 #       argo=app-<app>      if argocd-app.oracle-a1.yaml exists (OKE, PLT-407): cluster=oracle-a1, verified on that
 #                           cluster, never auto-reverted (the check refuses both descriptors in one folder)
 #       argo=apps-<domain>  otherwise
-# Everything else (domain-level files, platform domain, infrastructure, optional, policy, scripts, tests,
+# The platform domain counts only for folders with a descriptor, marked `platform=yes`: notify only, never reverted.
+# Everything else (domain-level files, platform folders without descriptor, infrastructure, optional, policy, scripts, tests,
 # workflows, justfile...) counts as OTHER, except documentation which is ignored.
 # Output: AFFECTED_APP name=.. namespace=.. argo=.. stateful=yes|no cluster=homelab|oracle-a1 (per app), AFFECTED_OTHER count=N sample=..,
 #         AFFECTED_CLASS=apps-only|mixed|none.
@@ -20,7 +21,7 @@ sha=${1:-HEAD}; base=${2:-}
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 git rev-parse --verify "$sha^{commit}" >/dev/null 2>&1 || { echo "ERROR: unknown commit $sha" >&2; exit 2; }
-domains=(media tools ai web automation games business catalog)   # `platform` is infrastructure-grade: OTHER
+domains=(media tools ai web automation games business catalog platform)
 
 declare -A seen=()
 apps=(); other=0; sample=""
@@ -33,6 +34,7 @@ while IFS= read -r f; do
   if [[ $f =~ ^k8s/applications/([a-z0-9-]+)/([a-z0-9][-a-z0-9]*)/ ]]; then
     d=${BASH_REMATCH[1]}
     for x in "${domains[@]}"; do [[ $x == "$d" ]] && dom=$d; done
+    [[ $dom != platform || -f k8s/applications/$d/${BASH_REMATCH[2]}/argocd-app.yaml || -f k8s/applications/$d/${BASH_REMATCH[2]}/argocd-app.oracle-a1.yaml ]] || dom=""
     if [[ -n $dom ]]; then app=${BASH_REMATCH[2]}; argo=apps-$dom; dir=k8s/applications/$dom/$app; fi
   fi
   if [[ -z $app ]]; then
@@ -76,7 +78,7 @@ for entry in "${apps[@]:-}"; do
   stateful=no
   # Stateful: PVC, volumeClaimTemplates or a CNPG Cluster in the app tree (the revert does not restore data).
   if [[ -d $dir ]] && grep -rEqs '^kind:[[:space:]]*PersistentVolumeClaim|volumeClaimTemplates|persistentVolumeClaim:|^kind:[[:space:]]*Cluster$' "$dir"; then stateful=yes; fi
-  echo "AFFECTED_APP name=$app namespace=$(ns_of "$dir" "$dom" "$app") argo=$argo stateful=$stateful cluster=$cl"
+  echo "AFFECTED_APP name=$app namespace=$(ns_of "$dir" "$dom" "$app") argo=$argo stateful=$stateful cluster=$cl$([[ $dom != platform ]] || echo ' platform=yes')"
 done
 echo "AFFECTED_OTHER count=$other sample=${sample:-none}"
 if (( ${#apps[@]} == 0 )); then echo "AFFECTED_CLASS=none"
