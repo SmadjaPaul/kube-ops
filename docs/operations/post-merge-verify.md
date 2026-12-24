@@ -23,7 +23,8 @@ Cible PLT-394 : une Application par app (`app-<name>`) declaree par `argocd-app.
 | neighbours `DEGRADED` or `NOT_PROVEN`, decision otherwise NONE | NOTIFY, `POST_MERGE=BLOCKED` |
 | revision not proven in 10 min (any verdict) | NOTIFY, no revert |
 | `APP_TEST=PASS` | NONE |
-| `APP_TEST=BLOCKED` or recipe absent | NOTIFY, no revert |
+| the only `BLOCKED` check is `oidc BLOCKED ACCESS`, no `FAIL`, `DEPLOY_HEALTH=PASS`, revision proven | NONE `deployed_access_protected`, no ntfy, `POST_MERGE=DEPLOYED_NOT_PROBED` and a warning in the run summary: deployed, page not probed (several apps: every other one is `PASS`) |
+| any other `APP_TEST=BLOCKED` or recipe absent | NOTIFY, no revert |
 | `FAIL` but `DEPLOY_HEALTH` is not `FAIL` (golden-path debt: oidc, network, backup, exposure, observability, renovate; or `selfheal` "aucun pod", no workload) | NOTIFY `golden_path_fail_no_revert`, failing check ids in the message, no revert |
 | `FAIL` with `DEPLOY_HEALTH=FAIL`, commit touches more than apps | ESCALATE, no revert |
 | `DEPLOY_HEALTH=FAIL`, newer commit touches the same app | ESCALATE, no revert |

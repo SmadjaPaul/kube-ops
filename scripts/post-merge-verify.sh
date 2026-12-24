@@ -22,6 +22,8 @@
 # (with --only-cluster; without it and without an app, no cluster is concerned and the API is not probed). Nothing was checked, so there is no
 # revert and no `decision` output: the workflow job fails and its `alert` job notifies (a green would be false).
 # No app touched: POST_MERGE=NOT_TESTED too, but exit 0 (nothing to check is not an incident).
+# Deployed app whose only BLOCKED check is `oidc BLOCKED ACCESS` (no FAIL, DEPLOY_HEALTH=PASS, revision proven):
+# NONE `deployed_access_protected`, no ntfy, POST_MERGE=DEPLOYED_NOT_PROBED (never PASS).
 # Neighbours (homelab apps touched): other apps newly Degraded or CNPG down, read from Prometheus: NOTIFY at most.
 # Writes decision/reason/stateful/sha to $GITHUB_OUTPUT when set.
 # Test seams: JUST_BIN, GH_BIN, VERIFY_REVISION_BIN, KUBECTL_RO_SCRIPT, PM_API_MAX_WAIT, PM_API_RETRY_DELAY, PM_MAIN_REF (default origin/main).
@@ -116,7 +118,7 @@ if (( ${#dirs[@]} )) && git rev-parse --verify "$main_ref" >/dev/null 2>&1 \
 
 # --- checks per app
 PM_REVISION=PROVEN; PM_APP_TEST=PASS; any_fail=0; any_block=0
-deploy_fail=0; deploy_unknown=0; failed_ids=""
+deploy_fail=0; deploy_unknown=0; failed_ids=""; access_only=0
 deadline=$(( $(date +%s) + timeout ))   # global: the waits of all Applications share one budget
 declare -A rev_rc=() rev_out=()
 for l in "${app_lines[@]:-}"; do
@@ -144,6 +146,8 @@ for l in "${app_lines[@]:-}"; do
   [[ -z $ids ]] || failed_ids="${failed_ids:+$failed_ids,}$app:$ids"
   grep -E '^CHECK ' <<<"$t_out" | sed 's/^/  /' | head -40
   echo "CHECK app-test app=$app APP_TEST=$t DEPLOY_HEALTH=${dh:-UNKNOWN} exit=$t_rc"
+  notok=$(grep -E '^CHECK [a-z]+ (FAIL|BLOCKED) ' <<<"$t_out")
+  if [[ $t == BLOCKED && $dh == PASS && $notok == "CHECK oidc BLOCKED ACCESS "* && $notok != *$'\n'* ]]; then access_only=1; continue; fi
   case $t in FAIL) any_fail=1 ;; PASS) ;; *) any_block=1 ;; esac
 done
 if (( any_fail )); then PM_APP_TEST=FAIL; elif (( any_block )); then PM_APP_TEST=BLOCKED; fi
@@ -177,6 +181,7 @@ fi
 
 export PM_PLATFORM PM_OKE PM_CLASS PM_IS_REVERT PM_REVERT_ATTEMPTED PM_NEWER_COMMIT PM_STATEFUL PM_REVISION PM_APP_TEST PM_DEPLOY
 pm_decide
+if (( access_only )) && [[ $PM_DECISION == NONE ]]; then PM_REASON=deployed_access_protected; PM_APP_TEST=ACCESS_NOT_PROBED; fi
 # Neighbours never revert: they only forbid a silent PASS.
 if [[ $PM_DECISION == NONE && ( $neighbours == DEGRADED || $neighbours == NOT_PROVEN ) ]]; then
   PM_DECISION=NOTIFY; PM_REASON=neighbours_${neighbours,,}; PM_PRIORITY=high
@@ -211,6 +216,13 @@ if [[ $PM_REASON == no_app_touched ]]; then
   echo "SUMMARY rien verifie: aucune application touchee"
   [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || printf '## Post-merge : rien verifie\n\nCommit `%s` : aucune application touchee.\n' "$short" >>"$GITHUB_STEP_SUMMARY"
   echo "POST_MERGE=NOT_TESTED"; exit 0
+fi
+if [[ $PM_REASON == deployed_access_protected ]]; then
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    echo "::warning title=Post-merge page non sondee::${short}: app deployee, page derriere Cloudflare Access non sondee"
+    [[ -z ${GITHUB_STEP_SUMMARY:-} ]] || printf '## Post-merge : page non sondee\n\nCommit `%s` : app deployee, page derriere Cloudflare Access non sondee.\n' "$short" >>"$GITHUB_STEP_SUMMARY"
+  fi
+  echo "POST_MERGE=DEPLOYED_NOT_PROBED"; exit 0
 fi
 if [[ $PM_DECISION == NONE ]]; then echo "POST_MERGE=PASS"; exit 0; fi
 if [[ $PM_DECISION == NOTIFY ]]; then

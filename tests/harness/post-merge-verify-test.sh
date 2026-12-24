@@ -333,4 +333,12 @@ for p in down empty; do
   FX_PROM=$p run 0 --dry-run "$plat"; expect "NEIGHBOURS=NOT_PROVEN"; expect "neighbours_not_proven"; refute "POST_MERGE=PASS"; refute "DECISION=REVERT"
 done
 run 0 --dry-run "$s3"; expect "SUMMARY rien verifie"; expect "POST_MERGE=NOT_TESTED"
+# --- deployed app behind Cloudflare Access: no ntfy, never PASS; anything else still notifies
+acc='CHECK oidc BLOCKED ACCESS protege, app non sondee'
+export FX_APPTEST=BLOCKED FX_DEPLOY=PASS FX_CHECKS="$acc"
+run 0 --dry-run "$plat"; expect "DECISION=NONE"; expect "deployed_access_protected"; expect "POST_MERGE=DEPLOYED_NOT_PROBED"; refute "POST_MERGE=PASS"; refute "NOTIFY="
+FX_CHECKS="$acc\nCHECK backup BLOCKED x" run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; refute "deployed_access_protected"
+FX_DEPLOY=UNKNOWN run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; refute "deployed_access_protected"
+FX_PROM_ITEMS=',{"metric":{"name":"other"}}' run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; expect "neighbours_degraded"; expect "POST_MERGE=BLOCKED"
+unset FX_APPTEST FX_DEPLOY FX_CHECKS
 echo "post-merge verify test: PASS"
