@@ -579,7 +579,7 @@ for route in routes:
         github_policies = github.get("policies", {})
         if (set(github_policies) != {"backendAuth", "http"}
                 or set(github_policies.get("backendAuth", {})) != {"key"}
-                or github_policies.get("http") != {"requestTimeout": "30s"}):
+                or github_policies.get("http") != {"requestTimeout": "15s"}):
             errors.append("engineering: backendAuth et http doivent rester des politiques sœurs pour GitHub")
     if name == "optio":
         # Lecture seule : memes credentials amont lecture que l'ingenierie (deja montes), aucun autre.
@@ -935,6 +935,18 @@ essentials = [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressio
               if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]
 if "immich-mcp" not in essentials:
     errors.append("immich-mcp herite de la sortie clusterwide 10.0.0.0/8")
+# Amont muet : la liste attend trois phases (initialize, notification, liste), chacune bornee par le delai de la
+# cible. Au-dela du delai de route, failOpen ne sert plus : toute la liste est perdue.
+for route in routes:
+    for backend in route["backends"]:
+        mcp = backend.get("mcp") or {}
+        if mcp.get("failureMode") != "failOpen":
+            continue
+        limit = int(route["policies"]["timeout"]["requestTimeout"].removesuffix("s"))
+        for target in mcp["targets"]:
+            bound = target.get("policies", {}).get("http", {}).get("requestTimeout", "")
+            if not re.fullmatch(r"[0-9]+s", bound) or 3 * int(bound[:-1]) >= limit:
+                errors.append(f"{route['name']}: {target['name']} : 3 x delai de cible doit rester sous le delai de route")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
@@ -1151,6 +1163,9 @@ class Fake(BaseHTTPRequestHandler):
 
     def do_POST(self):
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/mute":  # accepte la requete et ne repond jamais
+            time.sleep(75)
+            return
         if "id" not in message:
             self.send_response(202)
             self.end_headers()
@@ -1187,7 +1202,7 @@ def free_port():
 RAKAZO_VERSION = "2026-07-28"  # MCP_REQUEST_VERSION de Rakazo v0.39.0
 
 
-def rpc(port, method, params, version="2025-06-18"):
+def rpc(port, method, params, version="2025-06-18", timeout=10):
     extra = {}
     if version == RAKAZO_VERSION:
         extra = {"Mcp-Method": method}
@@ -1200,7 +1215,7 @@ def rpc(port, method, params, version="2025-06-18"):
         headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                  "MCP-Protocol-Version": version, **extra})
     try:
-        raw = urllib.request.urlopen(request, timeout=10).read().decode()
+        raw = urllib.request.urlopen(request, timeout=timeout).read().decode()
     except urllib.error.HTTPError as error:
         raw = error.read().decode()
     raw = next((line[5:] for line in raw.splitlines() if line.startswith("data:")), raw)
@@ -1210,8 +1225,8 @@ def rpc(port, method, params, version="2025-06-18"):
         return {"error": raw}
 
 
-def play(name, work, upstream):
-    """Joue les cas d'une route et rend ses erreurs."""
+def play(name, work, upstream, mute=None):
+    """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont."""
     errors, (accepted, refused) = [], CASES[name]
     key = os.path.join(work, "fake-key")
     with open(key, "w") as f:
@@ -1224,6 +1239,8 @@ def play(name, work, upstream):
         target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
         if "backendAuth" in target["policies"]:
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
+        if target["name"] == mute:
+            target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/mute"
     port = free_port()
     path = os.path.join(work, f"{name}.json")
     with open(path, "w") as f:
@@ -1238,11 +1255,14 @@ def play(name, work, upstream):
         for _ in range(100):
             time.sleep(0.2)
             try:
-                listing = rpc(port, "tools/list", {})
+                listing = rpc(port, "tools/list", {}, timeout=70)
                 break
             except OSError:
                 pass
         names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+        if mute:
+            expected = {tool for tool in allowed(name) if not tool.startswith(f"{mute}_")}
+            return [] if names == expected else [f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600]]
         if names != allowed(name):
             errors.append(f"{name}: outils listes differents : {sorted(names ^ allowed(name))}")
         listing = rpc(port, "tools/list", {}, RAKAZO_VERSION)
@@ -1292,10 +1312,12 @@ fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
     errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
+    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo")):
+        errors += play(name, work, fake.server_address[1], mute=target)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 counts = " ".join(f"{name}={len(a)}_admis_{len(r)}_refuses" for name, (a, r) in CASES.items())
-print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} (amonts factices, sans OAuth)")
+print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} (amonts factices, sans OAuth ; amont muet saute)")
 sys.exit(1 if errors else 0)
 PY
