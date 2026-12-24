@@ -4,8 +4,6 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
   name: postmill-restore-verify
   namespace: postmill-restore-drill
 spec:

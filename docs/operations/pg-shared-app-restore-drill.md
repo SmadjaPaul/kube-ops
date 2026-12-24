@@ -23,6 +23,8 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `k8s/optional/orilue-restore-drill/` | Cible GitOps préparée pour `orilue`, **non activée** (section « Cible orilue préparée ») |
 | `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
 | `k8s/applications/platform/postmill-restore-drill/` | Essai temporaire `postmill` et `postmillinngest` (section « Essai Postmill ») |
+| `k8s/applications/platform/postmill-restore-check/` | Contrôle et suppression de la copie de cet essai |
+| `tests/harness/postmill-restore-cleanup-test.sh` | Droits, forme Argo et script de suppression de la copie |
 
 Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
@@ -290,14 +292,22 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 
 ## Essai Postmill (PLT-1088)
 
-Statut : **`NOT_TESTED`.** `k8s/applications/platform/postmill-restore-drill/`, à fusionner après la
-PR réseau (namespace exclu de `clusterwide-dns-kubeapi` et de la collecte CNPG).
+Statut : **`NOT_TESTED`.** La fusion lance l'essai. La PR réseau (namespace exclu de
+`clusterwide-dns-kubeapi` et de la collecte CNPG) est dans `main` ; vérifier avant la fusion qu'elle
+est appliquée.
 
 Accord de Paul, 24/12/2026 : **cet essai seulement**, sur une copie temporaire de
 `pg-shared-homelab` (`orilue` comprise, car la restauration porte sur tout le cluster) ; en sortie
 des nombres de lignes, jamais le contenu ; copie supprimée à la fin. Il lève pour cet essai le
 refus B4 du 22/12. Il n'autorise ni la cible `orilue` ni un autre essai. La portée réelle de la clé
 `R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
+
+Deux Applications :
+
+| Dossier sous `k8s/applications/platform/` | Contenu |
+| --- | --- |
+| `postmill-restore-drill/` | namespace, politique réseau, `ObjectStore`, ExternalSecret, `Cluster` `postmill-restore` |
+| `postmill-restore-check/` | Job `postmill-restore-verify`, Job `postmill-restore-cleanup` et ses droits |
 
 Le Job `postmill-restore-verify` se connecte aux seules bases `postmill` et `postmillinngest` (et à
 leurs relectures `_relu`), sous le superutilisateur de la copie. Les comptes comparent la copie
@@ -306,60 +316,68 @@ restaurée à sa relecture, pas à la base vivante. Protections de journaux : ce
 du Job (leurs erreurs n'entrent pas au journal serveur). `pg_restore` s'arrête à la première erreur ;
 seuls le code d'étape et des nombres sortent. Les dumps restent sur `emptyDir` le temps de la relecture.
 
-| État du Job | Sens |
-| --- | --- |
-| `Complete` (application Argo `Healthy`) | `POSTMILL_RESTORE=PASS` |
-| `Failed` (application Argo `Degraded`) | `FAIL` ou `NOT_PROVEN reason=<étape>`, ou délai d'une heure dépassé |
+### Suppression de la copie
 
-Les comptes sont dans le journal du Job et dans le message de fin du conteneur (manifeste vivant du
-Pod : `status.containerStatuses[].state.terminated.message`). Vérifier aussi que `Degraded` vient du
-Job, pas du Cluster.
+Le Job `postmill-restore-cleanup` supprime le seul Cluster `postmill-restore`, contrôle réussi ou non.
 
-**Retrait, dès la preuve faite, succès ou échec.** `Prune=false` protège le Cluster et le namespace :
-Argo ne les supprime pas. Lancer l'essai quand Paul est disponible, pour que la copie vive peu.
+- Droits : `get` et `delete` sur ce Cluster, `get` sur le Job de contrôle et sur le PVC
+  `postmill-restore-1`, tous nommés, dans ce namespace. Réseau : l'API Kubernetes seule.
+- Délai : au moins 35 min après la création du Cluster ; ensuite dès que le contrôle est fini ; au
+  plus tard à 75 min.
+- Il ne réussit que si le Cluster et le PVC sont absents. Le PVC ne disparaît qu'après le pod.
+- CNPG pose le Cluster comme propriétaire du pod, du PVC et des Secrets qu'il crée : Kubernetes les
+  supprime avec lui. La classe `longhorn-drill` est en `Delete` : le PV et le volume Longhorn suivent.
 
-1. **PR 1** : retirer `cluster.yaml`, `objectstore.yaml` et `verify-job.yaml` de `kustomization.yaml`.
-   **Garder `namespace.yaml` et `networkpolicy.yaml`** : le namespace est exclu de la politique
-   générale, donc sans sa propre politique la copie aurait un accès réseau ouvert. Retirer le dossier
-   de `active_drill_roots` et la section PLT-1088 de `tests/harness/orilue-restore-drill-logs-test.sh`.
-   **Garder la ligne `postmill-restore` de `cnpg-cluster-inventory.md`** : `cluster.yaml` reste sous
-   `k8s/` et `cnpg-cluster-allowlist-test.sh` lit tous les YAML.
-2. Geste de Paul, depuis le dossier qui contient les dépôts. **Précondition** : Argo a synchronisé la
-   PR 1 et le Job est absent. Sinon `selfHeal` recrée la copie.
+**Pourquoi Argo ne recrée pas la copie.** Le Cluster est un hook `Sync` : Argo ne le compare pas à
+Git, et la reprise `selfHeal` d'une même révision ne rejoue aucun hook. Une synchronisation qui
+attend encore un hook supprimé, elle, le recrée : elle dure au plus 30 min
+(`controller.sync.timeout.seconds`), d'où le seuil de 35 min. Les Jobs sont dans une Application sans
+vague ni hook : Argo n'attend pas leur fin, donc un contrôle en échec ne relance rien.
 
-   ```bash
-   (cd homelab-infra && just kubectl get application.argoproj.io app-postmill-restore-drill -n argocd \
-     -o jsonpath='{.status.sync.revision}{"\n"}{.status.operationState.phase}{"\n"}{.status.operationState.syncResult.revision}{"\n"}{range .status.resources[*]}{.kind}{"/"}{.name}{" "}{.status}{" prune="}{.requiresPruning}{"\n"}{end}')
-   (cd homelab-infra && just kubectl get jobs.batch -n postmill-restore-drill)
-   (cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io -n postmill-restore-drill)
-   ```
+**Ne pas faire.** Ne pas synchroniser `app-postmill-restore-drill` à la main. Ne pas modifier son
+dossier sans retirer `cluster.yaml` de `kustomization.yaml` dans le même commit : une synchronisation
+complète rejoue le hook, et le Job de nettoyage, déjà fini, ne repasse pas.
 
-   Exiger : les deux révisions sont le commit de fusion de la PR 1 ou un commit de `main` qui le
-   contient ; la phase est `Succeeded` ; la liste des Jobs n'a pas `postmill-restore-verify` ; le
-   Cluster `postmill-restore` porte `prune=true`. L'application reste `OutOfSync` à cause de ce seul
-   Cluster (`Prune=false`) : c'est attendu. Sinon, ne rien supprimer.
+### Lecture du résultat par le portail MCP Argo CD
 
-   Suppression de ce seul Cluster, puis contrôle (`postmill-restore` doit être absent) :
+Appeler `get_application` (lecture seule) sur `app-postmill-restore-check`, puis lire
+`status.resources`, champ `health.status` de chaque Job.
 
-   ```bash
-   (cd homelab-infra && just kubectl delete clusters.postgresql.cnpg.io postmill-restore -n postmill-restore-drill)
-   (cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io -n postmill-restore-drill)
-   ```
+| Job | `Healthy` | `Degraded` | `Progressing` |
+| --- | --- | --- | --- |
+| `postmill-restore-verify` | `POSTMILL_RESTORE=PASS` | `FAIL`, `NOT_PROVEN`, plus d'une heure, ou restauration de plus de 30 min | en cours |
+| `postmill-restore-cleanup` | Cluster et PVC absents | **copie peut-être présente** | attendu jusqu'à 75 min |
 
-3. Vérifier en lecture seule que PVC, PV et volume Longhorn ont aussi disparu :
+Le Cluster n'apparaît jamais dans `status.resources` (hook) : son absence ne prouve rien. La preuve
+de suppression est le Job de nettoyage `Healthy`. Sur `app-postmill-restore-drill`,
+`status.operationState.syncResult.resources` donne le `hookPhase` du Cluster (`Succeeded` = copie
+restaurée). Le portail ne donne ni les comptes ni la raison d'un échec : ils restent dans le journal
+du Job et le message de fin du conteneur. PV et volume Longhorn ne sont pas lisibles par le portail :
+`NOT_PROVEN` sans `kubectl`.
 
-   ```bash
-   (cd homelab-infra && just kubectl get pvc -n postmill-restore-drill)
-   (cd homelab-infra && just kubectl get pv)
-   (cd homelab-infra && just kubectl get volumes.longhorn.io -n longhorn-system)
-   ```
+Si le nettoyage est `Degraded`, ou `Progressing` après 90 min, la copie est à supprimer par Paul,
+depuis le dossier qui contient les dépôts :
 
-   Aucun PV ne doit avoir un `CLAIM` en `postmill-restore-drill/`, ni aucun volume Longhorn le nom
-   d'un tel PV.
-4. **PR 2**, seulement après l'étape 3 : retirer le dossier, la ligne `postmill-restore` de
-   `cnpg-cluster-inventory.md`, la ligne de l'application dans la kustomization `platform` et
-   l'exclusion réseau.
-5. Le namespace vide reste ; sa suppression est un geste de Paul.
+```bash
+(cd homelab-infra && just kubectl delete clusters.postgresql.cnpg.io postmill-restore -n postmill-restore-drill)
+(cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io,pvc -n postmill-restore-drill)
+```
+
+### Retrait, après lecture du résultat
+
+L'ApplicationSet `apps` porte `preserveResourcesOnDeletion: true` : retirer le dossier d'abord ne
+supprime rien. Ne retirer qu'avec le Job de nettoyage `Healthy`.
+
+1. **PR 1** : dans `postmill-restore-drill/kustomization.yaml`, ne garder que `namespace.yaml` et
+   `networkpolicy.yaml` (retirer `cluster.yaml` et `objectstore.yaml`) ; dans
+   `postmill-restore-check/kustomization.yaml`, ne garder que `networkpolicy.yaml`. `prune` supprime
+   le reste, dont le Secret de la clé R2. Retirer le dossier de `active_drill_roots`, le test
+   `postmill-restore-cleanup-test.sh` et ses deux inscriptions, et la section PLT-1088 de
+   `orilue-restore-drill-logs-test.sh`. **Garder la ligne `postmill-restore` de
+   `cnpg-cluster-inventory.md`** : `cluster.yaml` reste sous `k8s/`.
+2. **PR 2** : retirer les deux dossiers, leurs lignes dans la kustomization `platform`, la ligne de
+   `cnpg-cluster-inventory.md`, celle de `backup-coverage-classes.tsv` et l'exclusion réseau.
+3. Le namespace vide et ses deux politiques restent ; leur suppression est un geste de Paul.
 
 ## Preuves
 

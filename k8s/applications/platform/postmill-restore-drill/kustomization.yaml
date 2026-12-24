@@ -1,5 +1,6 @@
 # PLT-1088 : essai temporaire de restauration de `postmill` et `postmillinngest` depuis la
-# sauvegarde R2 de pg-shared-homelab. Retrait :
+# sauvegarde R2 de pg-shared-homelab. Contrôle et suppression de la copie :
+# ../postmill-restore-check. Retrait :
 # docs/operations/pg-shared-app-restore-drill.md, section « Essai Postmill ».
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -9,4 +10,3 @@ resources:
   - objectstore.yaml
   - cluster.yaml
   - networkpolicy.yaml
-  - verify-job.yaml

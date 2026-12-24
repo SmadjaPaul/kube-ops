@@ -1,0 +1,77 @@
+# Supprime le seul Cluster de la copie, contrôle réussi ou non. Complete = Cluster et PVC absents.
+# Pas avant 2100 s d'âge : la synchronisation Argo qui a posé le Cluster (hook) dure au plus 1800 s
+# (controller.sync.timeout.seconds) ; supprimer pendant qu'elle tourne la ferait recréer le Cluster.
+# Au plus tard à 4500 s, que le contrôle ait fini ou non. Ni TTL ni activeDeadlineSeconds : la preuve
+# reste lisible et un délai ne coupe pas le nettoyage.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postmill-restore-cleanup
+  namespace: postmill-restore-drill
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postmill-restore-cleanup
+    spec:
+      restartPolicy: Never
+      serviceAccountName: postmill-restore-cleanup
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: cleanup
+          image: docker.io/alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0 # renovate: docker=alpine/k8s
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+          env:
+            - {name: HOME, value: /tmp}
+          command: [bash, -c]
+          args:
+            - |
+              set -uo pipefail
+              k() { kubectl -n postmill-restore-drill --request-timeout=30s "$@"; }
+              cluster() { k get clusters.postgresql.cnpg.io postmill-restore --ignore-not-found -o json; }
+              pvc() { k get persistentvolumeclaims postmill-restore-1 --ignore-not-found -o name; }
+              epoch() { jq -er '.metadata.creationTimestamp | fromdateiso8601'; }
+              started=$(date +%s)
+              # Chaque essai du pod est borné : un droit ou une API en panne finit en Degraded.
+              while [ $(( $(date +%s) - started )) -lt 5400 ]; do
+                sleep 15
+                job=$(k get jobs.batch postmill-restore-verify -o json) || continue
+                found=$(cluster) || continue
+                now=$(date +%s)
+                if [ -n "$found" ]; then
+                  age=$(( now - $(printf '%s' "$found" | epoch) )) || continue
+                  [ "$age" -ge 2100 ] || continue
+                  finished=$(printf '%s' "$job" | jq '[.status.conditions[]? | select(.status == "True" and (.type == "Complete" or .type == "Failed"))] | length') || continue
+                  [ "$finished" != 0 ] || [ "$age" -ge 4500 ] || continue
+                  echo "CLEANUP=DELETE cluster_age_s=$age"
+                  k delete clusters.postgresql.cnpg.io postmill-restore --cascade=foreground --wait=false --ignore-not-found || continue
+                  deleted=1
+                  continue
+                fi
+                # Cluster absent : attendre qu'il ne puisse plus arriver, puis exiger le PVC absent.
+                age=$(( now - $(printf '%s' "$job" | epoch) )) || continue
+                [ "$age" -ge 4500 ] || [ -n "${deleted:-}" ] || continue
+                left=$(pvc) || continue
+                [ -z "$left" ] || continue
+                echo 'CLEANUP=PASS cluster=absent pvc=absent'
+                exit 0
+              done
+              echo 'CLEANUP=FAIL reason=timeout'
+              exit 1
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}

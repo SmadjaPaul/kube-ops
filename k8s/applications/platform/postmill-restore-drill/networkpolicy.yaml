@@ -6,7 +6,10 @@ metadata:
   name: postmill-restore-drill
   namespace: postmill-restore-drill
 spec:
-  endpointSelector: {}
+  # Le pod de nettoyage a sa propre politique, plus étroite (../postmill-restore-check).
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: NotIn, values: [postmill-restore-cleanup]}
   ingress:
     - fromEndpoints:
         - matchLabels: {"k8s:io.kubernetes.pod.namespace": postmill-restore-drill}

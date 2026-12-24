@@ -1,0 +1,5 @@
+# PLT-1088 : essai temporaire, retiré par PR après la preuve.
+exceptions:
+  backup: "aucune donnée : Jobs de contrôle et de nettoyage de la copie jetable (PLT-1088)"
+  observability: "verdict porté par l'état des Jobs (PLT-1088)"
+backup: none

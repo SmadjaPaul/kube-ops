@@ -1,0 +1,14 @@
+# Nettoyage : l'API Kubernetes (adresse IP du service, sans DNS), rien d'autre. Entrée : aucune.
+# La politique du drill exclut ce pod, sinon les deux politiques s'ajouteraient.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: postmill-restore-cleanup
+  namespace: postmill-restore-drill
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: postmill-restore-cleanup}
+  ingress:
+    - {}
+  egress:
+    - toEntities: [kube-apiserver]

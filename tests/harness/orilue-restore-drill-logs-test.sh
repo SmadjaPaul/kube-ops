@@ -188,7 +188,9 @@ mkdir -p "$data" "$pm/sock"
 kustomize build "$repo_root/k8s/applications/platform/postmill-restore-drill" >"$pm/render.yaml"
 yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
   "$pm/render.yaml" >"$pm/parameters"
-yq -r 'select(.kind == "Job") | .spec.template.spec.containers[0].args[0]' "$pm/render.yaml" >"$pm/job.sh"
+kustomize build "$repo_root/k8s/applications/platform/postmill-restore-check" >"$pm/check.yaml"
+yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-verify") | .spec.template.spec.containers[0].args[0]' \
+  "$pm/check.yaml" >"$pm/job.sh"
 # Les réglages `orilue`, plus `terse` au serveur et `terse` + `panic` aux sessions du Job.
 [ "$(sort "$pm/parameters")" = "$({ cat "$work/parameters"; echo log_error_verbosity=terse; } | sort)" ] ||
   fail "reason=postmill_server_log_settings"
