@@ -78,6 +78,17 @@ for runner_file in "${scratch_scale_sets[@]}"; do
   [[ "$runner_file" != github-actions-arc-agent-harness/runner-application.yaml ]] || tmp_volume=work
   scratch_contract "$repo_root/k8s/optional/$runner_file" "$tmp_volume"
 done
+
+# PLT-1096: the ha-config runner keeps both uv paths (cache and managed Python) on the
+# scratch volume, in the same mount as the CI venv (RUNNER_TEMP). Any other variable,
+# another value or a valueFrom (secret) fails.
+ha_config_runner="$repo_root/k8s/optional/github-actions-arc-ha-config/runner-application.yaml"
+ha_config_env="$(yq eval '.spec.source.helm.valuesObject.template.spec.containers[] | select(.name == "runner") | .env | tojson(0)' "$ha_config_runner")"
+[[ "$ha_config_env" == '[{"name":"UV_CACHE_DIR","value":"/home/runner/_work/_cache/uv"},{"name":"UV_PYTHON_INSTALL_DIR","value":"/home/runner/_work/_cache/uv-python"}]' ]] || {
+  printf 'ARC_GITOPS_CONTRACT=FAIL ha-config env=%s\n' "$ha_config_env" >&2
+  exit 1
+}
+
 scratch_class="$repo_root/k8s/infrastructure/storage/longhorn/scratch-storageclass.yaml"
 [[ "$(yq eval '[.reclaimPolicy, .parameters.diskSelector, .volumeBindingMode, .mountOptions[]] | join(",")' "$scratch_class")" == 'Delete,bulk,WaitForFirstConsumer,noinit_itable' ]] || {
   printf 'ARC_GITOPS_CONTRACT=FAIL longhorn-bulk-scratch must be Delete/bulk/WaitForFirstConsumer/noinit_itable\n' >&2
