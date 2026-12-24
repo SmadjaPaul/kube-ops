@@ -70,6 +70,15 @@ ia_scenario() {
   # Un client, meme plus ancien, ne recoit jamais la cle ; sans marque, le script ne choisit pas.
   sql "insert into \"Organization\"(id,name,\"createdAt\",\"updatedAt\") values ('client','client','2000-01-01',now())" >/dev/null
   ia 1 INCHANGE
+  # Attaque : le client recopie chez lui toute la ligne, marque comprise. Elle ne vaut rien dans son organisation.
+  sql "create temp table t as select * from \"AIOrgProviderConfig\" where identifier='openai-compatible';
+    update t set id='vol', \"organizationId\"='client'; insert into \"AIOrgProviderConfig\" select * from t;
+    delete from \"AIOrgProviderConfig\" where id<>'vol'" >/dev/null
+  avant=$(rows openai-compatible)
+  [ -n "$avant" ] || { echo "FAIL attaque non posee"; exit 1; }
+  ia 2 PLUSIEURS_ORGANISATIONS
+  [ "$(rows openai-compatible)" = "$avant" ] || { echo "FAIL cle donnee au client"; exit 1; }
+  echo "OK marque recopiee par un client : refusee"
   sql 'delete from "AIOrgProviderConfig"' >/dev/null
   ia 1 PLUSIEURS_ORGANISATIONS
   [ -z "$(rows openai-compatible)" ] || { echo "FAIL cle donnee au hasard"; exit 1; }

@@ -26,22 +26,31 @@ const IDENTIFIER = 'openai-compatible';
 const BASE_URL = 'https://llm.smadja.dev/v1';
 const MODELS = { 'low-reasoning': 'text/fast', 'high-reasoning': 'text/strong', workflow: 'text/fast' };
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
+// Marque des lignes posees par ce script. Un utilisateur peut ecrire extraConfig dans ses reglages : la marque est
+// donc signee avec ENCRYPTION_KEY, qu'il n'a pas, et liee a son organisation (une copie ne vaut rien ailleurs).
+const sign = (organizationId, keyHash) => crypto.createHmac('sha256', process.env.ENCRYPTION_KEY)
+  .update(`register-ai:${organizationId}:${keyHash}`).digest('hex');
+const markOf = (row) => { // empreinte de la cle posee, ou null si la marque manque ou est fausse
+  const { kubeOpsKeySha256: keyHash, kubeOpsSignature: signature } = json(row.extraConfig);
+  return keyHash && signature === sign(row.organizationId, keyHash) ? keyHash : null;
+};
 const json = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
 
 async function register(apiKey) {
   const prisma = new PrismaClient();
   const credentials = () => AuthService.fixedEncryption(JSON.stringify({ apiKey, baseURL: BASE_URL }));
-  // Empreinte de la cle posee par ce script : c'est ce qui autorise sa mise a jour.
-  const extraConfig = JSON.stringify({ kubeOpsKeySha256: hash(apiKey) });
   try {
     // Cette cle paie les modeles du homelab : jamais pour l'organisation d'un client. Celle qui l'a deja recue,
     // sinon la seule qui existe ; plusieurs organisations sans marque : ne rien choisir.
     const marked = (await prisma.aIOrgProviderConfig.findMany({ where: { identifier: IDENTIFIER } }))
-      .find((row) => json(row.extraConfig).kubeOpsKeySha256);
+      .find(markOf);
     const orgs = await prisma.organization.findMany({ take: 2, select: { id: true } });
     if (!orgs.length) return 'SANS_ORGANISATION';
     if (!marked && orgs.length > 1) return 'PLUSIEURS_ORGANISATIONS';
     const organizationId = marked ? marked.organizationId : orgs[0].id;
+    const extraConfig = JSON.stringify({
+      kubeOpsKeySha256: hash(apiKey), kubeOpsSignature: sign(organizationId, hash(apiKey)),
+    });
     return await prisma.$transaction(async (tx) => {
       // Meme verrou que l'activation d'un fournisseur par Postmill (provider-activation.lock.ts).
       await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
@@ -65,7 +74,7 @@ async function register(apiKey) {
         return 'AJOUTE_PRINCIPAL';
       }
       for (const row of rows) {
-        const mark = json(row.extraConfig).kubeOpsKeySha256;
+        const mark = markOf(row);
         if (!mark) continue;
         let stored;
         try { stored = json(AuthService.fixedDecryption(row.credentials)); } catch { return 'ILLISIBLE'; }
