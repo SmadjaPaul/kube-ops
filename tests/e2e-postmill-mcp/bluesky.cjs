@@ -15,7 +15,7 @@ async function essai(refus, service = 'https://bsky.example') {
     const auth = new Headers(init.headers).get('authorization');
     const path = new URL(url).pathname;
     // Comme SocialAbstract.fetch : un refus est une exception qui porte la reponse ET la requete.
-    if (refus) throw Object.assign(new Error('refus'), { json: refus, body: init.body });
+    if (refus) throw Object.assign(new Error('refus'), { json: refus, body: init.body && Buffer.from(init.body).toString() });
     if (path.endsWith('createSession')) return json(200, { accessJwt: 'a.b.c', refreshJwt: 'a.b.c', handle: 'banc.test', did, active: true });
     if (auth !== 'Bearer a.b.c') throw Object.assign(new Error('401'), { json: '{"error":"AuthMissing"}' });
     // Envoi d'un fichier : le corps et la methode doivent arriver intacts.
@@ -42,6 +42,8 @@ async function essai(refus, service = 'https://bsky.example') {
       ['double-facteur', /App Password/, '{"error":"AuthFactorTokenRequired"}'],
       ['autre-code', /\(AccountTakedown\)$/, '{"error":"AccountTakedown"}'],
       ['sans-reponse', /No usable answer/, '<html>'],
+      ['code-hostile', /^No usable answer/, '{"error":"voir https://faux.example"}'],
+      ['code-deux-lignes', /^No usable answer/, '{"error":"Faux\\nligne"}'],
       ['sans-https', /full https URL/, undefined, 'bsky.social'],
     ]) {
       const [, motif] = await essai(refus, service);

@@ -1,4 +1,5 @@
 // PLT-1075, PLT-1086 : correctifs Bluesky de Postmill v2.0.0. A retirer quand l'amont corrige.
+// AGPL-3.0, fichiers modifies par nous le 24/12/2026 (points 1 a 3).
 // 1. Adaptateur : @atproto/api passe un objet Request ; l'amont n'en garde que l'URL et perd methode,
 //    corps et en-tete Authorization, donc aucune connexion n'aboutit.
 // 2. Adaptateur : tout echec (refus, double facteur, URL sans https, reseau) donnait « Invalid
