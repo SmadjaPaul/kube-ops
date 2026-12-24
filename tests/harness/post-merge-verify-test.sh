@@ -304,7 +304,8 @@ notify() { # want_exit want_reads
 }
 export PM_NTFY_RETRY_DELAY=0.3
 FX_READ_FAILS=2 notify 0 3; expect "NOTIFY=SENT"
-PM_NTFY_MAX_WAIT=1 FX_READ_FAILS=999 notify 2 2; expect "ntfy_secret_unreadable"
+# borne en secondes entieres : 1 laissait parfois une seule lecture
+PM_NTFY_MAX_WAIT=3 FX_READ_FAILS=999 notify 2 2; expect "ntfy_secret_unreadable"
 FX_READ_FAILS=999 FX_READ_ERR='Error from server (Forbidden)' notify 2 1
 [[ $reads -eq 1 ]] || { echo "FAIL: a refused read was retried"; exit 1; }
 echo "post-merge verify test: PASS"
