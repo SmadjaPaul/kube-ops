@@ -322,9 +322,14 @@ Le Job `postmill-restore-cleanup` supprime le seul Cluster `postmill-restore`, c
 
 - Droits : `get` et `delete` sur ce Cluster, `get` sur le Job de contrôle et sur le PVC
   `postmill-restore-1`, tous nommés, dans ce namespace. Réseau : l'API Kubernetes seule.
-- Délai : au moins 35 min après la création du Cluster ; ensuite dès que le contrôle est fini ; au
-  plus tard à 75 min.
-- Il ne réussit que si le Cluster et le PVC sont absents. Le PVC ne disparaît qu'après le pod.
+- Délai : au moins 35 min après la création du Cluster ; ensuite dès que le contrôle est fini ; à
+  75 min au plus tard, **même sans Job de contrôle**.
+- Il réussit seulement si le Cluster et le PVC sont absents, **et** si ce Job a supprimé le Cluster
+  ou si le contrôle est `Complete`. Cluster jamais supprimé par lui et contrôle non `Complete` : il
+  échoue à 75 min (`cluster_not_deleted_by_this_job`). Un PASS ne couvre donc jamais une copie qui
+  n'est pas encore arrivée.
+- La reprise reste dans le même pod (`restartPolicy: OnFailure`). Un pod remplacé (nœud perdu) après
+  la suppression, avec un contrôle en échec, donne un `Degraded` alors que la copie est partie.
 - CNPG pose le Cluster comme propriétaire du pod, du PVC et des Secrets qu'il crée : Kubernetes les
   supprime avec lui. La classe `longhorn-drill` est en `Delete` : le PV et le volume Longhorn suivent.
 
@@ -338,30 +343,64 @@ vague ni hook : Argo n'attend pas leur fin, donc un contrôle en échec ne relan
 dossier sans retirer `cluster.yaml` de `kustomization.yaml` dans le même commit : une synchronisation
 complète rejoue le hook, et le Job de nettoyage, déjà fini, ne repasse pas.
 
-### Lecture du résultat par le portail MCP Argo CD
+### Capacité, avant de fusionner
 
-Appeler `get_application` (lecture seule) sur `app-postmill-restore-check`, puis lire
-`status.resources`, champ `health.status` de chaque Job.
+La copie demande un volume de 20 Gi en `longhorn-drill`, sur le disque `fast` de la base vivante.
+
+- Dernière mesure trouvée, **datée du 15/11/2026** (homelab-infra,
+  `docs/operations/db-storage-golden-path.md`, « Capacité NVMe ») : disque `fast` 548 Go, 76 Go
+  physiquement utilisés, 472 Go réservés, limite de réservation 987 Go.
+- Elle précède des migrations vers `fast` : l'espace libre actuel est `NOT_PROVEN`.
+- Taille réelle des données de `pg-shared-homelab` : aucune mesure trouvée.
+- Aucune alerte sur le remplissage du disque `fast` : les métriques `longhorn_disk_*` ne sont pas
+  collectées.
+
+Mémoire : PostgreSQL restauré a la limite du Cluster (1 Gi), le plugin barman-cloud 512 Mi
+(`ObjectStore.spec.instanceSidecarConfiguration.resources`).
+
+### Lecture de la preuve par le portail MCP Argo CD
+
+`get_application`, lecture seule, sur les deux Applications.
+
+**1. `app-postmill-restore-check`** : dans `status.resources`, `health.status` de chaque Job.
 
 | Job | `Healthy` | `Degraded` | `Progressing` |
 | --- | --- | --- | --- |
 | `postmill-restore-verify` | `POSTMILL_RESTORE=PASS` | `FAIL`, `NOT_PROVEN`, plus d'une heure, ou restauration de plus de 30 min | en cours |
-| `postmill-restore-cleanup` | Cluster et PVC absents | **copie peut-être présente** | attendu jusqu'à 75 min |
+| `postmill-restore-cleanup` | Cluster et PVC absents, supprimés par ce Job ou après un contrôle `Complete` | **suppression non prouvée : la copie est peut-être présente** | attendu jusqu'à 90 min |
 
-Le Cluster n'apparaît jamais dans `status.resources` (hook) : son absence ne prouve rien. La preuve
-de suppression est le Job de nettoyage `Healthy`. Sur `app-postmill-restore-drill`,
-`status.operationState.syncResult.resources` donne le `hookPhase` du Cluster (`Succeeded` = copie
-restaurée). Le portail ne donne ni les comptes ni la raison d'un échec : ils restent dans le journal
-du Job et le message de fin du conteneur. PV et volume Longhorn ne sont pas lisibles par le portail :
-`NOT_PROVEN` sans `kubectl`.
+**Un Job absent de la liste, `Missing` ou sans `health` ne prouve rien.** Contrôle absent :
+`NOT_TESTED`. Nettoyage absent : application non synchronisée, ou Job retiré par une relance (sa
+preuve est alors perdue) ; considérer la copie présente.
 
-Si le nettoyage est `Degraded`, ou `Progressing` après 90 min, la copie est à supprimer par Paul,
-depuis le dossier qui contient les dépôts :
+**2. `app-postmill-restore-drill`** : le Cluster, en hook, n'apparaît jamais dans `status.resources`.
 
-```bash
-(cd homelab-infra && just kubectl delete clusters.postgresql.cnpg.io postmill-restore -n postmill-restore-drill)
-(cd homelab-infra && just kubectl get clusters.postgresql.cnpg.io,pvc -n postmill-restore-drill)
-```
+- `status.operationState.syncResult.resources` : `hookPhase` du Cluster (`Succeeded` = copie posée et
+  saine). Absent si la dernière opération est une reprise `selfHeal`
+  (`status.operationState.operation.sync.resources` présent) : elle ne rejoue pas le hook.
+- Aucune synchronisation complète postérieure : `status.history` a **une seule** entrée (Argo n'y
+  inscrit que les synchronisations complètes réussies) et, si `operationState.operation.sync.resources`
+  est absent, `operationState.startedAt` est l'heure de cette entrée. Sinon, une copie a pu être
+  recréée : faire la relance ci-dessous.
+
+La preuve complète est : les deux Jobs `Healthy` et aucune synchronisation complète postérieure. Le
+portail ne donne ni les comptes ni la raison d'un échec : ils restent dans le journal du Job et le
+message de fin du conteneur. PV et volume Longhorn ne sont pas lisibles : `NOT_PROVEN`.
+
+### Relance du nettoyage, par Git seul
+
+Quand : nettoyage `Degraded`, encore `Progressing` après 90 min, image non tirée, ou copie recréée
+après coup.
+
+1. PR sur le seul fichier `postmill-restore-check/cleanup-job.yaml` : `metadata.name` devient
+   `postmill-restore-cleanup-2` (puis `-3`), un Job étant immuable. Garder le label du pod
+   (la politique réseau le sélectionne). Pour une image non tirée, changer aussi la ligne `image`.
+   **Ne rien toucher dans `postmill-restore-drill/`.**
+2. Après la fusion, Argo retire l'ancien Job et crée le nouveau. Il supprime le Cluster présent : dès
+   35 min d'âge si le contrôle est fini, à 75 min sinon, même sans Job de contrôle.
+3. Lire `health.status` du nouveau Job. Si la copie était déjà absente et que le contrôle n'est pas
+   `Complete`, il finit `Degraded` après 75 min : rien à supprimer, mais la suppression reste
+   `NOT_PROVEN`.
 
 ### Retrait, après lecture du résultat
 

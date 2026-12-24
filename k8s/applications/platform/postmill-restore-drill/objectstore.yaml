@@ -21,6 +21,11 @@ metadata:
   namespace: postmill-restore-drill
 spec:
   instanceSidecarConfiguration:
+    # Plugin barman-cloud, dans le Job de restauration et le pod de la copie. PostgreSQL prend la
+    # limite de spec.resources du Cluster.
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}
     env:
       - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
       - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}

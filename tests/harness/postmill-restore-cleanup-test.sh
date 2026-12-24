@@ -33,8 +33,10 @@ batch jobs postmill-restore-verify get
   fail "reason=cluster_wide_rights"
 
 # --- le seuil de suppression dépasse la durée maximale d'une synchronisation Argo.
-yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-cleanup") | .spec.template.spec.containers[0].args[0]' \
-  "$work/check.yaml" >"$work/cleanup.sh"
+cleanup_script() { # $1 rendu ; script du Job de nettoyage, quel que soit son rang de relance
+  yq -r 'select(.kind == "Job" and (.metadata.name | test("^postmill-restore-cleanup"))) | .spec.template.spec.containers[0].args[0]' "$1"
+}
+cleanup_script "$work/check.yaml" >"$work/cleanup.sh"
 sync_timeout="$(sed -n 's/.*controller\.sync\.timeout\.seconds: "\([0-9]*\)".*/\1/p' \
   "$repo_root/k8s/infrastructure/controllers/argocd/values.yaml")"
 # shellcheck disable=SC2016 # motif littéral du script rendu
@@ -51,6 +53,10 @@ FAKE
 cat >"$work/bin/sleep" <<'FAKE'
 #!/usr/bin/env bash
 echo $(( $(cat "$STATE/clock") + $1 )) >"$STATE/clock"
+if [ -n "${KILL_AFTER_DELETE:-}" ] && [ -e "$STATE/deleted" ] && [ ! -e "$STATE/killed" ]; then
+  : >"$STATE/killed"
+  kill "$PPID"
+fi
 FAKE
 cat >"$work/bin/kubectl" <<'FAKE'
 #!/usr/bin/env bash
@@ -60,6 +66,7 @@ object() { jq -cn --argjson t "$1" --arg c "${2:-}" \
   '{metadata: {creationTimestamp: ($t | todateiso8601)}, status: {conditions: (if $c == "" then [] else [{type: $c, status: "True"}] end)}}'; }
 case "$args" in
   *" get jobs.batch postmill-restore-verify "*)
+    [ -z "${VERIFY_ABSENT:-}" ] || exit 0
     condition=''
     [ "$now" -lt "${VERIFY_END:-999999}" ] || condition=${VERIFY_RESULT:-Complete}
     object 0 "$condition" ;;
@@ -76,24 +83,60 @@ esac
 FAKE
 chmod +x "$work/bin/"*
 
+# Entrée et sortie du nettoyage refusées par défaut ; limite mémoire du plugin de restauration.
+[ "$(yq -o=json -I=0 'select(.kind == "CiliumNetworkPolicy") | .spec.enableDefaultDeny' "$work/check.yaml")" = '{"egress":true,"ingress":true}' ] ||
+  fail "reason=cleanup_default_deny"
+[ "$(yq -r 'select(.kind == "ObjectStore") | .spec.instanceSidecarConfiguration.resources.limits.memory' "$work/drill.yaml")" = 512Mi ] ||
+  fail "reason=restore_sidecar_unbounded"
+[ "$(yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-cleanup") | .spec.template.spec.restartPolicy' "$work/check.yaml")" != Never ] ||
+  fail "reason=retry_forgets_deletion"
+
 # $1 nom ; $2 code attendu ; $3 instant de suppression attendu (vide : aucune) ; le reste : réglages.
+# Un même nom rejoué = reprise du conteneur : même état, même HOME.
 scenario() {
   local name=$1 want=$2 deleted=$3 rc=0 got=''
   shift 3
-  mkdir "$work/$name"
-  echo 0 >"$work/$name/clock"
-  env "$@" STATE="$work/$name" PATH="$work/bin:$PATH" bash -c "$(cat "$work/cleanup.sh")" >"$work/$name/out" 2>&1 || rc=$?
+  mkdir -p "$work/$name/home"
+  [ -e "$work/$name/clock" ] || echo 0 >"$work/$name/clock"
+  env "$@" STATE="$work/$name" HOME="$work/$name/home" PATH="$work/bin:$PATH" \
+    bash -c "$(cat "${SCRIPT:-$work/cleanup.sh}")" >"$work/$name/out" 2>&1 || rc=$?
   [ "$rc" = "$want" ] || fail "reason=${name}_exit rc=$rc $(tail -2 "$work/$name/out")"
   [ ! -e "$work/$name/deleted" ] || got=$(cat "$work/$name/deleted")
   [ "$got" = "$deleted" ] || fail "reason=${name}_delete_time got=$got want=$deleted"
   [ ! -e "$work/$name/unexpected" ] || fail "reason=${name}_unexpected_call $(cat "$work/$name/unexpected")"
 }
+reason() { grep -qx "CLEANUP=FAIL reason=$2" "$work/$1/out" || fail "reason=$1_reason"; }
 scenario pass 0 2160 VERIFY_END=600
+grep -qx 'CLEANUP=PASS cluster=absent pvc=absent' "$work/pass/out" || fail "reason=pass_output"
 scenario echec 0 2160 VERIFY_END=600 VERIFY_RESULT=Failed
 scenario controle-sans-fin 0 4560
-scenario jamais-posee 0 '' CLUSTER_FROM=999999 VERIFY_END=3000 VERIFY_RESULT=Failed
+scenario controle-absent 0 4560 VERIFY_ABSENT=1
+scenario jamais-vue 1 '' CLUSTER_FROM=999999 VERIFY_END=3000 VERIFY_RESULT=Failed
+reason jamais-vue cluster_not_deleted_by_this_job
 scenario pvc-reste 1 2160 VERIFY_END=600 PVC_STUCK=1
+reason pvc-reste pvc_still_present
 scenario refus 1 '' VERIFY_END=600 DELETE_DENIED=1
-grep -qx 'CLEANUP=PASS cluster=absent pvc=absent' "$work/pass/out" || fail "reason=pass_output"
+reason refus delete_not_effective
+# Conteneur tué après la suppression, puis repris : pas de faux échec, même contrôle en échec.
+scenario reprise 143 2160 VERIFY_END=600 VERIFY_RESULT=Failed KILL_AFTER_DELETE=1
+scenario reprise 0 2160 VERIFY_END=600 VERIFY_RESULT=Failed
+# Pod neuf sur une copie déjà partie : le contrôle Complete suffit, un contrôle en échec ne prouve rien.
+scenario pod-neuf 0 '' CLUSTER_FROM=999999 VERIFY_END=0
+scenario pod-neuf-echec 1 '' CLUSTER_FROM=999999 VERIFY_END=0 VERIFY_RESULT=Failed
+
+# --- relance par Git seul, telle que le runbook la décrit : le Job change de nom, rien d'autre.
+cp -R "$platform/postmill-restore-check" "$work/relance"
+sed 's/^  name: postmill-restore-cleanup$/  name: postmill-restore-cleanup-2/' \
+  "$platform/postmill-restore-check/cleanup-job.yaml" >"$work/relance/cleanup-job.yaml"
+kustomize build "$work/relance" >"$work/relance.yaml"
+[ "$(yq -r 'select(.kind == "Job") | .metadata.name' "$work/relance.yaml" | grep -v -e '^---$' | sort | tr '\n' ' ')" = \
+  'postmill-restore-cleanup-2 postmill-restore-verify ' ] || fail "reason=rerun_job_names"
+[ "$(yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-cleanup-2") | .spec.template.metadata.labels."app.kubernetes.io/name"' \
+  "$work/relance.yaml")" = postmill-restore-cleanup ] || fail "reason=rerun_loses_network_policy"
+cleanup_script "$work/relance.yaml" >"$work/relance.sh"
+# Copie recréée après un premier nettoyage (présente au départ de la relance), contrôle déjà fini.
+mkdir -p "$work/relance-recopie"
+echo 3000 >"$work/relance-recopie/clock"
+SCRIPT="$work/relance.sh" scenario relance-recopie 0 5100 CLUSTER_FROM=3000 VERIFY_END=0
 
 echo "POSTMILL_RESTORE_CLEANUP=PASS"
