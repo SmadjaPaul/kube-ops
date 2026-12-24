@@ -28,7 +28,8 @@ Un objet retire ou modifie avec Prune=false n'est pas destructif (classe conserv
 Retrait voulu : ajouter dans la meme PR une ligne a scripts/plan/exceptions.tsv. Seule une ligne
 absente de la base compte : une exception ne sert qu'une fois.
 
-`pr` compare la tete au merge-base : une branche en retard ne voit pas les ajouts de la base comme des retraits.
+`pr` compare la pointe de la base a l'arbre fusionne (git merge-tree, git >= 2.38), exceptions comprises.
+Un conflit donne le code 2.
 """
 import argparse
 import copy
@@ -343,6 +344,10 @@ def diff(base, head):
             "warnings": warnings, "status": status}
 
 
+class MergeConflict(RenderError):
+    """La base et la tete ne fusionnent pas : aucun arbre a rendre."""
+
+
 class ExceptionFileError(ValueError):
     """Ligne d'exception invalide."""
 
@@ -391,11 +396,17 @@ def apply_exceptions(result, exceptions):
     return result
 
 
-def merge_base(repo, base, head):
-    out = subprocess.run(["git", "-C", repo, "merge-base", base, head], capture_output=True)
+def merged_tree(repo, base, head):
+    """Arbre Git que la fusion de `head` dans `base` produirait (aucun working tree touche)."""
+    out = subprocess.run(["git", "-C", repo, "merge-tree", "--write-tree", "--name-only", base, head],
+                         capture_output=True)
+    lines = out.stdout.decode(errors="replace").splitlines()
+    if out.returncode == 1:
+        files = lines[1:lines.index("")] if "" in lines else lines[1:]
+        raise MergeConflict(f"fichiers en conflit : {', '.join(files)}. Mettre la branche a jour.")
     if out.returncode != 0:
-        raise RenderError(f"git merge-base {base} {head} : {out.stderr.decode(errors='replace')[:200].strip()}")
-    return out.stdout.decode().strip()
+        raise RenderError(f"git merge-tree {base} {head} : {out.stderr.decode(errors='replace')[:200].strip()}")
+    return lines[0]
 
 
 def show(repo, ref, path):
@@ -522,26 +533,27 @@ def main(argv=None):
     try:
         roots = read_roots(args.roots)
         try:
-            start = merge_base(args.repo, args.base_ref, args.head_ref)
-            meta["base"] = start
-            # Une ligne presente sur la pointe de la base ou au merge-base ne leve plus rien.
-            spent = "\n".join(show(args.repo, ref, EXCEPTIONS) for ref in (args.base_ref, start))
-            exceptions = new_exceptions(spent, show(args.repo, args.head_ref, EXCEPTIONS))
-            base_roots, base_absent = render(args.repo, start, roots, os.path.join(work, "base"))
-            head_roots, head_absent = render(args.repo, args.head_ref, roots, os.path.join(work, "head"))
+            merged = merged_tree(args.repo, args.base_ref, args.head_ref)
+            # Une ligne deja sur la pointe de la base ne leve rien ; une ligne purgee sort de l'arbre fusionne.
+            exceptions = new_exceptions(show(args.repo, args.base_ref, EXCEPTIONS),
+                                        show(args.repo, merged, EXCEPTIONS))
+            base_roots, base_absent = render(args.repo, args.base_ref, roots, os.path.join(work, "base"))
+            head_roots, head_absent = render(args.repo, merged, roots, os.path.join(work, "head"))
         except (RenderError, subprocess.CalledProcessError, OSError, ValueError) as exc:
             result = {"counts": {"+": 0, "~": 0, "-": 0}, "changes": [], "violations": [],
                       "warnings": [], "status": "BLOCKED"}
             meta["error"] = str(exc)
             if isinstance(exc, ExceptionFileError):
                 meta["cause"] = "ligne d'exception invalide"
+            elif isinstance(exc, MergeConflict):
+                meta["cause"] = "conflit de fusion"
             payload = {"schema": SCHEMA, "evidence": "STATIC", "roots": {"rendered": [], "absent": []},
                        "error": str(exc), **result}
             write_outputs(args, payload, markdown(result, meta))
             return EXIT_BLOCKED
         result = diff(load_dir(os.path.join(work, "base")), load_dir(os.path.join(work, "head")))
         apply_exceptions(result, exceptions)
-        payload = {"schema": SCHEMA, "evidence": "STATIC", "base": start, "head": args.head_ref,
+        payload = {"schema": SCHEMA, "evidence": "STATIC", "base": args.base_ref, "head": args.head_ref,
                    "roots": {"rendered_base": base_roots, "rendered_head": head_roots,
                              "absent_base": base_absent, "absent_head": head_absent}, **result}
         write_outputs(args, payload, markdown(result, meta))

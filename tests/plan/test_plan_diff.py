@@ -1,15 +1,13 @@
 """Tests du plan statique (scripts/plan/plan_diff.py) sur des rendus synthetiques.
 
-Pas de kustomize ici : les dossiers base/head sont ecrits dans un tmp. Lancer :
+Les dossiers base/head sont ecrits dans un tmp ; le mode `pr` est teste dans test_plan_pr.py. Lancer :
   python3 -m unittest discover -s tests/plan -p 'test_*.py'
 """
-import io
 import os
 import shutil
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 import yaml
 
@@ -57,6 +55,10 @@ def storageclass(name, reclaim):
 def secret(name, keys, ns="app"):
     return {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": ns},
             "data": {k: "c2VjcmV0" for k in keys}}
+
+
+def configmap(name, ns="app"):
+    return {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name, "namespace": ns}}
 
 
 class PlanCase(unittest.TestCase):
@@ -263,42 +265,6 @@ class WrittenExceptions(PlanCase):
             plan_diff.new_exceptions("", self.LINE))
         self.assertEqual([c["cluster"] for c in res["changes"] if c["destructive"]], ["oracle-a1"])
         self.assertEqual(res["status"], "BLOCK")
-
-
-class PullRequestMode(PlanCase):
-    """`pr` avec git simule : la base a avance (ref TIP), la branche part de FORK."""
-
-    def run_pr(self, objs, exceptions):
-        def render(repo, ref, roots, out):
-            os.makedirs(out)
-            with open(os.path.join(out, "k8s__applications__app.yaml"), "w") as fh:
-                yaml.safe_dump_all(objs[ref], fh)
-            return [], []
-
-        md = os.path.join(self.tmp, "plan.md")
-        with mock.patch.object(plan_diff, "render", render), \
-                mock.patch.object(plan_diff, "merge_base", lambda *_: "FORK"), \
-                mock.patch.object(plan_diff, "show", lambda repo, ref, path: exceptions.get(ref, "")), \
-                mock.patch.object(sys, "stdout", io.StringIO()):
-            rc = plan_diff.main(["pr", "--repo", ".", "--base-ref", "TIP", "--head-ref", "HEAD", "--md", md])
-        with open(md, encoding="utf-8") as fh:
-            return rc, fh.read()
-
-    def test_late_branch_is_compared_with_the_merge_base(self):
-        added_on_base = cluster("new", sync="Prune=false,Delete=false")
-        rc, _ = self.run_pr({"FORK": [], "TIP": [added_on_base], "HEAD": []}, {})
-        self.assertEqual(rc, plan_diff.EXIT_PASS)
-
-    def test_line_already_on_base_tip_lifts_nothing_on_a_late_branch(self):
-        line = WrittenExceptions.LINE
-        rc, _ = self.run_pr({"FORK": [cluster("pg")], "HEAD": []}, {"TIP": line, "HEAD": line})
-        self.assertEqual(rc, plan_diff.EXIT_BLOCK)
-
-    def test_invalid_line_reports_its_cause(self):
-        rc, md = self.run_pr({}, {"HEAD": "Cluster\tapp/pg\traison"})
-        self.assertEqual(rc, plan_diff.EXIT_BLOCKED)
-        self.assertIn("ligne d'exception invalide.**", md)
-        self.assertNotIn("rendu impossible.**", md)
 
 
 if __name__ == "__main__":
