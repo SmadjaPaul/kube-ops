@@ -34,8 +34,8 @@ verifier() { # <racine>
     # Un correctif peut aussi passer par le demarrage : les lignes command et args sont figees par la page,
     # ecrites sur une ligne ; ni lifecycle ni NODE_OPTIONS.
     demarrage=$(grep -E '^[[:space:]]*(command|args):' $app/deployment.yaml)
-    ! grep -qvE '(command|args): \[.*\]$' <<<"$demarrage" || ko "command ou args sur plusieurs lignes"
-    ! grep -qE 'lifecycle:|NODE_OPTIONS' $app/deployment.yaml || ko "lifecycle ou NODE_OPTIONS : correctif non decrit"
+    if grep -qvE '(command|args): \[.*\]$' <<<"$demarrage"; then ko "command ou args sur plusieurs lignes"; fi
+    if grep -qE 'lifecycle:|NODE_OPTIONS' $app/deployment.yaml; then ko "lifecycle ou NODE_OPTIONS : correctif non decrit"; fi
     somme=$(sed 's/^[[:space:]]*//' <<<"$demarrage" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
     grep -qF "Commandes de démarrage : \`$somme\`" $page || ko "commandes de demarrage changees (SHA-256 $somme)"
 
