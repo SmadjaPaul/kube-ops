@@ -15,3 +15,4 @@ resources:
   - http-route.yaml
   - networkpolicy.yaml
   - vpa.yaml
+  - mcp.yaml

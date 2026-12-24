@@ -1,0 +1,110 @@
+# PLT-797 (D-2026-12-22-09): read-only MCP adapter for Paul's personal agent
+# (miguelarios/immich-mcp, MIT), called by the MCP gateway only. The adapter has no write tool,
+# the Immich API key it holds grants read permissions only, and the gateway lists the admitted tools.
+# The adapter cannot take a key per request, so the key is here and not in the gateway.
+# Do not enable IMMICH_MCP_AUTH: the gateway authenticates the agent.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: immich-mcp
+  namespace: immich
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: doppler-cluster
+    kind: ClusterSecretStore
+  target:
+    name: immich-mcp
+    creationPolicy: Owner
+  data:
+    # Stored in Doppler by the owner: asset.read, album.read and person.read only.
+    - secretKey: api-key
+      remoteRef: {key: APP_MCP_GATEWAY_PAUL_IMMICH_API_KEY}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich-mcp
+  namespace: immich
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: immich-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: immich-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: immich-mcp
+          image: ghcr.io/miguelarios/immich-mcp:0.4.2@sha256:6f3c7c16fce366c85fe73fea0ca76b8251b69efc4ba37c10a09fd875ac51c829
+          env:
+            - {name: IMMICH_URL, value: "http://immich-server.immich.svc.cluster.local:2283"}
+            - {name: IMMICH_PUBLIC_URL, value: "https://immich.smadja.dev"}
+            - {name: TZ, value: "Europe/Paris"}
+            - name: IMMICH_API_KEY
+              valueFrom:
+                secretKeyRef: {name: immich-mcp, key: api-key}
+          ports: [{name: mcp, containerPort: 3000}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 5m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: immich-mcp, namespace: immich}
+spec:
+  selector: {app.kubernetes.io/name: immich-mcp}
+  ports: [{name: mcp, port: 3000, targetPort: mcp}]
+---
+# Default deny both ways. The pod is excluded by name from clusterwide-dns-kubeapi, so this is its
+# whole egress: DNS and the Immich server pod. The kubelet probes come from the node (host).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: immich-mcp
+  namespace: immich
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: immich-mcp}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: immich
+            app.kubernetes.io/name: server
+            app.kubernetes.io/instance: immich
+      toPorts:
+        - ports: [{port: "2283", protocol: TCP}]

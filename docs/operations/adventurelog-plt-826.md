@@ -58,6 +58,7 @@ Options, dont la décision revient à Paul :
 | Garder la trace | `experience_summary` (PLT-823) | agrégat sans consentement individuel pour une expérience commune |
 
 Aucun manifeste de `k8s/` ne cite une source hors périmètre ; la porte `agenda_authority` refuse un second CalDAV.
+La passerelle MCP est admise comme client de lecture, tant que son adresse CalDAV est celle de RustiCal.
 
 ## Ce que Git ne peut pas déclarer
 
