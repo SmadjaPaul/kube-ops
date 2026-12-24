@@ -6,7 +6,7 @@ operator:
   scanJobsConcurrentLimit: 1
   scanNodeCollectorLimit: 0
   scanJobTTL: 10m
-  scanJobTimeout: 10m
+  scanJobTimeout: 30m
   vulnerabilityScannerEnabled: true
   sbomGenerationEnabled: true
   configAuditScannerEnabled: true
@@ -100,12 +100,20 @@ trivy:
   slow: true
   severity: "HIGH,CRITICAL"
   ignoreUnfixed: false
+  # Per-container Trivy timeout (default 5m), raised with the CPU limit below.
+  timeout: "20m0s"
+  # Scan containers only (not the server). Disk writes: a scan Job runs one Trivy container per
+  # workload container, all in parallel, writing to the `tmp` emptyDir on the Talos system disk
+  # (etcd's disk); chart 0.38.1 cannot replace that volume (custom mounts are only appended).
+  # A low CPU quota slows decompression, hence the write rate; total bytes are unchanged.
+  # operator.scanJobTimeout and trivy.timeout give the slower scans room.
+  # Rollback: cpu 300m, scanJobTimeout 10m, drop trivy.timeout.
   resources:
     requests:
       cpu: 50m
       memory: 96Mi
     limits:
-      cpu: 300m
+      cpu: 100m
       memory: 384Mi
 
 # Do not mount Talos host paths.
