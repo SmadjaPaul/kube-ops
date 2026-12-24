@@ -315,10 +315,10 @@ Mise en service (NOT_TESTED) :
    redémarrer une fois le Deployment `mcp-gateway` : il a pu démarrer avant le Secret, ou avant la clé Doppler
    (relue en 1 h au plus). Sure prend le Secret à son réveil suivant.
 
-Sure et Grist dorment à zéro (KEDA) : chaque `tools/list` de la route les réveille. Rakazo n'attend que 20 s la liste
-complète (constaté le 24/12/2026 : Grist endormi, délai de 19 s, aucun outil rendu). Le délai de ces deux cibles est donc
-de 6 s, pour trois phases. Un service endormi manque à la première liste, sans retirer les autres ; redemander après une
-minute environ. Ce délai borne aussi chaque appel d'outil de Sure et de Grist. Retour arrière : annuler le commit, puis supprimer les
+Sure et Grist restent levés (`minReplicaCount: 1`). Rakazo n'attend que 20 s la liste complète des outils ; un seul
+service endormi la bloque, même avec un délai court (constaté le 24/12/2026 : 7,5 s pour `initialize`, puis 18 s pour
+`notifications/initialized`). Ne pas ajouter à cette route une cible qui dort. Le délai de ces deux cibles reste de 6 s.
+Ce délai borne aussi chaque appel d'outil de Sure et de Grist. Retour arrière : annuler le commit, puis supprimer les
 deux clés Doppler.
 
 Grist (PLT-970) : serveur MCP intégré à l'édition complète, que la passerelle joint à
@@ -332,7 +332,7 @@ du compte. Mise en service (NOT_TESTED), une fois l'édition complète active :
 3. Fusion après la création de la clé, puis synchronisation Argo de `mcp-gateway`. Si les outils `grist_` manquent,
    redémarrer une fois ce Deployment, comme pour Sure.
 
-Grist dort à zéro comme Sure : après un réveil, répéter l'appel. Retour arrière : annuler le commit, puis supprimer le
+Grist reste levé, comme Sure. Retour arrière : annuler le commit, puis supprimer le
 compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
