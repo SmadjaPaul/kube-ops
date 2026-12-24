@@ -29,7 +29,7 @@ frontendPolicies:
       owner: 'jwt.sub'
       # Linear writes only: tool, ticket id and field names, never the values.
       write_tool: 'mcp.tool.target == "linearwrite" ? mcp.tool.name : null'
-      write_ticket: 'mcp.tool.target == "linearwrite" ? (has(mcp.tool.arguments.id) ? mcp.tool.arguments.id : mcp.tool.arguments.issueId) : null'
+      write_ticket: 'mcp.tool.target == "linearwrite" ? (has(mcp.tool.arguments.issue) ? mcp.tool.arguments.issue.id : (has(mcp.tool.arguments.target) ? mcp.tool.arguments.target.id : null)) : null'
       write_fields: 'mcp.tool.target == "linearwrite" ? mcp.tool.arguments.map(k, k) : null'
 binds:
   - port: 3000
@@ -478,22 +478,74 @@ binds:
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
+                      mcp.tool.target == "linear" && mcp.tool.name in ["ListIssues", "ListProjects", "RetrieveEntities", "SearchEntities", "DescribeEntityTypes"]
                   - allow: >-
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"]
                   - allow: >-
                       mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
               mcpGuardrails:
                 processors:
-                  # The gateway reads a JSON integer that is not negative as a CEL uint.
-                  - &list_comments_guard
+                  # Linear reads (the upstream reads many kinds of objects): tickets, projects and milestones only.
+                  - &linear_entities_guard
                     kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("list_comments") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint &&
-                        mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)
-                    reject: list_comments needs an integer limit between 1 and 10
+                      mcp.params.name.endsWith("RetrieveEntities") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.entities) && type(mcp.params.arguments.entities) == list &&
+                      mcp.params.arguments.entities.all(e, type(e) == map && e.all(k, k in ["type", "id"]) &&
+                      has(e.type) && e.type in ["Issue", "Project", "ProjectMilestone"]))
+                    reject: read Issue, Project or ProjectMilestone entities only
+                  # An exact identifier resolves whatever the type asked: no initiative identifier (I-12).
+                  - &linear_search_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("SearchEntities") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.entityType) && mcp.params.arguments.entityType in ["Issue", "Project"] &&
+                      has(mcp.params.arguments.queries) && type(mcp.params.arguments.queries) == list &&
+                      mcp.params.arguments.queries.all(s, type(s) == string && !s.matches(r"(?i)(^|[^a-z0-9])i-[0-9]+")))
+                    reject: search Issue or Project only, with plain queries
+                  - &linear_describe_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("DescribeEntityTypes") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.types) && type(mcp.params.arguments.types) == list &&
+                      mcp.params.arguments.types.all(t, t in ["Issue", "Project", "ProjectMilestone", "Comment"]))
+                    reject: describe Issue, Project, ProjectMilestone or Comment only
+                  # A nested selection would walk to other objects (documents, pull requests): listed fields only.
+                  - &linear_list_select_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("ListIssues") || mcp.params.name.endsWith("ListProjects")) &&
+                      has(mcp.params.arguments) && has(mcp.params.arguments.select) &&
+                      !(type(mcp.params.arguments.select) == map && mcp.params.arguments.select.all(f, f in ["id", "identifier", "title", "name", "description", "summary", "content", "status", "state", "priority", "assignee", "creator", "lead", "members", "labels", "team", "project", "milestone", "projectMilestone", "milestones", "cycle", "parentIssue", "subIssues", "relations", "blocks", "blockedBy", "relatedIssues", "duplicateOf", "attachments", "gitBranchName", "url", "health", "progress", "startDate", "targetDate", "dueDate", "createdAt", "updatedAt", "startedAt", "completedAt", "canceledAt", "archivedAt"] &&
+                      (type(mcp.params.arguments.select[f]) == bool || (type(mcp.params.arguments.select[f]) == map &&
+                      mcp.params.arguments.select[f].all(k, k in ["offset", "limit", "grep"])))))
+                    reject: select listed fields, without nested selection; read comments with RetrieveEntities
+                  # Comments: one entity, 1 to 10 at a time (a long thread is large). The gateway reads a JSON
+                  # integer that is not negative as a CEL uint.
+                  - &linear_entity_select_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("RetrieveEntities") || mcp.params.name.endsWith("SearchEntities")) &&
+                      has(mcp.params.arguments) && has(mcp.params.arguments.selectByType) &&
+                      !(type(mcp.params.arguments.selectByType) == map && mcp.params.arguments.selectByType.all(t,
+                      type(mcp.params.arguments.selectByType[t]) == map && mcp.params.arguments.selectByType[t].all(f, f == "comments" ?
+                      (mcp.params.name.endsWith("RetrieveEntities") && has(mcp.params.arguments.entities) && size(mcp.params.arguments.entities) == 1 &&
+                      type(mcp.params.arguments.selectByType[t][f]) == map &&
+                      mcp.params.arguments.selectByType[t][f].all(k, k in ["select", "limit", "offset"]) &&
+                      "limit" in mcp.params.arguments.selectByType[t][f] && type(mcp.params.arguments.selectByType[t][f].limit) == uint &&
+                      mcp.params.arguments.selectByType[t][f].limit >= 1u && mcp.params.arguments.selectByType[t][f].limit <= 10u &&
+                      (!("select" in mcp.params.arguments.selectByType[t][f]) || (type(mcp.params.arguments.selectByType[t][f].select) == map &&
+                      mcp.params.arguments.selectByType[t][f].select.all(c, c in ["id", "body", "author", "parent", "replies", "url", "createdAt", "updatedAt", "resolvedAt"] &&
+                      type(mcp.params.arguments.selectByType[t][f].select[c]) == bool)))) :
+                      (f in ["id", "identifier", "title", "name", "description", "summary", "content", "status", "state", "priority", "assignee", "creator", "lead", "members", "labels", "team", "project", "milestone", "projectMilestone", "milestones", "cycle", "parentIssue", "subIssues", "relations", "blocks", "blockedBy", "relatedIssues", "duplicateOf", "attachments", "gitBranchName", "url", "health", "progress", "startDate", "targetDate", "dueDate", "createdAt", "updatedAt", "startedAt", "completedAt", "canceledAt", "archivedAt"] && (type(mcp.params.arguments.selectByType[t][f]) == bool ||
+                      (type(mcp.params.arguments.selectByType[t][f]) == map &&
+                      mcp.params.arguments.selectByType[t][f].all(k, k in ["offset", "limit", "grep"])))))))
+                    reject: select listed fields without nested selection, and comments of one entity with a limit between 1 and 10
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -706,9 +758,9 @@ binds:
                 rules:
                   - &linear_read
                     allow: >-
-                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
+                      mcp.tool.target == "linear" && mcp.tool.name in ["ListIssues", "ListProjects", "RetrieveEntities", "SearchEntities", "DescribeEntityTypes"]
                   - allow: >-
-                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue", "save_comment"]
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["CreateIssue", "UpdateIssue", "PostComment"]
                   - &argo_read
                     allow: >-
                       mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
@@ -728,20 +780,26 @@ binds:
               # a claimed ticket » are prompt rules, and the access log keeps the ticket id and fields.
               mcpGuardrails:
                 processors:
+                  # Creation: Platform or Products by key.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_issue") &&
-                      !(has(mcp.params.arguments) &&
-                        ((has(mcp.params.arguments.team) &&
-                        mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
-                        has(mcp.params.arguments.title) &&
-                        has(mcp.params.arguments.description) &&
-                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"])) ||
-                        (has(mcp.params.arguments.id) &&
-                        mcp.params.arguments.id.matches(r"^(PLT|PRD)-[0-9]+$") &&
-                        mcp.params.arguments.all(k, k in ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels", "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]))))
-                    reject: create in Platform or Products, or update by id the state, priority, milestone, project, due date, labels (add or remove), blocking relations or appended description
+                      mcp.params.name.endsWith("CreateIssue") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"]) &&
+                      has(mcp.params.arguments.team) && type(mcp.params.arguments.team) == map && mcp.params.arguments.team.all(k, k == "key") &&
+                      has(mcp.params.arguments.team.key) && mcp.params.arguments.team.key in ["PLT", "PRD"] &&
+                      has(mcp.params.arguments.title) && has(mcp.params.arguments.description))
+                    reject: create with team key PLT or PRD, title, description and optional priority
+                  # Update by ticket UUID. The team bound is the one of the write key.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("UpdateIssue") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.issue) && type(mcp.params.arguments.issue) == map && mcp.params.arguments.issue.all(k, k == "id") &&
+                      has(mcp.params.arguments.issue.id) && type(mcp.params.arguments.issue.id) == string &&
+                      mcp.params.arguments.issue.id.matches("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") &&
+                      mcp.params.arguments.all(k, k in ["issue", "state", "priority", "milestone", "project", "dueDate", "labels", "issueRelations"]))
+                    reject: update by issue id the state, priority, milestone, project, due date, labels or blocking relations
                   # Only admission labels can be removed, by name. Needs-operator is removable since PLT-746
                   # (decision of Paul, 2026-12-18); the gateway cannot read who set it or the PR state, so
                   # the conditions (set by the automaton, PR merged, never Attend:* nor a secret deletion)
@@ -750,26 +808,30 @@ binds:
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
-                      has(mcp.params.arguments.removeLabels) &&
-                      (type(mcp.params.arguments.removeLabels) != list ||
-                       !mcp.params.arguments.removeLabels.all(l, l.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$")))
+                      mcp.params.name.endsWith("UpdateIssue") && has(mcp.params.arguments) && has(mcp.params.arguments.labels) &&
+                      !(type(mcp.params.arguments.labels) == list && mcp.params.arguments.labels.all(o, type(o) == map && has(o.type) &&
+                      o.all(k, k in ["type", "labels", "ids"]) && (o.type == "add" || (o.type == "remove" &&
+                      !("ids" in o) && has(o.labels) && type(o.labels) == list && o.labels.all(l, type(l) == map &&
+                      l.all(k, k == "name") && has(l.name) && type(l.name) == string &&
+                      l.name.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$"))))))
                     reject: 'remove by name only wip:optio, exec:local, exec:cloud, agent labels, Différé, Intake or Needs-operator'
+                  # unrelatedTo removes every relation of a ticket, so only blocking relations are added.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
-                      has(mcp.params.arguments.patch) &&
-                      !mcp.params.arguments.patch.all(p, p.op == "append")
-                    reject: a description is changed by append only
+                      mcp.params.name.endsWith("UpdateIssue") && has(mcp.params.arguments) && has(mcp.params.arguments.issueRelations) &&
+                      !(type(mcp.params.arguments.issueRelations) == list && mcp.params.arguments.issueRelations.all(r, type(r) == map &&
+                      size(r) == 1 && r.all(k, k in ["isBlocking", "isBlockedBy"])))
+                    reject: add blocking relations only
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_comment") &&
-                      !(has(mcp.params.arguments) &&
-                        has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) &&
-                        mcp.params.arguments.all(k, k in ["issueId", "body"]) &&
-                        size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
+                      mcp.params.name.endsWith("PostComment") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.target) && has(mcp.params.arguments.body) &&
+                      mcp.params.arguments.all(k, k in ["body", "target"]) && type(mcp.params.arguments.target) == map &&
+                      mcp.params.arguments.target.all(k, k in ["type", "id"]) && has(mcp.params.arguments.target.type) && mcp.params.arguments.target.type == "Issue" &&
+                      has(mcp.params.arguments.target.id) && type(mcp.params.arguments.body) == string &&
+                      size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
                     reject: append a bounded issue comment only; no edit, project or other parent
                   # PLT-746: the triage and the dispatcher trust these markers in comments; an agent
                   # that reads untrusted text must not be able to write them. Backslash, &, < and [ are
@@ -777,14 +839,18 @@ binds:
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_comment") && has(mcp.params.arguments) &&
+                      mcp.params.name.endsWith("PostComment") && has(mcp.params.arguments) &&
                       has(mcp.params.arguments.body) &&
                       mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|[\\&<\[])")
                     reject: factory markers belong to triage and the dispatcher
                   # PLT-607: an unbounded list is about 260 KB and cost 0.86 M input tokens in one turn.
                   - *list_applications_guard
                   # PLT-746: evidence and blocker reasons live in comments; a long thread is large.
-                  - *list_comments_guard
+                  - *linear_entities_guard
+                  - *linear_search_guard
+                  - *linear_describe_guard
+                  - *linear_list_select_guard
+                  - *linear_entity_select_guard
                   - *argo_names_guard
                   - *argo_base_url_guard
               localRateLimit: *limits
@@ -886,7 +952,7 @@ binds:
                   - *linear_read
                   # Creation only: see the guard below.
                   - allow: >-
-                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue"]
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["CreateIssue"]
                   # Argo CD, read-only server (MCP_READ_ONLY) and read-only account: state, events, manifests, logs.
                   - *argo_read
                   - allow: >-
@@ -926,11 +992,12 @@ binds:
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_issue") &&
+                      mcp.params.name.endsWith("CreateIssue") &&
                       !(has(mcp.params.arguments) &&
                         mcp.params.arguments.all(k, k in ["team", "title", "description", "priority", "labels"]) &&
-                        has(mcp.params.arguments.team) &&
-                        mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
+                        has(mcp.params.arguments.team) && type(mcp.params.arguments.team) == map &&
+                        mcp.params.arguments.team.all(k, k == "key") && has(mcp.params.arguments.team.key) &&
+                        mcp.params.arguments.team.key in ["PLT", "PRD"] &&
                         has(mcp.params.arguments.title) && type(mcp.params.arguments.title) == string &&
                         size(mcp.params.arguments.title) <= 255 && mcp.params.arguments.title.matches(r"\S") &&
                         has(mcp.params.arguments.description) && type(mcp.params.arguments.description) == string &&
@@ -938,11 +1005,16 @@ binds:
                         (!has(mcp.params.arguments.priority) || (type(mcp.params.arguments.priority) == uint && mcp.params.arguments.priority <= 4u)) &&
                         has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list &&
                         size(mcp.params.arguments.labels) == 2 &&
-                        "Needs-operator" in mcp.params.arguments.labels &&
-                        "Attend:décision" in mcp.params.arguments.labels)
-                    reject: 'create only, with team, title, description, optional priority 0 to 4 and labels exactly ["Needs-operator", "Attend:décision"]'
+                        mcp.params.arguments.labels.all(l, type(l) == map && l.all(k, k == "name")) &&
+                        mcp.params.arguments.labels.exists(l, l.name == "Needs-operator") &&
+                        mcp.params.arguments.labels.exists(l, l.name == "Attend:décision"))
+                    reject: 'create only, with team key, title, description, optional priority 0 to 4 and labels exactly Needs-operator and Attend:décision, by name'
                   - *list_applications_guard
-                  - *list_comments_guard
+                  - *linear_entities_guard
+                  - *linear_search_guard
+                  - *linear_describe_guard
+                  - *linear_list_select_guard
+                  - *linear_entity_select_guard
                   - *argo_names_guard
                   - *argo_base_url_guard
                   # Manifests: name the resources (no full dump) and never a Secret.

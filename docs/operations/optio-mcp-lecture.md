@@ -27,8 +27,9 @@ Ce test est élargi, pas affaibli : les autres routes sont contrôlées comme av
 
 - GitHub : `get_file_contents`, `list_branches`, `list_commits`, `list_pull_requests`,
   `pull_request_read`, `list_issues`, `issue_read`, `search_repositories`, `search_code`.
-- Linear (point d'accès `readonly`) : `list_issues`, `get_issue`, `list_projects`, `get_project`,
-  `list_comments` (limite 1 à 10), `list_milestones`, `get_milestone`.
+- Linear (point d'accès `readonly`) : `ListIssues`, `ListProjects`, `RetrieveEntities` (Issue, Project,
+  ProjectMilestone), `SearchEntities` (Issue ou Project), `DescribeEntityTypes`. Champs listés seulement, sans
+  sélection imbriquée ; commentaires d'un seul ticket, `comments: {limit: 1 à 10}`.
 - RHDH (catalogue et TechDocs, cible `rhdh`, PLT-781) : `software-catalog-mcp-extras.query-catalog-entities`,
   `techdocs-mcp-extras.fetch-techdocs`, `techdocs-mcp-extras.retrieve-techdocs-content`,
   `techdocs-mcp-extras.analyze-techdocs-coverage`, `search.query`. Les tools servis en plus par RHDH
@@ -104,7 +105,7 @@ dans `repositories` et dans le test `engineering: perimetre GitHub different`.
 À ajouter dans la consigne de tâche (`docs/operations/optio-intake.md`, `scripts/optio/dispatch.sh`, par leurs
 propriétaires) :
 
-> Pour lire un autre dépôt SmadjaPaul ou un ticket Linear, utilise le MCP en lecture : le serveur MCP `passerelle-lecture` (déjà dans `.mcp.json`), outils `get_file_contents`, `get_issue`, `list_comments` ; n'utilise pas `gh` pour les autres dépôts privés.
+> Pour lire un autre dépôt SmadjaPaul ou un ticket Linear, utilise le MCP en lecture : le serveur MCP `passerelle-lecture` (déjà dans `.mcp.json`), outils `get_file_contents`, `RetrieveEntities` (ticket : `description`, puis `comments` avec `limit`) ; n'utilise pas `gh` pour les autres dépôts privés.
 
 ## Preuve (reste)
 

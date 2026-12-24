@@ -234,12 +234,87 @@ ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
   !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
   (has(mcp.params.arguments.projectName) && (type(mcp.params.arguments.projectName) != string || size(string(mcp.params.arguments.projectName)) > 253 ||
   !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))""".split())
+ENGINEERING_WRITE_GUARDS = [" ".join(g.split()) for g in (
+    r"""mcp.params.name.endsWith("CreateIssue") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in
+      ["team", "title", "description", "priority"]) && has(mcp.params.arguments.team) &&
+      type(mcp.params.arguments.team) == map && mcp.params.arguments.team.all(k, k == "key") &&
+      has(mcp.params.arguments.team.key) && mcp.params.arguments.team.key in ["PLT", "PRD"] &&
+      has(mcp.params.arguments.title) && has(mcp.params.arguments.description))""",
+    r"""mcp.params.name.endsWith("UpdateIssue") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issue) &&
+      type(mcp.params.arguments.issue) == map && mcp.params.arguments.issue.all(k, k == "id") &&
+      has(mcp.params.arguments.issue.id) && type(mcp.params.arguments.issue.id) == string &&
+      mcp.params.arguments.issue.id.matches("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+      && mcp.params.arguments.all(k, k in ["issue", "state", "priority", "milestone", "project", "dueDate", "labels",
+      "issueRelations"]))""",
+    r"""mcp.params.name.endsWith("UpdateIssue") && has(mcp.params.arguments) && has(mcp.params.arguments.labels) &&
+      !(type(mcp.params.arguments.labels) == list && mcp.params.arguments.labels.all(o, type(o) == map && has(o.type)
+      && o.all(k, k in ["type", "labels", "ids"]) && (o.type == "add" || (o.type == "remove" && !("ids" in o) &&
+      has(o.labels) && type(o.labels) == list && o.labels.all(l, type(l) == map && l.all(k, k == "name") &&
+      has(l.name) && type(l.name) == string &&
+      l.name.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$"))))))""",
+    r"""mcp.params.name.endsWith("UpdateIssue") && has(mcp.params.arguments) &&
+      has(mcp.params.arguments.issueRelations) && !(type(mcp.params.arguments.issueRelations) == list &&
+      mcp.params.arguments.issueRelations.all(r, type(r) == map && size(r) == 1 && r.all(k, k in ["isBlocking",
+      "isBlockedBy"])))""",
+    r"""mcp.params.name.endsWith("PostComment") && !(has(mcp.params.arguments) && has(mcp.params.arguments.target) &&
+      has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in ["body", "target"]) &&
+      type(mcp.params.arguments.target) == map && mcp.params.arguments.target.all(k, k in ["type", "id"]) &&
+      has(mcp.params.arguments.target.type) && mcp.params.arguments.target.type == "Issue" &&
+      has(mcp.params.arguments.target.id) && type(mcp.params.arguments.body) == string &&
+      size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)""",
+    r"""mcp.params.name.endsWith("PostComment") && has(mcp.params.arguments) && has(mcp.params.arguments.body) &&
+      mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|[\\&<\[])")""",
+)]
 # D-2026-12-23-05 : l'agent plateforme de Rakazo observe la plateforme et cree des tickets
 # retenus pour Paul. PLATFORM = cible -> (outils, hote amont, fichier de cle).
-LINEAR_READ = "list_issues get_issue list_projects get_project list_comments list_milestones get_milestone"
+# Lectures Linear : l'amont lit bien d'autres objets ; les gardes ci-dessous bornent les types et les champs.
+LINEAR_READ = "ListIssues ListProjects RetrieveEntities SearchEntities DescribeEntityTypes"
+LINEAR_READ_GUARDS = [" ".join(g.split()) for g in (
+    r"""mcp.params.name.endsWith("RetrieveEntities") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.entities) && type(mcp.params.arguments.entities) == list &&
+      mcp.params.arguments.entities.all(e, type(e) == map && e.all(k, k in ["type", "id"]) && has(e.type) && e.type
+      in ["Issue", "Project", "ProjectMilestone"]))""",
+    r"""mcp.params.name.endsWith("SearchEntities") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.entityType) && mcp.params.arguments.entityType in ["Issue", "Project"] &&
+      has(mcp.params.arguments.queries) && type(mcp.params.arguments.queries) == list &&
+      mcp.params.arguments.queries.all(s, type(s) == string && !s.matches(r"(?i)(^|[^a-z0-9])i-[0-9]+")))""",
+    r"""mcp.params.name.endsWith("DescribeEntityTypes") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.types) && type(mcp.params.arguments.types) == list &&
+      mcp.params.arguments.types.all(t, t in ["Issue", "Project", "ProjectMilestone", "Comment"]))""",
+    r"""(mcp.params.name.endsWith("ListIssues") || mcp.params.name.endsWith("ListProjects")) &&
+      has(mcp.params.arguments) && has(mcp.params.arguments.select) && !(type(mcp.params.arguments.select) == map &&
+      mcp.params.arguments.select.all(f, f in ["id", "identifier", "title", "name", "description", "summary",
+      "content", "status", "state", "priority", "assignee", "creator", "lead", "members", "labels", "team",
+      "project", "milestone", "projectMilestone", "milestones", "cycle", "parentIssue", "subIssues", "relations",
+      "blocks", "blockedBy", "relatedIssues", "duplicateOf", "attachments", "gitBranchName", "url", "health",
+      "progress", "startDate", "targetDate", "dueDate", "createdAt", "updatedAt", "startedAt", "completedAt",
+      "canceledAt", "archivedAt"] && (type(mcp.params.arguments.select[f]) == bool ||
+      (type(mcp.params.arguments.select[f]) == map && mcp.params.arguments.select[f].all(k, k in ["offset", "limit",
+      "grep"])))))""",
+    r"""(mcp.params.name.endsWith("RetrieveEntities") || mcp.params.name.endsWith("SearchEntities")) &&
+      has(mcp.params.arguments) && has(mcp.params.arguments.selectByType) &&
+      !(type(mcp.params.arguments.selectByType) == map && mcp.params.arguments.selectByType.all(t,
+      type(mcp.params.arguments.selectByType[t]) == map && mcp.params.arguments.selectByType[t].all(f, f ==
+      "comments" ? (mcp.params.name.endsWith("RetrieveEntities") && has(mcp.params.arguments.entities) &&
+      size(mcp.params.arguments.entities) == 1 && type(mcp.params.arguments.selectByType[t][f]) == map &&
+      mcp.params.arguments.selectByType[t][f].all(k, k in ["select", "limit", "offset"]) && "limit" in
+      mcp.params.arguments.selectByType[t][f] && type(mcp.params.arguments.selectByType[t][f].limit) == uint &&
+      mcp.params.arguments.selectByType[t][f].limit >= 1u && mcp.params.arguments.selectByType[t][f].limit <= 10u &&
+      (!("select" in mcp.params.arguments.selectByType[t][f]) ||
+      (type(mcp.params.arguments.selectByType[t][f].select) == map &&
+      mcp.params.arguments.selectByType[t][f].select.all(c, c in ["id", "body", "author", "parent", "replies", "url",
+      "createdAt", "updatedAt", "resolvedAt"] && type(mcp.params.arguments.selectByType[t][f].select[c]) == bool))))
+      : (f in ["id", "identifier", "title", "name", "description", "summary", "content", "status", "state",
+      "priority", "assignee", "creator", "lead", "members", "labels", "team", "project", "milestone",
+      "projectMilestone", "milestones", "cycle", "parentIssue", "subIssues", "relations", "blocks", "blockedBy",
+      "relatedIssues", "duplicateOf", "attachments", "gitBranchName", "url", "health", "progress", "startDate",
+      "targetDate", "dueDate", "createdAt", "updatedAt", "startedAt", "completedAt", "canceledAt", "archivedAt"] &&
+      (type(mcp.params.arguments.selectByType[t][f]) == bool || (type(mcp.params.arguments.selectByType[t][f]) == map
+      && mcp.params.arguments.selectByType[t][f].all(k, k in ["offset", "limit", "grep"])))))))""",
+)]
 PLATFORM = {
     "linear": (LINEAR_READ, "https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
-    "linearwrite": ("save_issue", "https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
+    "linearwrite": ("CreateIssue", "https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
     "argo": ("list_applications get_application get_application_resource_tree get_application_managed_resources "
              "get_application_events get_application_workload_logs get_resource_events get_resources get_appproject "
              "list_clusters", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
@@ -267,18 +342,20 @@ LOG_NAMESPACES = ("agent-observers agentgateway arc-systems argocd cert-manager 
                   "external-secrets falco keda kube-system kyverno longhorn-system mcp-gateway metrics-server monitoring "
                   "optio reloader rhdh-poc trivy-system velero vertical-pod-autoscaler")
 PLATFORM_GUARDS = [" ".join(g.split()) for g in (
-    r"""mcp.params.name.endsWith("save_issue") && !(has(mcp.params.arguments) &&
-      mcp.params.arguments.all(k, k in ["team", "title", "description", "priority", "labels"]) &&
-      has(mcp.params.arguments.team) && mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
+    r"""mcp.params.name.endsWith("CreateIssue") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in
+      ["team", "title", "description", "priority", "labels"]) && has(mcp.params.arguments.team) &&
+      type(mcp.params.arguments.team) == map && mcp.params.arguments.team.all(k, k == "key") &&
+      has(mcp.params.arguments.team.key) && mcp.params.arguments.team.key in ["PLT", "PRD"] &&
       has(mcp.params.arguments.title) && type(mcp.params.arguments.title) == string &&
       size(mcp.params.arguments.title) <= 255 && mcp.params.arguments.title.matches(r"\S") &&
       has(mcp.params.arguments.description) && type(mcp.params.arguments.description) == string &&
       size(mcp.params.arguments.description) <= 10000 && mcp.params.arguments.description.matches(r"\S") &&
-      (!has(mcp.params.arguments.priority) || (type(mcp.params.arguments.priority) == uint && mcp.params.arguments.priority <= 4u)) &&
-      has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list &&
-      size(mcp.params.arguments.labels) == 2 && "Needs-operator" in mcp.params.arguments.labels &&
-      "Attend:décision" in mcp.params.arguments.labels)""",
-    "LIST_APPLICATIONS", "LIST_COMMENTS",
+      (!has(mcp.params.arguments.priority) || (type(mcp.params.arguments.priority) == uint &&
+      mcp.params.arguments.priority <= 4u)) && has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels)
+      == list && size(mcp.params.arguments.labels) == 2 && mcp.params.arguments.labels.all(l, type(l) == map &&
+      l.all(k, k == "name")) && mcp.params.arguments.labels.exists(l, l.name == "Needs-operator") &&
+      mcp.params.arguments.labels.exists(l, l.name == "Attend:décision"))""",
+    "LIST_APPLICATIONS", "LINEAR_READS",
     ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD,
     """mcp.params.name.endsWith("get_resources") && !(has(mcp.params.arguments) &&
       has(mcp.params.arguments.resourceRefs) && type(mcp.params.arguments.resourceRefs) == list &&
@@ -395,16 +472,14 @@ for route in routes:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_.-]+)"', match[2]))
-    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project",
-                                  "list_comments", "list_milestones", "get_milestone"},
-                       "linearwrite": {"save_issue", "save_comment"},
+    expected_tools = ({"linear": set(LINEAR_READ.split()),
+                       "linearwrite": {"CreateIssue", "UpdateIssue", "PostComment"},
                        "argo": {"list_applications", "get_application"},
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"},
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS}
                       if name == "engineering" else
-                      {"linear": {"list_issues", "get_issue", "list_projects", "get_project",
-                                  "list_comments", "list_milestones", "get_milestone"},
+                      {"linear": set(LINEAR_READ.split()),
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
                        "rhdh": RHDH_TOOLS}
                       if name == "optio" else
@@ -427,20 +502,12 @@ for route in routes:
                 ("expression", {"tools/call": "response"}, c, " ".join((t or "").split()), t is None)
                 for c, t in PLATFORM_RESPONSES]:
             errors.append(f"{name}: filtre des reponses de Grafana absent ou modifie")
-    engineering_guards = [
-        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && mcp.params.arguments.all(k, k in [\"id\", \"state\", \"priority\", \"milestone\", \"project\", \"dueDate\", \"addLabels\", \"removeLabels\", \"blocks\", \"blockedBy\", \"removeBlocks\", \"removeBlockedBy\", \"patch\"]))))",
-        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.removeLabels) && (type(mcp.params.arguments.removeLabels) != list || !mcp.params.arguments.removeLabels.all(l, l.matches(r\"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$\")))",
-        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.patch) && !mcp.params.arguments.patch.all(p, p.op == \"append\")",
-        "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
-        "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|[\\\\&<\\[])\")",
-        "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)",
-        "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)",
-    ]
-    expected_guards = (engineering_guards + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
-                       else [{"LIST_APPLICATIONS": engineering_guards[-2], "LIST_COMMENTS": engineering_guards[-1]}.get(g, g)
-                             for g in PLATFORM_GUARDS] if name == "plateforme-rakazo"
-                       else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
+    applications_guard = "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)"
+    expected_guards = (ENGINEERING_WRITE_GUARDS + [applications_guard] + LINEAR_READ_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
+                       else [x for g in PLATFORM_GUARDS for x in {"LIST_APPLICATIONS": [applications_guard], "LINEAR_READS": LINEAR_READ_GUARDS}.get(g, [g])]
+                       if name == "plateforme-rakazo"
+                       else LINEAR_READ_GUARDS if name == "optio"
+                       else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -466,59 +533,68 @@ for route in routes:
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
         conditions = " ".join(" ".join(g.get("condition", "").split()) for g in processors)
-        gate = re.search(r'removeLabels\.all\(l, l\.matches\(r"(.*?)"\)\)', conditions)
-        UPDATE = ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels",
-                  "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]
+        gate = re.search(r'l\.name\.matches\(r"(.*?)"\)', conditions)
+        UPDATE = ["issue", "state", "priority", "milestone", "project", "dueDate", "labels", "issueRelations"]
+        uid = "11111111-2222-3333-4444-555555555555"
 
-        def guard_rejects(args):
-            create = (args.get("team") in ["Platform", "Products", "PLT", "PRD"]
-                      and "title" in args and "description" in args
-                      and all(k in ["team", "title", "description", "priority"] for k in args))
-            update = (isinstance(args.get("id"), str)
-                      and re.search(r"^(PLT|PRD)-[0-9]+$", args["id"]) is not None
-                      and all(k in UPDATE for k in args))
-            labels = args.get("removeLabels", [])
-            gated = gate is None or not isinstance(labels, list) or not all(re.search(gate[1], x) for x in labels)
-            rewrite = any(p.get("op") != "append" for p in args.get("patch", []))
-            return not (create or update) or gated or rewrite
-        new = {"team": "Platform", "title": "t", "description": "d"}
-        accepted = [new, {**new, "team": "PRD", "priority": 1},
-                    {"id": "PLT-1", "state": "Done"}, {"id": "PRD-20", "priority": 1},
-                    {"id": "PLT-1", "milestone": "M1", "project": "P", "dueDate": "2027-01-01"},
-                    {"id": "PLT-1", "addLabels": ["wip:optio"]}, {"id": "PLT-1", "removeLabels": ["exec:local"]},
-                    {"id": "PLT-1", "removeLabels": ["wip:optio", "Différé", "agent:opus", "Intake"]},
-                    {"id": "PLT-1", "addLabels": ["Needs-operator"]},
-                    {"id": "PLT-1", "removeLabels": ["Needs-operator"]},
-                    {"id": "PLT-1", "blockedBy": ["PLT-2"], "removeBlocks": ["PLT-3"]},
-                    {"id": "PLT-1", "patch": [{"op": "append", "text": "Depot: kube-ops"}]}]
-        rejected = [{}, {"id": "OPS-1", "priority": 2}, {**new, "team": "Other"}, {"team": "Platform", "title": "t"},
-                    {**new, "assignee": "me"}, {**new, "labels": ["wip:x"]}, {**new, "state": "Done"},
-                    {"id": "PLT-1", "labels": []}, {"id": "PLT-1", "assignee": "me"}, {"id": "PLT-1", "delegate": "x"},
-                    {"id": "PLT-1", "team": "Products"}, {"id": "PLT-1", "title": "t"},
-                    {"id": "PLT-1", "description": "d"}, {"id": "PLT-1", "duplicateOf": "PLT-2"},
-                    {"id": "PLT-1", "parentId": "PLT-2"}, {"id": "PLT-1", "cycle": "1"},
-                    {"id": "PLT-1", "removeLabels": ["Needs-operator", "Attend:décision"]},
-                    {"id": "PLT-1", "removeLabels": ["exec:local", "needs operator"]},
-                    {"id": "PLT-1", "removeLabels": ["ATTEND:décision"]},
-                    {"id": "PLT-1", "removeLabels": ["cc3f7eef-9d19-4dd9-9537-d9579e3d7b06"]},
-                    {"id": "PLT-1", "removeLabels": ["wip:claude-1234"]},
-                    {"id": "PLT-1", "removeLabels": ["J3"]},
-                    {"id": "PLT-1", "removeLabels": {"wip:optio": "Needs-operator"}},
-                    {"id": "PLT-1", "patch": [{"op": "replace", "old_string": "a", "new_string": "b"}]},
-                    {"id": "PLT-1", "patch": [{"op": "append", "text": "x"}, {"op": "prepend", "text": "y"}]}]
-        wrong = [x for x in accepted if guard_rejects(x)] + [x for x in rejected if not guard_rejects(x)]
+        def guard_rejects(tool, args):
+            if tool == "CreateIssue":
+                team = args.get("team")
+                return not (all(k in ["team", "title", "description", "priority"] for k in args)
+                            and isinstance(team, dict) and set(team) == {"key"} and team["key"] in ["PLT", "PRD"]
+                            and "title" in args and "description" in args)
+            issue = args.get("issue")
+            if not (isinstance(issue, dict) and set(issue) == {"id"} and isinstance(issue["id"], str)
+                    and re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", issue["id"])
+                    and all(k in UPDATE for k in args)):
+                return True
+            for op in args.get("labels", []):
+                if op.get("type") == "add" and set(op) <= {"type", "labels", "ids"}:
+                    continue
+                if gate is None or op.get("type") != "remove" or set(op) != {"type", "labels"} \
+                        or not all(set(x) == {"name"} and re.search(gate[1], x["name"]) for x in op["labels"]):
+                    return True
+            return any(len(r) != 1 or not set(r) <= {"isBlocking", "isBlockedBy"} for r in args.get("issueRelations", []))
+
+        new = {"team": {"key": "PLT"}, "title": "t", "description": "d"}
+        one = {"issue": {"id": uid}}
+        drop = lambda *names: {**one, "labels": [{"type": "remove", "labels": [{"name": n} for n in names]}]}
+        accepted = [("CreateIssue", new), ("CreateIssue", {**new, "team": {"key": "PRD"}, "priority": 1}),
+                    ("UpdateIssue", {**one, "state": {"name": "Done"}}), ("UpdateIssue", {**one, "priority": 1}),
+                    ("UpdateIssue", {**one, "milestone": {"id": uid}, "project": {"id": uid}, "dueDate": {"date": "2027-01-01"}}),
+                    ("UpdateIssue", {**one, "labels": [{"type": "add", "labels": [{"name": "wip:optio"}]}]}),
+                    ("UpdateIssue", drop("exec:local")), ("UpdateIssue", drop("wip:optio", "Différé", "agent:opus", "Intake")),
+                    ("UpdateIssue", drop("Needs-operator")),
+                    ("UpdateIssue", {**one, "issueRelations": [{"isBlockedBy": uid}, {"isBlocking": uid}]})]
+        rejected = [("CreateIssue", {}), ("CreateIssue", {**new, "team": {"key": "OPS"}}),
+                    ("CreateIssue", {**new, "team": {"id": uid}}), ("CreateIssue", {**new, "team": "Platform"}),
+                    ("CreateIssue", {"team": {"key": "PLT"}, "title": "t"}),
+                    *[("CreateIssue", {**new, k: "x"}) for k in ("assignee", "labels", "state", "template", "parent")],
+                    ("UpdateIssue", {}), ("UpdateIssue", {"issue": {"id": "PLT-1"}, "priority": 2}),
+                    *[("UpdateIssue", {**one, k: "x"}) for k in
+                      ("assignee", "delegate", "team", "title", "description", "parent", "cycle", "sharedWith", "template")],
+                    ("UpdateIssue", drop("Needs-operator", "Attend:décision")), ("UpdateIssue", drop("needs operator")),
+                    ("UpdateIssue", drop("ATTEND:décision")), ("UpdateIssue", drop("wip:claude-1234")), ("UpdateIssue", drop("J3")),
+                    ("UpdateIssue", {**one, "labels": [{"type": "remove", "ids": [uid]}]}),
+                    ("UpdateIssue", {**one, "labels": [{"type": "remove", "labels": [{"id": uid, "name": "Intake"}]}]}),
+                    *[("UpdateIssue", {**one, "issueRelations": [{k: uid}]}) for k in
+                      ("unrelatedTo", "isDuplicateOf", "isRelatedTo", "isDuplicatedBy")]]
+        wrong = [x for x in accepted if guard_rejects(*x)] + [x for x in rejected if not guard_rejects(*x)]
         if wrong:
-            errors.append(f"engineering: garde save_issue differente de la politique attendue: {wrong}")
+            errors.append(f"engineering: garde CreateIssue/UpdateIssue differente de la politique attendue: {wrong}")
         # Static mirror only: provider key scope and actual CEL need runtime negatives.
         def comment_rejects(args):
-            return not ("issueId" in args and "body" in args
-                        and set(args) == {"issueId", "body"}
+            target = args.get("target")
+            return not (set(args) == {"body", "target"} and isinstance(target, dict) and set(target) == {"type", "id"}
+                        and target["type"] == "Issue"
                         and isinstance(args["body"], str) and 0 < len(args["body"]) <= 4000)
-        valid_comment = {"issueId": "PLT-1", "body": "Evidence: pending"}
-        invalid_comments = [{}, {"body": "x"}, {"issueId": "PLT-1", "body": ""},
-                            {"issueId": "PLT-1", "body": "x" * 4001},
-                            {**valid_comment, "id": "existing"}, {**valid_comment, "parentId": "thread"},
-                            {"projectId": "x", "body": "x"}]
+        on = {"type": "Issue", "id": uid}
+        valid_comment = {"target": on, "body": "Evidence: pending"}
+        invalid_comments = [{}, {"body": "x"}, {"target": on, "body": ""}, {"target": on, "body": "x" * 4001},
+                            {**valid_comment, "addToReview": True},
+                            {**valid_comment, "target": {"type": "Comment", "id": uid}},
+                            {**valid_comment, "target": {"type": "Project", "id": uid}},
+                            {**valid_comment, "target": {**on, "anchor": {"text": "x"}}}]
         if comment_rejects(valid_comment) or not all(comment_rejects(x) for x in invalid_comments):
             errors.append("engineering: commentaire append-only invalide")
 
@@ -538,7 +614,7 @@ for route in routes:
         def list_rejects(args):
             return not (type(args.get("limit")) is int and 1 <= args["limit"] <= 10)
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 11}, {"limit": "5"}, {"limit": 10.9}]):
-            errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
+            errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     # Ces adaptateurs (SDK MCP 1.x) refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
     if any(t["name"] in ("pl", "bookorbit", "romm") and "mcp-protocol-version" not in
@@ -1034,8 +1110,52 @@ def allowed(name):
     return found
 
 
-ticket = {"team": "Platform", "title": "t", "description": "d", "labels": ["Needs-operator", "Attend:décision"]}
-save = "linearwrite_save_issue"
+HELD = [{"name": "Needs-operator"}, {"name": "Attend:décision"}]
+ticket = {"team": {"key": "PLT"}, "title": "t", "description": "d", "labels": HELD}
+save = "linearwrite_CreateIssue"
+UID = "11111111-2222-3333-4444-555555555555"
+get, entities = "linear_RetrieveEntities", [{"type": "Issue", "id": "PLT-1"}]
+
+
+def full(comments={"limit": 10, "select": {"body": True, "author": True}}, **fields):
+    return {"entities": entities, "selectByType": {"Issue": {"description": True, "comments": comments, **fields}}}
+
+
+# Lectures Linear, pour chaque route qui les porte : une admise et des refusees par garde.
+LINEAR_OK = [
+    ("linear_ListIssues", {}), ("linear_ListIssues", {"select": {"title": True, "description": {"limit": 20}}}),
+    ("linear_ListProjects", {"select": {"name": True, "milestones": True}}),
+    (get, {"entities": entities}), (get, full()), (get, full({"limit": 1})),
+    (get, {"entities": [{"type": "Project", "id": "x"}, {"type": "ProjectMilestone", "id": UID}]}),
+    ("linear_SearchEntities", {"entityType": "Issue", "queries": ["PLT-1", "wifi"]}),
+    ("linear_SearchEntities", {"entityType": "Project", "queries": ["x"], "selectByType": {"Project": {"name": True}}}),
+    ("linear_DescribeEntityTypes", {"types": ["Issue", "Comment"]}),
+]
+LINEAR_KO = [
+    *[(get, {"entities": [{"type": kind, "id": "x"}]}) for kind in ("Document", "PullRequest", "User", "Customer", "Template")],
+    (get, {"entities": entities + [{"type": "Document", "id": "x"}]}), (get, {}),
+    *[("linear_SearchEntities", {"entityType": kind, "queries": ["x"]}) for kind in ("Combined", "Document", "PullRequest", "User")],
+    ("linear_SearchEntities", {"entityType": "Issue", "queries": ["I-12"]}),
+    ("linear_SearchEntities", {"entityType": "Issue", "queries": ["x", "voir i-3"]}),
+    ("linear_DescribeEntityTypes", {"types": ["Document"]}), ("linear_DescribeEntityTypes", {}),
+    # Pas de selection imbriquee, ni de champ hors liste, ni de commentaires hors RetrieveEntities.
+    *[(tool, {"select": select}) for tool in ("linear_ListIssues", "linear_ListProjects") for select in (
+        {"project": {"select": {"documents": True}}}, {"documents": True}, {"comments": True}, {"team": "x"})],
+    (get, full(project={"select": {"name": True}})), (get, full(documents=True)),
+    ("linear_SearchEntities", {"entityType": "Issue", "queries": ["x"], "selectByType": {"Issue": {"comments": {"limit": 1}}}}),
+    *[(get, full(comments)) for comments in (
+        True, {}, {"limit": 0}, {"limit": 11}, {"limit": "5"}, {"limit": 10.9},
+        {"limit": 5, "select": {"body": {"select": {"body": True}}}}, {"limit": 5, "select": {"issue": True}},
+        {"limit": 5, "grep": "x"})],
+    (get, {**full(), "entities": entities * 2}),
+    *[(f"linear_{old}", {}) for old in ("list_issues", "get_issue", "list_comments", "ListDocuments",
+                                         "ListPullRequests", "GetPullRequestDiff", "QueryIssueActivity")],
+]
+one = {"issue": {"id": UID}}
+change = "linearwrite_UpdateIssue"
+note = "linearwrite_PostComment"
+comment = {"body": "x", "target": {"type": "Issue", "id": UID}}
+unbind = lambda *names: {**one, "labels": [{"type": "remove", "labels": [{"name": n} for n in names]}]}
 pod = {"kind": "Pod", "name": "x", "namespace": "argocd", "version": "v1", "group": "", "uid": "u"}
 # Outils Argo nommant une application ou un projet : (outil, champ, autres arguments valides).
 ARGO_NAMES = [
@@ -1049,7 +1169,7 @@ ARGO_NAMES = [
     ("argo_get_appproject", "projectName", {}),
 ]
 LONG = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
-LIMITED = ("argo_list_applications", "linear_list_comments")
+LIMITED = ("argo_list_applications",)
 KINDS_REFUSED = ("", "K" * 64, "1Pod", "v1/Pod", "Secret ", "SECRET", ["Pod"], 1, True, None)
 GRAFANA_DASHBOARD = [f"graf_{tool}" for tool in (
     "get_dashboard_by_uid", "get_dashboard_summary", "get_dashboard_property", "get_dashboard_panel_queries",
@@ -1082,13 +1202,13 @@ CASES = {
         (food, {"action": "delete_entry"}), (food, {"action": "delete_food"}), (food, {}),
         ("sf_sparky_manage_exercise", {"action": "log_exercise", "is_public": True}),
         # Aucun outil de plateforme (separation voulue par Paul).
-        ("linear_list_issues", {}), (save, ticket), ("argo_list_applications", {"limit": 5}),
+        ("linear_ListIssues", {}), (get, {"entities": entities}), (save, ticket), ("argo_list_applications", {"limit": 5}),
         ("github_get_file_contents", {}), ("optio_optio_list_runs", {}), ("rhdh_search.query", {}),
         ("graf_query_prometheus", {"datasourceUid": "p", "expr": "up", "endTime": "now"}), ("ghactions_get_job_logs", {}),
     ]),
     "plateforme-rakazo": ([
-        (save, ticket), (save, {**ticket, "team": "PRD", "priority": 2}),
-        ("linear_list_issues", {}), ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
+        (save, ticket), (save, {**ticket, "team": {"key": "PRD"}, "priority": 2}),
+        *LINEAR_OK, ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
         ("optio_optio_get_run_logs", {}), ("rhdh_search.query", {}),
         *[(save, {**ticket, "priority": n}) for n in (0, 4)],
         (save, {**ticket, "title": "t" * 255, "description": "d" * 10000}),
@@ -1115,19 +1235,23 @@ CASES = {
         # Ticket : creation retenue pour Paul, jamais une modification.
         (save, {k: v for k, v in ticket.items() if k != "labels"}),
         (save, {**ticket, "labels": []}),
-        (save, {**ticket, "labels": ["Needs-operator"]}),
-        (save, {**ticket, "labels": ticket["labels"] + ["wip:optio"]}),
-        (save, {**ticket, "labels": ["Needs-operator", "Needs-operator"]}),
+        (save, {**ticket, "labels": HELD[:1]}),
+        (save, {**ticket, "labels": HELD + [{"name": "wip:optio"}]}),
+        (save, {**ticket, "labels": HELD[:1] * 2}),
+        (save, {**ticket, "labels": ["Needs-operator", "Attend:décision"]}),
+        (save, {**ticket, "labels": [{**HELD[0], "id": UID}, HELD[1]]}),
+        *[(save, {**ticket, "team": team}) for team in ("Platform", {"id": UID}, {"key": "OPS"}, {"key": "PLT", "id": UID})],
+        *[(save, {**ticket, field: {"id": UID}}) for field in ("assignee", "parent", "template", "project")],
+        *LINEAR_KO, (change, {**one, "priority": 1}),
         (save, {**ticket, "id": "PLT-1"}),
-        (save, {"id": "PLT-1", "state": "Done"}),
+        (save, {"id": "PLT-1", "state": {"name": "Done"}}),
         # Champs du ticket : texte non vide et borne, priorite entiere de 0 a 4.
         *[(save, {**ticket, field: value}) for field in ("title", "description")
           for value in ("", " \n", None, 1, ["t"])],
         (save, {**ticket, "title": "t" * 256}), (save, {**ticket, "description": "d" * 10001}),
         *[(save, {**ticket, "priority": n}) for n in (-1, 5, 99, 1.5, "1", True, None)],
-        ("linearwrite_save_comment", {"issueId": "PLT-1", "body": "x"}),
-        ("linearwrite_delete_issue", {"id": "PLT-1"}),
-        ("linear_save_issue", ticket),
+        (note, comment), ("linearwrite_DeleteIssue", one), ("linearwrite_BulkUpdateIssue", one),
+        ("linear_CreateIssue", ticket), ("linearwrite_RetrieveEntities", {"entities": entities}),
         # Aucune valeur de Secret, ni par un vidage complet.
         ("argo_get_resources", {"applicationName": "a"}),
         ("argo_get_resources", {"applicationName": "a", "resourceRefs": []}),
@@ -1169,6 +1293,32 @@ CASES = {
         ("optio_optio_create_work", {}),
         ("ha_homeassistant__GetLiveContext", {}), ("pl_search_documents", {}), ("sf_sparky_get_daily_report", {}),
     ]),
+    "engineering": ([
+        *LINEAR_OK,
+        (save, {k: v for k, v in ticket.items() if k != "labels"}),
+        (change, {**one, "state": {"name": "Done"}, "priority": 1, "dueDate": {"date": "2027-01-01"}}),
+        (change, {**one, "milestone": {"id": UID}, "project": {"id": UID}}),
+        (change, {**one, "labels": [{"type": "add", "labels": [{"name": "wip:optio"}]}]}),
+        (change, unbind("exec:local", "Needs-operator")),
+        (change, {**one, "issueRelations": [{"isBlocking": UID}, {"isBlockedBy": UID}]}),
+        (note, comment),
+    ], [
+        *LINEAR_KO,
+        (save, ticket), (save, {"title": "t", "description": "d", "team": {"key": "OPS"}}),
+        (change, {"issue": {"id": "PLT-1"}, "priority": 1}), (change, {**one, "title": "t"}),
+        (change, {**one, "description": "d"}), (change, {**one, "description": [{"type": "replace", "value": "x"}]}),
+        (change, {**one, "assignee": {"id": UID}}), (change, unbind("Attend:décision")),
+        (change, {**one, "labels": [{"type": "remove", "ids": [UID]}]}),
+        (change, {**one, "labels": [{"type": "remove", "labels": [{"id": UID}]}]}),
+        (change, {**one, "issueRelations": [{"unrelatedTo": UID}]}),
+        (change, {**one, "issueRelations": [{"isBlocking": UID, "unrelatedTo": UID}]}),
+        (note, {**comment, "addToReview": True}), (note, {**comment, "target": {"type": "Comment", "id": UID}}),
+        (note, {**comment, "body": "Reste : preuve RUNTIME"}),
+        *[(f"linearwrite_{tool}", {}) for tool in (
+            "DeleteIssue", "DeleteComment", "BulkUpdateIssue", "EditComment", "MergeIssueLabels", "CreateAutomation",
+            "UpdateTeam", "MergePullRequest", "PromptCodingSession", "save_issue", "save_comment")],
+    ]),
+    "optio": (LINEAR_OK, [*LINEAR_KO, (save, ticket), (note, comment)]),
 }
 if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
     CASES["paul-agent"][0].append(("mail_imap_search_messages", {}))
@@ -1195,7 +1345,7 @@ RESPONSES = [
     ("graf_query_prometheus", "error: \"MAM : x\"", None),
     ("graf_get_annotation_tags", ["mammoth", "dynamam", "a"], ["mammoth", "dynamam", "a"]),
     # Une autre cible n'est pas filtree par ces deux gardes.
-    ("linear_list_issues", {"title": "MAM : x"}, {"title": "MAM : x"}),
+    ("linear_ListIssues", {"title": "MAM : x"}, {"title": "MAM : x"}),
 ]
 ANSWER = ["ok"]  # texte rendu par les amonts factices
 
@@ -1275,7 +1425,8 @@ def play(name, work, upstream, mute=None):
     with open(key, "w") as f:
         f.write("fake")
     route = json.loads(json.dumps(routes[name]))  # copie sans les objets partages par les ancres YAML
-    del route["matches"], route["policies"]["mcpAuthentication"]
+    del route["matches"]
+    route["policies"].pop("mcpAuthentication" if "mcpAuthentication" in route["policies"] else "apiKey")
     # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
     route["policies"].pop("localRateLimit", None)
     for target in route["backends"][0]["mcp"]["targets"]:
@@ -1341,8 +1492,12 @@ def play(name, work, upstream, mute=None):
     log.seek(0)
     entries = [json.loads(line) for line in log if line.startswith("{")]
     written = [sorted(e.get("write_fields") or []) for e in entries
-               if e.get("write_tool") == "save_issue" and e.get("http.status") == 200]
+               if e.get("write_tool") == "CreateIssue" and e.get("http.status") == 200]
     creations = [sorted(arguments) for tool, arguments in accepted if tool == save]
+    # Modification et commentaire : le journal garde l'identifiant du ticket.
+    ticketed = {e.get("write_tool") for e in entries if e.get("write_ticket") == UID}  # les refus par garde rendent aussi 200
+    if name == "engineering" and not {"UpdateIssue", "PostComment"} <= ticketed:
+        errors.append(f"{name}: journal d'acces sans le ticket des modifications")
     if written[:len(creations)] != creations:  # outil et noms des champs, jamais les valeurs
         errors.append(f"{name}: journal d'acces sans l'outil ou les champs des creations : {written}")
     if errors:
