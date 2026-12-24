@@ -155,6 +155,8 @@ Pi reste limitée à `pi.admit`, filtrée par le coupe-circuit PLT-691, et le po
 dans la release. Une preuve runtime préalable n'est pas exigée : l'absence de `pi.evidence` ne limite pas les tâches
 réelles suivantes. `pi.evidence` est un registre d'observation postérieure ; une preuve absente, périmée ou
 indisponible est signalée sans désactiver l'admission ni faire échouer le dispatch.
+Une preuve n'est courante que si son `optio` égale `pi.optio` ; `optio-pi-release-test.sh` impose que `pi.optio`
+soit la version du chart Optio, à changer dans la même PR que la montée.
 Le digest effectivement chargé reste à vérifier par un observateur autorisé via
 `status.containerStatuses[].imageID` ; l'API de tâche Optio ne l'atteste pas. Le dispatcher envoie
 `agentType: "pi"`, `metadata.agentOptions.piModel` et
