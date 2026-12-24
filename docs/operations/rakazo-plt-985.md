@@ -225,7 +225,30 @@ Même réseau et même procédure que l'agent personnel. Ajout du serveur MCP da
 | Authentification | OAuth |
 | OAuth client ID | `mcp-paul-agent-postmill` (client public avec PKCE, aucun secret) |
 
-La clé API de Postmill reste dans la passerelle (`APP_POSTMILL_MCP_KEY`), jamais dans Rakazo. Connexion NOT_TESTED.
+Effets des 14 outils (préfixe `postmill_`) :
+
+| Outils | Effet |
+|---|---|
+| `integrationList`, `integrationSchema` | lit les comptes reliés et leurs champs |
+| `listPosts`, `getPost` | lit les publications et les brouillons |
+| `analyticsOverview`, `analyticsPost`, `bestTime`, `recommendations`, `watchlist` | lit les statistiques et les suggestions (classés en lecture par la liste revue ; effet non vérifié en service) |
+| `filesSearch` | lit la médiathèque |
+| `generatePostContent` | génère un texte ; consomme le budget de modèle de Postmill |
+| `generateImageTool` | génère une image ; consomme le budget de modèle et peut ajouter un média |
+| `uploadFromUrlTool` | copie dans la médiathèque le fichier d'une URL `https` publique, hors `smadja.dev` |
+| `integrationSchedulePostTool` | crée un brouillon, jamais une publication ni une programmation |
+
+**Portée de la clé** : la clé `APP_POSTMILL_MCP_KEY`, la même que pour `claude-cloud`, est celle d'un compte administrateur
+de l'espace Postmill (D-2026-12-23-04). Elle reste dans la passerelle, jamais dans Rakazo. Seuls la liste fermée et les
+gardes de la passerelle bornent l'agent.
+
+**Visibilité des médias** (D-2026-12-23-03) : tout fichier déposé dans Postmill, brouillon compris, est lisible sans
+connexion à `https://postmill-media.smadja.dev` par qui a son lien exact. Le bucket ne se liste pas. Ne déposer aucun
+fichier confidentiel.
+
+Essai de la route avec la passerelle épinglée, un amont factice et un émetteur OAuth de test :
+`tests/e2e-postmill-mcp/rakazo.py`, joué en CI par `run.sh` (Docker sur Linux). Connexion réelle depuis Rakazo
+NOT_TESTED.
 
 ## Agent plateforme
 

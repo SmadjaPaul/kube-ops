@@ -2,6 +2,7 @@
 # Banc d'essai jetable (PLT-1075) : vrai Postmill, vrai agentgateway, route claude-cloud du depot.
 # `run.sh isolation` : etancheite entre organisations et roles (PLT-1087), Postmill seul.
 # `run.sh budget` : limite de jetons de la cle postmill et refus vu par Postmill (PLT-1084, budget.sh).
+# Sans argument, joue aussi la route Rakazo de Postmill (PLT-1085, rakazo.py).
 # Aucun secret : cles creees sur place, detruites a la sortie. Exige Docker (jamais sur le Mac).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -98,6 +99,9 @@ start_gateway depot "$work/secrets"
 echo "== Passerelle, configuration du depot"; BENCH_KEY=$entry python3 $here/check.py gateway "$gw" || rc=1
 start_gateway faux "$work/faux" --strict
 echo "== Cle Postmill invalide"; BENCH_KEY=$entry python3 $here/check.py badkey "$gw" || rc=1
+
+# Route de l'agent personnel Rakazo : amont factice, emetteur OAuth de test, sa propre passerelle (PLT-1085).
+echo "== Route paul-agent-postmill"; python3 $here/rakazo.py "$gateway" k8s/applications/platform/mcp-gateway/config.yaml || rc=1
 
 if [ $rc -ne 0 ]; then # diagnostic seulement : une absence de journal ne change pas le resultat
   for c in strict depot faux postmill; do
