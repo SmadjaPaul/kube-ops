@@ -77,6 +77,8 @@ spec:
               value: "atelier-video.atelier-video.svc.cluster.local:8000,atelier-video.atelier-video.svc.cluster.local"
             # HTTPS obligatoire (code de l'atelier) : nom interne, resolu vers la Gateway interne.
             - {name: POSTMILL_URL, value: "https://postmill.smadja.dev"}
+            # PLT-1083 : seul hote admis pour importer une video (networkpolicy.yaml ouvre ce nom seul).
+            - {name: CF_POSTMILL_MEDIAS, value: "https://postmill-media.smadja.dev"}
           ports:
             - {name: http, containerPort: 8000}
           startupProbe:

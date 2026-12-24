@@ -32,6 +32,7 @@ spec:
             # ndots: 1 (deployment.yaml) evite les noms suffixes par le domaine du cluster.
             dns:
               - matchName: postmill.smadja.dev
+              - matchName: postmill-media.smadja.dev
     # Depot dans Postmill : VIP de la Gateway interne. Cilium juge aussi le pod servi derriere elle
     # (cilium#47617) : seul Postmill est joignable par la.
     - toCIDRSet:
@@ -42,6 +43,16 @@ spec:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: postmill, app.kubernetes.io/name: postmill}
       toPorts:
         - ports: [{port: "5000", protocol: TCP}]
+    # PLT-1083 : telechargement des videos de la mediatheque Postmill, seule sortie Internet de l'atelier.
+    # Les adresses Cloudflare sont partagees : serverNames limite le TLS a ce seul nom.
+    # Limite : Cilium controle le nom TLS (SNI), pas l'en-tete HTTP Host. Essai du 24/12/2026 : Cloudflare
+    # refuse (403) un Host different, y compris dans la meme zone. C'est un comportement du fournisseur,
+    # mesure a cette date, pas une garantie de cette regle.
+    - toFQDNs:
+        - matchName: postmill-media.smadja.dev
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+          serverNames: [postmill-media.smadja.dev]
 ---
 # Telechargement du modele : ce pod n'a aucun secret de l'atelier et ne joint que Hugging Face.
 apiVersion: cilium.io/v2
