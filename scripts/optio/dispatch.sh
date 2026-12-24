@@ -1110,7 +1110,7 @@ owner_gate_verdict() {
 
 # Demande de changement sur la PR d'une tâche native. Vide dans native_reason : relancer la tâche.
 # Sinon, la raison de ne rien faire. Un doute (auteur, date, tête, historique) ne relance rien.
-# native_blocked=true : plafond atteint, le ticket est prévenu.
+# native_blocked=true : plafond atteint ou relance interdite (PLT-639), le ticket est prévenu.
 # native_change_request <candidat> <url> <dépôt> ; lit la tête dans pr-status.json.
 native_change_request() {
   local id public=false
@@ -1127,7 +1127,8 @@ native_change_request() {
   native_reason="$(jq -r --argjson entry "$1" --arg id "$id" --arg url "$2" --arg repo "$repo_url" \
     --arg public "$public" --arg owner "$OWNER_LOGIN" --arg bot "$FACTORY_LOGIN" \
     --arg native "$NATIVE_RESUME_REASON" --argjson wait "$NATIVE_REVIEW_WAIT" --argjson max "$MAX_RESUMES" \
-    --argjson suspended "$pi_breaker_suspended" --slurpfile tasks "$work_dir/tasks.json" \
+    --argjson admissions "$pi_admissions" --argjson admit "$pi_admit_json" \
+    --arg noretry "$NO_RETRY_REASON" --slurpfile tasks "$work_dir/tasks.json" \
     --slurpfile inbox "$work_dir/inbox.json" --slurpfile status "$work_dir/pr-status.json" \
     "$JQ_COMMON$JQ_INBOX"'
     [.events[] | select((.trigger // "") | test("^(auto_resume_.*|force_restart|force_redo|user_resume|user_retry)$"))] as $runs
@@ -1138,8 +1139,10 @@ native_change_request() {
     | (($f.lastPushAt // "") | epoch) as $push
     # needs_attention : Optio a vu la demande et a rendu la main (plafond).
     | if ($t | st) != "pr_opened" then $native
-      elif ($t.agentType // "") == "pi"
-           and any($suspended | keys[]; lc == ($entry.repo | lc)) then "dépôt suspendu par le coupe-circuit Pi"
+      # Pi seulement si le dépôt est admis à ce passage : suspension, coupe-circuit illisible ou
+      # credential absent le retirent tous de pi_admissions.
+      elif ($t.agentType // "") == "pi" and ($admissions | has($entry.repo | lc) | not) then
+        "dépôt non admis sur Pi à ce passage"
       elif $at == null or $push == null or ($f.headSha // "") == ""
            or $f.headSha != ($status[0].headSha // "") then "demande de changement non datée sur la tête actuelle"
       elif $push > $at then "demande de changement antérieure à la tête actuelle"
@@ -1147,11 +1150,15 @@ native_change_request() {
         "demande de changement déjà reprise"
       elif (now - $at) < $wait
            or ((($t.lastActivityAt // "") | epoch) as $a | $a != null and (now - $a) < $wait) then $native
+      # PLT-639 : force-restart rejoue aussi la consigne enregistrée, qui peut ordonner un merge.
+      elif ($t.agentType // "") != "pi" and ($admit | index($entry.repo | lc)) != null then $noretry
       elif ([$runs[] | select(.trigger | test("^(auto_resume_|force_restart)"))] | length) + $entry.done >= $max then
         "plafond"
       else "" end' "$HTTP_BODY")" || native_reason="demande de changement illisible"
   if [ "$native_reason" = plafond ]; then
     native_reason="reprises de PR au plafond : $MAX_RESUMES"
+    native_blocked=true
+  elif [ "$native_reason" = "$NO_RETRY_REASON" ]; then
     native_blocked=true
   fi
 }
@@ -3299,9 +3306,20 @@ apply_creations() {
       add_skip "$name" "PR fermée ou mergée (relue juste avant la création)"
       continue
     fi
-    # Une tâche native est relancée elle-même : Optio arrête son agent précédent, et refuse (409) si
-    # elle a quitté pr_opened entre-temps. Aucune seconde tâche n'écrit sur la branche.
+    # Une tâche native est relancée elle-même : aucune seconde tâche n'écrit sur la branche. Optio
+    # accepte aussi needs_attention et failed : l'état est relu ici, et startedAt change à chaque reprise.
     restart="$(jq -r '.restart // ""' <<<"$entry")"
+    if [ -n "$restart" ]; then
+      if ! refresh_task_states; then return 1; fi
+      if ! jq -e --arg id "$restart" --slurpfile before "$work_dir/tasks.json" '
+          def one: [.[] | select((.id | tostring) == $id)] | .[0] // {};
+          one as $now | ($now.state // "" | ascii_downcase) == "pr_opened"
+            and $now.startedAt == ($before[0] | one | .startedAt)' "$work_dir/tasks-now.json" >/dev/null; then
+        remove_from_plan "$section" "$name"
+        add_skip "$name" "la tâche a changé depuis le plan"
+        continue
+      fi
+    fi
     if ! if [ -n "$restart" ]; then post_action force-restart "$restart" "$prompt"
       else create_task "$name" "$prompt" "$model" "$repo" "$agent_type" "$section"; fi; then
       remove_from_plan "$section" "$name"

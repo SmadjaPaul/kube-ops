@@ -2374,6 +2374,19 @@ sed 's|^POST /force-restart .*|POST /force-restart refused.json|' "$dir/routes.t
 run_dispatch "$dir" --apply
 expect_counter "$dir" resumed 0 native-review-refused
 expect_posts "$dir" "/api/tasks" 0 native-review-refused
+# La tâche change entre le plan et l'écriture : rendue à un humain, en échec, ou reprise par Optio.
+for changed in '.state = "needs_attention"' '.state = "failed"' '.startedAt = "2026-01-01T03:00:00.000Z"'; do
+  name="changed-$(tr -dc '[:lower:]' <<<"$changed")"
+  native_review "$name" 1800 7200 '{startedAt: "2026-01-01T01:00:00.000Z"}' "[$started]"
+  jq "map($changed)" "$dir/optio-tasks.json" >"$dir/optio-tasks-next.json"
+  # Le panneau est lu pendant le plan : la liste des tâches change après cette lecture.
+  mv "$dir/bin/curl" "$dir/bin/curl-fake"
+  printf '#!/usr/bin/env bash\ncase "$*" in */api/pr-inbox*) cp "%s/optio-tasks-next.json" "%s/state-tasks.json" ;; esac\nexec "%s/bin/curl-fake" "$@"\n' \
+    "$dir" "$dir" "$dir" >"$dir/bin/curl"
+  chmod +x "$dir/bin/curl"
+  run_dispatch "$dir" --apply
+  expect_native_review "$name" 0 "a changé depuis le plan"
+done
 # Dépôt public : la demande d'un tiers ne relance rien, celle de Paul si.
 for author in "un-tiers|0" "SmadjaPaul|1"; do
   native_review "public-${author%|*}" 1800 7200 '{}' "[$started]"
@@ -4057,9 +4070,13 @@ dir="$(breaker_case breaker-consecutive "[$f1, $f2]")"
 run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
 expect_rc "$dir" 0 breaker-consecutive
 expect_suspended "$dir" breaker-consecutive consecutive
-# Demande de changement sur une tâche Pi native d'un dépôt suspendu : aucune relance sur Pi (optio#812).
-for failures in "[$f1, $f2]|0" "[$f1]|1"; do
-  dir="$(breaker_case "breaker-native-review-${failures##*|}" "${failures%|*} + [h(\"o1\"; \"[PLT-552] travail\"; \"pr_opened\") | own(98) | . + {autoResume: true, agentType: \"pi\"}]")"
+# Demande de changement sur une tâche native (optio#812). Pi : relance seulement si le dépôt est admis à
+# ce passage (ni suspendu, ni coupe-circuit illisible). Claude Code : jamais sur un dépôt admis (PLT-639).
+for variant in "admitted pi [$f1]" "suspended pi [$f1, $f2]" "unreadable pi [$f1]" "claude claude-code [$f1]"; do
+  read -r kind agent failures <<<"$variant"
+  dir="$(breaker_case "breaker-native-review-$kind" "$failures + [h(\"o1\"; \"[PLT-552] travail\"; \"pr_opened\") | own(98) | . + {autoResume: true, agentType: \"$agent\"}]")"
+  [ "$kind" != unreadable ] || printf '{}\n' >"$dir/breaker/pi-breaker-policy.json"
+  case "$kind" in admitted) want="" ;; claude) want="relance refusée" ;; *) want="non admis sur Pi" ;; esac
   open_pr "$dir" 98 "feat: travail (PLT-552)" false
   status_of "$dir" 98 open passing
   jq '.reviewStatus = "changes_requested"' "$dir/status-98.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/status-98.json"
@@ -4069,9 +4086,9 @@ for failures in "[$f1, $f2]|0" "[$f1]|1"; do
   add_route "$dir" "/api/pr-inbox" inbox.json
   jq -n '{events: []}' >"$dir/optio-events.json"
   run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
-  jq -e --argjson n "${failures##*|}" '([.resumes[] | select(.restart == "o1" and .agentType == "pi")] | length) == $n
-    and ($n == 1 or any(.skipped[]; .reason | contains("coupe-circuit Pi")))' <<<"$(actions_of "$dir")" >/dev/null ||
-    fail "reason=suspended_native_review want=${failures##*|} actions=$(actions_of "$dir")"
+  jq -e --arg want "$want" 'if $want == "" then .resumes[0].restart == "o1" and .resumes[0].agentType == "pi"
+    else .resumes == [] and any(.skipped[]; .id == "agent-harness#98 cccc3333" and (.reason | contains($want))) end' \
+    <<<"$(actions_of "$dir")" >/dev/null || fail "reason=native_review_admission case=$kind actions=$(actions_of "$dir")"
 done
 cases=$((cases + 1))
 
