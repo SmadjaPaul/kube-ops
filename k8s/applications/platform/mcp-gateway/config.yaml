@@ -422,6 +422,11 @@ binds:
                   - allow: >-
                       mcp.tool.target == "mail" && mcp.tool.name in ["imap_list_mailboxes", "imap_search_messages",
                       "imap_get_message"]
+                  # Grist, read (PLT-970). Left out: every write, and the tools that return a signed download URL.
+                  - allow: >-
+                      mcp.tool.target == "grist" && mcp.tool.name in ["grist_help", "grist_list_docs",
+                      "grist_get_doc_info", "grist_get_tables", "grist_get_table_columns", "grist_list_records",
+                      "grist_query_document"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -489,6 +494,17 @@ binds:
                           remove: [mcp-protocol-version]
                         http:
                           requestTimeout: 19s  # 3 x below the route: a cold Sure drops out of this call only
+                    # Grist built-in MCP server (PLT-970), same path and same optional secret as sure. It ignores
+                    # mcp-protocol-version, so the header stays.
+                    - name: grist
+                      mcp:
+                        host: https://grist.smadja.dev/api/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: "${GRIST_MCP_TOKEN:-absent}"
+                        http:
+                          requestTimeout: 19s
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
