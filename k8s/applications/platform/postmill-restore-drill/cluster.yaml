@@ -9,10 +9,6 @@ metadata:
     # Argo ne supprime pas la copie. Le Job postmill-restore-cleanup la supprime (accord de Paul,
     # 24/12/2026, cette copie seulement).
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    # Après la politique réseau (vague 0) : sans elle, la sortie du pod serait libre.
-    argocd.argoproj.io/sync-wave: "1"
-    # Après la politique réseau (vague 0) : sans elle, la sortie du pod serait libre.
-    argocd.argoproj.io/sync-wave: "1"
     # Hook : hors comparaison, donc selfHeal ne recrée pas la copie supprimée. Toute synchronisation
     # complète la rejoue : tout changement de ce dossier retire aussi ce fichier.
     argocd.argoproj.io/hook: Sync
