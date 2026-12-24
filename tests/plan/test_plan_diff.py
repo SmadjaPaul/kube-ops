@@ -1,6 +1,6 @@
 """Tests du plan statique (scripts/plan/plan_diff.py) sur des rendus synthetiques.
 
-Pas de kustomize ici : les dossiers base/head sont ecrits dans un tmp. Lancer :
+Les dossiers base/head sont ecrits dans un tmp ; le mode `pr` est teste dans test_plan_pr.py. Lancer :
   python3 -m unittest discover -s tests/plan -p 'test_*.py'
 """
 import os
@@ -55,6 +55,10 @@ def storageclass(name, reclaim):
 def secret(name, keys, ns="app"):
     return {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": name, "namespace": ns},
             "data": {k: "c2VjcmV0" for k in keys}}
+
+
+def configmap(name, ns="app"):
+    return {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name, "namespace": ns}}
 
 
 class PlanCase(unittest.TestCase):
@@ -212,6 +216,55 @@ class NewAndChangedObjects(PlanCase):
         res = self.run_plan([secret("tok", ["token"])], [secret("tok", ["token", "other"])])
         self.assertEqual(self.classes(res)[("Secret", "tok")], ("C", False))
         self.assertEqual(res["status"], "PASS")
+
+
+class WrittenExceptions(PlanCase):
+    LINE = "homelab\tCluster.postgresql.cnpg.io\tapp/pg\tdrill termine"
+
+    def excepted(self, base, head, base_text="", head_text=LINE):
+        return plan_diff.apply_exceptions(self.run_plan(base, head),
+                                          plan_diff.new_exceptions(base_text, head_text))
+
+    def test_written_removal_passes(self):
+        res = self.excepted([cluster("pg")], [])
+        self.assertEqual(res["status"], "PASS")
+        self.assertIn("EXCEPTION_USED", [w["code"] for w in res["warnings"]])
+
+    def test_written_prune_false_removal_passes(self):
+        res = self.excepted([cluster("pg", sync="Prune=false,Delete=false")], [cluster("pg")])
+        self.assertEqual(res["status"], "PASS")
+
+    def test_exception_already_on_base_is_spent(self):
+        self.assertEqual(self.excepted([cluster("pg")], [], base_text=self.LINE)["status"], "BLOCK")
+
+    def test_exception_for_another_object_does_not_cover(self):
+        self.assertEqual(self.excepted([cluster("other")], [])["status"], "BLOCK")
+
+    def test_exception_does_not_cover_an_unprotected_addition(self):
+        self.assertEqual(self.excepted([], [cluster("pg")])["status"], "BLOCK")
+
+    def test_line_without_reason_is_refused(self):
+        with self.assertRaises(ValueError):
+            plan_diff.new_exceptions("", "homelab\tCluster.postgresql.cnpg.io\tapp/pg")
+
+    def test_line_without_cluster_is_refused(self):
+        with self.assertRaises(plan_diff.ExceptionFileError):
+            plan_diff.new_exceptions("", "Cluster.postgresql.cnpg.io\tapp/pg\tdrill termine")
+
+    def test_other_api_group_does_not_cover(self):
+        line = "homelab\tCluster.other.io\tapp/pg\tdrill termine"
+        self.assertEqual(self.excepted([cluster("pg")], [], head_text=line)["status"], "BLOCK")
+
+    def test_one_line_does_not_cover_the_other_cluster(self):
+        for root in ("k8s__applications__app", "k8s__clusters__oracle-a1__app"):
+            self._write("base", root, [cluster("pg")])
+            self._write("head", root, [])
+        res = plan_diff.apply_exceptions(
+            plan_diff.diff(plan_diff.load_dir(os.path.join(self.tmp, "base")),
+                           plan_diff.load_dir(os.path.join(self.tmp, "head"))),
+            plan_diff.new_exceptions("", self.LINE))
+        self.assertEqual([c["cluster"] for c in res["changes"] if c["destructive"]], ["oracle-a1"])
+        self.assertEqual(res["status"], "BLOCK")
 
 
 if __name__ == "__main__":
