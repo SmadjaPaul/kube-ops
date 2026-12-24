@@ -9,6 +9,7 @@ resources:
   - network-policy.yaml
   - external-secrets.yaml
   - calendar-mcp.yaml
+  # mail-mcp.yaml: DORMANT, not listed until the mailbox identity exists (docs/operations/rakazo-plt-985.md).
 # The name hash restarts the pod on every config change.
 configMapGenerator:
   - name: mcp-gateway-config

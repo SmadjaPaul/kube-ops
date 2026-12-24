@@ -307,7 +307,7 @@ binds:
                           key:
                             value: {file: /secrets/ha/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # SparkyFitness (PLT-798), native MCP. The key is the owner's own, scope full:
                     # only the rules and guards above separate routine writes from the rest.
                     # The key is administrative; accepted exception, see homelab-infra docs/decisions.md D-2026-12-08-06.
@@ -320,7 +320,7 @@ binds:
                           key:
                             value: {file: /secrets/sf/api-key}
                         http:
-                          requestTimeout: 20s
+                          requestTimeout: 15s
                     # Paperless (PLT-799), through the adapter in namespace paperless. The token is
                     # the one of the Paperless user agent-paul, which has no delete right.
                     - &pl_target
@@ -336,7 +336,7 @@ binds:
                         requestHeaderModifier:
                           remove: [mcp-protocol-version]
                         http:
-                          requestTimeout: 20s
+                          requestTimeout: 15s
           - name: paul-hermes
             matches:
               - path: {exact: /paul-hermes/mcp}
@@ -432,7 +432,7 @@ binds:
                         requestHeaderModifier:
                           remove: [mcp-protocol-version]  # as for pl
                         http:
-                          requestTimeout: 20s
+                          requestTimeout: 15s
                     - name: calendar
                       mcp:
                         host: http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp
@@ -441,7 +441,7 @@ binds:
                           key:
                             value: {file: /secrets/calendar/token}
                         http:
-                          requestTimeout: 20s
+                          requestTimeout: 15s
                     - name: romm
                       mcp:
                         host: http://romm-mcp.romm.svc.cluster.local:8000/mcp
@@ -449,13 +449,13 @@ binds:
                         requestHeaderModifier:
                           remove: [mcp-protocol-version]  # as for pl
                         http:
-                          requestTimeout: 20s
+                          requestTimeout: 15s
                     - name: immich
                       mcp:
                         host: http://immich-mcp.immich.svc.cluster.local:3000/mcp
                       policies:
                         http:
-                          requestTimeout: 20s
+                          requestTimeout: 15s
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
@@ -804,7 +804,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-linear/api-key}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # Separate provider key restricted to the two engineering teams.
                     # Never use the dispatcher key or a personal unrestricted credential.
                     - &linearwrite_target
@@ -816,7 +816,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-linear-write/api-key}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     - &argo_target
                       name: argo
                       mcp:
@@ -826,7 +826,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-argo/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # PLT-769: only the dedicated renewable read-only installation token.
                     - &github_target
                       name: github
@@ -837,7 +837,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-github/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # Observe the existing dispatcher; no direct launch or administration tools.
                     - &optio_target
                       name: optio
@@ -848,7 +848,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-optio/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # Knowledge portal (catalog, TechDocs): agent-headless token, read plugins only on the RHDH side.
                     - &rhdh_target
                       name: rhdh
@@ -859,7 +859,7 @@ binds:
                           key:
                             value: {file: /secrets/rhdh/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
           # D-2026-12-23-05: platform agent of Rakazo. It observes the whole platform and
           # creates tickets held for Paul. No personal service: neither a rule nor an upstream. Its OAuth
           # client is its own, so a token of the personal agent is refused here, and the reverse.
@@ -1042,7 +1042,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-github/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     - *optio_target
                     - *rhdh_target
                     # Read-only Grafana server; its log filter and its flags are in grafana-mcp/deployment.yaml.
@@ -1054,4 +1054,4 @@ binds:
                           key:
                             value: {file: /secrets/grafana/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s

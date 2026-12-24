@@ -39,7 +39,8 @@ spec:
             - --disable-api
             - --disable-rendering
             - --allowed-hosts
-            - grafana-mcp.agent-observers.svc.cluster.local:8000
+            # The gateway sends the Host header without the port; a probe or a proxy may keep it.
+            - grafana-mcp.agent-observers.svc.cluster.local,grafana-mcp.agent-observers.svc.cluster.local:8000
             # Added by the server to every LogQL query: platform namespaces only. The logs of an
             # application can hold the data of its users. Same list as the gateway (mcp-gateway-contract).
             - --loki-enforced-matchers
