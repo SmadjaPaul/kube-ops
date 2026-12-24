@@ -56,7 +56,7 @@
               "controller": {
                 "type": "deployment"
               },
-              "replicaCount": 1,
+              "replicaCount": 0,
               "tests": {
                 "enabled": false
               },
@@ -598,7 +598,10 @@
                   "apiVersion": "gateway.networking.k8s.io/v1",
                   "kind": "HTTPRoute",
                   "metadata": {
-                    "name": "hermes"
+                    "name": "hermes",
+                    "annotations": {
+                      "qa.smadja.dev/probe": "false"
+                    }
                   },
                   "spec": {
                     "parentRefs": [

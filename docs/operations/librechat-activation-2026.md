@@ -1,5 +1,7 @@
 # LibreChat activation contract — PLT-165
 
+**État au 24/12/2026 : arrêté** (`replicaCount: 0` pour LibreChat et MongoDB, PLT-1057). Les données (PVC, sauvegardes, clés, comptes, route) sont gardées. Retour arrière : revert du commit, puis synchronisation manuelle **sans prune**.
+
 This document is the activation contract for the single Draft PR. Before that
 PR is merged, the desired state has no runtime effect; after merge, Argo is the
 only activation path. The existing `chat.smadja.dev` hostname belongs to
