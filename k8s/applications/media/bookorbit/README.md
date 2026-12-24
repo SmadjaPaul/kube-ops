@@ -4,8 +4,8 @@
 
 - **STATIC / desired state:** `k8s/applications/media/kustomization.yaml` includes
   `bookorbit`; `argocd-app.yaml` declares the dedicated `media/bookorbit`
-  Application. The workload manifest pins BookOrbit **v3.9.0** to digest
-  `sha256:79cd9c66c990a82944514e3e82d5be5987f21eda96cb37a378ed1484043716fc`.
+  Application. The workload manifest pins BookOrbit **v3.13.0** to digest
+  `sha256:35efa51e56a50dc37df2d864da497395f3900cf8dd747ce8d8dc12e721b3d898`.
   The aggregate Media kustomization is an inventory/equivalence input; Argo
   manages the app through its dedicated descriptor.
 - **RECONCILED:** this Git state does not establish that Argo is Synced and
@@ -81,7 +81,7 @@ new authorization to mutate the cluster or rerun a production migration.
   or any other source access.
 - Historical only: BookOrbit 3.2 / Decypharr v2.5 qBittorrent auth behavior
   was investigated before Decypharr was retired. That investigation is not
-  evidence about the current 3.9.0 integration or the MAM qBittorrent service.
+  evidence about the current 3.13.0 integration or the MAM qBittorrent service.
 - Current manifest paths: `BOOK_DOCK_PATH=/data/book-dock`, library browse root
   `/data/media`; library folders are siblings (PRD-124), starting with
   `/data/media/books`. Parent `/data` on same filesystem => hardlinks
@@ -99,7 +99,7 @@ new authorization to mutate the cluster or rerun a production migration.
 ## Historical admission gates (PLT-251)
 
 1. The original gate resolved and pinned v3.6.0; current desired state is
-   v3.9.0 at the digest above. Check upgrade-specific API, health route,
+   v3.13.0 at the digest above. Check upgrade-specific API, health route,
    extension/Postgres dependencies and supported CPU arch.
 2. Verify CNPG 1.29+, PostgreSQL 18 `uuid-ossp`, `pg_trgm`,
    `unaccent`, `vector` and Barman Cloud backup ObjectStore, with
@@ -141,7 +141,7 @@ new authorization to mutate the cluster or rerun a production migration.
 ## Historical v3.6.0 candidate
 
 This staging snapshot predates the PLT-251 admission and is retained for history.
-It no longer describes the current imported workload, which is pinned to v3.9.0
+It no longer describes the current imported workload, which is pinned to v3.13.0
 above.
 
 ## MyAnonaMouse account guard (PRD-119)
