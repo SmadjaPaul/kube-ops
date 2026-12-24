@@ -4,7 +4,7 @@ metadata:
   name: sure-web
   namespace: sure
   annotations:
-    secret.reloader.stakater.com/reload: "sure-runtime,sure-postgresql-app"
+    secret.reloader.stakater.com/reload: "sure-runtime,sure-postgresql-app,sure-mcp"
 spec:
   # Replica count is controlled by the KEDA ScaledObject; do not pin it in GitOps.
   strategy: { type: Recreate }
@@ -24,7 +24,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: web
-          image: ghcr.io/we-promise/sure:0.7.5-hotfix.1@sha256:3692b3bcf0eae2c7f3154348c6131060bda8127038fc78b0543f15b5166e6074
+          image: ghcr.io/we-promise/sure:0.7.5-hotfix.3@sha256:9cbcc5a21654d95ff784da7f0425f2bd1c8363252d898a09e749772f666436ce
           imagePullPolicy: IfNotPresent
           env:
             - { name: SELF_HOSTED, value: "true" }
@@ -53,6 +53,11 @@ spec:
               valueFrom: { secretKeyRef: { name: sure-postgresql-app, key: user } }
             - name: POSTGRES_PASSWORD
               valueFrom: { secretKeyRef: { name: sure-postgresql-app, key: password } }
+            # PLT-985: built-in MCP server (POST /mcp). Optional: Sure starts without the Secret.
+            - name: MCP_API_TOKEN
+              valueFrom: { secretKeyRef: { name: sure-mcp, key: MCP_API_TOKEN, optional: true } }
+            - name: MCP_USER_EMAIL
+              valueFrom: { secretKeyRef: { name: sure-mcp, key: MCP_USER_EMAIL, optional: true } }
           ports: [{ name: http, containerPort: 3000 }]
           readinessProbe:
             httpGet: { path: /up, port: http }
@@ -103,7 +108,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: worker
-          image: ghcr.io/we-promise/sure:0.7.5-hotfix.1@sha256:3692b3bcf0eae2c7f3154348c6131060bda8127038fc78b0543f15b5166e6074
+          image: ghcr.io/we-promise/sure:0.7.5-hotfix.3@sha256:9cbcc5a21654d95ff784da7f0425f2bd1c8363252d898a09e749772f666436ce
           imagePullPolicy: IfNotPresent
           command: ["bash", "-lc"]
           args:

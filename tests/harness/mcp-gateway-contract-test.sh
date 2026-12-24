@@ -394,6 +394,7 @@ PLATFORM_RESPONSES = [
 # du meme domaine : un jeton de l'agent personnel est refuse sur la route plateforme, et l'inverse.
 # Courriels actifs seulement quand l'adaptateur est liste ; sinon ni cible, ni regle, ni egress.
 MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
+SURE_ENV = "${SURE_MCP_TOKEN:-absent}"  # variable facultative, jamais un fichier : sinon la passerelle ne demarre pas
 ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
               "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
               "romm_play_history romm_recommendations")
@@ -414,7 +415,11 @@ RAKAZO = {
         "romm": (ROMM_TOOLS,
                  "http://romm-mcp.romm.svc.cluster.local:8000/mcp", None),
         "immich": ("search_photos search_photo_metadata get_photo list_albums",
-                   "http://immich-mcp.immich.svc.cluster.local:3000/mcp", None)}),
+                   "http://immich-mcp.immich.svc.cluster.local:3000/mcp", None),
+        # Sure (PLT-985) : lecture seule, par la liste d'outils de la passerelle.
+        "sure": ("get_transactions get_recurring_transactions get_accounts get_holdings get_balance_sheet "
+                 "get_income_statement get_tags get_categories get_merchants",
+                 "https://sure.smadja.dev/mcp", SURE_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
 }
 if MAIL_ON:
@@ -619,16 +624,17 @@ for route in routes:
             errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     # Ces adaptateurs (SDK MCP 1.x) refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
-    if any(t["name"] in ("pl", "bookorbit", "romm") and "mcp-protocol-version" not in
+    if any(t["name"] in ("pl", "bookorbit", "romm", "sure") and "mcp-protocol-version" not in
            t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
-        errors.append(f"{name}: les cibles pl, bookorbit et romm doivent retirer l'en-tete mcp-protocol-version")
+        errors.append(f"{name}: les cibles pl, bookorbit, romm et sure doivent retirer l'en-tete mcp-protocol-version")
     if name in RAKAZO:
         path, _, expected = RAKAZO[name]
         meta = auth.get("resourceMetadata") or {}
         # Une cible hors de cette liste est un refus : la plateforme sur la route perso, le perso sur la plateforme.
         found = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                  for t in targets}
-        if len(found) != len(targets) or found != {t: (host, key and {"file": key}) for t, (_, host, key) in expected.items()}:
+        if len(found) != len(targets) or found != {
+                t: (host, key if key == SURE_ENV else key and {"file": key}) for t, (_, host, key) in expected.items()}:
             errors.append(f"{name}: cibles, endpoints ou credentials differents : {sorted(found)}")
         if name == "paul-agent" and [be["mcp"].get("failureMode") for be in route["backends"]] != ["failOpen"]:
             errors.append(f"{name}: un amont absent ne doit pas fermer les autres")
@@ -687,6 +693,8 @@ for route in routes:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if name == "paul-agent" and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
             continue  # aucun credential envoye : verifie exactement plus haut
+        if name == "paul-agent" and target["name"] == "sure" and value == SURE_ENV:
+            continue  # variable d'un secret facultatif : verifiee plus bas
         if not isinstance(value, dict) or set(value) != {"file"}:
             errors.append(f"{name}: credential amont non lu d'un fichier ({target['name']})")
 if len(audiences) != len(set(audiences)):
@@ -824,6 +832,28 @@ if {"name": "engineering-optio", "secret": {"secretName": "mcp-gateway-engineeri
 if {"name": "engineering-optio", "mountPath": "/secrets/engineering-optio", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
     errors.append("engineering: token Optio non read-only")
 gateway_egress = load(f"{app}/network-policy.yaml")[0]["spec"]["egress"]
+# Sure (PLT-985) : secrets facultatifs des deux cotes, meme cle Doppler, aucune valeur dans Git.
+def doppler_keys(path, secret):
+    doc = next(d for d in load(path) if d and d["kind"] == "ExternalSecret" and d["metadata"]["name"] == secret)
+    return {d["secretKey"]: d["remoteRef"]["key"] for d in doc["spec"]["data"]}
+def secret_env(path, deployment):
+    spec = next(d for d in load(path) if d and d["kind"] == "Deployment" and d["metadata"]["name"] == deployment)
+    env = spec["spec"]["template"]["spec"]["containers"][0].get("env", [])
+    return {e["name"]: e.get("valueFrom", {}).get("secretKeyRef") for e in env}
+if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-sure") != {"token": "APP_SURE_MCP_API_TOKEN"} \
+        or doppler_keys("k8s/applications/catalog/sure/runtime.yaml", "sure-mcp") != {
+            "MCP_API_TOKEN": "APP_SURE_MCP_API_TOKEN", "MCP_USER_EMAIL": "APP_SURE_MCP_USER_EMAIL"}:
+    errors.append("sure: cles Doppler du serveur MCP differentes")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("SURE_MCP_TOKEN") != {
+        "name": "mcp-gateway-sure", "key": "token", "optional": True}:
+    errors.append("sure: SURE_MCP_TOKEN doit venir d'un secret facultatif")
+sure_env = secret_env("k8s/applications/catalog/sure/workloads.yaml", "sure-web")
+if any(sure_env.get(k) != {"name": "sure-mcp", "key": k, "optional": True} for k in ("MCP_API_TOKEN", "MCP_USER_EMAIL")):
+    errors.append("sure: MCP_API_TOKEN et MCP_USER_EMAIL doivent venir d'un secret facultatif")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "keda", "app.kubernetes.io/name": "http-add-on",
+                                     "app.kubernetes.io/component": "interceptor"}}],
+        "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("sure: egress de la passerelle vers l'intercepteur KEDA absent")
 optio_ingress = next(d["spec"]["ingress"] for d in load("k8s/applications/platform/optio/networkpolicy.yaml") if d["metadata"]["name"] == "optio-api")
 if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "optio", "app": "optio-api"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in gateway_egress:
     errors.append("engineering: egress Optio exact absent")
@@ -871,6 +901,8 @@ pods = alloy[alloy.index('loki.process "pods"'):]
 pods = pods[:pods.index("forward_to")]
 if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"paperless-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}', pods):
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="sure"\}`\s*action\s*= "drop"\s*\}', pods):
+    errors.append("les journaux du namespace sure doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
 # D-2026-12-22-09 : adaptateur BookOrbit. Image par digest, lecture seule, cle par ExternalSecret, reseau ferme.
@@ -1189,7 +1221,13 @@ CASES = {
         ("sf_sparky_get_daily_report", {}), ("sf_sparky_manage_food", {"action": "log_food"}),
         ("bookorbit_search_books", {"query": "x"}), ("bookorbit_get_book_shelf", {"type": "continue-reading"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
         ("immich_search_photos", {"query": "x"}),
+        *[(f"sure_{tool}", {}) for tool in ("get_transactions", "get_accounts", "get_balance_sheet")],
     ], [
+        # Sure : aucune ecriture, ni get_budget (il cree le budget du mois), ni recherche de fichiers.
+        *[(f"sure_{tool}", {}) for tool in (
+            "get_budget", "update_budget", "create_transaction", "update_transaction", "delete_transaction",
+            "create_tag", "update_tag", "create_category", "update_category", "create_goal",
+            "import_bank_statement", "search_family_files", "create_bill", "record_bill_payment")],
         ("mail_imap_update_message_flags", {}), ("mail_imap_move_message", {}), ("mail_imap_delete_message", {}),
         # Services en lecture : ni ecriture, ni suppression, ni partage.
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
@@ -1364,6 +1402,16 @@ class Fake(BaseHTTPRequestHandler):
         if self.path == "/mute":  # accepte la requete et ne repond jamais
             time.sleep(75)
             return
+        if self.path == "/sure":
+            # McpController de Sure 0.7.5 : jeton exige, versions connues seulement, 204 pour une notification.
+            refused = 401 if self.headers.get("Authorization") != "Bearer fake" else \
+                400 if self.headers.get("MCP-Protocol-Version", "2025-06-18") not in ("2025-03-26", "2025-06-18") \
+                else 204 if "id" not in message else 0
+            if refused:
+                self.send_response(refused)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if "id" not in message:
             self.send_response(202)
             self.end_headers()
@@ -1423,8 +1471,9 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None):
-    """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont."""
+def play(name, work, upstream, mute=None, sure_token="fake"):
+    """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
+    sure_token="" : secret absent, la passerelle demarre et seule la cible sure manque."""
     errors, (accepted, refused) = [], CASES[name]
     key = os.path.join(work, "fake-key")
     with open(key, "w") as f:
@@ -1436,7 +1485,8 @@ def play(name, work, upstream, mute=None):
     route["policies"].pop("localRateLimit", None)
     for target in route["backends"][0]["mcp"]["targets"]:
         target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
-        if "backendAuth" in target["policies"]:
+        # Sure lit une variable d'environnement : elle reste, pour prouver sa substitution.
+        if "backendAuth" in target["policies"] and target["name"] != "sure":
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/mute"
@@ -1448,7 +1498,9 @@ def play(name, work, upstream, mute=None):
                    "frontendPolicies": config["frontendPolicies"],
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
     log = open(os.path.join(work, f"{name}.log"), "w+")
-    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT)
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
+                               env={**{k: v for k, v in os.environ.items() if k != "SURE_MCP_TOKEN"},
+                                    **({"SURE_MCP_TOKEN": sure_token} if sure_token else {})})
     try:
         listing = {}
         for _ in range(100):
@@ -1462,6 +1514,9 @@ def play(name, work, upstream, mute=None):
         if mute:
             expected = {tool for tool in allowed(name) if not tool.startswith(f"{mute}_")}
             return [] if names == expected else [f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600]]
+        if not sure_token:
+            expected = {tool for tool in allowed(name) if not tool.startswith("sure_")}
+            return [] if names == expected else [f"{name}: sans jeton Sure : {sorted(names ^ expected)}"]
         if names != allowed(name):
             errors.append(f"{name}: outils listes differents : {sorted(names ^ allowed(name))}")
         listing = rpc(port, "tools/list", {}, RAKAZO_VERSION)
@@ -1517,6 +1572,7 @@ with tempfile.TemporaryDirectory() as work:
     errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
     for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo")):
         errors += play(name, work, fake.server_address[1], mute=target)
+    errors += play("paul-agent", work, fake.server_address[1], sure_token="")
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)

@@ -27,6 +27,10 @@ spec:
           image: cr.agentgateway.dev/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
           args: ["-f", "/config/config.yaml"]
           workingDir: /tmp
+          env:
+            # Optional: without it the gateway starts and only the sure target answers 401.
+            - name: SURE_MCP_TOKEN
+              valueFrom: {secretKeyRef: {name: mcp-gateway-sure, key: token, optional: true}}
           ports:
             - {name: mcp, containerPort: 3000}
             - {name: stats, containerPort: 15020}
