@@ -33,6 +33,13 @@ spec:
       max_wal_size: "2GB"
       wal_compression: "lz4"
       archive_timeout: "15min"
+      # Borne le WAL gardé pour une réplique tombée, sinon le disque du primaire se remplit.
+      max_slot_wal_keep_size: "1GB"
+    # Commit attendu sur la réplique tant qu'elle est saine : une bascule ne perd rien.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
   # Barman plugin activation is required: ObjectStore + ScheduledBackup alone
   # do not enable WAL archiving or base backups on this Cluster.
   # PLT-221: CNPG accepts a single WAL archiver per Cluster, so this R2 pilot
