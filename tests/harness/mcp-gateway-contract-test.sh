@@ -535,6 +535,10 @@ for route in routes:
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 11}, {"limit": "5"}, {"limit": 10.9}]):
             errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
+    # Ces adaptateurs (SDK MCP 1.x) refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
+    if any(t["name"] in ("pl", "bookorbit", "romm") and "mcp-protocol-version" not in
+           t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
+        errors.append(f"{name}: les cibles pl, bookorbit et romm doivent retirer l'en-tete mcp-protocol-version")
     if name in RAKAZO:
         path, _, expected = RAKAZO[name]
         meta = auth.get("resourceMetadata") or {}
@@ -1152,6 +1156,12 @@ class Fake(BaseHTTPRequestHandler):
             self.end_headers()
             return
         method, result = message["method"], {}
+        # Comme les adaptateurs en SDK MCP 1.x : 400 pour une version de protocole inconnue.
+        if self.path in ("/pl", "/bookorbit", "/romm") and self.headers.get("MCP-Protocol-Version", "2025-06-18") > "2025-11-25":
+            self.send_response(400)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if method == "initialize":
             result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
                       "serverInfo": {"name": "fake", "version": "1"}}
@@ -1174,12 +1184,21 @@ def free_port():
         return s.getsockname()[1]
 
 
-def rpc(port, method, params):
+RAKAZO_VERSION = "2026-07-28"  # MCP_REQUEST_VERSION de Rakazo v0.39.0
+
+
+def rpc(port, method, params, version="2025-06-18"):
+    extra = {}
+    if version == RAKAZO_VERSION:
+        extra = {"Mcp-Method": method}
+        params = {**params, "_meta": {"io.modelcontextprotocol/protocolVersion": version,
+                                      "io.modelcontextprotocol/clientCapabilities": {},
+                                      "io.modelcontextprotocol/clientInfo": {"name": "rakazo", "version": "0.1.0"}}}
     request = urllib.request.Request(
         f"http://127.0.0.1:{port}/mcp", method="POST",
         data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
         headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                 "MCP-Protocol-Version": "2025-06-18"})
+                 "MCP-Protocol-Version": version, **extra})
     try:
         raw = urllib.request.urlopen(request, timeout=10).read().decode()
     except urllib.error.HTTPError as error:
@@ -1226,6 +1245,10 @@ def play(name, work, upstream):
         names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
         if names != allowed(name):
             errors.append(f"{name}: outils listes differents : {sorted(names ^ allowed(name))}")
+        listing = rpc(port, "tools/list", {}, RAKAZO_VERSION)
+        names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+        if names != allowed(name):
+            errors.append(f"{name}: outils listes differents en {RAKAZO_VERSION} : {sorted(names ^ allowed(name))}")
         for tool, arguments in accepted:
             before = len(RECEIVED)
             rpc(port, "tools/call", {"name": tool, "arguments": arguments})

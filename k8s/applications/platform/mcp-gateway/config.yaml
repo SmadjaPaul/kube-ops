@@ -331,6 +331,10 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/pl/token}
+                        # Rakazo announces 2026-07-28; the adapter answers 400 to a version it does not
+                        # know. Without the header it takes the request.
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]
                         http:
                           requestTimeout: 20s
           - name: paul-hermes
@@ -425,6 +429,8 @@ binds:
                       mcp:
                         host: http://bookorbit-mcp.media.svc.cluster.local:8000/mcp
                       policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 20s
                     - name: calendar
@@ -440,6 +446,8 @@ binds:
                       mcp:
                         host: http://romm-mcp.romm.svc.cluster.local:8000/mcp
                       policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 20s
                     - name: immich
