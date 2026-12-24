@@ -7,6 +7,7 @@ metadata:
   name: rakazo-worker
   namespace: rakazo
   annotations:
+    configmap.reloader.stakater.com/reload: "rakazo-config"
     secret.reloader.stakater.com/reload: "rakazo-secrets,rakazo-db-runtime,rakazo-llm"
 spec:
   replicas: 1

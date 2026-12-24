@@ -322,7 +322,18 @@ RAKAZO = {
         "sf": (" ".join(sorted(READ["sf"] | WRITE["sf"])),
                "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp", "/secrets/sf/api-key"),
         "pl": (" ".join(sorted(READ["pl"] | WRITE["pl"])),
-               "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", "/secrets/pl/token")}),
+               "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", "/secrets/pl/token"),
+        # Lecture seule. Sans fichier de cle (None) : l'adaptateur porte la sienne, la passerelle n'envoie rien.
+        "bookorbit": ("list_libraries search_books get_book get_reading_progress",
+                      "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp", None),
+        "calendar": ("list_calendars list_events",
+                     "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/calendar/token"),
+        "romm": ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
+                 "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
+                 "romm_play_history romm_recommendations",
+                 "http://romm-mcp.romm.svc.cluster.local:8000/mcp", None),
+        "immich": ("search_photos search_photo_metadata get_photo list_albums",
+                   "http://immich-mcp.immich.svc.cluster.local:3000/mcp", None)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
 }
 PERSONAL_TARGETS = {t for name, (_, _, targets) in RAKAZO.items() if name != "plateforme-rakazo" for t in targets} | {"ha", "sf", "pl"}
@@ -530,8 +541,10 @@ for route in routes:
         # Une cible hors de cette liste est un refus : la plateforme sur la route perso, le perso sur la plateforme.
         found = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                  for t in targets}
-        if len(found) != len(targets) or found != {t: (host, {"file": key}) for t, (_, host, key) in expected.items()}:
+        if len(found) != len(targets) or found != {t: (host, key and {"file": key}) for t, (_, host, key) in expected.items()}:
             errors.append(f"{name}: cibles, endpoints ou credentials differents : {sorted(found)}")
+        if name == "paul-agent" and [be["mcp"].get("failureMode") for be in route["backends"]] != ["failOpen"]:
+            errors.append(f"{name}: un amont absent ne doit pas fermer les autres")
         if set(claims) != {"exp", "sub", "aud", "iss"}:
             errors.append(f"{name}: claims exp, sub, aud et iss exiges sur chaque appel")
         if pol.get("localRateLimit") != [{"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]:
@@ -585,6 +598,8 @@ for route in routes:
         errors.append(f"{name}: Postmill reserve a la route claude-cloud")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
+        if name == "paul-agent" and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
+            continue  # aucun credential envoye : verifie exactement plus haut
         if not isinstance(value, dict) or set(value) != {"file"}:
             errors.append(f"{name}: credential amont non lu d'un fichier ({target['name']})")
 if len(audiences) != len(set(audiences)):
@@ -770,8 +785,152 @@ if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
+# D-2026-12-22-09 : adaptateur BookOrbit. Image par digest, lecture seule, cle par ExternalSecret, reseau ferme.
+bo_docs = {d["kind"]: d for d in load("k8s/applications/media/bookorbit/mcp.yaml")}
+bo_box = bo_docs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"docker\.io/joshstrange/bookorbit-mcp:v[0-9.]+@sha256:[0-9a-f]{64}", bo_box["image"]):
+    errors.append("bookorbit-mcp: image revue et epinglee par digest exigee")
+if {"name": "BOOKORBIT_READ_ONLY", "value": "true"} not in bo_box["env"]:
+    errors.append("bookorbit-mcp: mode lecture seule exige")
+if any(e["name"] in ("MCP_PUBLIC_URL", "BOOKORBIT_PASSWORD", "BOOKORBIT_TOKEN") for e in bo_box["env"]) \
+        or [e for e in bo_box["env"] if "value" not in e] != [
+            {"name": "BOOKORBIT_API_KEY", "valueFrom": {"secretKeyRef": {"name": "bookorbit-mcp", "key": "api-key"}}}] \
+        or bo_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-key", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_BOOKORBIT_API_KEY"}}]:
+    errors.append("bookorbit-mcp: seule la cle dediee, sans envoi de fichier ni mot de passe")
+def bo_peer(namespace, labels, port):
+    return {"matchLabels": {"k8s:io.kubernetes.pod.namespace": namespace, **labels}}, [{"ports": [{"port": port, "protocol": "TCP"}]}]
+bo_from, bo_from_port = bo_peer("mcp-gateway", {"app": "mcp-gateway"}, "8000")
+bo_net = bo_docs["CiliumNetworkPolicy"]["spec"]
+bo_app, bo_app_port = bo_peer("media", {"app.kubernetes.io/name": "bookorbit"}, "3000")
+if bo_net["ingress"] != [{"fromEndpoints": [bo_from], "toPorts": bo_from_port}] or len(bo_net["egress"]) != 2 \
+        or bo_net["egress"][1] != {"toEndpoints": [bo_app], "toPorts": bo_app_port}:
+    errors.append("bookorbit-mcp: entree de la seule passerelle, sortie DNS et BookOrbit")
+bo_to, bo_to_port = bo_peer("media", {"app.kubernetes.io/name": "bookorbit-mcp"}, "8000")
+if {"toEndpoints": [bo_to], "toPorts": bo_to_port} not in gateway_egress:
+    errors.append("bookorbit-mcp: egress exact de la passerelle absent")
+if "bookorbit-mcp" not in [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+                           if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("bookorbit-mcp herite de la sortie clusterwide 10.0.0.0/8")
+media_wide = load("k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml")[0]
+if "bookorbit-mcp" not in [v for e in media_wide["spec"]["endpointSelector"]["matchExpressions"]
+                           if e["key"] == "app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("bookorbit-mcp herite de la regle large media-access (Internet, 10.0.0.0/8, entree 8000)")
+# D-2026-12-23-05 : agenda RustiCal, premier lot en lecture seule (applique par l'adaptateur et par la route).
+CAL_TOOLS = {"list_calendars", "list_events"}
+def calendar_refusals(candidates):
+    found = []
+    for route in candidates:
+        for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
+            text = " ".join(rule.get("allow", "").split())
+            if not re.search(r"""mcp\.tool\.target == ['"]calendar['"]""", text):
+                continue
+            listed = re.fullmatch(r'mcp\.tool\.target == "calendar" && mcp\.tool\.name in \[([^\]]*)\]', text)
+            admitted = set(re.findall(r'"([^"]+)"', listed[1])) if listed else set()
+            if route["name"] != "paul-agent" or not admitted or admitted - CAL_TOOLS:
+                found.append("agenda: lecture seule, pour le seul agent personnel")
+    return found
+errors += calendar_refusals(routes)
+def calendar_sample(name, tool):
+    return [{"name": name, "policies": {
+        "mcpAuthorization": {"rules": [{"allow": f'mcp.tool.target == "calendar" && mcp.tool.name in ["{tool}"]'}]}}}]
+if calendar_refusals(calendar_sample("paul-agent", "list_events")):
+    errors.append("agenda: la regle attendue est refusee")
+for refused in (calendar_sample("paul-agent", "create_event"), calendar_sample("paul-agent", "update_event"),
+                calendar_sample("paul-agent", "delete_event"), calendar_sample("paul-claude-code", "list_events")):
+    if not calendar_refusals(refused):
+        errors.append("agenda: un refus attendu n'a pas eu lieu")
+cal_docs = load(f"{app}/calendar-mcp.yaml")
+cal_box = next(d for d in cal_docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"ghcr\.io/langmail/caldav-mcp:[0-9.]+@sha256:[0-9a-f]{64}", cal_box["image"]):
+    errors.append("calendar-mcp: image revue et epinglee par digest exigee")
+if [e for e in cal_box["env"] if e["name"] == "MCP_ACCESS"] != [{"name": "MCP_ACCESS", "value": "read-only"}]:
+    errors.append("calendar-mcp: lecture seule appliquee par l'adaptateur exigee")
+if cal_box.get("command") != ["sh", "-c", "exec node dist/index.js --http >/dev/null 2>&1"]:
+    errors.append("calendar-mcp ne doit rien ecrire dans le journal du conteneur")
+cal_alloy = open("k8s/infrastructure/monitoring/alloy/values.yaml").read()
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="mcp-gateway", pod=~"calendar-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}',
+                 cal_alloy[cal_alloy.index('loki.process "pods"'):]):
+    errors.append("les journaux de calendar-mcp doivent etre ecartes avant tout envoi")
+cal_net = next(d for d in cal_docs if d["kind"] == "CiliumNetworkPolicy")["spec"]
+cal_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
+if cal_net["ingress"] != [{"fromEndpoints": [cal_from], "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]}] \
+        or cal_net["egress"] != [
+            {"toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
+            {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "rustical-pilot",
+                                              "app.kubernetes.io/name": "rustical"}}],
+             "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]}]:
+    errors.append("calendar-mcp: entree de la seule passerelle, sortie vers RustiCal seul")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway",
+                                     "app.kubernetes.io/name": "calendar-mcp"}}],
+        "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("calendar-mcp: egress exact de la passerelle absent")
+if {"name": "calendar", "secret": {"secretName": "calendar-mcp-bearer", "defaultMode": 288}} not in deployment["volumes"]:
+    errors.append("calendar-mcp: jeton interne monte en fichier exige")
+if [(d["kind"], (d["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave"))
+        for d in cal_docs if d["metadata"]["name"] == "calendar-mcp-bearer"] != [("Password", "-1"), ("ExternalSecret", "-1")]:
+    errors.append("calendar-mcp: jeton interne genere avant la passerelle (sync-wave -1)")
 if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
     errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
+# D-2026-12-23-05 : adaptateur RomM. Image par digest, lecture seule, jeton par ExternalSecret, reseau ferme.
+ROMM_READ = set(("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
+                 "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
+                 "romm_play_history romm_recommendations").split())
+for route in routes:
+    for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
+        text = " ".join(rule.get("allow", "").split())
+        if '"romm"' in text:
+            listed = re.search(r"mcp\.tool\.name in \[([^\]]*)\]$", text)
+            admitted = set(re.findall(r'"([^"]+)"', listed[1])) if listed else set()
+            if route["name"] != "paul-agent" or not admitted or admitted - ROMM_READ:
+                errors.append("romm: lecture seule, pour le seul agent personnel")
+rm_docs = {d["kind"]: d for d in load("k8s/applications/games/romm/mcp.yaml")}
+rm_box = rm_docs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"ghcr\.io/rodrigosiviero/romm-mcp:v[0-9.]+@sha256:[0-9a-f]{64}", rm_box["image"]):
+    errors.append("romm-mcp: image revue et epinglee par digest exigee")
+if {"name": "ROMM_READ_ONLY", "value": "true"} not in rm_box["env"] or any(e["name"] == "ROMM_DEBUG" for e in rm_box["env"]):
+    errors.append("romm-mcp: lecture seule exigee, jamais de mode debug")
+if [e for e in rm_box["env"] if "value" not in e] != [
+        {"name": "ROMM_API_KEY", "valueFrom": {"secretKeyRef": {"name": "romm-mcp", "key": "api-token"}}}] \
+        or rm_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-token", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_ROMM_API_KEY"}}]:
+    errors.append("romm-mcp: seul le jeton dedie, par ExternalSecret")
+rm_net = rm_docs["CiliumNetworkPolicy"]["spec"]
+rm_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
+if rm_net["ingress"] != [{"fromEndpoints": [rm_from], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}] \
+        or len(rm_net["egress"]) != 2 or rm_net["egress"][1] != {
+            "toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]}:
+    errors.append("romm-mcp: entree de la seule passerelle, sortie DNS et Gateway interne")
+rm_to = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "romm", "app.kubernetes.io/name": "romm-mcp"}}
+if {"toEndpoints": [rm_to], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("romm-mcp: egress exact de la passerelle absent")
+if "romm-mcp" not in [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+                      if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("romm-mcp herite de la sortie clusterwide 10.0.0.0/8")
+# PLT-797 : adaptateur Immich. Image par digest, cle de lecture par ExternalSecret, reseau ferme.
+immich_docs = {d["kind"]: d for d in load("k8s/applications/media/immich/mcp.yaml")}
+immich_pod = immich_docs["Deployment"]["spec"]["template"]["spec"]
+immich_box = immich_pod["containers"][0]
+if not re.fullmatch(r"ghcr\.io/miguelarios/immich-mcp:[0-9.]+@sha256:[0-9a-f]{64}", immich_box["image"]):
+    errors.append("immich-mcp: image revue et epinglee par digest exigee")
+if [e for e in immich_box["env"] if "value" not in e] != [
+        {"name": "IMMICH_API_KEY", "valueFrom": {"secretKeyRef": {"name": "immich-mcp", "key": "api-key"}}}] \
+        or immich_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-key", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_IMMICH_API_KEY"}}]:
+    errors.append("immich-mcp: cle lue du seul ExternalSecret dedie")
+def only(namespace, labels, port):
+    return {"matchLabels": {"k8s:io.kubernetes.pod.namespace": namespace, **labels}}, [{"ports": [{"port": port, "protocol": "TCP"}]}]
+from_gateway, gateway_port = only("mcp-gateway", {"app": "mcp-gateway"}, "3000")
+immich_net = immich_docs["CiliumNetworkPolicy"]["spec"]
+if immich_net["ingress"] != [{"fromEndpoints": [from_gateway], "toPorts": gateway_port}] or len(immich_net["egress"]) != 2:
+    errors.append("immich-mcp: entree de la seule passerelle, sortie DNS et serveur Immich")
+to_adapter, adapter_port = only("immich", {"app.kubernetes.io/name": "immich-mcp"}, "3000")
+if {"toEndpoints": [to_adapter], "toPorts": adapter_port} not in gateway_egress:
+    errors.append("immich-mcp: egress exact de la passerelle absent")
+essentials = [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+              if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]
+if "immich-mcp" not in essentials:
+    errors.append("immich-mcp herite de la sortie clusterwide 10.0.0.0/8")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
@@ -848,7 +1007,14 @@ CASES = {
         ("pl_search_documents", {"query": "x"}), ("pl_get_document_content", {"id": 1}),
         ("pl_update_document", {"id": 1, "title": "t"}), ("pl_create_tag", {"name": "t"}),
         ("sf_sparky_get_daily_report", {}), ("sf_sparky_manage_food", {"action": "log_food"}),
+        ("bookorbit_search_books", {"query": "x"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
+        ("immich_search_photos", {"query": "x"}),
     ], [
+        # Services en lecture : ni ecriture, ni suppression, ni partage.
+        ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
+        ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
+        ("romm_romm_manage_collections", {}), ("romm_romm_update_rom", {}), ("romm_romm_system", {}),
+        ("immich_delete_asset", {}), ("immich_upload_asset", {}), ("immich_create_shared_link", {}),
         # Serrures, volets, scripts et alarme : jamais, meme par une action generique.
         ("ha_intent__HassTurnOn", {"name": "Porte"}), ("ha_intent__HassTurnOff", {"domain": ["lock"]}),
         ("ha_lock__HassUnlock", {}), ("ha_alarm_control_panel__HassAlarmDisarm", {}),
@@ -886,6 +1052,9 @@ CASES = {
         *[(tool, {"uid": "homelab-platform"}) for tool in GRAFANA_DASHBOARD],
         ("graf_get_dashboard_by_uid", {"uid": "u" * 40}),
     ], [
+        # Aucune donnee personnelle des services en lecture.
+        ("bookorbit_search_books", {"query": "x"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
+        ("immich_search_photos", {"query": "x"}),
         # Ticket : creation retenue pour Paul, jamais une modification.
         (save, {k: v for k, v in ticket.items() if k != "labels"}),
         (save, {**ticket, "labels": []}),
@@ -1034,7 +1203,8 @@ def play(name, work, upstream):
     route["policies"].pop("localRateLimit", None)
     for target in route["backends"][0]["mcp"]["targets"]:
         target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
-        target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
+        if "backendAuth" in target["policies"]:
+            target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
     port = free_port()
     path = os.path.join(work, f"{name}.json")
     with open(path, "w") as f:

@@ -25,7 +25,7 @@ EXPECTED = {
 failures = []
 
 
-def call(url, key, method, params=None, session=None, notify=False):
+def call(url, key, method, params=None, session=None, notify=False, extra=None):
     body = {"jsonrpc": "2.0", "method": method}
     if not notify:
         body["id"] = 1
@@ -36,6 +36,7 @@ def call(url, key, method, params=None, session=None, notify=False):
         "Accept": "application/json, text/event-stream",
         "Authorization": f"Bearer {key}",
         "MCP-Protocol-Version": "2025-06-18",
+        **(extra or {}),
     }
     if session:
         headers["Mcp-Session-Id"] = session
@@ -173,12 +174,13 @@ def guards(url, key):
     tool("filesSearch", {})
 
 
-mode, url = sys.argv[1:3]
-key = os.environ["BENCH_KEY"]
-{"direct": direct, "gateway": gateway, "guards": guards, "badkey": badkey}[mode](
-    url, key
-)
-for f in failures:
-    print("FAIL", f)
-print(f"BANC_{mode.upper()}={'FAIL' if failures else 'PASS'}")
-sys.exit(bool(failures))
+if __name__ == "__main__":
+    mode, url = sys.argv[1:3]
+    key = os.environ["BENCH_KEY"]
+    {"direct": direct, "gateway": gateway, "guards": guards, "badkey": badkey}[mode](
+        url, key
+    )
+    for f in failures:
+        print("FAIL", f)
+    print(f"BANC_{mode.upper()}={'FAIL' if failures else 'PASS'}")
+    sys.exit(bool(failures))

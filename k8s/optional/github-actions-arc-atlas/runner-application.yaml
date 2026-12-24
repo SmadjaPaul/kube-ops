@@ -58,7 +58,7 @@ spec:
               # Kubernetes, sorties limitées à GitHub et PyPI (PLT-701).
               # nosemgrep
               - name: runner
-                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-27b431c@sha256:e02f688fafc04e69158811f071d07d07dbfbf3dd4bc55bc2f7c30eeffe564d4d
+                image: ghcr.io/smadjapaul/arc-ci-runner:tools1-e2f3644@sha256:b6b0f5d810b291ef1939a7084196e97cd8193280d85f1db12d4fe6931da5b401
                 command: ["/home/runner/run.sh"]
                 volumeMounts:
                   - {name: work, mountPath: /home/runner/_work}

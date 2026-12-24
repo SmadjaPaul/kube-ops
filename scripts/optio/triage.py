@@ -152,7 +152,7 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
       labels(first: 50) { nodes { id name } }
       assignee { id }
       parent { identifier }
-      children(first: 20) { nodes { identifier state { type } } }
+      children(first: 20, includeArchived: true) { nodes { identifier state { type } } }
       relations(first: 10) { nodes { type relatedIssue { id identifier state { type } } } }
       inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } }
       attachments(first: 25) { nodes { url title createdAt updatedAt metadata } }
@@ -175,6 +175,32 @@ RECURRING_QUERY = """query OptioRecurring($title: String!) {
     nodes { id identifier description completedAt canceledAt updatedAt state { type } }
   }
 }"""
+
+# Archiving: a closed ticket leaves the Linear limit. issueArchive without `trash`, undone by issueUnarchive.
+# The setting is one line of the instructions file; absent or unreadable, nothing is read or written.
+ARCHIVE_SETTING = re.compile(r"^Réglage ARCHIVAGE : (coupe|liste|actif), après ([1-9]\d{0,2}) jours$", re.M)
+CLOSED_TYPES = ("completed", "canceled", "duplicate")
+MAX_ARCHIVES = 20  # per pass, one attempt per ticket
+# children: unarchived sub-tickets only (issueArchive would take them along, so a parent waits for them).
+ARCHIVE_QUERY = """query OptioArchive($after: String) {
+  issues(first: 25, after: $after, filter: { team: { key: { in: ["PLT", "PRD"] } },
+      state: { type: { in: ["completed", "canceled", "duplicate"] } } }) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id identifier title description completedAt canceledAt
+      state { type }
+      labels(first: 50) { nodes { name } }
+      children(first: 1) { nodes { identifier } }
+      attachments(first: 25) { nodes { url } }
+      comments(first: 50) { pageInfo { hasNextPage } nodes { body createdAt } }
+    }
+  }
+}"""
+# Wider than REST_LINE on purpose: the triage writes « Reste : » in the middle of its own comments.
+REST_MENTION = re.compile(r"(?:^[ \t]*#+[ \t]*restes?\b[ \t:*]*|"
+                          r"(?<!\w)restes?(?:[ \t]+à[ \t]+\w+)?(?:[ \t]*\([^()\n]*\))?[ \t\xa0\u202f*]*:[ \t\xa0\u202f*]*)(.*)",
+                          re.I | re.M)
+REST_LIFTED = re.compile(r"(?:rien|aucune?|néant)[ \t\r.*]*$", re.I)
 
 
 class TriageError(Exception):
@@ -492,6 +518,18 @@ def already_triaged(issue, now=None):
     return not (stamp and now - stamp >= REJUDGE_AFTER)
 
 
+def rest_open(issue):
+    """The last text that says « Reste » decides (title and description, then the comments by date):
+    lifted only when each of its mentions says rien, aucun or néant."""
+    comments = sorted(nodes(issue.get("comments")), key=lambda c: c.get("createdAt") or "")
+    found = False
+    for text in [f"{issue.get('title') or ''}\n{issue.get('description') or ''}"] + [c.get("body") for c in comments]:
+        values = REST_MENTION.findall(text or "")
+        if values:
+            found = any(not REST_LIFTED.match(value) for value in values)
+    return found
+
+
 class Triage:
     rank = {}  # PLT-1058: ticket -> place in the selector order
 
@@ -505,7 +543,7 @@ class Triage:
         self.journal = []
         self.counts = {key: 0 for key in (
             "tickets_read", "stock_before", "taken", "subtickets", "split", "blocked", "later",
-            "closed", "released", "noted", "rejected", "errors", "started", "review", "model_calls",
+            "closed", "released", "noted", "rejected", "archived", "archivable", "errors", "started", "review", "model_calls",
             "quota_skipped", "input_tokens", "output_tokens")}
         self.quota_hold = None
         self.touched = set()
@@ -1814,6 +1852,52 @@ class Triage:
                 self.counts["errors"] += 1
                 self.log(issue["identifier"], f"erreur : {error}")
 
+    # --- archiving --------------------------------------------------------------
+
+    def archive(self, mode, days):
+        """Archives the oldest closed tickets. The journal holds identifiers and a count, nothing from a ticket."""
+        if mode == "coupe":
+            return
+        closed, after = [], None
+        for _ in range(30):
+            page = self.linear(ARCHIVE_QUERY, {"after": after})["issues"]
+            closed += page["nodes"]
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = page["pageInfo"]["endCursor"]
+        else:
+            raise TriageError("Linear: more than 30 pages of closed tickets")
+        limit = self.now - dt.timedelta(days=days)
+        due = []
+        for issue in closed:
+            ended = parse_time(issue.get("completedAt") or issue.get("canceledAt"))
+            unread = ((issue.get("comments") or {}).get("pageInfo") or {}).get("hasNextPage") is not False
+            if (issue["state"]["type"] not in CLOSED_TYPES or not ended or ended > limit or unread
+                    or nodes(issue.get("children"))
+                    or any(name.lower() == "needs-operator" for name in label_names(issue))
+                    or rest_open(issue)
+                    or any((t.get("state") or "") not in IDLE_TASKS for t in self.linked_tasks(issue))):
+                continue
+            due.append((ended, issue["identifier"], issue["id"]))
+        due = sorted(due)[:MAX_ARCHIVES]
+        if mode != "actif" or not self.args.apply:
+            self.counts["archivable"] = len(due)
+            self.journal.append(f"archivage (liste seulement) : {len(due)} ticket(s) "
+                                f"{' '.join(entry[1] for entry in due)}".rstrip())
+            return
+        done = []
+        for _, identifier, issue_id in due:
+            try:
+                self.mutate("issueArchive", "mutation($id: String!) { issueArchive(id: $id) { success } }",
+                            {"id": issue_id})
+            except TriageError:  # no retry: the next pass reads again
+                self.counts["errors"] += 1
+                self.journal.append(f"archivage : erreur sur {identifier}, arrêt pour ce passage")
+                break
+            done.append(identifier)
+        self.counts["archived"] = len(done)
+        self.journal.append(f"archivage : {len(done)} ticket(s) archivé(s) {' '.join(done)}".rstrip())
+
     # --- pass -----------------------------------------------------------------------
 
     def run(self):
@@ -1827,6 +1911,8 @@ class Triage:
             raise TriageError("the instructions do not hold the TRIAGE passage")
         with open(instructions_file, encoding="utf-8") as handle:
             supervisor = re.search(r"Consigne SUPERVISEUR :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
+        with open(instructions_file, encoding="utf-8") as handle:
+            archiving = ARCHIVE_SETTING.search(handle.read())
         self.fetch()
         self.read_order()
         self.finished_parents()
@@ -1871,6 +1957,12 @@ class Triage:
         except TriageError as error:
             self.counts["errors"] += 1
             self.journal.append(f"causes récurrentes : erreur : {error}")
+        try:
+            if archiving:
+                self.archive(archiving.group(1), int(archiving.group(2)))
+        except TriageError:
+            self.counts["errors"] += 1
+            self.journal.append("archivage : lecture en erreur, aucun ticket archivé")
 
 
 def parse_args(argv):
