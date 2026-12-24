@@ -34,9 +34,8 @@ spec:
       terminationGracePeriodSeconds: 30
       initContainers:
         - name: modele
-          # Image non publiee : remplacer par le tag et le digest du workflow de publication
-          # de content-factory avant de fusionner (l'ancre sert les trois conteneurs).
-          image: &image ghcr.io/smadjapaul/content-factory:non-publiee@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          # Publiee par content-factory (publish-image.yml). L'ancre sert les trois conteneurs.
+          image: &image ghcr.io/smadjapaul/content-factory:58dd9a9a4ced224c661461dff2c257738b260e8e@sha256:6ecd23538cc1b759d3f73620014e2a07eda0ef49772d17418599944af2ec67a2
           command: [python3, /init/modele.py]
           resources:
             requests: {cpu: 50m, memory: 64Mi}
