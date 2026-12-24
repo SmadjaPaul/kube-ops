@@ -282,6 +282,7 @@ tests/harness/mcp-gateway-contract-test.sh
 tests/harness/oke-bootstrap-test.sh
 tests/harness/optio-canceled-pagination-test.sh
 tests/harness/optio-orphan-pvc-janitor-test.sh
+tests/harness/optio-volume-scan-contract-test.sh
 tests/harness/optio-triage-watch-test.sh
 tests/harness/orilue-sql-first-contract-test.sh
 tests/harness/pg-shared-homelab-isolation-guard-test.sh

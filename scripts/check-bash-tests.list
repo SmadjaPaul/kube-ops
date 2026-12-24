@@ -301,6 +301,7 @@ tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
 # PLT-942 : le janitor de PVC orphelins Optio ne supprime que l'orphelin propre (gardes, relecture, aucun quota).
 tests/harness/optio-orphan-pvc-janitor-test.sh
+tests/harness/optio-volume-scan-contract-test.sh
 # PLT-997 : alerte a 80 % du cache de providers OpenTofu des jobs homelab-infra (series Longhorn, allow-list, purge).
 tests/harness/ci-tf-plugin-cache-test.sh
 # PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.

@@ -144,6 +144,7 @@
 /k8s/applications/platform/optio/networkpolicy.yaml @SmadjaPaul
 /k8s/applications/platform/optio/argocd-app.yaml @SmadjaPaul
 /k8s/applications/platform/optio/values.yaml @SmadjaPaul
+/k8s/applications/platform/optio/volume-scan.yaml @SmadjaPaul
 /k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml @SmadjaPaul
 /k8s/applications/media/immich/immich-server/serviceaccount.yaml @SmadjaPaul
 /k8s/applications/platform/agent-operator-access/cronjob-run.yaml @SmadjaPaul

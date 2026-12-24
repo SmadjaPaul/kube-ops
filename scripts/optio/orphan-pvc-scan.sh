@@ -7,7 +7,8 @@
 #   LOSES=<étiquette>:<fichiers>:<octets>,…   ce que la suppression perd, sans bloquer : transcriptions Claude Code
 #       (`claude_sessions`) et Pi (`pi_sessions`), fichiers ignorés par Git, contenu de home et du volume, commits
 #       que seul un reflog atteint (`git/reflog:<n>`), fichiers inconnus dans `.git` (`git/inconnu`)
-#   CHECK_ON_GITHUB=<sha>,…   pointes `origin/*` absentes de `origin/main`, à retrouver sur GitHub
+#   REFLOG=<sha>,…            commits de `git/reflog`
+#   CHECK_ON_GITHUB=<sha>,…   `origin/main` et pointes `origin/*` qu'elle ne contient pas, à retrouver sur GitHub
 #   SCAN=CLEAN | SCAN=BLOCKED reason=<motif>=<compte>,…
 # Bloque : commit absent de `origin/*`, stash, fichier modifié ou non suivi, fichier ignoré qui ressemble à un
 # .env ou à une base, opération git en cours, dépôt hors des worktrees déclarés ou dans home, `origin` hors de
@@ -64,7 +65,7 @@ k wait --for=condition=Ready "pod/$pod" -n "$ns" --timeout="$timeout" >/dev/null
 
 # Script exécuté dans le pod ; $1 : URL admises (SCAN_WS, SCAN_HOME et SCAN_LF_UID : tests seulement).
 read -r -d '' remote_script <<'EOS' || true
-W=${SCAN_WS:-/ws} H=${SCAN_HOME:-/hm} R=$W/repo G=$W/repo/.git bad="" loses="" check="" nl='
+W=${SCAN_WS:-/ws} H=${SCAN_HOME:-/hm} R=$W/repo G=$W/repo/.git bad="" loses="" check="" reflog="" nl='
 '
 export GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 LC_ALL=C
 b() { bad="$bad$1 ${2:-1}$nl"; }
@@ -126,12 +127,13 @@ else
   arbre "$G" "$R"
   # Motif d'exclusion local autre que ceux d'Optio et du bootstrap : il cacherait un fichier non suivi.
   compte exclude_unknown "$(grep -vE '^(#.*|/?\.(mcp\.json|optio(-cache)?/.*|optio-run-token|claude/((skills|commands)/.*|settings\.local\.json|\.harness-pod-settings)))?$' "$G/info/exclude" 2>/dev/null)"
-  if o=$(gt "$G" "$R" for-each-ref --no-merged=refs/remotes/origin/main --format='%(objectname)' refs/remotes/origin); then
-    check=$(printf '%s\n' "$o" | sort -u | paste -sd, -)
+  if o=$(gt "$G" "$R" for-each-ref --no-merged=refs/remotes/origin/main --format='%(objectname)' refs/remotes/origin) && m=$(gt "$G" "$R" rev-parse --verify refs/remotes/origin/main); then
+    check=$(printf '%s\n' "$m" "$o" | grep . | sort -u | paste -sd, -)
   else b git_failed; fi
   # Reflogs du dépôt et de chaque worktree ; un avertissement (commit déjà purgé) n'est pas un commit.
   if o=$(gt "$G" "$R" rev-list --reflog --not --all --remotes=origin); then
-    n=$(printf '%s\n' "$o" | grep -cE '^[0-9a-f]{40}$'); [ "$n" = 0 ] || perd "git/reflog $n"
+    o=$(printf '%s\n' "$o" | grep -E '^[0-9a-f]{40}$')
+    [ -z "$o" ] || { perd "git/reflog $(printf '%s\n' "$o" | wc -l)"; reflog=$(printf '%s\n' "$o" | sort | paste -sd, -); }
   else b git_failed; fi
   for g in "$G" "$G"/worktrees/*; do
     [ -e "$g" ] || continue
@@ -172,6 +174,7 @@ perd "$(find "$W" \( -path "$R" -o -path "$W/tasks" -o -path "$W/sessions" -o -p
   ! -type d -size +0c -exec ls -ldn {} + 2>/dev/null | pertes workspace "$W/")"
 
 echo "LOSES=$(printf '%s' "$loses" | awk 'NF { n[$1] += $2; t[$1] += $3 } END { for (k in n) print k ":" n[k] (k == "git/reflog" ? "" : sprintf(":%.0f", t[k])) }' | sort | paste -sd, -)"
+echo "REFLOG=$reflog"
 echo "CHECK_ON_GITHUB=$check"
 if [ -n "$bad" ]; then
   echo "SCAN=BLOCKED reason=$(printf '%s' "$bad" | awk '{ c[$1] += $2 } END { for (k in c) print k "=" c[k] }' | sort | paste -sd, -)"
@@ -181,8 +184,9 @@ fi
 EOS
 
 raw="$(k exec -n "$ns" "$pod" -- sh -c "$remote_script" scan "$origins" 2>&1)" || { echo "SCAN=BLOCKED reason=exec_failed"; exit 0; }
-# Trois lignes attendues : toute autre sortie, erreur comprise, bloque sans être recopiée.
+# Quatre lignes attendues : toute autre sortie, erreur comprise, bloque sans être recopiée.
 expected='^LOSES=[A-Za-z0-9._?:,/-]*
+REFLOG=[0-9a-f,]*
 CHECK_ON_GITHUB=[0-9a-f,]*
 SCAN=(CLEAN|BLOCKED reason=[a-z_0-9=,]+)$'
 if [[ "$raw" =~ $expected ]]; then echo "$raw"; else echo "SCAN=BLOCKED reason=unexpected_output"; fi

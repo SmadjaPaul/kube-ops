@@ -1,0 +1,66 @@
+# PLT-942 : bornes du CronJob optio-volume-scan (k8s/applications/platform/optio/volume-scan.yaml).
+# Un Role ne filtre pas par motif de nom : cette politique limite les écritures du compte à la forme exacte du pod
+# de scan (scripts/optio/orphan-pvc-scan.sh), en lecture seule sur les deux volumes de son instance.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: optio-volume-scan-scope
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE, CONNECT]
+        resources: [pods, pods/*]
+  matchConditions:
+    - name: is-volume-scan
+      expression: "request.userInfo.username == 'system:serviceaccount:optio:optio-volume-scan'"
+  validations:
+    - expression: "request.operation == 'CREATE' || request.name.matches('^orphan-scan-[0-9a-f]{24}$')"
+      message: "optio-volume-scan : seul un pod de scan peut être lu par exec ou supprimé."
+    - expression: >-
+        request.operation != 'CREATE' || (
+        object.metadata.name.matches('^orphan-scan-[0-9a-f]{24}$') &&
+        object.?metadata.labels.orValue({}) == {'app': 'orphan-pvc-scan'} &&
+        object.spec.?hostNetwork.orValue(false) == false &&
+        object.spec.?automountServiceAccountToken.orValue(true) == false &&
+        object.spec.?initContainers.orValue([]).size() == 0 &&
+        object.spec.containers.size() == 1 &&
+        object.spec.containers[0].image.startsWith('ghcr.io/jonwiggins/optio-agent-node:') &&
+        object.spec.containers[0].?command.orValue([]) == ['sleep', '600'] &&
+        object.spec.containers[0].?args.orValue([]).size() == 0 &&
+        !has(object.spec.containers[0].lifecycle) &&
+        object.spec.containers[0].?env.orValue([]).size() == 0 &&
+        object.spec.containers[0].?envFrom.orValue([]).size() == 0 &&
+        object.spec.?volumes.orValue([]).size() == 2 &&
+        object.spec.volumes.all(v, v.?persistentVolumeClaim.readOnly.orValue(false) == true &&
+        v.persistentVolumeClaim.claimName in ['home', 'workspace'].map(k,
+        k + '-optio-repo-' + object.metadata.name.substring(12) + '-0')))
+      message: "optio-volume-scan : seul le pod de scan en lecture seule peut être créé."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: optio-volume-scan-scope
+spec:
+  policyName: optio-volume-scan-scope
+  validationActions: [Deny]
+---
+# Dernier usage de chaque volume (`status.kubernetesStatus`) : lecture seule.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: optio-volume-scan
+  namespace: longhorn-system
+rules:
+  - {apiGroups: [longhorn.io], resources: [volumes], verbs: [list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: optio-volume-scan
+  namespace: longhorn-system
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: optio-volume-scan}
+subjects:
+  - {kind: ServiceAccount, name: optio-volume-scan, namespace: optio}

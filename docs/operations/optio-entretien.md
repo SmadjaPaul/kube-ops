@@ -58,18 +58,28 @@ Nettoyage, quand l'alerte `OptioAgentVolumesNearlyFull` sonne ou avant qu'elle s
 3. Supprimer le PVC orphelin : `kubectl delete pvc <nom> -n optio` (le volume Longhorn suit : `Delete`).
 4. Revérifier le quota : `kubectl get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`).
 
+Chaque jour à 13:23 UTC, le CronJob `optio-volume-scan` (namespace `optio`) fait la simulation et n'a aucun droit de
+suppression de volume. Son journal (`logs job/<job> -n optio` pendant 24 h, puis Loki,
+`{namespace="optio", pod=~"optio-volume-scan-.*"}`) donne une ligne `WOULD_DELETE` ou `SKIP` par instance, précédée de ses pertes.
+Une instance simulée depuis moins de 6 jours et que rien n'a montée depuis n'est pas rescannée
+(`SKIP reason=already_simulated at=<date>`) : son résultat est dans le journal de ce jour-là (Loki garde 7 jours).
+`--apply` est donc possible du 2e au 6e jour après la simulation. Un scan lancé du Mac compte aussi, mais son résultat
+n'est pas dans Loki : les dix orphelins scannés le 24/12/2026 sont sautés jusqu'au passage du 31/12. Le Job échoue
+(`no_scan_completed`, alerte `KubeJobFailed`) si aucun scan du passage n'a pu lire son volume.
+
 Outil (PLT-942), avec une identité admin :
 
-- `bash scripts/optio/orphan-pvc-janitor.sh [<statefulset>]` : simulation, tous les orphelins ou un seul. La
+- `bash scripts/optio/orphan-pvc-janitor.sh [<statefulset>]` : simulation, tous les orphelins ou un seul. Une instance
+  nommée est toujours rescannée, ce qui relance son délai de 48 h. La
   première ligne est l'empreinte du contrôle (`ORPHAN_SCRIPTS=<sha256>` : les deux scripts et `pi.admit`).
 - `bash scripts/optio/orphan-pvc-janitor.sh --apply <statefulset> <empreinte>` : supprime les **deux** volumes de
   cette seule instance, `workspace` et `home`. `<empreinte>` est le `fingerprint=` de la simulation approuvée : il
-  couvre ses lignes `LOSES=` et `CHECK_ON_GITHUB=`, et le script refuse si l'une a changé.
+  couvre ses lignes `LOSES=`, `REFLOG=` et `CHECK_ON_GITHUB=`, et le script refuse si l'une a changé.
 
 **Ce que `--apply` perd.** Seul le travail Git bloque. Le reste est annoncé par une ligne `LOSES=` (dossier de
 tête, nombre de fichiers, octets), puis supprimé : transcriptions Claude Code (`claude_sessions`) et Pi
 (`pi_sessions`), `optio/runs`, fichiers ignorés par Git, tout le contenu de `home`, commits que seul un reflog
-atteint (`git/reflog:<n>`), fichiers inconnus dans `.git` (`git/inconnu`). Ces fichiers n'ont pas de copie complète ; `task_logs` coupe les résultats d'outils à 300
+atteint (`git/reflog:<n>`, SHA dans `REFLOG=`), fichiers inconnus dans `.git` (`git/inconnu`). Ces fichiers n'ont pas de copie complète ; `task_logs` coupe les résultats d'outils à 300
 caractères. Paul approuve cette perte à chaque commande, au vu de la simulation, puis une fois pour toutes dans
 la PR qui automatisera la suppression.
 
@@ -78,7 +88,8 @@ Conditions avant `--apply`, à vérifier à la main :
 1. même `ORPHAN_SCRIPTS` que la simulation, relancée pour cette instance si l'empreinte a changé ;
 2. au moins 48 h depuis la simulation (un scan compte comme un usage) ;
 3. chaque commit des références `origin/*` du volume est contenu dans une branche ou une PR sur GitHub : contrôler
-   chaque SHA de `CHECK_ON_GITHUB=` (pointes absentes de `origin/main`) avec
+   chaque SHA de `CHECK_ON_GITHUB=` (`origin/main` du volume, qu'un agent a pu déplacer, et les pointes qu'elle ne
+   contient pas) avec
    `gh api repos/<dépôt>/commits/<sha>/pulls` (une PR suffit ; sinon chercher la branche) ;
 4. aucune tâche Optio en attente sur le dépôt (`needs_attention`, `pr_opened`) ;
 5. un volume à la fois : une instance par commande, résultat relu avant la suivante ;
