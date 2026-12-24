@@ -1,0 +1,76 @@
+# Code source du service Postmill (postmill.smadja.dev)
+
+Ce service utilise [Postmill](https://github.com/postmill-ai/postmill-app), un logiciel libre sous
+licence [AGPL-3.0](https://github.com/postmill-ai/postmill-app/blob/v2.0.0/LICENSE), avec les
+changements listés ici. Tout le code est public : vous pouvez le lire, le télécharger et le reconstruire.
+
+*This service runs Postmill v2.0.0 (AGPL-3.0) with the changes listed below. Sources are public.*
+
+## Version amont exacte
+
+- Version : **v2.0.0**, commit
+  [`28dbf3bccfe7448d74ab8904d038b664fdd67379`](https://github.com/postmill-ai/postmill-app/tree/28dbf3bccfe7448d74ab8904d038b664fdd67379)
+  ([étiquette v2.0.0](https://github.com/postmill-ai/postmill-app/tree/v2.0.0)).
+- Image exécutée, publiée par l'amont :
+  `ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705`
+
+## Nos changements
+
+Les fichiers ci-dessous sont ceux de la branche `main` de ce dépôt, que le déploiement applique.
+
+| Fichier | Rôle | Dates | SHA-256 |
+|---|---|---|---|
+| [`patch-bluesky.cjs`](../k8s/applications/catalog/postmill/patch-bluesky.cjs) | Correctif du code de Postmill : connexion Bluesky et message d'erreur | 2026-12-24 (kube-ops#3006, #3088) | `f10fbb0e97a71912e00aa39c688df5ac14e79c0fb93873f2a07e2fb20fb47917` |
+| [`register-ai.cjs`](../k8s/applications/catalog/postmill/register-ai.cjs) | Script ajouté : enregistre un fournisseur de modèles dans la base au démarrage | 2026-12-24 (kube-ops#3019) | `6c85e596d31f522a75e1cae4c973f393cfeb03de0c566ddbffe15c4a75cdb44f` |
+| [`nginx.conf`](../k8s/applications/catalog/postmill/nginx.conf) | Configuration nginx remplacée : cookie, deux routes fermées, lien « Code source » ajouté aux pages | 2026-12-23 à 2026-12-24 (kube-ops#2987, #3056, PLT-1089) | `d327773529a67d12e5d0f22999cb95e61507d0a786647e378ae448b3c76e43a5` |
+
+Fichiers et dossiers de l'image remplacés au démarrage
+([`deployment.yaml`](../k8s/applications/catalog/postmill/deployment.yaml)) :
+
+- `/app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js` : corrigé par `patch-bluesky.cjs`.
+- `/app/apps/backend/dist/libraries/nestjs-libraries/src/integrations/integration.missing.scopes.js` : corrigé par `patch-bluesky.cjs`.
+- `/app/docker/nginx.prod.conf` : notre `nginx.conf`.
+- `/app/apps/frontend/.next` : copie inscriptible du dossier de l'image, sans changement de notre part.
+
+## Reconstruire
+
+1. Prendre le code amont et construire l'image (ou utiliser l'image publiée ci-dessus) :
+
+   ```bash
+   git clone --branch v2.0.0 https://github.com/postmill-ai/postmill-app.git
+   docker build -f postmill-app/Dockerfile -t postmill-app:v2.0.0 postmill-app
+   ```
+
+2. Prendre nos fichiers : `git clone https://github.com/SmadjaPaul/kube-ops.git`.
+3. Produire les deux fichiers corrigés, depuis le dossier `kube-ops` (avec l'image construite, ou
+   l'image publiée) :
+
+   ```bash
+   mkdir corrige && chmod 777 corrige
+   dist=/app/apps/backend/dist/libraries
+   docker run --rm --user 1000:1000 --entrypoint node \
+     -v "$PWD/k8s/applications/catalog/postmill/patch-bluesky.cjs:/patch/patch-bluesky.cjs:ro" \
+     -v "$PWD/corrige:/patched" postmill-app:v2.0.0 /patch/patch-bluesky.cjs \
+     $dist/providers/bluesky/src/v1/social.adapter.js /patched/bluesky.js \
+     $dist/nestjs-libraries/src/integrations/integration.missing.scopes.js /patched/scopes-filter.js
+   ```
+
+   Chaque ligne doit dire `PATCH_BLUESKY=applique`.
+4. Lancer Postmill comme le décrit l'amont, en montant `corrige/bluesky.js`,
+   `corrige/scopes-filter.js` et `nginx.conf` aux chemins listés plus haut.
+
+Le correctif agit sur le JavaScript compilé de l'image. Le code TypeScript d'origine est dans le
+dépôt amont, à la version ci-dessus.
+
+## Tenir cette page à jour
+
+À chaque montée de version de Postmill, ou changement d'un fichier du tableau, dans la **même PR** :
+
+1. Mettre à jour la version, le commit (étiquette OCI `org.opencontainers.image.revision` de l'image)
+   et la ligne de l'image.
+2. Mettre à jour le tableau : un fichier par correctif, ses dates et son SHA-256
+   (`shasum -a 256 <fichier>`). Retirer les correctifs supprimés.
+3. Vérifier la liste des chemins remplacés.
+4. Lancer `bash tests/harness/postmill-code-source-test.sh`.
+
+Ce test échoue en CI si la version, un fichier du tableau ou un chemin remplacé change sans cette page.

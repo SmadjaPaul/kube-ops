@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'tests/e2e-postmill-mcp/**'
+      - 'docs/postmill-code-source.md'
       - 'k8s/applications/platform/mcp-gateway/config.yaml'
       - 'k8s/applications/platform/mcp-gateway/deployment.yaml'
       - 'k8s/applications/catalog/postmill/**'
@@ -39,6 +40,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash tests/e2e-postmill-mcp/bluesky.sh
+      - run: bash tests/e2e-postmill-mcp/code-source.sh
 
   postmill-isolation:
     # Meme machine jetable : deux organisations et leurs roles sur le vrai Postmill (PLT-1087).

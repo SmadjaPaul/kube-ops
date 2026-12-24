@@ -14,14 +14,17 @@ run() { docker run --rm --network none --read-only --tmpfs /tmp --user 1000:1000
 run -v "$PWD/$app/patch-bluesky.cjs:/patch/patch-bluesky.cjs:ro" -v "$out:/patched" "$image" \
   /patch/patch-bluesky.cjs $adapter /patched/bluesky.js $filtre /patched/scopes-filter.js | tee "$out/log"
 [ "$(grep -c '^PATCH_BLUESKY=applique ' "$out/log")" = 2 ]
-echo "== nginx.conf : copie de l'image, seuls ecarts voulus : cookie et deux routes fermees"
+echo "== nginx.conf : copie de l'image, seuls ecarts voulus : cookie, deux routes fermees et lien code source"
 docker run --rm --network none --entrypoint cat "$image" /app/docker/nginx.prod.conf >"$out/amont.conf"
 # Directives seules : commentaires et lignes vides ignores. En cas d'echec, recopier le fichier de l'image.
 cookie='^[[:space:]]*proxy_cookie_domain smadja\.dev postmill\.smadja\.dev;$'
 directives() { grep -vE '^[[:space:]]*(#|$)' "$1" | sed 's/^[[:space:]]*//'; }
 fermees='location ~* ^/api/(autopost/send|integrations/moltbook/register)/?$ { return 403; }'
 grep -q "$cookie" $app/nginx.conf
-diff <(directives "$out/amont.conf") <(directives $app/nginx.conf | grep -v "$cookie" | grep -vxF "$fermees")
+# PLT-1089 : les deux directives du lien « Code source » (essai : code-source.sh).
+lien="^(proxy_set_header Accept-Encoding \"\";|sub_filter '</body>' .*</a></body>';)\$"
+[ "$(directives $app/nginx.conf | grep -cE "$lien")" = 2 ]
+diff <(directives "$out/amont.conf") <(directives $app/nginx.conf | grep -v "$cookie" | grep -vxF "$fermees" | grep -vE "$lien")
 # Sans amont : 403 = ferme par nginx, 502 = transmis (creation d'autopost).
 codes=$(run -v "$PWD/$app/nginx.conf:/essai/nginx.conf:ro" --entrypoint sh "$image" -c 'mkdir /tmp/nginx
   nginx -c /essai/nginx.conf >/dev/null 2>&1 &
