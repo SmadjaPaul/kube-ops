@@ -470,6 +470,8 @@ binds:
                       mcp:
                         host: http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp
                       policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 15s
                     # Sure built-in MCP server, through the internal Gateway: the KEDA interceptor wakes it.

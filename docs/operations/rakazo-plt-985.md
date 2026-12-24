@@ -169,6 +169,7 @@ Courriels (D-2026-12-23-05) : `k8s/applications/platform/mcp-gateway/mail-mcp.ya
 lecture seule, que seule la passerelle joint. La route `paul-agent` ouvre en lecture `imap_list_mailboxes`,
 `imap_search_messages` et `imap_get_message` (préfixe `mail_`). L'identité Migadu (IMAP seul, sans envoi) est dans
 Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER` et `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD`.
+La lecture seule est imposée par la passerelle et par l’adaptateur, pas par l’identité.
 Retour arrière : annuler le commit d'activation, puis supprimer l'identité.
 
 Finances (PLT-985) : serveur MCP intégré à Sure 0.7.5-hotfix.3, que la passerelle joint à

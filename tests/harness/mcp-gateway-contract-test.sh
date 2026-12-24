@@ -623,10 +623,10 @@ for route in routes:
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 11}, {"limit": "5"}, {"limit": 10.9}]):
             errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
-    # Ces adaptateurs (SDK MCP 1.x) refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
-    if any(t["name"] in ("pl", "bookorbit", "romm", "sure") and "mcp-protocol-version" not in
+    # Ces adaptateurs refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
+    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail") and "mcp-protocol-version" not in
            t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
-        errors.append(f"{name}: les cibles pl, bookorbit, romm et sure doivent retirer l'en-tete mcp-protocol-version")
+        errors.append(f"{name}: les cibles pl, bookorbit, romm, sure et mail doivent retirer l'en-tete mcp-protocol-version")
     if name in RAKAZO:
         path, _, expected = RAKAZO[name]
         meta = auth.get("resourceMetadata") or {}
@@ -1229,6 +1229,7 @@ CASES = {
             "create_tag", "update_tag", "create_category", "update_category", "create_goal",
             "import_bank_statement", "search_family_files", "create_bill", "record_bill_payment")],
         ("mail_imap_update_message_flags", {}), ("mail_imap_move_message", {}), ("mail_imap_delete_message", {}),
+        ("mail_imap_get_message_raw", {}),
         # Services en lecture : ni ecriture, ni suppression, ni partage.
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
         ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
@@ -1360,11 +1361,12 @@ CASES = {
         *[(f"linearwrite_{tool}", {}) for tool in (
             "DeleteIssue", "DeleteComment", "BulkUpdateIssue", "EditComment", "MergeIssueLabels", "CreateAutomation",
             "UpdateTeam", "MergePullRequest", "PromptCodingSession", "save_issue", "save_comment")],
+        ("mail_imap_search_messages", {}),
     ]),
-    "optio": (LINEAR_OK, [*LINEAR_KO, (save, ticket), (note, comment)]),
+    "optio": (LINEAR_OK, [*LINEAR_KO, (save, ticket), (note, comment), ("mail_imap_search_messages", {})]),
 }
 if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
-    CASES["paul-agent"][0].append(("mail_imap_search_messages", {}))
+    CASES["paul-agent"][0].extend((f"mail_imap_{tool}", {}) for tool in ("list_mailboxes", "search_messages", "get_message"))
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
@@ -1417,8 +1419,8 @@ class Fake(BaseHTTPRequestHandler):
             self.end_headers()
             return
         method, result = message["method"], {}
-        # Comme les adaptateurs en SDK MCP 1.x : 400 pour une version de protocole inconnue.
-        if self.path in ("/pl", "/bookorbit", "/romm") and self.headers.get("MCP-Protocol-Version", "2025-06-18") > "2025-11-25":
+        # Comme les adaptateurs : 400 pour une version de protocole inconnue.
+        if self.path in ("/pl", "/bookorbit", "/romm", "/mail") and self.headers.get("MCP-Protocol-Version", "2025-06-18") > "2025-11-25":
             self.send_response(400)
             self.send_header("Content-Length", "0")
             self.end_headers()
