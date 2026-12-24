@@ -21,6 +21,8 @@ const { AuthService } = require(`${DIST}/libraries/helpers/src/auth/auth.service
 const PRISMA_CODE = /^P\d{4}$/;
 
 const IDENTIFIER = 'openai-compatible';
+// Appele par Postmill, pas par ce script. Sortie admise par networkpolicy.yaml (Gateway interne 443 et pod
+// agentgateway 4000), verifiee par tests/harness/agentgateway-llm-route-test.sh.
 const BASE_URL = 'https://llm.smadja.dev/v1';
 const MODELS = { 'low-reasoning': 'text/fast', 'high-reasoning': 'text/strong', workflow: 'text/fast' };
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
