@@ -199,6 +199,7 @@ readonly RESERVED_PATHS=(
   'k8s/applications/platform/optio/networkpolicy.yaml'
   'k8s/applications/platform/optio/argocd-app.yaml'
   'k8s/applications/platform/optio/values.yaml'
+  'k8s/applications/platform/optio/volume-scan.yaml'
   # Manifestes signalés par le contrôle statique de optio-pr-scope-check-test.sh.
   'k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml'
   'k8s/applications/media/immich/immich-server/serviceaccount.yaml'

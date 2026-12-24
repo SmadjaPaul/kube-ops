@@ -1,7 +1,7 @@
 # PLT-942 : simulation quotidienne du nettoyage des volumes d'agents orphelins. Ne supprime rien : aucun droit de
 # suppression de volume, et la commande n'a pas `--apply` (docs/operations/optio-entretien.md).
-# Le compte vit dans ce namespace : l'API Optio y a déjà tous ces droits, et plus (Role optio-pod-manager) ; un agent
-# n'a pas de jeton. Ses écritures sont bornées par k8s/infrastructure/security/optio-agents/volume-scan-scope.yaml.
+# Un agent n'a pas de jeton Kubernetes. Les écritures de ce compte sont bornées par
+# k8s/infrastructure/security/optio-agents/volume-scan-scope.yaml.
 # Retour arrière : `suspend: true`.
 apiVersion: v1
 kind: ServiceAccount
