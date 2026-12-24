@@ -993,6 +993,20 @@
       "allowedVersions": "/^(8\\.4|9\\.7)\\./"
     },
     {
+      "description": "Fleet : MySQL reste en 8.4 tant que Fleet appelle MD5(), retire du serveur MySQL 9.6 et suivants (9.7 LTS compris). Lever cette regle avec la version de Fleet qui corrige https://github.com/fleetdm/fleet/issues/40898",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "mysql",
+        "docker.io/library/mysql"
+      ],
+      "matchFileNames": [
+        "k8s/optional/fleet/mysql.yaml"
+      ],
+      "allowedVersions": "/^8\\.4\\./"
+    },
+    {
       "description": "Node : versions paires seulement (les impaires ne passent jamais LTS). Source : https://nodejs.org/en/about/previous-releases",
       "matchPackageNames": [
         "node",

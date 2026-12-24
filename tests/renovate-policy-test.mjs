@@ -109,6 +109,15 @@ test('Meilisearch reste bloque sur sa mineure (migration manuelle de la base)', 
 const rule = (frag) => cfg.packageRules.find((r) => r.description?.includes(frag));
 const allowed = (r, v) => new RegExp(r.allowedVersions.slice(1, -1)).test(v);
 
+test('Fleet : MySQL borne a 8.4, apres la regle LTS qu elle restreint', () => {
+  const r = cfg.packageRules.find((x) => x.matchFileNames?.includes('k8s/optional/fleet/mysql.yaml'));
+  assert.ok(r);
+  const re = new RegExp(r.allowedVersions.slice(1, -1));
+  assert.ok(re.test('8.4.14'));
+  assert.ok(!re.test('9.7.4'));
+  assert.ok(cfg.packageRules.indexOf(r) > cfg.packageRules.findIndex((x) => x.description?.startsWith('MySQL : seules')));
+});
+
 test('MySQL : seules les LTS 8.4 et 9.7, pas les Innovation', () => {
   const r = rule('MySQL : seules');
   assert.ok(r);
