@@ -1,5 +1,7 @@
 # Cilium Network Policy Audit Mode Implementation
 
+> Historical page: it describes the audit rollout; `policyAuditMode` is not set in Git. Current rules for a new application: [network golden path](../../../../docs/golden-paths/acces-reseau.md).
+
 ## Overview
 This implementation deploys cluster-wide Cilium network policies in audit mode to observe traffic patterns before enforcement.
 

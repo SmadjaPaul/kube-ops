@@ -395,6 +395,9 @@ PLATFORM_RESPONSES = [
 # Courriels actifs seulement quand l'adaptateur est liste ; sinon ni cible, ni regle, ni egress.
 MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
 SURE_ENV = "${SURE_MCP_TOKEN:-absent}"  # variable facultative, jamais un fichier : sinon la passerelle ne demarre pas
+ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
+              "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
+              "romm_play_history romm_recommendations")
 RAKAZO = {
     "paul-agent": ("paul-agent", "mcp-paul-agent", {
         "ha": (" ".join(sorted(PAUL_AGENT_HA)), "http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token"),
@@ -409,9 +412,7 @@ RAKAZO = {
                       "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp", None),
         "calendar": ("list_calendars list_events",
                      "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/calendar/token"),
-        "romm": ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
-                 "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
-                 "romm_play_history romm_recommendations",
+        "romm": (ROMM_TOOLS,
                  "http://romm-mcp.romm.svc.cluster.local:8000/mcp", None),
         "immich": ("search_photos search_photo_metadata get_photo list_albums",
                    "http://immich-mcp.immich.svc.cluster.local:3000/mcp", None),
@@ -992,9 +993,7 @@ if [(d["kind"], (d["metadata"].get("annotations") or {}).get("argocd.argoproj.io
 if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
     errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
 # D-2026-12-23-05 : adaptateur RomM. Image par digest, lecture seule, jeton par ExternalSecret, reseau ferme.
-ROMM_READ = set(("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
-                 "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
-                 "romm_play_history romm_recommendations").split())
+ROMM_READ = set(ROMM_TOOLS.split())
 for route in routes:
     for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
         text = " ".join(rule.get("allow", "").split())

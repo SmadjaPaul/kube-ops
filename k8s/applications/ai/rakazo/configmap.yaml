@@ -39,6 +39,8 @@ data:
   # mcp.smadja.dev et auth.smadja.dev resolvent vers la Gateway interne (10.0.20.192). Reglage amont unique,
   # valable pour toute l'instance ; les destinations internes restent bornees par networkpolicy.yaml.
   MCP_ALLOW_PRIVATE_ENDPOINT: "true"
+  # PLT-1057 : permet de declarer une connexion de modele vers la passerelle interne (nom d hote exact, sans URL).
+  RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS: agentgateway.agentgateway.svc.cluster.local
   # Computers desactives dans cette PR (BLOCKED : isolation a prouver, voir le runbook).
   SANDBOX_PROVIDER: none
   DB_POOL_MAX: "10"
