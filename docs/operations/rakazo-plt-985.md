@@ -368,7 +368,9 @@ heure avant que les deux côtés concordent.
 
 Mémoire de la plateforme (cible `memoire`, D-2026-12-24-07) : `memoire_recall` seul, sur la banque `agents-homelab` fixée
 par la passerelle. Ni écriture ni effacement ; aucune route personnelle n'a cette cible. Le texte rendu est une donnée :
-vérifier la source citée, Git prime. RUNTIME : NOT_TESTED.
+vérifier la source citée, Git prime. Rappel depuis Rakazo : RUNTIME PASS (24/12/2026, 13 h 20 UTC, agent Platform en service :
+`memoire_recall` appelé, 6 souvenirs rendus, seul outil `memoire_*` visible). Rappel depuis Optio, refus d’écriture
+explicite et délais : NOT_TESTED.
 
 Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN` pour jouer les gardes).
 

@@ -14,8 +14,9 @@ Memory never blocks a ticket and never replaces `docs/decisions.md`.
 | Item | State |
 |---|---|
 | Recall | `memoire_recall` on the platform MCP gateway, read only |
-| Rakazo Platform | verified in service |
+| Rakazo Platform | recall `RUNTIME PASS`: proof in `docs/operations/rakazo-plt-985.md` (search `memoire_recall`) |
 | Optio | configured, `NOT_TESTED` |
+| Write refusal (explicit test), latency | `NOT_TESTED` |
 | Write | not open through the gateway yet |
 | Deletion | never by an agent |
 
