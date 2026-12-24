@@ -205,10 +205,11 @@ PAUL_AGENT_HA.add("calendar__get_events")
 # PLT-1075 : Postmill par le portail Cloudflare et par Rakazo. Ni suppression, ni approbation, ni replanification, ni
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
-                "recommendations watchlist filesSearch generatePostContent generateImageTool uploadFromUrlTool "
+                "recommendations watchlist filesSearch generatePostContent generateImageTool "
                 "integrationSchedulePostTool").split())
 for tool in sorted(POSTMILL):
-    if tool.startswith("ask_") or tool in {"deletePost", "approveDraft", "reschedulePost", "commentReply", "triggerTool"}:
+    if tool.startswith("ask_") or tool in {"deletePost", "approveDraft", "reschedulePost", "commentReply", "triggerTool",
+                                           "uploadFromUrlTool"}:
         errors.append(f"postmill: outil interdit admis ({tool})")
 # PLT-1085 : atelier video, lecture et brouillon. Jamais publier ni preparer une publication.
 ATELIER = set(("lister_productions lire_montage lister_versions creer_production importer monter corriger "
@@ -218,21 +219,7 @@ POSTMILL_GUARDS = [" ".join(g.split()) for g in (
     """mcp.params.name.endsWith("chedulePostTool") &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
       size(mcp.params.arguments.socialPost) > 0 &&
-      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))""",
-    r"""mcp.params.name.endsWith("uploadFromUrlTool") &&
-      !(has(mcp.params.arguments) && has(mcp.params.arguments.url) &&
-      mcp.params.arguments.all(k, k == "url") &&
-      mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
-      !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))""")]
-# Miroir Python des motifs d'URL (le CEL n'est pas evalue ici ; preuve reelle : a l'execution).
-def upload_admitted(url):
-    return bool(re.search(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$", url)) \
-        and not re.search(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)", url)
-if not upload_admitted("https://images.example.com/a.png?w=1") or any(upload_admitted(u) for u in (
-        "http://example.com/a.png", "https://auth.smadja.dev/x", "https://SMADJA.dev", "https://10.0.20.192/x",
-        "https://user@auth.smadja.dev/x", "https://auth.smadja.dev./x", "https://auth.smadja.dev:443/x",
-        "https://auth%2esmadja.dev/x")):
-    errors.append("postmill: filtre d'URL de televersement trop large")
+      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))""",)]
 # Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
 # Portail Cloudflare : lecture Argo CD. Jamais `get_application_workload_logs` (D-2026-12-21-03, aucun journal
 # applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
@@ -446,7 +433,7 @@ RAKAZO = {
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
-        "postmill": (" ".join(sorted(POSTMILL - {"uploadFromUrlTool"})), "http://postmill.postmill.svc.cluster.local/api/mcp",
+        "postmill": (" ".join(sorted(POSTMILL)), "http://postmill.postmill.svc.cluster.local/api/mcp",
                      "/secrets/postmill/api-key")}),
     # Demandes de la famille : creation seule, aucune lecture, cle Linear propre a la route.
     "famille-demandes": ("famille/demandes", "mcp-famille-demandes", {
@@ -610,7 +597,7 @@ for route in routes:
                        if name == "plateforme-rakazo"
                        else LINEAR_READ_GUARDS if name == "optio"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
-                       else POSTMILL_GUARDS[:1] if name == "paul-agent-postmill" else [] if name == "famille-demandes" else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name == "famille-demandes" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1550,7 +1537,7 @@ CASES = {
         *[("postmill_integrationSchedulePostTool", {"socialPost": posts}) for posts in (
             [{"type": "now"}], [{"type": "schedule"}], [{}], [], [{"type": "draft"}, {"type": "now"}])],
         ("postmill_integrationSchedulePostTool", {}),
-        # Outil non necessaire au premier parcours : hors de la liste de cette route.
+        # Outil non necessaire : hors de la liste.
         ("postmill_uploadFromUrlTool", {"url": "https://images.example.com/a.png"}),
         ("postmill_deletePost", {}), ("postmill_approveDraft", {}), ("postmill_reschedulePost", {}),
         ("postmill_commentReply", {}), ("postmill_triggerTool", {}), ("postmill_ask_postmill", {}),
