@@ -493,7 +493,7 @@ binds:
                         requestHeaderModifier:
                           remove: [mcp-protocol-version]
                         http:
-                          requestTimeout: 19s  # 3 x below the route: a cold Sure drops out of this call only
+                          requestTimeout: 6s  # 3 x below the 20 s Rakazo waits: a sleeping Sure drops out, the others stay
                     # Grist built-in MCP server (PLT-970), same path and same optional secret as sure. It ignores
                     # mcp-protocol-version, so the header stays.
                     - name: grist
@@ -504,7 +504,7 @@ binds:
                           key:
                             value: "${GRIST_MCP_TOKEN:-absent}"
                         http:
-                          requestTimeout: 19s
+                          requestTimeout: 6s  # as sure: Grist sleeps too
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).

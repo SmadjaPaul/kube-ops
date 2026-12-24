@@ -315,10 +315,10 @@ Mise en service (NOT_TESTED) :
    redémarrer une fois le Deployment `mcp-gateway` : il a pu démarrer avant le Secret, ou avant la clé Doppler
    (relue en 1 h au plus). Sure prend le Secret à son réveil suivant.
 
-Sure dort à zéro (KEDA) : chaque `tools/list` de la route le réveille. Le délai de la cible est de 19 s (trois phases
-sous les 60 s de la route) et un démarrage à froid de Rails peut le dépasser : les outils `sure_` manquent alors de la
-liste, et un appel répété après le réveil les rend. Recharger le serveur MCP dans Rakazo si la liste est gardée en
-cache (durée du réveil et comportement de Rakazo : NOT_TESTED). Retour arrière : annuler le commit, puis supprimer les
+Sure et Grist dorment à zéro (KEDA) : chaque `tools/list` de la route les réveille. Rakazo n'attend que 20 s la liste
+complète (constaté le 24/12/2026 : Grist endormi, délai de 19 s, aucun outil rendu). Le délai de ces deux cibles est donc
+de 6 s, pour trois phases. Un service endormi manque à la première liste, sans retirer les autres ; redemander après une
+minute environ. Ce délai borne aussi chaque appel d'outil de Sure et de Grist. Retour arrière : annuler le commit, puis supprimer les
 deux clés Doppler.
 
 Grist (PLT-970) : serveur MCP intégré à l'édition complète, que la passerelle joint à
