@@ -19,7 +19,7 @@ Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copi
 - Les fichiers sont lus après la copie : un export refait entre-temps sort « à refaire » (l'atelier le recalcule).
 - Ne sont pas sauvegardés : les Secrets (Doppler les recrée) et le modèle de transcription (retéléchargé).
 
-`init/sauvegarde.py` (dans `k8s/applications/catalog/atelier-video/`) a trois gestes : `copier` (hook), `installer` (met la copie à la place de la base, renomme l'ancienne, ne supprime rien), `verifier` (intégrité, productions, versions, empreintes des originaux, transcriptions, exports et voix, âge de la copie, nom de l'essai). `copier` retire les marqueurs propres au volume (`installee`, `essai-verifie`) avant de copier.
+`init/sauvegarde.py` (dans `k8s/applications/catalog/atelier-video/`) a trois gestes : `copier` (hook), `installer` (met la copie à la place de la base, renomme l'ancienne, ne supprime rien), `verifier` (intégrité, productions, versions, empreintes des originaux, transcriptions, exports et voix, âge de la copie, nom de l'essai). `copier` retire `essai-verifie`, puis `installee` seulement après une copie réussie. `installee` note la copie et sa date d'inode : repris d'une sauvegarde, il ne fait pas sauter l'installation.
 
 ## Cas 1 : base abîmée, volume intact
 
@@ -38,7 +38,7 @@ La copie du dernier hook est sur le volume. PR : ajouter à `deployment.yaml`, e
             - {name: donnees, mountPath: /donnees}
 ```
 
-Une même copie ne s’installe qu’une fois, mais le hook de 05:40 en écrit une nouvelle et retire le marqueur : retirer l’init container avant, sinon un redémarrage reviendrait à cette copie. Si la base abîmée passe encore le contrôle d'intégrité, le hook suivant remplace la copie : passer alors par le cas 2.
+Une même copie ne s’installe qu’une fois par volume, mais un hook réussi à 05:40 en écrit une nouvelle et retire le marqueur : retirer l’init container avant, sinon un redémarrage reviendrait à cette copie. Si la base abîmée passe encore le contrôle d'intégrité, le hook suivant remplace la copie : passer alors par le cas 2.
 
 ## Cas 2 : volume perdu ou abîmé
 
@@ -56,14 +56,21 @@ L'essai attend l'accord de Paul. Ne rien lancer sans lui.
 
    Témoin : les mêmes avec `namespace="atelier-video"` rendent plus que `0` (sinon la mesure ne dit rien). Si l'îlot n'est pas vide, ne pas lancer : `existingResourcePolicy: none` ignorerait le pod et le volume déjà là, et l'ancien verdict resterait. Vider l'îlot est un geste d'écriture hors Git, avec l'accord de Paul.
 3. PR d'une ligne : ajouter `- drills/atelier-video-restauration.yaml` aux `resources` de `k8s/infrastructure/controllers/velero/kustomization.yaml`. Argo crée le `Restore` ; il écrit dans `restore-atelier-video`, jamais dans `atelier-video`.
-4. Verdict (Grafana Cloud) : `kube_pod_status_phase{namespace="restore-atelier-video", phase="Succeeded"}` à `1` = PASS ; `phase="Failed"` à `1` = FAIL. Ni l'un ni l'autre après 30 minutes : pas de verdict (pod bloqué ou refusé), l'essai n'est pas réussi.
-5. Détail, dans le Grafana du homelab (Loki local) : `{namespace="restore-atelier-video", container="verification"} |= "atelier-video-essai-1"`. Ces lignes ne partent **pas** vers Grafana Cloud (namespace hors liste, niveau sous `warn`). La ligne porte `essai` (nom du `Restore`) et `sauvegarde` (sauvegarde source) : vérifier que la sauvegarde est la dernière `Completed`.
+4. Verdict (Grafana Cloud), qui nomme l'essai (le conteneur porte le nom du `Restore`) :
+
+   ```promql
+   kube_pod_status_phase{namespace="restore-atelier-video", phase=~"Succeeded|Failed"} == 1
+     and on (namespace, pod) kube_pod_container_status_restarts_total{namespace="restore-atelier-video", container="atelier-video-essai-1"}
+   ```
+
+   `phase="Succeeded"` = PASS, `phase="Failed"` = FAIL. Aucune série après 30 minutes : pas de verdict pour cet essai (pod bloqué, refusé, ou pod d'un autre essai), l'essai n'est pas réussi.
+5. Détail, dans le Grafana du homelab (Loki local) : `{namespace="restore-atelier-video", container="atelier-video-essai-1"}`. Ces lignes ne partent **pas** vers Grafana Cloud (namespace hors liste, niveau sous `warn`). La ligne porte `essai` (nom du `Restore`) et `sauvegarde` (sauvegarde source) : vérifier que la sauvegarde est la dernière `Completed`.
 6. Réussite : `"resultat": "PASS"`, `productions` et `versions` égaux à ce que rend l'atelier en production, `manquants` et `modifies` vides, `copie_perimee` à `false`. L'âge maximal est **26 heures** (une sauvegarde par jour, plus la marge du contrôle), dans la commande du fichier d'essai. Pour contrôler exprès une sauvegarde plus ancienne, changer ce nombre dans la même PR. Noter la durée entre la fusion et le verdict.
 7. Retour arrière : retirer la ligne. Le namespace `restore-atelier-video` est permanent (`k8s/infrastructure/controllers/atelier-video-restore-island`, homelab seulement, aucun trafic, Pod Security `restricted`). Le pod et son volume (classe `longhorn-drill`) y restent : leur suppression est un geste d'écriture à part.
 
 Le pod restauré n'a plus d'`ownerReferences` : Velero 1.18.5 les retire avant de créer l'objet ([`resetMetadata`](https://github.com/vmware-tanzu/velero/blob/v1.18.5/pkg/restore/restore.go#L2416-L2439)). Le ReplicaSet absent ne le fait donc pas supprimer (source lue, pas encore vu sur le cluster).
 
-Pour rejouer : vider l'îlot (point 2), puis changer le nom du `Restore` (`-essai-2`) **et** celui que la commande passe à `verifier`. Velero ne rejoue pas un `Restore` terminé, et le vérificateur refuse un volume déjà contrôlé par un autre essai.
+Pour rejouer : vider l'îlot (point 2), puis changer le nom du `Restore` (`-essai-2`), le nom du conteneur **et** celui que la commande passe à `verifier`. Velero ne rejoue pas un `Restore` terminé, et le vérificateur refuse un volume déjà contrôlé par un autre essai.
 
 ### Étape B : remettre le volume restauré en production (NON PROUVÉ)
 
@@ -87,10 +94,10 @@ ATELIER_CODE=<clone de content-factory> python3 tests/harness/atelier-video-sauv
 
 Le second joue le vrai code de l'atelier : écritures en cours, hook, copie fichier par fichier, arrêt brutal (`SIGKILL`), installation et relecture ailleurs. Il montre aussi que, sans le hook, la base copiée est illisible.
 
-Sortie du second, le 24/12/2026 à 18:23 UTC (Mac, Python 3.12.16, content-factory `7feb7251e6c6`, image déclarée sur `main` à cette date) :
+Sortie du second, le 24/12/2026 à 21:25 UTC (Mac, Python 3.12.16, content-factory `cbf0b1231`, image déclarée sur `main` à cette date) :
 
 ```text
-Ran 17 tests in 5.586s
+Ran 19 tests in 6.178s
 OK
 sans hook : 31 versions validées avant la copie, relues : illisible (ContentFactoryError: base de données illisible)
 ```

@@ -69,7 +69,7 @@ jq -e --slurpfile m "$work/modifier.json" '
         elif $o.operation == "remove" then delpaths([$p])
         else setpath($p; $o.value | valeur) end)
   | [.spec.initContainers[].name] == ["restore-wait"]
-    and [.spec.containers[].name] == ["verification"]
+    and (.spec.containers | length) == 1
     and [.spec.volumes[].name] == ["donnees", "init"]
     and .spec.imagePullSecrets == []
     and .metadata.labels == {"app.kubernetes.io/name": "atelier-video-verification"}
@@ -86,6 +86,8 @@ jq -e --slurpfile m "$work/modifier.json" '
 # Le verificateur attend le nom du Restore : un ancien verdict ne porte pas le nom du nouvel essai.
 essai="$(yq -r 'select(.kind == "Restore") | .metadata.name' "$drill")"
 grep -qF "verifier /donnees 26 $essai\"" "$drill" || { echo "FAIL nom d essai non attendu par le verificateur" >&2; exit 1; }
+# Le conteneur porte le nom de l'essai : le verdict lu dans les metriques dit de quel essai il vient.
+grep -qF "[{\"name\":\"$essai\",\"image\"" "$drill" || { echo "FAIL conteneur sans le nom de l essai" >&2; exit 1; }
 yq -o=json 'select(.kind == "Namespace")' "$ROOT/k8s/infrastructure/controllers/atelier-video-restore-island/namespace.yaml" |
   jq -e '.metadata.labels["pod-security.kubernetes.io/enforce"] == "restricted"' >/dev/null ||
   { echo "FAIL ilot non restricted" >&2; exit 1; }
@@ -100,6 +102,9 @@ yq -o=json 'select(.kind == "CiliumNetworkPolicy")' "$ilot" | jq -e '
   and .spec.enableDefaultDeny == {ingress: true, egress: true}
   and .spec.ingressDeny == [{fromEntities: ["all"]}] and .spec.egressDeny == [{toEntities: ["all"]}]' >/dev/null ||
   { echo "FAIL refus reseau de l'ilot" >&2; exit 1; }
+# Un revert ne doit retirer ni le namespace ni sa regle.
+[ "$(yq -N '.metadata.annotations["argocd.argoproj.io/sync-options"]' "$ilot" | grep -cxF 'Prune=false,Delete=false')" = 2 ] ||
+  { echo "FAIL ilot retirable par un revert" >&2; exit 1; }
 grep -qxF -- '- atelier-video-restore-island' "$ROOT/k8s/infrastructure/controllers/kustomization.yaml" ||
   { echo "FAIL ilot non deploye" >&2; exit 1; }
 echo "PASS atelier-video-sauvegarde"

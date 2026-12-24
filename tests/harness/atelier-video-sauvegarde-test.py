@@ -219,22 +219,34 @@ class Synthetique(unittest.TestCase):
         self.assertNotEqual(code, 0, sortie)
         self.assertEqual(copie.read_bytes(), b"illisible" * 512)
 
+    def test_copie_en_echec_le_marqueur_reste(self):
+        lancer("copier", self.donnees)
+        self.ecrivain.close()
+        self.assertEqual(lancer("installer", self.donnees)[1]["installation"], "faite")
+        self.base.unlink()
+        self.recreer_vide()
+        self.assertNotEqual(lancer("copier", self.donnees)[0], 0)
+        self.assertTrue((self.donnees / "sauvegarde/installee").is_file())
+        # Même volume, même copie : un redémarrage ne réinstalle rien.
+        self.assertEqual(lancer("installer", self.donnees)[1]["installation"], "déjà faite")
+
     def test_marqueur_dans_la_sauvegarde_n_empeche_pas_l_installation(self):
         lancer("copier", self.donnees)
         self.ecrivain.close()
-        copie, marque = (self.donnees / "sauvegarde" / nom for nom in ("atelier.sqlite3", "installee"))
         self.assertEqual(lancer("installer", self.donnees)[1]["installation"], "faite")
-        # Hook suivant, atelier au repos : si la copie ne change plus, le marqueur ne doit pas la suivre.
-        for _ in range(5):
-            self.assertEqual(lancer("copier", self.donnees)[0], 0)
-            identique = marque.is_file() and marque.read_text() == sauvegarde.empreinte(copie)
-            if identique or not marque.is_file():
-                break
-            lancer("installer", self.donnees)
+        # La sauvegarde emporte le marqueur (hook en échec) ; la base vivante y est illisible.
         cible = self.restaurer(self.donnees)
+        self.assertTrue((cible / "sauvegarde/installee").is_file())
         (cible / "racine/atelier.sqlite3").write_bytes(b"illisible" * 512)
         self.assertEqual(lancer("installer", cible)[1]["installation"], "faite")
         self.assertEqual(lancer("verifier", cible)[0], 0)
+
+    def test_copie_reussie_le_marqueur_part(self):
+        lancer("copier", self.donnees)
+        self.ecrivain.close()
+        lancer("installer", self.donnees)
+        self.assertEqual(lancer("copier", self.donnees)[0], 0)
+        self.assertFalse((self.donnees / "sauvegarde/installee").exists())
 
     def test_base_verrouillee_abandon_borne_et_copie_intacte(self):
         self.assertEqual(lancer("copier", self.donnees)[0], 0)

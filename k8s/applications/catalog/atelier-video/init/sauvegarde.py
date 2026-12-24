@@ -108,10 +108,8 @@ def productions(base):
 def copier(donnees):
     dossier = donnees / COPIE
     dossier.mkdir(mode=0o700, exist_ok=True)
-    # Ces marqueurs ne décrivent que CE volume : dans une sauvegarde, `installee` ferait sauter
-    # l'installation de la copie. Retirés d'abord, même si la copie échoue ensuite.
-    for marque in ("installee", "essai-verifie"):
-        (dossier / marque).unlink(missing_ok=True)
+    # Ne décrit que l'îlot d'essai : jamais dans une sauvegarde.
+    (dossier / "essai-verifie").unlink(missing_ok=True)
     nouvelle = dossier / (BASE + ".nouvelle")
     try:
         cloner(donnees / "racine" / BASE, nouvelle)
@@ -122,6 +120,8 @@ def copier(donnees):
         if not productions(nouvelle) and productions(dossier / BASE) != 0:
             raise SystemExit("copie refusée : la base n'a aucune production, la copie précédente reste")
         publier(nouvelle, dossier / BASE)
+        # Retiré seulement après une copie réussie : après un échec, la copie installée reste installée.
+        (dossier / "installee").unlink(missing_ok=True)
     finally:
         nouvelle.unlink(missing_ok=True)
     # Les voix off ne sont pas enregistrées dans la base : leur liste est la seule trace.
@@ -141,7 +141,9 @@ def installer(donnees):
             print(json.dumps({"installation": "volume neuf, rien à installer"}))
             return
         raise SystemExit("aucune copie dans ce volume : rien n'est changé")
-    marque, contenu = donnees / COPIE / "installee", empreinte(copie)
+    # La date d'inode (ctime) ne survit pas à une restauration : un marqueur repris d'une sauvegarde
+    # ne fait donc jamais sauter l'installation sur le volume restauré.
+    marque, contenu = donnees / COPIE / "installee", f"{empreinte(copie)} {copie.stat().st_ctime_ns}"
     if base.is_file() and marque.is_file() and marque.read_text("utf-8") == contenu:
         print(json.dumps({"installation": "déjà faite"}))
         return
