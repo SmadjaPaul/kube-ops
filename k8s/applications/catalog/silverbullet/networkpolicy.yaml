@@ -3,7 +3,7 @@
 # La politique clusterwide-dns-kubeapi s'ajoute à celle-ci (API Kubernetes et 10.0.0.0/8) : egressDeny
 # les ferme, un refus Cilium l'emporte. Exception : la Gateway interne (OIDC, auth.smadja.dev).
 # Le DNS reste ouvert à tout nom ("*" de la même politique cluster-wide).
-# Le raccord de la passerelle MCP des agents (PLT-796) ajoute sa propre règle d'entrée.
+# La passerelle MCP des agents a sa propre règle d'entrée (PLT-806).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: { name: silverbullet-app, namespace: silverbullet }
@@ -12,6 +12,11 @@ spec:
     matchLabels: { app.kubernetes.io/name: silverbullet }
   ingress:
     - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
+    - fromEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway }
       toPorts:
         - ports:
             - { protocol: TCP, port: "8080" }
