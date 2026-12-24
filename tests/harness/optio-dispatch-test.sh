@@ -4164,7 +4164,7 @@ done
 cases=$((cases + 1))
 
 # PLT-993 : budget de jetons de la clé optio-pi. Il ne retient que Pi : le ticket n'est ni pris ni déplacé.
-for setup in "81000000|0|épuisé : 81 M sur 80 M en 24 h -> 0" "70000000|0| : 70 M sur 80 M en 24 h -> 0" "50000000|1| : 50 M sur 80 M en 24 h -> 2" "absent|1| : mesure absente, illisible ou périmée -> 1" "double|1| : mesure absente, illisible ou périmée -> 1"; do
+for setup in "81000000|0|épuisé : 81 M sur 80 M en 24 h -> 0" "70000000|0| : 70 M sur 80 M en 24 h -> 0" "50000000|1| : 50 M sur 80 M en 24 h -> 2" "absent|1| : mesure absente, illisible ou périmée -> 1" "double|1| : mesure absente, illisible ou périmée -> 1" "NaN|1| : mesure absente, illisible ou périmée -> 1"; do
   IFS='|' read -r tokens want text <<<"$setup"
   dir="$(breaker_case "reg-tokens-$tokens" "[]")"
   if [ "$tokens" = absent ]; then rm "$dir/prom-tokens.json"
