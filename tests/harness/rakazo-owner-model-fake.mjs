@@ -19,7 +19,14 @@ writeFileSync(join(work, "api-key"), apiKey);
 
 const signIn = { email: "owner@example.test", password, rememberMe: false };
 
-const connection = { id: "cred-1", provider: "openai-compatible", label: "x", baseUrl, modelId: "personal/rakazo" };
+const connection = {
+  id: "cred-1",
+  provider: "openai-compatible",
+  label: "x",
+  baseUrl,
+  modelId: "personal/rakazo",
+  visionModelIds: ["personal/rakazo"],
+};
 
 // scenario: credentials listed, roles already chosen, path that answers an error.
 async function run({ credentials = [], primaries = {}, failing, status = 500 } = {}) {
@@ -47,6 +54,7 @@ async function run({ credentials = [], primaries = {}, failing, status = 500 } =
       if (path === "/rpc/models/credentials") return reply(200, { json: credentials });
       if (path === "/rpc/models/connect") return reply(200, { json: connection });
       if (path === "/rpc/models/role") return reply(200, { json: { primary: primaries[input.json.role] ?? null } });
+      if (path === "/rpc/models/saveModelSettings") return reply(200, { json: { ok: true } });
       if (path === "/rpc/models/setRole") return reply(200, { json: { primary: input.json.primary } });
       return reply(404, {});
     });
@@ -97,6 +105,7 @@ try {
       label: "Claude (passerelle)",
       contextWindow: 64000,
       maxTokens: 8192,
+      supportsImages: true,
       credentialId: null,
       makeDefault: true,
       scope: "account",
@@ -113,12 +122,36 @@ try {
   result = await run({ credentials: [connection], primaries: { main: primary, approval: primary } });
   assert.equal(result.output, "RAKAZO_MODELE_PROPRIETAIRE=DEJA_PRESENT");
   assert.ok(!result.paths.includes("/rpc/models/connect") && !result.paths.includes("/rpc/models/setRole"));
+  assert.ok(!result.paths.includes("/rpc/models/saveModelSettings"));
 
   // Present after an interrupted run: only the empty role is completed.
   result = await run({ credentials: [connection], primaries: { main: primary } });
   assert.equal(result.output, "RAKAZO_MODELE_PROPRIETAIRE=DEJA_PRESENT");
   assert.ok(!result.paths.includes("/rpc/models/connect"));
   assert.deepEqual(result.inputs("/rpc/models/setRole"), [{ role: "approval", primary, scope: "account" }]);
+
+  // Present without image input: only the model setting is written, limits in force kept, no key sent.
+  const chosen = { main: primary, approval: primary };
+  const blind = { ...connection, visionModelIds: [] };
+  const limits = { contextWindow: 64000, maxTokens: 8192 };
+  for (const [credential, kept] of [
+    [{ ...blind, modelDefaults: { "personal/rakazo": limits } }, limits],
+    // The model's own settings (saved in the interface) win over the defaults, image input off included.
+    [
+      { ...blind, modelDefaults: { "personal/rakazo": limits }, modelSettings: { "personal/rakazo": { contextWindow: 32000, images: false } } },
+      { contextWindow: 32000 },
+    ],
+    [blind, {}],
+  ]) {
+    result = await run({ credentials: [credential], primaries: chosen });
+    assert.equal(result.output, "RAKAZO_MODELE_IMAGES=POSEES\nRAKAZO_MODELE_PROPRIETAIRE=DEJA_PRESENT");
+    assert.deepEqual(result.inputs("/rpc/models/saveModelSettings"), [
+      { credentialId: "cred-1", modelId: "personal/rakazo", settings: { ...kept, images: true } },
+    ]);
+    assert.ok(!result.paths.includes("/rpc/models/connect") && !result.paths.includes("/rpc/models/setRole"));
+  }
+  result = await run({ credentials: [blind], failing: "/rpc/models/saveModelSettings" });
+  assert.equal(result.output, "error RAKAZO_MODELE_PROPRIETAIRE=ECHEC images");
 
   // A wrong password opens no session and writes nothing.
   writeFileSync(join(work, "password"), "wrong-password");

@@ -91,6 +91,7 @@ async function main() {
         label: LABEL,
         contextWindow: 64000,
         maxTokens: 8192,
+        supportsImages: true,
         // null : une connexion de plus. Sans ce champ, la derniere connexion du meme fournisseur serait ecrasee.
         credentialId: null,
         makeDefault: true,
@@ -98,6 +99,15 @@ async function main() {
       });
       credentialId = saved.id;
       if (!credentialId) throw new Error(step);
+    }
+
+    // Connexion deja la, sans lecture des photos : option « Supports images » du modele, par son reglage natif.
+    // Ce reglage remplace tous ceux du modele : les limites en service sont reprises. La cle ne repart pas.
+    if (existing && !existing.visionModelIds?.includes(modelId)) {
+      step = "images";
+      const settings = existing.modelSettings?.[modelId] ?? existing.modelDefaults?.[modelId];
+      await rpc("models/saveModelSettings", { credentialId, modelId, settings: { ...settings, images: true } });
+      console.log("RAKAZO_MODELE_IMAGES=POSEES");
     }
 
     // Connexion nouvelle : les deux roles la prennent (le principal par makeDefault). Connexion deja la :

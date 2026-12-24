@@ -251,8 +251,15 @@ Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur sec
 | Ligne `RAKAZO_MODELE_PROPRIETAIRE=` | Sens |
 |---|---|
 | `CREE` | connexion créée et choisie |
-| `DEJA_PRESENT` | connexion déjà là ; seul un rôle sans choix est complété |
-| `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `role-principal` ou `role-approbation` |
+| `DEJA_PRESENT` | connexion déjà là ; seuls sont complétés un rôle sans choix et la lecture des images |
+| `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `images`, `role-principal` ou `role-approbation` |
+
+**Photos jointes** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
+alors au modèle, sans ordinateur ni sandbox. Une connexion nouvelle le porte dès sa création. Sur une connexion déjà là,
+le Job pose ce seul réglage du modèle, garde les limites en service et journalise `RAKAZO_MODELE_IMAGES=POSEES`. Git
+fait foi : une case décochée dans l'interface est recochée à la synchronisation suivante. Claude et le repli MiniMax-M4
+acceptent tous deux les images. L'envoi d'une image par la passerelle est NOT_TESTED. Sur Claude Sonnet 5.6, une photo
+de 1600 x 1200 compte environ 2 500 jetons d'entrée.
 
 **La synchronisation Argo reste verte après un `ECHEC`** : le script sort en 0 pour ne rien bloquer. Lire `CREE` ou
 `DEJA_PRESENT` avant de changer le modèle par défaut. Un essai de connexion par synchronisation, sans reprise
@@ -263,7 +270,7 @@ Changement de mot de passe du propriétaire : le Secret `rakazo-owner` ne suit p
 `ECHEC connexion` à chaque synchronisation. La connexion déjà créée reste et fonctionne. Seule sa recréation
 automatique est perdue : la créer à la main dans les réglages de modèles, ou retirer le Job de Git.
 
-Limites : le Job ne met pas à jour une connexion existante. Après une rotation de la clé `rakazo` de la passerelle,
+Limites : hors lecture des images, le Job ne met pas à jour une connexion existante. Après une rotation de la clé `rakazo` de la passerelle,
 supprimer la connexion dans Rakazo, puis synchroniser. Un Space qui a ses propres réglages de modèles ne suit pas le
 réglage du compte. Une connexion supprimée dans l'interface est recréée à la synchronisation suivante et redevient le
 modèle choisi.
