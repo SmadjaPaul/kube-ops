@@ -1,0 +1,34 @@
+# Recette arretee depuis la mise en production (README, « Passage en production », etape 2).
+# Git declare l'etat reel. Relance : retirer ce fichier de la Kustomization, puis hibernation=off
+# sur les trois clusters CNPG et synchroniser. Collabora est deja a 0 dans la base.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-media, namespace: lasuite}
+spec: {replicas: 0}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-valkey, namespace: lasuite}
+spec: {replicas: 0}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-docs, namespace: argocd}
+spec:
+  source:
+    helm:
+      valuesObject:
+        backend: {replicas: 0, celery: {replicas: 0}}
+        frontend: {replicas: 0}
+        yhub: {replicas: 0, worker: {replicas: 0}}
+        docSpec: {replicas: 0}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-drive, namespace: argocd}
+spec:
+  source:
+    helm:
+      valuesObject:
+        backend: {replicas: 0, celeryBeat: {replicas: 0}}
+        frontend: {replicas: 0}
