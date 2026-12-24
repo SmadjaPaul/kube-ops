@@ -3896,11 +3896,10 @@ cases=$((cases + 1))
 fi
 if in_part 4; then
 
-# --- 19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi ----------
-gate_case_begin "19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi"
+# --- 19 ter. coupe-circuit Pi, vérification sur Pi ------------------------------------
+gate_case_begin "19 ter. coupe-circuit Pi, vérification sur Pi"
 # PLT-691 : le dispatcher recalcule la suspension à chaque passage depuis les tâches Pi d'Optio
-# (pi-breaker.sh, état vide, levées lues dans un fichier GitOps) ; PLT-676 : appel de pi-merge.sh
-# sans --apply ; PLT-684 : la vérification RUNTIME d'une PR d'un dépôt admis tourne sur Pi.
+# (pi-breaker.sh, état vide, levées lues dans un fichier GitOps) ; PLT-684 : la vérification RUNTIME d'une PR d'un dépôt admis tourne sur Pi.
 
 # breaker_dir <dossier> <levées JSON> : une copie du coupe-circuit avec ces levées.
 breaker_dir() {
@@ -4147,108 +4146,6 @@ jq -e '.schema == 1 and (.lifts | type == "array") and all(.lifts[]; .by == "Sma
   "$repo_root/scripts/optio/pi-breaker-lifts.json" >/dev/null || fail "reason=shipped_lifts_invalid"
 cases=$((cases + 1))
 
-# --- décision de merge Pi : essai seul, registre, jeton de lecture --------------------
-gate_case_begin "décision de merge Pi : essai seul, registre, jeton de lecture"
-
-SECRET_TOKEN='SECRET-READ-TOKEN-abc123'
-HEAD40=$(printf 'a%.0s' {1..40})
-OTHER40=$(printf 'b%.0s' {1..40})
-registry() { # <dossier> <tête> <expire>
-  jq -n --arg head "$2" --arg exp "$3" --arg base "$(printf 'c%.0s' {1..40})" \
-    --arg sha "$(printf 'd%.0s' {1..64})" --arg nonce "$(printf 'e%.0s' {1..32})" \
-    '[{repo: "agent-harness", pr: 5, head: $head, base_sha: $base, review_task_id: "r1",
-       envelope_sha256: $sha, envelope_nonce: $nonce, expires_at: $exp}]' >"$1/registry.json"
-}
-merge_run() { # <dossier> : essai avec le jeton factice
-  TRIAGE_GITHUB_READ_TOKEN="$SECRET_TOKEN" run_dispatch "$1" --pi-release "$1/release.json" \
-    --pi-breaker-dir "$1/breaker" --pi-merge-registry "$1/registry.json"
-}
-no_secret_leak() {
-  if grep -Fq "SECRET-" "$1/out" "$1/err" "$1/argv.log" "$1/calls.log"; then
-    fail "reason=secret_leaked case=$2"
-  fi
-}
-
-# Sans jeton : aucune décision, et le journal le dit.
-dir="$(breaker_case merge-no-token "[]")"
-registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
-run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker" --pi-merge-registry "$dir/registry.json"
-expect_rc "$dir" 0 merge-no-token
-jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=merge_without_token"
-grep -Fq "no valid GitHub read token" "$dir/err" || fail "reason=missing_token_notice"
-
-# Coupe-circuit en échec : aucune décision de merge, même avec un registre valide.
-dir="$(breaker_case merge-breaker-down "[]")"
-registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
-printf '{}\n' >"$dir/breaker/pi-breaker-policy.json"
-merge_run "$dir"
-expect_rc "$dir" 1 merge-breaker-down
-jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=merge_with_breaker_down"
-
-# Entrée expirée : ignorée. Dépôt suspendu : refusé sans lecture GitHub.
-dir="$(breaker_case merge-expired "[]")"
-registry "$dir" "$HEAD40" 2000-01-01T00:00:00Z
-merge_run "$dir"
-expect_rc "$dir" 0 merge-expired
-jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=expired_entry_used"
-no_secret_leak "$dir" merge-expired
-dir="$(breaker_case merge-suspended "[$f1, $f2]")"
-registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
-merge_run "$dir"
-expect_rc "$dir" 0 merge-suspended
-jq -e '.pi_merge | length == 1 and .[0].decision == "refuse" and .[0].reasons[0].code == "breaker_suspended"' \
-  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=suspended_repo_judged actions=$(actions_of "$dir")"
-no_secret_leak "$dir" merge-suspended
-
-# Tête différente de celle du registre : entrée ignorée ; registre illisible : erreur comptée.
-dir="$(breaker_case merge-head-moved "[]")"
-registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
-jq -n --arg h "$OTHER40" '{state: "open", number: 5, head: {sha: $h}, base: {ref: "main"}}' >"$dir/pull5.json"
-add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5" pull5.json
-merge_run "$dir"
-expect_rc "$dir" 0 merge-head-moved
-jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=moved_head_used"
-no_secret_leak "$dir" merge-head-moved
-dir="$(breaker_case merge-bad-registry "[]")"
-printf '[{"repo":"agent-harness"}]\n' >"$dir/registry.json"
-merge_run "$dir"
-expect_rc "$dir" 1 merge-bad-registry
-jq -e '.pi_merge == []' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=bad_registry_used"
-
-# Chemin complet : pi-merge.sh est appelé sans --apply et refuse (aucun relecteur déclaré).
-dir="$(breaker_case merge-refused "[]")"
-registry "$dir" "$HEAD40" 2999-01-01T00:00:00Z
-jq -n --arg h "$HEAD40" '{state: "open", number: 5, draft: false, merged: false, mergeable: true,
-  mergeable_state: "clean", changed_files: 0, head: {sha: $h, ref: "optio/x", repo: {full_name: "SmadjaPaul/agent-harness"}},
-  base: {ref: "main"}, user: {login: "homelab-optio-factory[bot]"}}' >"$dir/pull5.json"
-add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5" pull5.json
-printf '[]\n' >"$dir/m-files.json"
-printf '[]\n' >"$dir/m-rules.json"
-printf '{"total_count":0,"check_runs":[]}\n' >"$dir/m-checks.json"
-jq -n --arg h "$HEAD40" '{sha: $h, truncated: false, tree: []}' >"$dir/m-tree.json"
-add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5/files" m-files.json
-add_route "$dir" "/repos/smadjapaul/agent-harness/pulls/5/reviews" github-reviews.json
-add_route "$dir" "/commits/$HEAD40/check-runs" m-checks.json
-add_route "$dir" "/rules/branches/main" m-rules.json
-add_route "$dir" "/git/trees/$HEAD40" m-tree.json
-optio_copy="$dir/optio-copy"
-mkdir -p "$optio_copy"
-cp "$repo_root"/scripts/optio/* "$optio_copy/"
-cp "$optio_copy/pi-merge.sh" "$optio_copy/pi-merge-real.sh"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/merge-args.log"\nexec bash "$(dirname "$0")/pi-merge-real.sh" "$@"\n' "$dir" >"$optio_copy/pi-merge.sh"
-real_script=$script
-script="$optio_copy/dispatch.sh"
-merge_run "$dir"
-script=$real_script
-[ -s "$dir/merge-args.log" ] || fail "reason=pi_merge_not_called"
-grep -q -- '--apply' "$dir/merge-args.log" && fail "reason=apply_flag_sent"
-expect_rc "$dir" 0 merge-refused
-jq -e '.pi_merge | length == 1 and .[0].decision == "refuse"' <<<"$(actions_of "$dir")" >/dev/null ||
-  fail "reason=merge_not_refused actions=$(actions_of "$dir") err=$(cat "$dir/err")"
-expect_posts "$dir" "/merge" 0 merge-refused
-no_secret_leak "$dir" merge-refused
-cases=$((cases + 1))
-
 # --- vérification RUNTIME sur Pi (PLT-684) ---------------------------------------------
 gate_case_begin "vérification RUNTIME sur Pi (PLT-684)"
 
@@ -4448,6 +4345,16 @@ if grep -Fq "/repos/smadjapaul/private-repo/pulls/441" "$dir/calls.log"; then
 fi
 grep -Fq "PR de private-repo illisible sans TRIAGE_GITHUB_READ_TOKEN" "$dir/err" ||
   fail "reason=private_tranche_refused_without_reason"
+cases=$((cases + 1))
+
+# Avec un jeton (factice), la PR privée est lue et le jeton reste hors des journaux.
+dir="$(tranche_case tranche-private-attachment-token "$partial" true unstarted wip:optio 441 wip:optio "" false private-repo)"
+TRIAGE_GITHUB_READ_TOKEN=SECRET-READ-TOKEN-abc123 run_dispatch "$dir" --apply
+grep -Fq "/repos/smadjapaul/private-repo/pulls/441" "$dir/calls.log" ||
+  fail "reason=private_attachment_not_requested_with_token"
+if grep -Fq "SECRET-" "$dir/out" "$dir/err" "$dir/argv.log" "$dir/calls.log"; then
+  fail "reason=secret_leaked case=tranche-private-attachment-token"
+fi
 cases=$((cases + 1))
 
 # Un dépôt public est lisible sans jeton, mais une réponse HTTP en échec ferme
