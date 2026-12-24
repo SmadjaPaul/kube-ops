@@ -4,7 +4,8 @@
 #   bash tests/harness/karakeep-llm-contract-test.sh
 #
 # Refuse : resume, etiquetage ou indexation automatiques ; un autre point d'acces que la passerelle ;
-# un identifiant avec un autre alias ou sans budget bloquant ; une sortie ou une entree reseau absente.
+# un identifiant avec un autre alias ou sans budget bloquant ; une sortie ou une entree reseau absente ;
+# un secretKeyRef `optional` ; une sortie trop courte pour un modele qui raisonne.
 # Statique : aucun reseau, aucune ecriture, aucun port.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -14,7 +15,13 @@ def docs(path):
     return [d for d in yaml.safe_load_all(open(path)) if d]
 errors = []
 sts = next(d for d in docs("k8s/applications/ai/karakeep/web-statefulset.yaml") if d["kind"] == "StatefulSet")
-env = {e["name"]: e.get("value") for e in sts["spec"]["template"]["spec"]["containers"][0]["env"]}
+container = sts["spec"]["template"]["spec"]["containers"][0]
+env = {e["name"]: e.get("value") for e in container["env"]}
+ref = next((e.get("valueFrom", {}).get("secretKeyRef") for e in container["env"] if e["name"] == "OPENAI_API_KEY"), None)
+if ref != {"name": "karakeep-llm", "key": "OPENAI_API_KEY"}:
+    errors.append("karakeep : OPENAI_API_KEY doit venir du Secret karakeep-llm, sans optional")
+if int(env.get("INFERENCE_MAX_OUTPUT_TOKENS") or 0) < 8192:
+    errors.append("karakeep : INFERENCE_MAX_OUTPUT_TOKENS d'au moins 8192 (le raisonnement compte dans la sortie)")
 for name in ("INFERENCE_ENABLE_AUTO_SUMMARIZATION", "INFERENCE_ENABLE_AUTO_TAGGING", "EMBEDDING_ENABLE_AUTO_INDEXING"):
     if env.get(name) != "false":
         errors.append(f"karakeep : {name} doit valoir false")
