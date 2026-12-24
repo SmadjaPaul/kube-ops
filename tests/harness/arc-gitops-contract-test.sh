@@ -79,8 +79,8 @@ for runner_file in "${scratch_scale_sets[@]}"; do
   scratch_contract "$repo_root/k8s/optional/$runner_file" "$tmp_volume"
 done
 scratch_class="$repo_root/k8s/infrastructure/storage/longhorn/scratch-storageclass.yaml"
-[[ "$(yq eval '[.reclaimPolicy, .parameters.diskSelector, .volumeBindingMode] | join(",")' "$scratch_class")" == 'Delete,bulk,WaitForFirstConsumer' ]] || {
-  printf 'ARC_GITOPS_CONTRACT=FAIL longhorn-bulk-scratch must be Delete/bulk/WaitForFirstConsumer\n' >&2
+[[ "$(yq eval '[.reclaimPolicy, .parameters.diskSelector, .volumeBindingMode, .mountOptions[]] | join(",")' "$scratch_class")" == 'Delete,bulk,WaitForFirstConsumer,noinit_itable' ]] || {
+  printf 'ARC_GITOPS_CONTRACT=FAIL longhorn-bulk-scratch must be Delete/bulk/WaitForFirstConsumer/noinit_itable\n' >&2
   exit 1
 }
 
