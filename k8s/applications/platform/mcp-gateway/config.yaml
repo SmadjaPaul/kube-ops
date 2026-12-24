@@ -398,7 +398,8 @@ binds:
                   # BookOrbit, read. The adapter holds its own read key (namespace media).
                   - allow: >-
                       mcp.tool.target == "bookorbit" && mcp.tool.name in ["list_libraries", "search_books",
-                      "get_book", "get_reading_progress"]
+                      "get_book", "get_reading_progress", "get_book_shelf", "get_next_series_book",
+                      "get_related_books", "get_reading_history", "get_reading_stats"]
                   # RustiCal calendar, read. Bearer generated in the cluster, not an owner key.
                   - allow: >-
                       mcp.tool.target == "calendar" && mcp.tool.name in ["list_calendars", "list_events"]
