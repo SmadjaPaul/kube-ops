@@ -315,6 +315,8 @@ PLATFORM_RESPONSES = [
 ]
 # Routes d'un agent de Rakazo : chemin, client OAuth et cibles exactes. Un meme client ne sert que des routes
 # du meme domaine : un jeton de l'agent personnel est refuse sur la route plateforme, et l'inverse.
+# Courriels actifs seulement quand l'adaptateur est liste ; sinon ni cible, ni regle, ni egress.
+MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
 RAKAZO = {
     "paul-agent": ("paul-agent", "mcp-paul-agent", {
         "ha": (" ".join(sorted(PAUL_AGENT_HA)), "http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token"),
@@ -336,6 +338,9 @@ RAKAZO = {
                    "http://immich-mcp.immich.svc.cluster.local:3000/mcp", None)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
 }
+if MAIL_ON:
+    RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
+                                    "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
 PERSONAL_TARGETS = {t for name, (_, _, targets) in RAKAZO.items() if name != "plateforme-rakazo" for t in targets} | {"ha", "sf", "pl"}
 if PERSONAL_TARGETS & set(PLATFORM):
     errors.append("une cible est a la fois personnelle et plateforme")
@@ -947,6 +952,39 @@ for route in routes:
             bound = target.get("policies", {}).get("http", {}).get("requestTimeout", "")
             if not re.fullmatch(r"[0-9]+s", bound) or 3 * int(bound[:-1]) >= limit:
                 errors.append(f"{route['name']}: {target['name']} : 3 x delai de cible doit rester sous le delai de route")
+# D-2026-12-23-05 : courriels en lecture. Les outils d'ecriture de l'adaptateur sont refuses deux fois :
+# aucune regle de route ne peut les admettre, et l'adaptateur refuse de les executer.
+MAIL_READ = {"imap_list_mailboxes", "imap_search_messages", "imap_get_message"}
+for route in routes:
+    for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
+        text = " ".join(rule.get("allow", "").split())
+        if 'mcp.tool.target == "mail"' in text:
+            admitted = set(re.findall(r'"(imap_[a-z_]+)"', text))
+            if route["name"] != "paul-agent" or not admitted or admitted - MAIL_READ:
+                errors.append("courriels: lecture seule, pour le seul agent personnel")
+mail_docs = {d["kind"]: d for d in load(f"{app}/mail-mcp.yaml")}
+mail_box = mail_docs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"ghcr\.io/bradsjm/mail-imap-mcp-rs:v[0-9.]+@sha256:[0-9a-f]{64}", mail_box["image"]):
+    errors.append("mail-mcp: image revue et epinglee par digest exigee")
+if {"name": "MAIL_IMAP_WRITE_ENABLED", "value": "false"} not in mail_box["env"]:
+    errors.append("mail-mcp: ecriture refusee exigee")
+if mail_box.get("command") != ["sh", "-c", "exec /mail-imap-mcp-rs --transport http --http-bind-address 0.0.0.0 "
+                               "--http-port 8000 >/dev/null 2>&1"]:
+    errors.append("mail-mcp ne doit rien ecrire dans le journal du conteneur")
+mail_alloy = open("k8s/infrastructure/monitoring/alloy/values.yaml").read()
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="mcp-gateway", pod=~"mail-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}',
+                 mail_alloy[mail_alloy.index('loki.process "pods"'):]):
+    errors.append("les journaux de mail-mcp doivent etre ecartes avant tout envoi")
+mail_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
+mail_net = mail_docs["CiliumNetworkPolicy"]["spec"]
+if mail_net["ingress"] != [{"fromEndpoints": [mail_from], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}] \
+        or len(mail_net["egress"]) != 2 or mail_net["egress"][1] != {
+            "toFQDNs": [{"matchName": "imap.migadu.com"}], "toPorts": [{"ports": [{"port": "993", "protocol": "TCP"}]}]}:
+    errors.append("mail-mcp: entree de la seule passerelle, sortie DNS et IMAP 993, jamais SMTP")
+if ({"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway",
+                                      "app.kubernetes.io/name": "mail-mcp"}}],
+        "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]} in gateway_egress) != MAIL_ON:
+    errors.append("mail-mcp: egress de la passerelle present si et seulement si l'adaptateur est liste")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
@@ -1026,6 +1064,7 @@ CASES = {
         ("bookorbit_search_books", {"query": "x"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
         ("immich_search_photos", {"query": "x"}),
     ], [
+        ("mail_imap_update_message_flags", {}), ("mail_imap_move_message", {}), ("mail_imap_delete_message", {}),
         # Services en lecture : ni ecriture, ni suppression, ni partage.
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
         ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
@@ -1071,6 +1110,7 @@ CASES = {
         # Aucune donnee personnelle des services en lecture.
         ("bookorbit_search_books", {"query": "x"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
         ("immich_search_photos", {"query": "x"}),
+        ("mail_imap_search_messages", {}),
         # Ticket : creation retenue pour Paul, jamais une modification.
         (save, {k: v for k, v in ticket.items() if k != "labels"}),
         (save, {**ticket, "labels": []}),
@@ -1129,6 +1169,8 @@ CASES = {
         ("ha_homeassistant__GetLiveContext", {}), ("pl_search_documents", {}), ("sf_sparky_get_daily_report", {}),
     ]),
 }
+if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
+    CASES["paul-agent"][0].append(("mail_imap_search_messages", {}))
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
