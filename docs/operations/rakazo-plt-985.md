@@ -491,6 +491,7 @@ Preuves RUNTIME au 24/12/2026, 19 h 06 UTC :
 | Refus de Linear | PASS |
 | Second compte refusé sur les routes de Paul | PASS |
 | Délai dépassé | NOT_TESTED |
+| Ticket laissé de côté par la file de la Factory | NOT_PROVEN en service : le passage relevé était bridé par le quota |
 
 Retour arrière : annuler le commit de la route, puis révoquer la clé.
 
