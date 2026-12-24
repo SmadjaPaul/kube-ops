@@ -72,7 +72,7 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
-    # Modele Claude : passerelle Agentgateway, alias personal/rakazo seulement (cle verifiee par la passerelle).
+    # Modeles : passerelle Agentgateway seulement (alias et plafond fixes par la cle).
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
       toPorts:
@@ -125,7 +125,7 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
-    # Modele Claude : passerelle Agentgateway, alias personal/rakazo seulement (cle verifiee par la passerelle).
+    # Modeles : passerelle Agentgateway seulement (alias et plafond fixes par la cle).
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
       toPorts:

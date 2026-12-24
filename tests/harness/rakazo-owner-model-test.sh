@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PLT-1057: the owner model connection Job. Read-only, no cluster access. Contract on the rendered
-# application (only this Job holds both secrets, api and worker keep theirs, narrow network), then the
+# application (only this Job holds both secrets and the owner model key, narrow network), then the
 # script against a local fake server. Self-test: unsafe copies must be refused.
 #
 #   bash tests/harness/rakazo-owner-model-test.sh
@@ -26,9 +26,10 @@ contract_ok() {
          | ((.envFrom // [])[] | .secretRef.name // empty), ((.env // [])[] | .valueFrom.secretKeyRef.name // empty)]
       | unique;
     [.[] | select(.kind == "Job" or .kind == "Deployment")] as $workloads
-    | [$workloads[] | select(secrets | contains(["rakazo-owner"]) and contains(["rakazo-llm"])) | .metadata.name]
+    # index: exact names. contains() matches substrings (rakazo-llm-famille would count as rakazo-llm).
+    | [$workloads[] | select(secrets | index("rakazo-owner") and index("rakazo-llm")) | .metadata.name]
         == ["rakazo-owner-model"]
-    and [$workloads[] | select(secrets | index("rakazo-llm")) | .metadata.name] == ["rakazo-api", "rakazo-worker", "rakazo-owner-model"]
+    and [$workloads[] | select(secrets | index("rakazo-llm")) | .metadata.name] == ["rakazo-owner-model"]
     and [$workloads[] | select(secrets | index("rakazo-owner")) | .metadata.name] == ["rakazo-bootstrap", "rakazo-owner-model"]
     and ([$workloads[] | select(.metadata.name == "rakazo-owner-model")][0]
       | secrets == ["rakazo-llm", "rakazo-owner"]
@@ -50,6 +51,7 @@ contract_ok() {
 
 contract_ok "$objects" || fail "secret, hook or network contract"
 mutations=(
+  'map(if .kind == "Deployment" and .metadata.name == "rakazo-api" then .spec.template.spec.containers[0].envFrom += [{"secretRef": {"name": "rakazo-llm"}}] else . end)'
   'map(if .kind == "Deployment" and .metadata.name == "rakazo-api" then .spec.template.spec.containers[0].envFrom += [{"secretRef": {"name": "rakazo-owner"}}] else . end)'
   'map(if .kind == "Job" and .metadata.name == "rakazo-owner-model" then .spec.backoffLimit = 3 else . end)'
   'map(if .kind == "CiliumNetworkPolicy" and .metadata.name == "rakazo-owner-model" then .spec.egress += [{"toEntities": ["world"]}] else . end)'

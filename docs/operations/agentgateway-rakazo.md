@@ -19,7 +19,9 @@ observation of the platform and no personal service. The same test refuses an up
 
 The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: MiniMax (`MiniMax-M4`), no
 fallback, 2,000,000 tokens per rolling 24 h. The namespace `rakazo` holds its copy (Secret `rakazo-llm-famille`).
-No pod mounts it yet: the default model stays `personal/rakazo`.
+The API and the worker mount it: `personal/famille` is the default model of the instance, for every account
+without a connection of its own. Only the PostSync Job `rakazo-owner-model` mounts the key `rakazo`, to copy it into
+the personal connection of the owner.
 
 ## What triggers the fallback
 
@@ -69,17 +71,19 @@ provider model (`claude-sonnet-5-6` or `MiniMax-M4`), so each fallback is visibl
 
 ## Connection of Rakazo
 
-The Rakazo application copies `RAKAZO_AGENTGATEWAY_KEY` from the Secret `llm-rakazo` with an `ExternalSecret`
-(store `k8s-agentgateway`), opens its egress to `agentgateway:4000`, and sets on the API and the worker:
+The Rakazo application copies the two keys with one `ExternalSecret` each (store `k8s-agentgateway`), opens its
+egress to `agentgateway:4000`, and sets on the API and the worker:
 
 ```text
-RAKAZO_LOCAL_MODELS=personal/rakazo
+RAKAZO_LOCAL_MODELS=personal/famille
 RAKAZO_LOCAL_MODELS_URL=http://agentgateway.agentgateway.svc.cluster.local:4000/v1
-RAKAZO_LOCAL_MODELS_API_KEY=<from the copied Secret>
+RAKAZO_LOCAL_MODELS_API_KEY=<from the Secret rakazo-llm-famille>
 PI_DEFAULT_PROVIDER=local
-PI_DEFAULT_MODEL=personal/rakazo
+PI_DEFAULT_MODEL=personal/famille
 PI_DEFAULT_CREDENTIALS=host
 ```
+
+The owner reaches `personal/rakazo` through a personal model connection (`rakazo-plt-985.md`, « Modèle »).
 
 Do not send `temperature`, `top_p`, `top_k` or a forced `tool_choice`: Sonnet 5.6 answers 400 to non-default values.
 
@@ -95,17 +99,19 @@ Expected last line: `AGENTGATEWAY_FAILOVER_DRILL=PASS`.
 
 ## Proof on the cluster
 
-After the merge and the connection of Rakazo, from the `homelab-infra` clone. The command prints the status and
-the model only.
+From the `homelab-infra` clone. The command tests the default model and prints the status and the model only.
+Expected: `200 MiniMax-M4`.
 
 ```bash
-just kubectl -n rakazo exec deploy/rakazo-api -- node -e 'fetch(process.env.RAKAZO_LOCAL_MODELS_URL+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.RAKAZO_LOCAL_MODELS_API_KEY},body:JSON.stringify({model:"personal/rakazo",max_tokens:64,messages:[{role:"user",content:"Reply OK"}]})}).then(async r=>console.log(r.status,(await r.json()).model))'
+just kubectl -n rakazo exec deploy/rakazo-api -- node -e 'fetch(process.env.RAKAZO_LOCAL_MODELS_URL+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.RAKAZO_LOCAL_MODELS_API_KEY},body:JSON.stringify({model:"personal/famille",max_tokens:64,messages:[{role:"user",content:"Reply OK"}]})}).then(async r=>console.log(r.status,(await r.json()).model))'
 ```
 
-1. Expected: `200 claude-sonnet-5-6`.
+Fallback of `personal/rakazo`, with a bot of the owner:
+
+1. Send a message. Expected with the query of step 5: `claude-sonnet-5-6`.
 2. The owner sets the console spend limit below the amount already used this month. No other consumer of this
    console may need Claude during the test.
-3. Same command. Expected: `200 MiniMax-M4`.
+3. Send a message again. Expected with the same query: `MiniMax-M4`.
 4. The owner sets the limit back to 50 USD.
 5. Check in Prometheus:
    `sum by (gen_ai_request_model) (increase(agentgateway_gen_ai_client_token_usage_sum{api_key="rakazo"}[15m]))`.

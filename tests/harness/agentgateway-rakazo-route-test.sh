@@ -6,7 +6,7 @@
 # Le contrat refuse :
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
 #   - PLT-1057 : une cle `rakazo-famille` qui admet autre chose que `personal/famille`, un autre fournisseur que
-#     MiniMax, un autre plafond que 2 M de jetons par 24 h, ou un modele par defaut de Rakazo change ;
+#     MiniMax, un autre plafond que 2 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
 #   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
@@ -117,11 +117,11 @@ if [[ -s "$work/errors.txt" ]]; then
   sed 's/^/  - /' "$work/errors.txt" >&2
   exit 1
 fi
-# Le modele par defaut reste celui de la cle `rakazo` ; la seule connexion privee ouverte est la passerelle.
-jq -e '.data | .PI_DEFAULT_MODEL == "personal/rakazo" and .RAKAZO_LOCAL_MODELS == "personal/rakazo"
+# Le modele par defaut est celui de la cle `rakazo-famille` ; la seule connexion privee ouverte est la passerelle.
+jq -e '.data | .PI_DEFAULT_MODEL == "personal/famille" and .RAKAZO_LOCAL_MODELS == "personal/famille"
     and .RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS == "agentgateway.agentgateway.svc.cluster.local"' \
   <(yq -o=json '.' k8s/applications/ai/rakazo/configmap.yaml) >/dev/null \
-  || { echo "agentgateway personal/rakazo contract: FAIL: Rakazo default model or private model host changed" >&2; exit 1; }
+  || { echo "agentgateway personal/famille default: FAIL: Rakazo default model must be personal/famille, private model host the gateway only" >&2; exit 1; }
 echo "agentgateway personal/rakazo contract: PASS (Claude then MiniMax, rakazo key only, quota and budget errors only)"
 
 # Les deux cles sur la vraie passerelle : configuration livree, fournisseurs factices, cles jetables.

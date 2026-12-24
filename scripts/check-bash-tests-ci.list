@@ -293,6 +293,7 @@ tests/harness/runtime-inventory-test.sh
 tests/harness/runtime-smoke-test.sh
 tests/harness/trilium-probe-test.sh
 tests/harness/v1-contract-scope-test.sh
+tests/harness/rakazo-access-contract-test.sh
 tests/harness/rakazo-owner-model-test.sh
 tests/harness/rakazo-route-contract-test.sh
 tests/harness/rakazo-sync-order-contract-test.sh

@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 const script = process.argv[2];
 const password = "fake-owner-password-7Qx";
@@ -15,6 +16,8 @@ const baseUrl = "http://gateway.example.test:4000/v1";
 const work = mkdtempSync(join(tmpdir(), "rakazo-owner-model."));
 writeFileSync(join(work, "password"), password);
 writeFileSync(join(work, "api-key"), apiKey);
+
+const signIn = { email: "owner@example.test", password, rememberMe: false };
 
 const connection = { id: "cred-1", provider: "openai-compatible", label: "x", baseUrl, modelId: "personal/rakazo" };
 
@@ -36,6 +39,8 @@ async function run({ credentials = [], primaries = {}, failing, status = 500 } =
       if (path === failing) return reply(status, { json: { message: `${body} ${session}` } });
       if (path === "/health") return reply(200, {});
       if (path === "/api/auth/sign-in/email") {
+        // Like the application: only the exact address and password open a session.
+        if (!isDeepStrictEqual(input, signIn)) return reply(401, {});
         return reply(200, { token: session }, { "set-cookie": `__Secure-s=${session}; Path=/; HttpOnly; Secure` });
       }
       if (path === "/api/auth/sign-out") return reply(200, {});
@@ -51,7 +56,7 @@ async function run({ credentials = [], primaries = {}, failing, status = 500 } =
     env: {
       RAKAZO_API_URL: `http://127.0.0.1:${server.address().port}`,
       WEB_ORIGIN: origin,
-      OWNER_EMAIL: "owner@example.test",
+      OWNER_EMAIL: signIn.email,
       MODEL_BASE_URL: baseUrl,
       MODEL_ID: "personal/rakazo",
       OWNER_PASSWORD_FILE: join(work, "password"),
@@ -79,6 +84,10 @@ try {
   // Creation, with an unrelated compatible connection that must stay untouched.
   let result = await run({ credentials: [{ ...connection, id: "other", modelId: "other-model" }] });
   assert.equal(result.output, "RAKAZO_MODELE_PROPRIETAIRE=CREE");
+  assert.deepEqual(
+    result.calls.filter((call) => call.path === "/api/auth/sign-in/email").map((call) => call.input),
+    [signIn],
+  );
   assert.deepEqual(result.inputs("/rpc/models/connect"), [
     {
       provider: "openai-compatible",
@@ -110,6 +119,13 @@ try {
   assert.equal(result.output, "RAKAZO_MODELE_PROPRIETAIRE=DEJA_PRESENT");
   assert.ok(!result.paths.includes("/rpc/models/connect"));
   assert.deepEqual(result.inputs("/rpc/models/setRole"), [{ role: "approval", primary, scope: "account" }]);
+
+  // A wrong password opens no session and writes nothing.
+  writeFileSync(join(work, "password"), "wrong-password");
+  result = await run();
+  assert.equal(result.output, "error RAKAZO_MODELE_PROPRIETAIRE=ECHEC connexion");
+  assert.ok(!result.paths.some((path) => path.startsWith("/rpc/")));
+  writeFileSync(join(work, "password"), password);
 
   // Failures: one named step, no retry, exit 0.
   for (const [failing, step] of [
