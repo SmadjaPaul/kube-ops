@@ -61,7 +61,7 @@ spec:
                   volumeClaimTemplate:
                     spec:
                       accessModes: [ReadWriteOnce]
-                      storageClassName: longhorn-bulk-scratch
+                      storageClassName: longhorn-ci-scratch
                       resources:
                         requests: {storage: 5Gi}
               # PLT-881: shared OpenTofu provider cache (see tf-plugin-cache-pvc.yaml).

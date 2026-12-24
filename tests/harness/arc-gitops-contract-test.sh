@@ -47,7 +47,7 @@ for pattern in "${required_patterns[@]}"; do
 done
 
 # PLT-417: every ARC scale set keeps its heavy scratch writes off the Talos system
-# disk (etcd shares it): any `ephemeral` volume must use longhorn-bulk-scratch
+# disk (etcd shares it): any `ephemeral` volume must use longhorn-ci-scratch (PLT-1074)
 # (bulk tier, reclaimPolicy Delete; longhorn-bulk is Retain and would leak one
 # volume per job), and /tmp plus the runner's heavy dirs must not be the container layer.
 scratch_contract() {
@@ -55,7 +55,7 @@ scratch_contract() {
   name="$(yq eval '.metadata.name' "$file")"
   classes="$(yq eval '[.spec.source.helm.valuesObject.template.spec.volumes[] | select(has("ephemeral")) | .ephemeral.volumeClaimTemplate.spec.storageClassName] | unique | join(",")' "$file")"
   tmp_mounted="$(yq eval '[.spec.source.helm.valuesObject.template.spec.containers[] | select(.name == "runner") | .volumeMounts[] | select(.mountPath == "/tmp") | .name] | join(",")' "$file")"
-  [[ "$classes" == 'longhorn-bulk-scratch' && "$tmp_mounted" == "$tmp_volume" ]] || {
+  [[ "$classes" == 'longhorn-ci-scratch' && "$tmp_mounted" == "$tmp_volume" ]] || {
     printf 'ARC_GITOPS_CONTRACT=FAIL scratch app=%s classes=%s tmp_mounted=%s\n' "$name" "$classes" "$tmp_mounted" >&2
     exit 1
   }
@@ -67,6 +67,8 @@ scratch_scale_sets=(
   github-actions-arc-ha-config/runner-application.yaml
   github-actions-arc-agent-harness/runner-application.yaml
   github-actions-arc-agent-harness/runner-application-agents.yaml
+  github-actions-arc-agent-harness/runner-application-sentinel.yaml
+  github-actions-arc-atlas/runner-application.yaml
   github-actions-arc-homelab-iac-pilot/runner-application.yaml
   github-actions-arc-homelab-infra/runner-application.yaml
   github-actions-arc-kube-ops/runner-application.yaml
@@ -94,6 +96,32 @@ scratch_class="$repo_root/k8s/infrastructure/storage/longhorn/scratch-storagecla
   printf 'ARC_GITOPS_CONTRACT=FAIL longhorn-bulk-scratch must be Delete/bulk/WaitForFirstConsumer/noinit_itable\n' >&2
   exit 1
 }
+# PLT-1074: the CI class is the scratch class plus "no ext4 journal", nothing else; the scratch
+# class itself keeps its journal (Optio workspaces hold work to recover).
+ci_scratch_class="$repo_root/k8s/infrastructure/storage/longhorn/ci-scratch-storageclass.yaml"
+[[ "$(yq eval '.parameters.mkfsParams' "$ci_scratch_class")" == '-O ^has_journal' &&
+  "$(yq eval '.parameters | has("mkfsParams")' "$scratch_class")" == 'false' &&
+  "$(yq eval -o=json 'del(.metadata.name) | del(.parameters.mkfsParams) | ... comments=""' "$ci_scratch_class")" == \
+  "$(yq eval -o=json 'del(.metadata.name) | ... comments=""' "$scratch_class")" ]] || {
+  printf 'ARC_GITOPS_CONTRACT=FAIL longhorn-ci-scratch must be longhorn-bulk-scratch without journal\n' >&2
+  exit 1
+}
+# No Optio nor durable volume on the journal-less class: outside comments, only the ARC runner
+# Applications, the class itself and the storage-class admission policy may name it.
+no_journal_users="$(grep -rE '^[^#]*longhorn-ci-scratch' "$repo_root/k8s" | cut -d: -f1 | sort -u |
+  grep -vE '/k8s/optional/github-actions-arc[a-z-]*/runner-application[a-z-]*\.yaml$|/longhorn/ci-scratch-storageclass\.yaml$|/policies/platform-baseline\.yaml$|/k8s/CLAUDE\.md$|/ci-writes-rules\.yaml$' || true)"
+[[ -z "$no_journal_users" ]] || {
+  printf 'ARC_GITOPS_CONTRACT=FAIL longhorn-ci-scratch used outside the ARC runners: %s\n' "$no_journal_users" >&2
+  exit 1
+}
+# Inside a runner Application, only generic ephemeral volumes use it.
+for runner_file in "$repo_root"/k8s/optional/github-actions-arc*/runner-application*.yaml; do
+  [[ "$(yq eval '[.. | select(tag == "!!str" and . == "longhorn-ci-scratch")] | length' "$runner_file")" == \
+    "$(yq eval '[.spec.source.helm.valuesObject.template.spec.volumes[] | .ephemeral.volumeClaimTemplate.spec.storageClassName | select(. == "longhorn-ci-scratch")] | length' "$runner_file")" ]] || {
+    printf 'ARC_GITOPS_CONTRACT=FAIL longhorn-ci-scratch outside an ephemeral volume: %s\n' "$runner_file" >&2
+    exit 1
+  }
+done
 
 assert_yq() {
   local expression=$1 expected=$2 actual
