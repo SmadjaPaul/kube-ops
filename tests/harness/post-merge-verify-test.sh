@@ -15,7 +15,7 @@ r="$tmp/repo"; mkdir -p "$r/scripts/lib" "$tmp/bin"
 cp "$repo_root"/scripts/post-merge-*.sh "$r/scripts/"; cp "$repo_root/scripts/lib/post-merge-decision.sh" "$r/scripts/lib/"
 cd "$r"
 git init -q -b main; git config user.email t@t; git config user.name t
-mkdir -p k8s/applications/media/prowlarr k8s/applications/media/bookorbit k8s/applications/tools/it-tools k8s/applications/tools/migrated k8s/applications/business/ledger k8s/applications/platform/x k8s/infrastructure/net k8s/applications/tools/okeapp k8s/applications/platform/plat
+mkdir -p k8s/applications/media/prowlarr k8s/applications/media/bookorbit k8s/applications/tools/it-tools k8s/applications/tools/migrated k8s/applications/business/ledger k8s/applications/platform/x k8s/infrastructure/net k8s/applications/tools/okeapp k8s/applications/platform/plat k8s/applications/platform/platoke
 mkdir -p k8s/applications/media/media-shared k8s/applications/ai/personal-librechat k8s/applications/ai/personal-hindsight k8s/applications/ai/personal-nodesc
 printf 'namespace: media\nresources: [app.yaml]\n' >k8s/applications/media/prowlarr/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/media/prowlarr/app.yaml
 printf 'namespace: media\n' >k8s/applications/media/bookorbit/kustomization.yaml; echo 'kind: PersistentVolumeClaim' >k8s/applications/media/bookorbit/pvc.yaml
@@ -25,6 +25,7 @@ printf 'name: migrated\nnamespace: migrated\n' >k8s/applications/tools/migrated/
 printf 'name: ledger\nnamespace: ledger\n' >k8s/applications/business/ledger/argocd-app.yaml; echo 'kind: Deployment' >k8s/applications/business/ledger/d.yaml
 printf 'name: okeapp\nnamespace: okeapp\ncluster: oracle-a1\n' >k8s/applications/tools/okeapp/argocd-app.oracle-a1.yaml; printf 'namespace: okeapp\n' >k8s/applications/tools/okeapp/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/tools/okeapp/d.yaml   # OKE descriptor (PLT-407)
 echo x >k8s/applications/platform/x/a.yaml; printf 'name: plat\nnamespace: plat\npostMerge: revert\n' >k8s/applications/platform/plat/argocd-app.yaml; echo x >k8s/applications/platform/plat/d.yaml; echo x >k8s/infrastructure/net/a.yaml
+printf 'name: platoke\nnamespace: platoke\ncluster: oracle-a1\n' >k8s/applications/platform/platoke/argocd-app.oracle-a1.yaml; echo x >k8s/applications/platform/platoke/d.yaml   # platform app on OKE (PLT-1094)
 # PLT-625: the descriptor carries the destination namespace of the app; the app name is not the namespace.
 printf 'name: media-shared\nnamespace: media\npostMerge: notify\n' >k8s/applications/media/media-shared/argocd-app.yaml; printf 'resources: []\n' >k8s/applications/media/media-shared/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/media/media-shared/d.yaml
 printf 'name: personal-librechat\nnamespace: librechat\n' >k8s/applications/ai/personal-librechat/argocd-app.yaml; printf 'resources: []\n' >k8s/applications/ai/personal-librechat/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/ai/personal-librechat/d.yaml
@@ -325,6 +326,12 @@ FX_APPTEST=PASS run 0 --dry-run --only-cluster homelab "$plat"; expect "ONLY_CLU
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; expect "platform_notify_only_no_revert"; refute "DRY_RUN git switch"
 echo m >>k8s/applications/platform/plat/d.yaml; echo m >>k8s/applications/tools/it-tools/d.yaml; both=$(commit "fix: plat and it-tools")
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$both"; expect "DECISION=ESCALATE"; expect "platform=mixed"; expect "commit_touches_platform_and_apps_no_revert"; refute "DRY_RUN git switch"
+# PLT-1094 : PM_PLATFORM compte les apps du commit avant le filtre --only-cluster : une app platform d'un
+# autre cluster (oracle-a1) et une app ordinaire du homelab en panne restent un cas mixte => ESCALATE, jamais REVERT.
+echo m >>k8s/applications/platform/platoke/d.yaml; echo m >>k8s/applications/tools/it-tools/d.yaml; mixc=$(commit "fix: platoke and it-tools")
+out=$(bash scripts/post-merge-affected.sh "$mixc"); expect "AFFECTED_APP name=platoke namespace=platoke argo=app-platoke stateful=no cluster=oracle-a1 platform=yes"
+FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run --only-cluster homelab "$mixc"
+expect "ONLY_CLUSTER=homelab apps=1"; expect "DECISION=ESCALATE"; expect "platform=mixed"; expect "commit_touches_platform_and_apps_no_revert"; refute "DECISION=REVERT"; refute "DRY_RUN git switch"
 # --- neighbours: NOTIFY at most; a silent or empty Prometheus is NOT_PROVEN, never PASS
 rm -f "$tmp/prom.log"
 FX_PROM_LOG="$tmp/prom.log" FX_PROM_ITEMS=',{"metric":{"name":"other"}},{"metric":{"namespace":"db"}},{"metric":{"name":"app-plat"}}' run 0 --dry-run "$plat"

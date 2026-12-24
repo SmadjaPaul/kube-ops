@@ -11,6 +11,7 @@
 # Usage: bash scripts/post-merge-verify.sh [--dry-run] [--cluster homelab] [--only-cluster homelab|oracle-a1] [--timeout SEC<=600] [--base SHA] [SHA]
 #   --only-cluster C  keep only the apps of cluster C (PLT-407): each cluster's runner verifies its own apps, from
 #               inside that cluster (homelab runner: homelab; OKE runner kube-ops-oke-arc: oracle-a1). No app left => NONE.
+#               PM_PLATFORM still counts every app of the commit, before that filter (PLT-1094).
 #   --base SHA  previous tip of main (github.event.before): the files of every commit in BASE..SHA count, not
 #               only the tip (multi-commit push, PLT-398). Unknown or all-zero BASE: tip only.
 #   --timeout   global budget for all revision waits (one wait per Argo Application, shared by its apps).
@@ -56,6 +57,7 @@ aff=$(bash scripts/post-merge-affected.sh "$sha" ${base:+"$base"}) || { echo "ER
 printf '%s\n' "$aff"
 PM_CLASS=$(sed -n 's/^AFFECTED_CLASS=//p' <<<"$aff")
 mapfile -t app_lines < <(grep '^AFFECTED_APP ' <<<"$aff")
+all_app_lines=("${app_lines[@]:-}")   # before --only-cluster: PM_PLATFORM counts every app of the commit (PLT-1094)
 if [[ -n $only ]]; then
   kept=(); for l in "${app_lines[@]:-}"; do [[ $l == *" cluster=$only"* ]] && kept+=("$l"); done
   app_lines=("${kept[@]:-}"); [[ -n ${app_lines[0]:-} ]] || { app_lines=(); PM_CLASS=none; }
@@ -102,16 +104,22 @@ elif prs=$("$GH" pr list --state all --head "$branch" --json number --jq '.[].nu
   [[ -z $prs ]] || PM_REVERT_ATTEMPTED=yes
 else echo "GUARD_UNKNOWN revert_attempted gh_failed=$(tr '\n' ' ' <<<"$prs" | cut -c1-120)"; PM_REVERT_ATTEMPTED=yes; fi
 
-PM_NEWER_COMMIT=no; PM_STATEFUL=no; PM_OKE=no; PM_PLATFORM=no; ordinary=no
+PM_NEWER_COMMIT=no; PM_STATEFUL=no; PM_OKE=no
 dirs=()
 for l in "${app_lines[@]:-}"; do
   [[ -n $l ]] || continue
   app=$(sed -n 's/.* name=\([^ ]*\).*/\1/p' <<<"$l")
   [[ $l == *"stateful=yes"* ]] && PM_STATEFUL=yes
   [[ $l == *"cluster=oracle-a1"* ]] && PM_OKE=yes
-  if [[ $l == *" platform=yes"* ]]; then PM_PLATFORM=yes; else ordinary=yes; fi
   d=$(find k8s/applications -mindepth 2 -maxdepth 3 -type d -name "$app" 2>/dev/null | head -1)
   [[ -n $d ]] && dirs+=("$d")
+done
+# PM_PLATFORM counts every app the commit touches, before the --only-cluster filter (PLT-1094): a platform app
+# on the other cluster still makes a broken ordinary app of this cluster a mixed case (ESCALATE, never REVERT).
+PM_PLATFORM=no; ordinary=no
+for l in "${all_app_lines[@]:-}"; do
+  [[ -n $l ]] || continue
+  if [[ $l == *" platform=yes"* ]]; then PM_PLATFORM=yes; else ordinary=yes; fi
 done
 [[ $PM_PLATFORM != yes || $ordinary != yes ]] || PM_PLATFORM=mixed
 if (( ${#dirs[@]} )) && git rev-parse --verify "$main_ref" >/dev/null 2>&1 \
