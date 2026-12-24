@@ -754,6 +754,16 @@ binds:
                       mcp.tool.target == "postmill" && mcp.tool.name in [
                       "generatePostContent", "generateImageTool", "uploadFromUrlTool",
                       "integrationSchedulePostTool"]
+                  # Atelier video (PLT-1085): read and prepare a draft. Never listed: `publier` (also
+                  # refused by the server for an agent), `preparer_publication`, `etat_publication` and
+                  # `demander_approbation` (Postiz path, unused by the image).
+                  # `deposer_dans_postmill` creates no post, but the file is then readable by its exact link
+                  # (D-2026-12-23-03, risk accepted). Token scope and proofs: docs/operations/mcp-claude-cloud.md.
+                  - allow: >-
+                      mcp.tool.target == "video" && mcp.tool.name in [
+                      "lister_productions", "lire_montage", "lister_versions",
+                      "creer_production", "importer", "monter", "corriger", "revenir_a",
+                      "previsualiser", "exporter", "deposer_dans_postmill"]
               mcpGuardrails:
                 processors:
                   - &list_applications_guard
@@ -868,6 +878,16 @@ binds:
                             value: {file: /secrets/postmill/api-key}
                         http:
                           requestTimeout: 50s
+                    # Atelier video (PLT-1085): the token of Paul; the server maps it to his workspace.
+                    - name: video
+                      mcp:
+                        host: http://atelier-video.atelier-video.svc.cluster.local:8000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/atelier/jeton}
+                        http:
+                          requestTimeout: 30s
           - name: engineering
             matches:
               - path: {exact: /engineering/mcp}

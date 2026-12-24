@@ -67,6 +67,12 @@ GUARDED = [
         {"socialPost": [{"type": "draft"}, {"type": "schedule"}]},
         "only drafts",
     ),
+    # Postmill reconvertit une chaine JSON en tableau : la garde doit la refuser.
+    ("integrationSchedulePostTool", {"socialPost": '[{"type": "now"}]'}, "only drafts"),
+    ("integrationSchedulePostTool", {"socialPost": '[{"type": "draft"}]'}, "only drafts"),
+    ("integrationSchedulePostTool", {"socialPost": [{}]}, "only drafts"),
+    ("integrationSchedulePostTool", {"socialPost": [{"type": "Draft"}]}, "only drafts"),
+    ("integrationSchedulePostTool", {"socialPost": []}, "only drafts"),
     (
         "uploadFromUrlTool",
         {"url": "https://auth.smadja.dev/x.png"},

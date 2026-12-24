@@ -207,6 +207,9 @@ POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOv
 for tool in sorted(POSTMILL):
     if tool.startswith("ask_") or tool in {"deletePost", "approveDraft", "reschedulePost", "commentReply", "triggerTool"}:
         errors.append(f"postmill: outil interdit admis ({tool})")
+# PLT-1085 : atelier video, lecture et brouillon. Jamais publier ni preparer une publication.
+ATELIER = set(("lister_productions lire_montage lister_versions creer_production importer monter corriger "
+               "revenir_a previsualiser exporter deposer_dans_postmill").split())
 POSTMILL_GUARDS = [" ".join(g.split()) for g in (
     """mcp.params.name.endsWith("chedulePostTool") &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
@@ -504,7 +507,7 @@ for route in routes:
                       if name == "optio" else
                       {"argo": CLOUD_ARGO,
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
-                       "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
+                       "rhdh": RHDH_TOOLS, "postmill": POSTMILL, "video": ATELIER}
                       if name == "claude-cloud" else
                       {t: set(spec[0].split()) for t, spec in RAKAZO[name][2].items()}
                       if name in RAKAZO else {t: READ[t] | WRITE[t] for t in READ})
@@ -704,10 +707,13 @@ for route in routes:
         if cloud_targets != {"argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", {"file": "/secrets/engineering-argo/token"}),
                              "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", {"file": "/secrets/engineering-optio/token"}),
                              "rhdh": RHDH_TARGET,
-                             "postmill": ("http://postmill.postmill.svc.cluster.local/api/mcp", {"file": "/secrets/postmill/api-key"})}:
-            errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, et Postmill en brouillon, avec leurs credentials dedies")
+                             "postmill": ("http://postmill.postmill.svc.cluster.local/api/mcp", {"file": "/secrets/postmill/api-key"}),
+                             "video": ("http://atelier-video.atelier-video.svc.cluster.local:8000/mcp", {"file": "/secrets/atelier/jeton"})}:
+            errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, Postmill et atelier en brouillon, avec leurs credentials dedies")
     elif name != "paul-agent-postmill" and any(t["name"] == "postmill" or "postmill" in t["mcp"]["host"] for t in targets):
         errors.append(f"{name}: Postmill reserve aux routes claude-cloud et paul-agent-postmill")
+    if name != "claude-cloud" and any(t["name"] == "video" or "atelier-video" in t["mcp"]["host"] for t in targets):
+        errors.append(f"{name}: atelier video reserve a la route claude-cloud")
     if name not in MEMOIRE_ROUTES and ("memoire" in allowed or any(
             t["name"] == "memoire" or "hindsight" in t["mcp"]["host"] for t in targets)):
         errors.append(f"{name}: memoire de la plateforme reservee aux routes {sorted(MEMOIRE_ROUTES)}")
