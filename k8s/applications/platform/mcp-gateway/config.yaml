@@ -628,6 +628,8 @@ binds:
                   # Atelier video (PLT-1085): read and prepare a draft. Never listed: `publier` (also
                   # refused by the server for an agent), `preparer_publication`, `etat_publication` and
                   # `demander_approbation` (Postiz path, unused by the image).
+                  # `deposer_dans_postmill` creates no post, but the file is then readable by its exact link
+                  # (D-2026-12-23-03, risk accepted). Token scope and proofs: docs/operations/mcp-claude-cloud.md.
                   - allow: >-
                       mcp.tool.target == "video" && mcp.tool.name in [
                       "lister_productions", "lire_montage", "lister_versions",

@@ -173,8 +173,16 @@ production=$(outil creer_production '{"titre":"Banc"}' | jq -er '.result.structu
   fail "creer_production"
 echo "creer_production : PASS"
 # Sans la passerelle : la delegation enregistree par l'atelier ne permet pas de publier.
-docker exec -i "$net-atelier" python3 - <tests/e2e-postmill-mcp/droits_atelier.py | grep -qx DROITS=PASS ||
-  fail "droits de la delegation"
+docker exec -i "$net-atelier" python3 - <tests/e2e-postmill-mcp/droits_atelier.py >"$work/droits"
+grep -qx DROITS=PASS "$work/droits" || fail "droits de la delegation"
+publication=$(sed -n 's/^PUBLICATION=//p' "$work/droits")
+# `inconnue` ne prouverait rien : la publication existe, le refus doit etre celui d'une decision humaine.
+refus=$(curl -sS -m 90 "${entetes[@]}" -H @"$work/entete" "$serveur/mcp" \
+  -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"publier\",\"arguments\":{\"publication_id\":\"$publication\"}}}" |
+  sed -n -e 's/^data: //' -e '/^{/p')
+jq -e '.result.isError == true and (.result.content[0].text | contains("humaine"))' <<<"$refus" >/dev/null ||
+  fail "publier accepte ou refuse pour une autre raison : $refus"
+echo "atelier seul, vrai appel de publier refuse, decision humaine : PASS"
 echo "atelier seul, publication refusee par la delegation : PASS"
 presente() { grep -q "$production" <<<"$(outil lister_productions '{}')"; }
 

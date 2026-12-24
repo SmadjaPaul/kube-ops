@@ -2,6 +2,8 @@
 
 Joue dans le conteneur de l'atelier par atelier.sh. Meme un agent qui se declarerait tous les droits
 doit rester sans `publication.publish` : c'est la delegation enregistree qui decide.
+Pose ensuite une publication factice dans cette base jetable et donne son identifiant : atelier.sh
+appelle alors le vrai outil `publier` avec le vrai jeton.
 Usage : droits_atelier.py [acces.json] [racine]
 """
 
@@ -10,6 +12,7 @@ import sys
 from pathlib import Path
 
 from content_factory.atelier import PERMISSIONS_AGENT, Atelier
+from content_factory.entities import new_id
 from content_factory.errors import PermissionDenied
 from content_factory.identity import AgentPrincipal
 from content_factory.moteurs.makemyclip import MakeMyClip
@@ -35,6 +38,10 @@ for acces in json.loads(Path(fichier).read_text())["acces"]:
             raise SystemExit("temoin refuse : le controle ne prouve rien")
         if admis("publication.publish"):
             raise SystemExit("publication.publish admis pour un agent")
+        publication = new_id("Publication")
+        atelier.bus.state.put("Publication", {"id": publication, "workspace_id": acces["workspace_id"],
+                                              "production_id": production, "state": "draft"})
+        print(f"PUBLICATION={publication}")
     finally:
         atelier.fermer()
 print("DROITS=PASS")

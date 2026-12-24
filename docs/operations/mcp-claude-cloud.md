@@ -40,7 +40,8 @@ quatre outils que seule la passerelle cache :
 
 Approuver ou déléguer n'existe pas comme outil, et l'espace d'une autre personne est « inconnu »
 (`test_chacun_son_espace_et_aucune_approbation`). Ces tests tournent dans la CI de content-factory. `atelier.sh` rejoue le point principal sur l'image déployée, sans la
-passerelle : la délégation créée au démarrage n'admet pas `publication.publish` (`droits_atelier.py`).
+passerelle : la délégation créée au démarrage n'admet pas `publication.publish` (`droits_atelier.py`), et un vrai appel de
+`publier` avec ce jeton, sur une publication existante, est refusé.
 
 Depuis le 23/12/2026, Argo CD passe de 2 à 6 outils de lecture : arbre des ressources, événements (application et
 ressource), projet. `argocdBaseUrl` est refusé, aussi sur la route `engineering`, par précaution :
