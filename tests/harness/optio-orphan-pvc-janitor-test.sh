@@ -89,16 +89,16 @@ echo "$1" >>"$FIX/scans.log"
 exit 0
 EOF
 chmod +x "$work/s/orphan-pvc-scan.sh"
-printf 'LOSES=home/.npm:1:5\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$clean"
+printf 'LOSES=home/.npm:1:5\nREFLOG=\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$clean"
 echo "SCAN=BLOCKED reason=unpushed=0a7a456a dirty=0a7a456a" >"$work/scan-$dirty"
-printf 'LOSES=home/.npm:1:5\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$back"
-printf 'LOSES=home/.npm:1:5\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$used"
-printf 'LOSES=home/.npm:1:5\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$fresh"
+printf 'LOSES=home/.npm:1:5\nREFLOG=\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$back"
+printf 'LOSES=home/.npm:1:5\nREFLOG=\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$used"
+printf 'LOSES=home/.npm:1:5\nREFLOG=\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$fresh"
 # $blind : pas de fichier, donc aucun verdict
 
-# Empreinte des deux lignes à approuver, calculée ici sans le janitor.
-print_of() { # print_of <sts> <LOSES> <CHECK_ON_GITHUB>
-  printf 'ORPHAN_PVC=REVIEW sts=%s LOSES=%s\nORPHAN_PVC=REVIEW sts=%s CHECK_ON_GITHUB=%s\n' "$1" "$2" "$1" "$3" |
+# Empreinte des trois lignes à approuver, calculée ici sans le janitor.
+print_of() { # print_of <sts> <LOSES> <CHECK_ON_GITHUB> [REFLOG]
+  printf "ORPHAN_PVC=REVIEW sts=$1 %s\n" "LOSES=$2" "REFLOG=${4:-}" "CHECK_ON_GITHUB=$3" |
     if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1
 }
 ok="$(print_of "$clean" home/.npm:1:5 0a)"
@@ -147,7 +147,7 @@ expect "ORPHAN_PVC=WOULD_DELETE sts=$back reason=clean_orphan fingerprint=$(prin
 out="$(run --apply "$clean" "$ok")"
 mv "$work/sts-after.bak" "$work/sts-after.json"
 expect "ORPHAN_PVC=DELETED sts=$clean reason=clean_orphan"
-[[ "$(grep -A 2 -xF "ORPHAN_PVC=REVIEW sts=$clean LOSES=home/.npm:1:5" <<<"$out" | tail -n 2)" == "ORPHAN_PVC=REVIEW sts=$clean CHECK_ON_GITHUB=0a"$'\n'ORPHAN_PVC=DELETED* ]] || fail "perte non annoncée avant la suppression : $out"
+[[ "$(grep -A 3 -xF "ORPHAN_PVC=REVIEW sts=$clean LOSES=home/.npm:1:5" <<<"$out" | tail -n 2)" == "ORPHAN_PVC=REVIEW sts=$clean CHECK_ON_GITHUB=0a"$'\n'ORPHAN_PVC=DELETED* ]] || fail "perte non annoncée avant la suppression : $out"
 expect "ORPHAN_JANITOR=PASS deleted=1 skipped=0 mode=apply"
 [[ "$(cat "$work/scans.log")" == "$clean" ]] || fail "--apply a scanné une autre instance"
 [[ "$(wc -l <"$work/deleted.log" | tr -d ' ')" == 1 ]] || fail "plus d'une suppression : $(cat "$work/deleted.log")"
@@ -207,20 +207,21 @@ expect "ORPHAN_PVC=SKIP sts=$clean reason=mounted_by_pod_recheck"
 [[ ! -e "$work/deleted.log" ]] || fail "suppression malgré un pod apparu : $(cat "$work/deleted.log")"
 
 # 5 bis. Ligne à approuver absente, ou différente de la simulation approuvée : rien n'est supprimé.
-for review in '' 'LOSES=home/.npm:1:5\n' 'CHECK_ON_GITHUB=0a\n'; do
+for review in '' 'LOSES=home/.npm:1:5\nREFLOG=\n' 'REFLOG=\nCHECK_ON_GITHUB=0a\n' 'LOSES=home/.npm:1:5\nCHECK_ON_GITHUB=0a\n'; do
   # shellcheck disable=SC2059 # les \n du cas sont voulus
   printf "${review}SCAN=CLEAN\n" >"$work/scan-$clean"
   out="$(run --apply "$clean" "$ok")"
   expect "ORPHAN_PVC=SKIP sts=$clean reason=review_unknown"
   [[ ! -e "$work/deleted.log" ]] || fail "suppression sans perte annoncée"
 done
-for review in home/.npm:1:6=0a home/.npm:1:5=0b; do
-  printf 'LOSES=%s\nCHECK_ON_GITHUB=%s\nSCAN=CLEAN\n' "${review%=*}" "${review#*=}" >"$work/scan-$clean"
+for review in home/.npm:1:6=0a= home/.npm:1:5=0b= home/.npm:1:5=0a=0c; do
+  IFS='=' read -r loses check reflog <<<"$review"
+  printf 'LOSES=%s\nREFLOG=%s\nCHECK_ON_GITHUB=%s\nSCAN=CLEAN\n' "$loses" "$reflog" "$check" >"$work/scan-$clean"
   out="$(run --apply "$clean" "$ok")"
-  expect "ORPHAN_PVC=SKIP sts=$clean reason=review_changed fingerprint=$(print_of "$clean" "${review%=*}" "${review#*=}")"
+  expect "ORPHAN_PVC=SKIP sts=$clean reason=review_changed fingerprint=$(print_of "$clean" "$loses" "$check" "$reflog")"
   [[ ! -e "$work/deleted.log" ]] || fail "suppression d'une perte non approuvée"
 done
-printf 'LOSES=home/.npm:1:5\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$clean"
+printf 'LOSES=home/.npm:1:5\nREFLOG=\nCHECK_ON_GITHUB=0a\nSCAN=CLEAN\n' >"$work/scan-$clean"
 
 # 5 ter. Variantes de l'orphelin propre : chacune le fait garder.
 kept() { # kept <raison> <fichier> <filtre jq> (variable $c : le StatefulSet propre)
@@ -242,6 +243,44 @@ kept last_use_unknown longhorn.json '(.items[] | select(.metadata.name == "pv-ho
 kept last_use_unknown longhorn.json 'del(.items[] | select(.metadata.name == "pv-workspace-\($c)-0"))'
 }
 
+# 5 quater. Dernier pod = pod de scan sur les deux volumes : la simulation de tous les orphelins ne rescanne pas ;
+# une instance nommée, un seul volume, un pod d'agent, un autre nom ou un second pod : rescannée.
+last_pod() { # last_pod <pod de home> <pod de workspace> [second pod] ; $seen : dernier usage
+  jq --arg d "$seen" --arg c "$clean" --arg h "$1" --arg w "$2" --arg x "${3:-}" '
+    (.items[] | select(.metadata.name == "pv-home-\($c)-0") | .status.kubernetesStatus.workloadsStatus) = [{podName: $h}]
+    | (.items[] | select(.metadata.name | endswith("\($c)-0")) | .status.kubernetesStatus.lastPodRefAt) = $d
+    | (.items[] | select(.metadata.name == "pv-workspace-\($c)-0") | .status.kubernetesStatus.workloadsStatus) =
+      ([{podName: $w}] + if $x == "" then [] else [{podName: $x}] end)' "$work/longhorn.bak" >"$work/longhorn.json"
+}
+cp "$work/longhorn.json" "$work/longhorn.bak"
+pod="orphan-scan-${clean#optio-repo-}"
+seen=2026-12-15T00:00:00Z; last_pod "$pod" "$pod"
+out="$(run)"
+expect "ORPHAN_PVC=SKIP sts=$clean reason=already_simulated at=2026-12-15T00:00:00Z"
+if grep -qxF "$clean" "$work/scans.log"; then fail "instance inchangée rescannée"; fi
+out="$(run "$clean")"
+expect "ORPHAN_PVC=WOULD_DELETE sts=$clean reason=clean_orphan fingerprint=$ok"
+out="$(run --apply "$clean" "$ok")"
+expect "ORPHAN_PVC=DELETED sts=$clean reason=clean_orphan"
+for pods in "$clean-0 $pod" "$pod $clean-0" "orphan-scan-x $pod" "$pod $pod $clean-0"; do
+  # shellcheck disable=SC2086 # un mot par pod
+  last_pod $pods
+  out="$(run)"
+  expect "ORPHAN_PVC=WOULD_DELETE sts=$clean reason=clean_orphan fingerprint=$ok"
+done
+seen="$old"; last_pod "$pod" "$pod" # simulée il y a plus de 6 jours
+out="$(run)"
+expect "ORPHAN_PVC=WOULD_DELETE sts=$clean reason=clean_orphan fingerprint=$ok"
+mv "$work/longhorn.bak" "$work/longhorn.json"
+
+# 5 quinquies. Aucun scan n'a pu lire son volume : échec visible ; un seul, même bloqué : passage réussi.
+mkdir "$work/verdicts"; mv "$work"/scan-* "$work/verdicts/"
+if out="$(run 2>&1)"; then fail "passage sans aucun scan abouti accepté"; fi
+expect "ORPHAN_JANITOR=FAIL reason=no_scan_completed"
+printf 'LOSES=\nREFLOG=\nCHECK_ON_GITHUB=\nSCAN=BLOCKED reason=dirty=1\n' >"$work/scan-$dirty"
+out="$(run)"
+mv "$work/verdicts"/scan-* "$work/"
+
 # 6. Scan : seul le travail Git bloque. Faux kubectl qui exécute le script du pod en local, sur de vrais dépôts git.
 scanner="$repo_root/scripts/optio/orphan-pvc-scan.sh"
 command -v git >/dev/null 2>&1 || { echo "ORPHAN_JANITOR_TEST=BLOCKED missing_tool=git" >&2; exit 2; }
@@ -252,7 +291,7 @@ case "$1" in
   wait) [ ! -e "$FIX/wait.fail" ] ;;
   delete) ;;
   exec)
-    [ ! -e "$FIX/exec.fail" ] || { printf 'LOSES=\nCHECK_ON_GITHUB=\nSCAN=CLEAN\n'; exit 1; }
+    [ ! -e "$FIX/exec.fail" ] || { printf 'LOSES=\nREFLOG=\nCHECK_ON_GITHUB=\nSCAN=CLEAN\n'; exit 1; }
     [ ! -e "$FIX/exec.stderr" ] || echo "erreur" >&2
     while [ "$#" -gt 0 ] && [ "$1" != "-c" ]; do shift; done
     exec sh "$@" ;;
@@ -279,6 +318,7 @@ fresh_volume() { # volume propre, tel qu'Optio le laisse : dépôt poussé, une 
   g -C "$V/repo" update-ref refs/remotes/origin/main HEAD
   wt tasks/t1; wt sessions/s1
   touch "$T1/.optio-run-token"
+  main="$(g -C "$V/repo" rev-parse HEAD)"
   printf '[user]\n\tname = t\n' >"$HM/.gitconfig"
 }
 scan() { KUBECTL="$work/bin/kubectl-scan" SCAN_WS="$V" SCAN_HOME="$HM" bash "$scanner" "$clean"; }
@@ -300,30 +340,33 @@ printf 12345 | tee "$T1/node_modules/x/i.js" "$T1/node_modules/x/é b.js" "$T1/.
 ln -s /cible/secrete "$HM/lien"
 rm "$HM/.gitconfig"; got="$(scan)"; scans=$((scans + 1))
 want="LOSES=claude_sessions:1:5,home/fichiers:2:19,home/optio:1:5,home/un?dossier:1:5,ignored/.optio:1:5,ignored/node_modules:2:10,pi_sessions:1:5,workspace/.pnpm-store:1:5
-CHECK_ON_GITHUB=
+REFLOG=
+CHECK_ON_GITHUB=$main
 SCAN=CLEAN"
 [[ "$got" == "$want" ]] || fail "LOSES attendu « $want », obtenu « $got »"
 fresh_volume
 
 # Commits joignables par le seul reflog (dépôt, puis worktree), fichiers inconnus dans `.git`, pointes à contrôler.
-announced() { # announced <attendu> <cas> : LOSES (sans home) et CHECK_ON_GITHUB
+announced() { # announced <LOSES sans home> <REFLOG> <CHECK_ON_GITHUB> <cas>
   got="$(scan)"; scans=$((scans + 1))
-  [[ "$(sed -E '1s/,?home[^,]*//g' <<<"$got")" == "$1"$'\n'SCAN=CLEAN ]] || fail "$2 : attendu « $1 », obtenu « $got »"
+  [[ "$(sed -E '1s/,?home[^,]*//g' <<<"$got")" == "LOSES=$1"$'\n'"REFLOG=$2"$'\n'"CHECK_ON_GITHUB=$3"$'\n'SCAN=CLEAN ]] || fail "$4 : obtenu « $got »"
 }
-g -C "$V/repo" commit -q --allow-empty -m perdu; g -C "$V/repo" reset -q --hard HEAD~1
-announced $'LOSES=git/reflog:1\nCHECK_ON_GITHUB=' "reflog du dépôt"
-commit "$C/worktrees/t1" "$T1"; commit "$C/worktrees/t1" "$T1"
+sorted() { printf '%s\n' "$@" | sort | paste -sd, -; }
+g -C "$V/repo" commit -q --allow-empty -m perdu; lost="$(g -C "$V/repo" rev-parse HEAD)"; g -C "$V/repo" reset -q --hard HEAD~1
+announced git/reflog:1 "$lost" "$main" "reflog du dépôt"
+for _ in 1 2; do commit "$C/worktrees/t1" "$T1"; lost="$lost $(g --git-dir="$C/worktrees/t1" rev-parse HEAD)"; done
 g --git-dir="$C/worktrees/t1" --work-tree="$T1" reset -q --hard HEAD~2
-announced $'LOSES=git/reflog:3\nCHECK_ON_GITHUB=' "reflog d'un worktree"
+# shellcheck disable=SC2086 # un mot par SHA
+announced git/reflog:3 "$(sorted $lost)" "$main" "reflog d'un worktree"
 fresh_volume
 printf 12345 | tee "$C/note secrete" "$C/hooks/pre-commit" "$C/objects/x" "$C/worktrees/t1/note.index" >/dev/null
-announced $'LOSES=git/inconnu:4:20\nCHECK_ON_GITHUB=' "fichiers inconnus dans .git"
+announced git/inconnu:4:20 "" "$main" "fichiers inconnus dans .git"
 fresh_volume
 tip="$(orphan_commit)"; old_tip="$(g -C "$V/repo" rev-parse HEAD)"
-g -C "$V/repo" update-ref refs/remotes/origin/main "$(g -C "$V/repo" commit-tree -m 2 -p HEAD "HEAD^{tree}")"
+main="$(g -C "$V/repo" commit-tree -m 2 -p HEAD "HEAD^{tree}")"; g -C "$V/repo" update-ref refs/remotes/origin/main "$main"
 g -C "$V/repo" update-ref refs/remotes/origin/a "$tip"; g -C "$V/repo" update-ref refs/remotes/origin/b "$tip"
 g -C "$V/repo" update-ref refs/remotes/origin/fusionnee "$old_tip"
-announced "LOSES="$'\n'"CHECK_ON_GITHUB=$tip" "pointe absente de origin/main"
+announced "" "" "$(sorted "$tip" "$main")" "origin/main et pointe absente de origin/main"
 g -C "$V/repo" update-ref -d refs/remotes/origin/main; blocks 'git_failed=[0-9]+' "origin/main absent"
 printf '%s\n' .optio/ /.mcp.json /.claude/skills/x/SKILL.md .claude/settings.local.json >>"$C/info/exclude"
 verdict CLEAN "exclusions d'Optio"

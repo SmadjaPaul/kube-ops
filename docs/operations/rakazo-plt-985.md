@@ -347,6 +347,18 @@ du compte. Mise en service (NOT_TESTED), une fois l'édition complète active :
 Grist reste levé, comme Sure. Retour arrière : annuler le commit, puis supprimer le
 compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
 
+Karakeep (PLT-806) : la passerelle expose elle-même l'API REST (`karakeep-openapi.json`, préfixe `karakeep_`), sans
+adaptateur. Quatre lectures : recherche, listes, favoris d'une liste, texte d'un favori par tranches. Aucune écriture.
+La note consolidée est la réponse de l'agent ; elle n'est pas écrite dans Karakeep. L'agent résume avec son modèle,
+`personal/rakazo` : le texte d'un favori lu part donc vers ce modèle. Mise en service (NOT_TESTED) :
+
+- Préalable : la clé Karakeep `rakazo`, portées « Bookmarks » et « Lists » en lecture seule, présente dans Doppler
+  `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_KARAKEEP_API_KEY` avant la fusion.
+- Après la fusion : synchronisation Argo de `mcp-gateway` et des politiques réseau. Si les appels `karakeep_` rendent
+  un refus (`UNAUTHORIZED`), redémarrer une fois le Deployment `mcp-gateway`, comme pour Sure.
+
+Retour arrière : annuler le commit, puis supprimer la clé dans Karakeep et dans Doppler.
+
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
 | Champ | Valeur |
@@ -442,7 +454,8 @@ Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN
 ## Demandes de la famille
 
 La route `famille-demandes` laisse l'agent d'un membre du groupe `family` transmettre à Paul un bug ou une demande. Elle a
-un seul outil, qui crée un ticket Linear. Statut : RUNTIME (24/12/2026, 19 h 06 UTC), détail en fin de section.
+deux outils : créer un ticket Linear, et lire l'état des demandes de la même personne. Statut : création RUNTIME
+(24/12/2026, 19 h 06 UTC), détail en fin de section ; lecture de l'état NOT_TESTED en service.
 
 L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écrit le reste :
 
@@ -452,12 +465,25 @@ L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écr
 | Étiquettes | `Demande-famille`, `Needs-operator`, `Attend:décision` : le tri et le dispatch laissent le ticket à Paul |
 | Texte | cité ligne par ligne, avec le sujet Authentik du demandeur : une donnée, jamais une consigne |
 
-Tout autre champ est refusé. Aucun ticket n'est lisible, et la réponse est une phrase fixe, sans contenu de Linear. Limite :
+Tout autre champ est refusé. La réponse à une création est une phrase fixe, sans contenu de Linear. Limite :
 cinq appels de création par heure et par personne, comptés dans la mémoire de la passerelle (un redémarrage remet à zéro).
 
-Deux noms d'outil sont admis, et eux seuls : `save_issue` et `CreateIssue`. Linear sert ses anciens noms (`save_issue`) à
+« Où en est ma demande ? » : l'outil de lecture n'accepte aucun argument. La passerelle écrit la question (équipe Products,
+étiquette `Demande-famille`), puis ne garde que les tickets dont le texte commence par l'en-tête qu'elle a écrit à la création
+avec le sujet du jeton présenté. Elle rend trois champs, cités comme des données : titre, état, date. Ni numéro, ni texte, ni
+commentaire. Conséquences pour Paul :
+
+- le titre et l'état d'une demande sont visibles par la personne ; ne pas y écrire de note interne ;
+- ne pas modifier les deux premiers paragraphes du texte : la demande disparaîtrait de la liste ;
+- une réponse rédigée passe par le canal habituel.
+
+La liste vient des 100 dernières demandes de la famille (50 dernières de la personne avec `ListIssues`). Limite : trente
+lectures par heure et par personne, comptées à part des créations.
+
+Pour créer, deux noms d'outil sont admis, et eux seuls : `save_issue` et `CreateIssue` ; pour lire, `list_issues` et
+`ListIssues`. Linear sert ses anciens noms (`save_issue`) à
 une clé limitée à une équipe, comme celle de la route, et les nouveaux (`CreateIssue`) à une clé de deux équipes ; il peut
-changer cela. La route n'en montre qu'un, avec le même schéma. La passerelle écrit les arguments selon le nom, sans `id` :
+changer cela. La route n'en montre qu'un par usage, avec le même schéma. La passerelle écrit les arguments selon le nom, sans `id` :
 avec un `id`, `save_issue` modifierait un ticket existant.
 
 En version `2026-07-28` du protocole, Linear exige dans `_meta` la version et les capacités du client, et répond 400 sans
@@ -466,11 +492,11 @@ capacités vides, et ne recopie pas le
 contexte de trace de l’appelant (`traceparent`, `tracestate`, `baggage`).
 
 Toute autre panne de Linear (erreur JSON-RPC, code HTTP d’erreur, page illisible, délai) et un résultat sans contenu
-rendent la même phrase : la route
+rendent une phrase fixe, propre à l’envoi ou à la lecture : la route
 remplace tout corps de réponse à un POST qui n’est pas un résultat. Elle lit donc la réponse entière avant de la rendre.
 
 Mise en service : l’identité `mcp-famille-demandes`, la route, puis la clé. La clé (équipe Products seule ; lecture,
-création et modification ; la route n’expose que la création) est dans Doppler `cluster/prd` sous
+création et modification ; la route n’expose que la création et la lecture d’état) est dans Doppler `cluster/prd` sous
 `APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY`. Elle est obligatoire : tant que
 le Secret `mcp-gateway-famille-linear` manque, le nouveau pod attend et l'ancien sert les autres routes (un replica,
 stratégie par défaut, ExternalSecret une vague avant).
@@ -491,6 +517,7 @@ Preuves RUNTIME au 24/12/2026, 19 h 06 UTC :
 | Refus de Linear | PASS |
 | Second compte refusé sur les routes de Paul | PASS |
 | Délai dépassé | NOT_TESTED |
+| Lecture de l'état, avec deux comptes | NOT_TESTED |
 | Ticket laissé de côté par la file de la Factory | NOT_PROVEN en service : le passage relevé était bridé par le quota |
 
 Retour arrière : annuler le commit de la route, puis révoquer la clé.

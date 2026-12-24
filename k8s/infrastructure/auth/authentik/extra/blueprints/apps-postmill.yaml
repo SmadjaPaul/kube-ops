@@ -5,6 +5,12 @@ version: 1
 metadata:
   name: Apps - Postmill
 entries:
+  # PLT-1087 (Paul, 24/12/2026) : groupe dédié à Postmill, car `professional` ouvre aussi d'autres
+  # applications. Aucun `users` ici : les membres sont ajoutés dans Authentik et le blueprint les garde.
+  - id: postmill_group
+    model: authentik_core.group
+    identifiers: {name: postmill}
+    attrs: {name: postmill, is_superuser: false}
   - id: postmill_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers:
@@ -36,8 +42,13 @@ entries:
       policy_engine_mode: any
   # Postmill ouvre un compte et une organisation a tout utilisateur qu'Authentik laisse passer
   # (DISABLE_REGISTRATION ne ferme pas l'OIDC generique) : ce lien de groupe est la vraie barriere.
+  # Retirer une entrée ne retire pas la liaison déjà créée dans Authentik, et sous `any` elle
+  # continuerait d'ouvrir l'accès : l'ancienne liaison `professional` est retirée explicitement.
   - model: authentik_policies.policybinding
+    state: absent
     identifiers: {target: !KeyOf postmill_application, group: !Find [authentik_core.group, [name, "professional"]]}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf postmill_application, group: !KeyOf postmill_group}
     attrs: {order: 10}
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf postmill_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}

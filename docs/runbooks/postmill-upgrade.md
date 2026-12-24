@@ -17,9 +17,11 @@ Renovate l'ouvre, sans fusion automatique.
 
 - Même tag et même digest sur les cinq images de `k8s/applications/catalog/postmill/deployment.yaml`.
 - CI `E2E Postmill MCP` verte. Si le contrôle de `nginx.conf` échoue : recopier
-  `/app/docker/nginx.prod.conf` de l'image, puis remettre `proxy_cookie_domain` et l'en-tête.
+  `/app/docker/nginx.prod.conf` de l'image, puis remettre nos écarts (`proxy_cookie_domain`, routes fermées, lien « Code source »).
 - Si le correctif Bluesky ne s'applique plus, ou si l'image d'origine se connecte : adapter ou
   retirer `patch-bluesky.cjs` et ses montages.
+- Mettre à jour `docs/postmill-code-source.md` (AGPL) dans la même PR : version, commit, image, correctifs
+  (dernière section de la page). CI : `postmill-code-source-test.sh` et `code-source.sh`.
 - `register-ai.cjs` (PLT-1084) charge le chiffrement compilé et le client Prisma de l'image : la CI le
   rejoue ; un échec nomme le code attendu.
 

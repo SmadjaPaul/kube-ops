@@ -1,0 +1,8 @@
+# PLT-942 : scripts montés par le CronJob optio-volume-scan (k8s/applications/platform/optio/volume-scan.yaml).
+# Source unique : les fichiers de ce dossier, sans copie.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: optio-volume-scan-scripts
+    options: {disableNameSuffixHash: true}
+    files: [orphan-pvc-janitor.sh, orphan-pvc-scan.sh, pi-release.json]

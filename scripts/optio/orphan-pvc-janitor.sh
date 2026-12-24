@@ -5,13 +5,15 @@
 # Le script ne supprime un orphelin que si TOUTES les gardes passent :
 #   0. ses PVC sont exactement `home-<sts>-0` et `workspace-<sts>-0`, les deux volumes que le scan lit ;
 #   1. âge : créés, et libérés par leur dernier pod (`lastPodRefAt` du volume Longhorn), depuis au moins
-#      MIN_AGE_HOURS heures (défaut 48). Un scan compte comme un usage : un volume gardé n'est relu
-#      qu'après ce délai ;
+#      MIN_AGE_HOURS heures (défaut 48). Un scan compte comme un usage et relance ce délai. La simulation
+#      de tous les orphelins saute donc une instance dont le dernier pod, d'après Longhorn, est celui du scan :
+#      rien ne l'a montée depuis, son résultat n'a pas changé. Elle la rejoue après 6 jours (Loki garde 7 jours).
+#      Une instance nommée est toujours rescannée ;
 #   2. aucun pod ne monte l'un de ses PVC ;
 #   3. aucun travail non poussé : ORPHAN_SCAN_CMD <sts> doit afficher `SCAN=CLEAN`
 #      (défaut scripts/optio/orphan-pvc-scan.sh : les deux volumes, en lecture seule). Ce qui serait perdu
-#      sans être du travail Git est annoncé (`LOSES=`) sans bloquer, avec les SHA à retrouver sur GitHub (`CHECK_ON_GITHUB=`) :
-#      `--apply` exige l'empreinte de ces deux lignes, donnée par la simulation, et refuse si elle a changé ;
+#      sans être du travail Git est annoncé (`LOSES=`) sans bloquer, avec les SHA du reflog (`REFLOG=`) et ceux à retrouver sur
+#      GitHub (`CHECK_ON_GITHUB=`) : `--apply` exige l'empreinte de ces trois lignes, donnée par la simulation, et refuse si elle a changé ;
 #   4. relecture juste avant la suppression : le StatefulSet n'a pas été recréé et aucun pod
 #      ne monte le volume entre-temps (Optio recrée un StatefulSet au même nom, 19/12/2026).
 # Échec fermé : une garde illisible ou inconnue bloque la suppression.
@@ -89,7 +91,7 @@ live="$(live_statefulsets)" || fail "lecture des StatefulSets impossible"
 rows="$(jq -r '.items[] | [(.metadata.labels["app.kubernetes.io/instance"] // ""), .metadata.name, (.metadata.creationTimestamp | fromdateiso8601), (.metadata.deletionTimestamp != null)] | @tsv' <<<"$pvc_json")"
 
 deleted=0
-skipped=0
+skipped=0 broken=""
 instances="$(cut -f1 <<<"$rows" | sort -u)"
 if [[ -n "$only" ]]; then
   grep -qxF "$only" <<<"$instances" || fail unknown_instance
@@ -119,6 +121,16 @@ while IFS= read -r sts; do
   if ((already_deleting > 0)); then skip deletion_in_progress; continue; fi
   if [[ "$(sort <<<"$claims")" != "home-$sts-0"$'\n'"workspace-$sts-0" ]]; then skip unexpected_volumes; continue; fi
   if [[ ! "$last_use" =~ ^[0-9]+$ ]]; then skip last_use_unknown; continue; fi
+  # Nom du dernier pod, écrit par Longhorn et gardé après la fin du pod. S'il était faux, une simulation manquerait
+  # et rien ne serait supprimé : ce saut n'autorise jamais une suppression.
+  if [[ -z "$only" ]] && ((now - last_use < 6 * 86400)); then
+    simulated="$(jq -r --arg s "$sts" --slurpfile lh <(printf '%s' "$lh_json") '
+      ($lh[0].items | map({(.metadata.name): .status.kubernetesStatus}) | add // {}) as $t
+      | [.items[] | select(.metadata.labels["app.kubernetes.io/instance"] == $s) | $t[.spec.volumeName // ""]]
+      | if all([.workloadsStatus[]?.podName] == ["orphan-scan-" + ($s | ltrimstr("optio-repo-"))] and (.lastPodRefAt // "") != "")
+        then map(.lastPodRefAt) | max else "" end' <<<"$pvc_json" 2>/dev/null)" || simulated=""
+    if [[ -n "$simulated" ]]; then skip "already_simulated at=$simulated"; continue; fi
+  fi
   ((last_use <= newest)) || newest="$last_use"
   if ((now - newest < min_age_hours * 3600)); then skip too_recent; continue; fi
   # Lecture des pods séparée du filtre : une lecture en échec bloque (échec fermé), elle ne vaut pas « non monté ».
@@ -127,10 +139,10 @@ while IFS= read -r sts; do
 
   report="$("$scan_cmd" "$sts" 2>/dev/null)" || report=""
   verdict="$(grep '^SCAN=' <<<"$report" | tail -n 1 || true)"
-  loses="$(grep -E '^(LOSES|CHECK_ON_GITHUB)=' <<<"$report" | sed "s/^/ORPHAN_PVC=REVIEW sts=$sts /" || true)"
-  [[ -z "$loses" ]] || echo "$loses"
+  loses="$(grep -E '^(LOSES|REFLOG|CHECK_ON_GITHUB)=' <<<"$report" | sed "s/^/ORPHAN_PVC=REVIEW sts=$sts /" || true)"
+  if [[ -n "$loses" ]]; then echo "$loses"; broken=0; else broken="${broken:-1}"; fi
   if [[ "$verdict" != "SCAN=CLEAN" ]]; then skip "unpushed_work_or_unreadable(${verdict:-no_verdict})"; continue; fi
-  if [[ "$(wc -l <<<"$loses" | tr -d ' ')" != 2 ]]; then skip review_unknown; continue; fi
+  if [[ "$(wc -l <<<"$loses" | tr -d ' ')" != 3 ]]; then skip review_unknown; continue; fi
   fingerprint="$(sha <<<"$loses")"
   if ((apply)) && [[ "$fingerprint" != "$approved" ]]; then skip "review_changed fingerprint=$fingerprint"; continue; fi
 
@@ -152,4 +164,5 @@ while IFS= read -r sts; do
   fi
 done <<<"$instances"
 
+[[ -n "$only" || "$broken" != 1 ]] || fail no_scan_completed # aucun scan n'a pu lire son volume : Job en échec
 echo "ORPHAN_JANITOR=PASS deleted=$deleted skipped=$skipped mode=$mode"
