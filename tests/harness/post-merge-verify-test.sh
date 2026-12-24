@@ -15,7 +15,7 @@ r="$tmp/repo"; mkdir -p "$r/scripts/lib" "$tmp/bin"
 cp "$repo_root"/scripts/post-merge-*.sh "$r/scripts/"; cp "$repo_root/scripts/lib/post-merge-decision.sh" "$r/scripts/lib/"
 cd "$r"
 git init -q -b main; git config user.email t@t; git config user.name t
-mkdir -p k8s/applications/media/prowlarr k8s/applications/media/bookorbit k8s/applications/tools/it-tools k8s/applications/tools/migrated k8s/applications/business/ledger k8s/applications/platform/x k8s/infrastructure/net k8s/applications/tools/okeapp
+mkdir -p k8s/applications/media/prowlarr k8s/applications/media/bookorbit k8s/applications/tools/it-tools k8s/applications/tools/migrated k8s/applications/business/ledger k8s/applications/platform/x k8s/infrastructure/net k8s/applications/tools/okeapp k8s/applications/platform/plat
 mkdir -p k8s/applications/media/media-shared k8s/applications/ai/personal-librechat k8s/applications/ai/personal-hindsight k8s/applications/ai/personal-nodesc
 printf 'namespace: media\nresources: [app.yaml]\n' >k8s/applications/media/prowlarr/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/media/prowlarr/app.yaml
 printf 'namespace: media\n' >k8s/applications/media/bookorbit/kustomization.yaml; echo 'kind: PersistentVolumeClaim' >k8s/applications/media/bookorbit/pvc.yaml
@@ -24,7 +24,7 @@ printf 'namespace: migrated\n' >k8s/applications/tools/migrated/kustomization.ya
 printf 'name: migrated\nnamespace: migrated\n' >k8s/applications/tools/migrated/argocd-app.yaml   # per-app Application (PLT-394)
 printf 'name: ledger\nnamespace: ledger\n' >k8s/applications/business/ledger/argocd-app.yaml; echo 'kind: Deployment' >k8s/applications/business/ledger/d.yaml
 printf 'name: okeapp\nnamespace: okeapp\ncluster: oracle-a1\n' >k8s/applications/tools/okeapp/argocd-app.oracle-a1.yaml; printf 'namespace: okeapp\n' >k8s/applications/tools/okeapp/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/tools/okeapp/d.yaml   # OKE descriptor (PLT-407)
-echo x >k8s/applications/platform/x/a.yaml; echo x >k8s/infrastructure/net/a.yaml
+echo x >k8s/applications/platform/x/a.yaml; printf 'name: plat\nnamespace: plat\npostMerge: revert\n' >k8s/applications/platform/plat/argocd-app.yaml; echo x >k8s/applications/platform/plat/d.yaml; echo x >k8s/infrastructure/net/a.yaml
 # PLT-625: the descriptor carries the destination namespace of the app; the app name is not the namespace.
 printf 'name: media-shared\nnamespace: media\npostMerge: notify\n' >k8s/applications/media/media-shared/argocd-app.yaml; printf 'resources: []\n' >k8s/applications/media/media-shared/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/media/media-shared/d.yaml
 printf 'name: personal-librechat\nnamespace: librechat\n' >k8s/applications/ai/personal-librechat/argocd-app.yaml; printf 'resources: []\n' >k8s/applications/ai/personal-librechat/kustomization.yaml; echo 'kind: Deployment' >k8s/applications/ai/personal-librechat/d.yaml
@@ -58,6 +58,15 @@ SH
 cat >"$tmp/bin/kro" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >>"${FX_API_LOG:-/dev/null}"
+if [[ " $* " == *" --raw "* ]]; then
+  echo "${!#}" >>"${FX_PROM_LOG:-/dev/null}"
+  case ${FX_PROM:-ok} in
+    down) exit 1 ;;
+    empty) echo '{"status":"success","data":{"result":[]}}' ;;
+    *) printf '{"status":"success","data":{"result":[{"metric":{"probe":"argo"}},{"metric":{"probe":"cnpg"}}%s]}}\n' "${FX_PROM_ITEMS:-}" ;;
+  esac
+  exit 0
+fi
 case ${FX_API:-up} in
   down) echo '{"clientVersion":{}}'; echo "dial tcp: i/o timeout" >&2; exit 1 ;;
   client-only) echo '{"clientVersion":{}}'; exit 0 ;;
@@ -308,4 +317,32 @@ FX_READ_FAILS=2 notify 0 3; expect "NOTIFY=SENT"
 PM_NTFY_MAX_WAIT=3 FX_READ_FAILS=999 notify 2 2; expect "ntfy_secret_unreadable"
 FX_READ_FAILS=999 FX_READ_ERR='Error from server (Forbidden)' notify 2 1
 [[ $reads -eq 1 ]] || { echo "FAIL: a refused read was retried"; exit 1; }
+# --- platform domain: verified, never reverted
+echo p >>k8s/applications/platform/plat/d.yaml; plat=$(commit "feat(platform): plat")
+out=$(bash scripts/post-merge-affected.sh "$plat"); expect "AFFECTED_APP name=plat namespace=plat argo=app-plat stateful=no cluster=homelab platform=yes"
+FX_APPTEST=PASS run 0 --dry-run "$plat"; expect "DECISION=NONE"; expect "POST_MERGE=PASS"; expect "NEIGHBOURS=PASS"
+FX_APPTEST=PASS run 0 --dry-run --only-cluster homelab "$plat"; expect "ONLY_CLUSTER=homelab apps=1"
+FX_DEPLOY=FAIL FX_APPTEST=FAIL run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; expect "platform_notify_only_no_revert"; refute "DRY_RUN git switch"
+echo m >>k8s/applications/platform/plat/d.yaml; echo m >>k8s/applications/tools/it-tools/d.yaml; both=$(commit "fix: plat and it-tools")
+FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run "$both"; expect "DECISION=ESCALATE"; expect "platform=mixed"; expect "commit_touches_platform_and_apps_no_revert"; refute "DRY_RUN git switch"
+# --- neighbours: NOTIFY at most; a silent or empty Prometheus is NOT_PROVEN, never PASS
+rm -f "$tmp/prom.log"
+FX_PROM_LOG="$tmp/prom.log" FX_PROM_ITEMS=',{"metric":{"name":"other"}},{"metric":{"namespace":"db"}},{"metric":{"name":"app-plat"}}' run 0 --dry-run "$plat"
+expect "NEIGHBOURS=DEGRADED items=app:other,cnpg:db"; expect "DECISION=NOTIFY"; expect "neighbours_degraded"; expect "POST_MERGE=BLOCKED"
+grep -qE '^/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query\?query=([A-Za-z0-9._~-]|%[2-7][0-9A-F])+$' "$tmp/prom.log" \
+  || { echo "FAIL: query path not accepted by kubectl-ro"; cat "$tmp/prom.log"; exit 1; }
+enc=$(head -1 "$tmp/prom.log"); enc=${enc#*query=}; query=$(printf '%b' "${enc//%/\\x}")
+up='cnpg_collector_up{namespace!~"pr-.*"}'; [[ $query == *"($up == 0 unless $up @ "*" == 0)"* ]] || { echo "FAIL: CNPG already down is not excluded"; echo "$query"; exit 1; }
+for p in down empty; do
+  FX_PROM=$p run 0 --dry-run "$plat"; expect "NEIGHBOURS=NOT_PROVEN"; expect "neighbours_not_proven"; refute "POST_MERGE=PASS"; refute "DECISION=REVERT"
+done
+run 0 --dry-run "$s3"; expect "SUMMARY rien verifie"; expect "POST_MERGE=NOT_TESTED"
+# --- deployed app behind Cloudflare Access: no ntfy, never PASS; anything else still notifies
+acc='CHECK oidc BLOCKED ACCESS protege, app non sondee'
+export FX_APPTEST=BLOCKED FX_DEPLOY=PASS FX_CHECKS="$acc"
+run 0 --dry-run "$plat"; expect "DECISION=NONE"; expect "deployed_access_protected"; expect "POST_MERGE=DEPLOYED_NOT_PROBED"; refute "POST_MERGE=PASS"; refute "NOTIFY="
+FX_CHECKS="$acc\nCHECK backup BLOCKED x" run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; refute "deployed_access_protected"
+FX_DEPLOY=UNKNOWN run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; refute "deployed_access_protected"
+FX_PROM_ITEMS=',{"metric":{"name":"other"}}' run 0 --dry-run "$plat"; expect "DECISION=NOTIFY"; expect "neighbours_degraded"; expect "POST_MERGE=BLOCKED"
+unset FX_APPTEST FX_DEPLOY FX_CHECKS
 echo "post-merge verify test: PASS"
