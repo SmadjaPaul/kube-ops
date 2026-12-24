@@ -15,7 +15,7 @@ assert_contains() {
 
 # PLT-394 : l'app est declaree par son descripteur (Application app-bookorbit).
 assert_contains 'name: bookorbit' "$root/bookorbit/argocd-app.yaml"
-assert_contains 'ghcr.io/bookorbit/bookorbit:3.9.0@sha256:79cd9c66c990a82944514e3e82d5be5987f21eda96cb37a378ed1484043716fc' "$pkg/app.yaml"
+assert_contains 'ghcr.io/bookorbit/bookorbit:3.13.0@sha256:35efa51e56a50dc37df2d864da497395f3900cf8dd747ce8d8dc12e721b3d898' "$pkg/app.yaml"
 assert_contains 'value: /data/book-dock' "$pkg/app.yaml"
 # Valeur exacte : l'ancienne racine /data/media/books ne doit pas passer.
 browse_root=$(awk '/- name: LIBRARY_BROWSE_ROOT$/ { getline; print $2 }' "$pkg/app.yaml")

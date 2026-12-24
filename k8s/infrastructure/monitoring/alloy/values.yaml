@@ -107,6 +107,21 @@ alloy:
           selector = `{namespace="paperless", pod=~"paperless-mcp-.*"}`
           action   = "drop"
         }
+        // The calendar MCP adapter handles event content: its stream is not ingested.
+        stage.match {
+          selector = `{namespace="mcp-gateway", pod=~"calendar-mcp-.*"}`
+          action   = "drop"
+        }
+        // The mail MCP adapter handles message content: its stream is not ingested.
+        stage.match {
+          selector = `{namespace="mcp-gateway", pod=~"mail-mcp-.*"}`
+          action   = "drop"
+        }
+        // Sure (PLT-985): finance application, no container stream of the namespace is ingested.
+        stage.match {
+          selector = `{namespace="sure"}`
+          action   = "drop"
+        }
         // PLT-212 lot 2: drop high-volume, low-value repeated lines before
         // ingestion. Measured over 6h on 2026-11-12 (626 MB ingested in total);
         // errors, warnings, security alerts and backup/restore evidence are

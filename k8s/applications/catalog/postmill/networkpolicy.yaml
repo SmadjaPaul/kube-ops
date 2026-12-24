@@ -13,6 +13,14 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "5000" }
+    # Sonde de disponibilite (/api/health/ready).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus-blackbox-exporter
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5000" }
     # MCP (/api/mcp) depuis la passerelle MCP des agents, route claude-cloud.
     - fromEndpoints:
         - matchLabels: { k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway }
@@ -40,7 +48,7 @@ spec:
         - ports:
             - { protocol: TCP, port: "6379" }
     # OIDC et medias relus par leur URL : VIP de la Gateway interne. Cilium juge aussi le pod servi
-    # derriere elle (cilium#47617) : seuls Authentik, Postmill et Matrix sont joignables par la.
+    # derriere elle (cilium#47617) : seuls Authentik, Postmill, Matrix et Agentgateway sont joignables par la.
     # N'ajouter ici un service interne que si tout utilisateur de Postmill peut l'appeler.
     - toCIDRSet:
         - cidr: 10.0.20.192/32
@@ -69,6 +77,13 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "8008" }
+    # Modeles de texte par llm.smadja.dev (route agentgateway-llm). La cle, les alias permis et la
+    # limite de jetons sont verifies par Agentgateway.
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "4000" }
     - toFQDNs:
         - matchName: auth.smadja.dev
       toPorts:

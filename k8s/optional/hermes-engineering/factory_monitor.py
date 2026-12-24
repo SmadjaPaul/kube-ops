@@ -12,8 +12,49 @@ import sys
 
 
 
-def label_names(issue):
-    return sorted(x if isinstance(x, str) else x.get("name", "") for x in issue.get("labels") or [])
+TEAM_PREFIXES = ("PLT-", "PRD-")  # équipes Platform et Products
+MAX_PAGES = 20
+
+
+def unexpected(reason):
+    raise SystemExit(f"linear_ListIssues: réponse inattendue ({reason})")
+
+
+def linear_tickets(call):
+    """Tickets ouverts (identifiant, état, labels) de Platform et Products, toutes pages.
+
+    Une forme inattendue ou un relevé incomplet sort en erreur : jamais « aucun ticket » par défaut.
+    """
+    tickets = []
+    skip = 0
+    for _ in range(MAX_PAGES):
+        answer = call("linear_ListIssues", {
+            "view": {"type": "All"},
+            "filter": {"statusType": {"$is": ["unstarted", "started"]}},
+            "select": {"identifier": True, "status": True, "labels": True},
+            "orderBy": "createdAt", "limit": 50, "skip": skip})
+        try:
+            issues, has_more = answer["issues"], answer["page"]["hasMore"]
+            if not isinstance(issues, list) or not isinstance(has_more, bool):
+                unexpected("issues ou hasMore")
+            for issue in issues:
+                identifier, status = issue["identifier"], issue["status"]
+                if not isinstance(identifier, str) or not isinstance(status, str):
+                    unexpected("identifier ou status")
+                # Un label groupé arrive « Groupe › nom » : seul le nom compte.
+                names = sorted(label["name"].rsplit(" › ", 1)[-1] for label in issue["labels"])
+                tickets.append((identifier, status, names))
+        except (KeyError, TypeError, AttributeError) as error:
+            unexpected(f"{type(error).__name__} {error}")
+        if not has_more:
+            kept = [t for t in tickets if t[0].startswith(TEAM_PREFIXES)]
+            if tickets and not kept:
+                unexpected("aucun identifiant Platform ou Products")
+            return kept
+        if not issues:
+            unexpected("page vide avec hasMore")
+        skip += len(issues)
+    unexpected(f"plus de {MAX_PAGES} pages")
 
 
 def active_queue(tickets):
@@ -46,21 +87,9 @@ def main():
 
     lines = []
     tickets = []
-    for team in ("Platform", "Products"):
-        for state in ("unstarted", "started"):
-            cursor = None
-            for _ in range(4):
-                query = {"team": team, "state": state, "limit": 100, "fields": ["status", "labels"]}
-                if cursor:
-                    query["cursor"] = cursor
-                page = call("linear_list_issues", query)
-                for issue in page["issues"]:
-                    names = label_names(issue)
-                    tickets.append((issue.get("status"), names))
-                    lines.append(f"ticket {issue['id']} | {issue.get('status')} | {','.join(names)}")
-                cursor = page.get("cursor")
-                if not page.get("hasNextPage") or not cursor:
-                    break
+    for identifier, status, names in linear_tickets(call):
+        tickets.append((status, names))
+        lines.append(f"ticket {identifier} | {status} | {','.join(names)}")
 
     # Plafond de la file : tickets actifs seulement (PLT-746), pas tous les ouverts.
     lines.append(f"file-active wip:optio={active_queue(tickets)}")

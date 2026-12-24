@@ -1,0 +1,25 @@
+# PLT-1085 : sauvegarde quotidienne de l'atelier video (base et originaux en Kopia vers R2). Le modele
+# est exclu par une annotation du pod ; les Secrets sont exclus (ESO les recree).
+# Restauration NON PROUVEE : essai exige avant tout contenu a conserver.
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: velero-daily-atelier-video
+  namespace: velero
+  labels:
+    backup-tier: daily
+    backup-app: atelier-video
+spec:
+  schedule: "40 5 * * *"
+  template:
+    includedNamespaces:
+      - atelier-video
+    includedResources:
+      - '*'
+    excludedResources:
+      - events
+      - storageclasses.storage.k8s.io
+      - secrets
+    defaultVolumesToFsBackup: true
+    storageLocation: r2
+    ttl: 336h

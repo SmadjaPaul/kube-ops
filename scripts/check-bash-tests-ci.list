@@ -6,6 +6,7 @@ tests/harness/optio-clusterwide-exclusion-test.sh
 tests/harness/optio-dispatch-test.sh
 tests/harness/optio-dispatch-quota-test.sh
 tests/harness/optio-dispatch-verify-test.sh
+tests/harness/optio-dispatch-pi-test.sh
 tests/harness/eso-generated-secrets-contract-test.sh
 tests/harness/scaffold-app-secrets-test.sh
 tests/harness/node-toolchain-contract-test.sh
@@ -236,6 +237,8 @@ tests/harness/mise-args-no-shell-reinterpretation-test.sh
 tests/harness/orilue-api-dormant-contract-test.sh
 # PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
 tests/harness/ci-tf-plugin-cache-test.sh
+# PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
+tests/harness/arc-runners-network-contract-test.sh
 # Audit des tests : contrats joués seulement en local jusque-là. Les deux plus longs sont en tête de liste.
 tests/agent-guard/agent-operator-view-optio-test.sh
 tests/harness/aiostreams-egress-global-exclusion-contract-test.sh
@@ -293,3 +296,7 @@ tests/harness/rakazo-sync-order-contract-test.sh
 tests/harness/falco-alerting-contract-test.sh
 # PLT-1044 : pas de variable envoyee a grep -q par un tuyau (echec au hasard sous pipefail).
 tests/harness/grep-q-pipe-form-test.sh
+# PLT-1044 : releve des jobs passes de rouge a vert sur un meme commit (donnees fictives).
+tests/harness/flaky-jobs-report-test.sh
+# kube-ops#3008 : les noms internes de Paperless restent admis (PAPERLESS_ALLOWED_HOSTS).
+tests/harness/paperless-allowed-hosts-test.sh

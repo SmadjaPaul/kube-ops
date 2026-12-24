@@ -331,6 +331,21 @@
       ]
     },
     {
+      "description": "Postmill (PLT-1075) : PR individuelle sans automerge. ghcr.io ne donne pas de date de publication : sans `timestamp-optional`, la mise à jour reste en attente sans fin. Procédure : docs/runbooks/postmill-upgrade.md.",
+      "matchPackageNames": [
+        "ghcr.io/postmill-ai/postmill-app"
+      ],
+      "groupName": null,
+      "schedule": [
+        "at any time"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (application à état)\n\n- [ ] Suivre docs/runbooks/postmill-upgrade.md\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité\n- [ ] Migrations de base entre les deux versions lues\n- [ ] Dump des deux bases récent ; retour arrière décrit"
+      ]
+    },
+    {
       "description": "Lot étalé Immich : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
       "matchPackageNames": [
         "ghcr.io/immich-app/immich-server",

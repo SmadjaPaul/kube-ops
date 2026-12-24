@@ -1,6 +1,6 @@
 # Mergeur déterministe des PR factory (PLT-694)
 
-État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `40573b29` (#2926, liste réservée d'agent-harness ; avant : `aba2e032`, #2931, chemins réservés de homelab-infra et garde-fous de l'improver ; `a8ece6fd`, #2783, 7 dépôts de plus : l'App est installée sur les 8 dépôts le 18/12/2026), porte sur `749223ff`.
+État : **`enabled`, tout chemin non réservé** (17/12/2026, mode autonome décidé par Paul ; avant : `docs/architecture/` seul) (décision de Paul, homelab-infra D-2026-12-08-05), mergeur épinglé sur `32739def` (#2960, commentaires sur le diff et PR de l'agent du Mac ; avant : `40573b29`, #2926, liste réservée d'agent-harness ; `aba2e032`, #2931, chemins réservés de homelab-infra et garde-fous de l'improver ; `a8ece6fd`, #2783, 7 dépôts de plus : l'App est installée sur les 8 dépôts le 18/12/2026), porte sur `32739def`.
 Extension aux autres dépôts (18/12/2026, décision de Paul, sans les durcissements reportés à PLT-921) : registre activé
 pour agent-harness, website, homelab-infra, mes-mots, ha-config et les deux providers ; Atlas refusé (aucun check).
 Effective après l'épinglage de `MERGE_COMMIT` (PR séparée) et l'installation de l'App sur chaque dépôt ; d'ici là
@@ -201,7 +201,7 @@ la tête jugée, chemins réservés du dépôt et socle, une PR par passage, tra
 | website | privé | `validate` | `apps/partner/`, `apps/partner-studio/`, `design-systems/partner/`, `content/partner/` (AGENTS.md : changement visuel Partner = accord de Maureen) |
 | homelab-infra | privé | `Markdown links and hygiene` | `.github/`, `scripts/`, `terraform/`, `tools/`, `mise.*` (PLT-1039 : outillage, CI et IaC = Paul) |
 | mes-mots | privé | `check`, `browser`, `scan` | `CODEOWNERS` étendu aux occurrences imbriquées : `**/wrangler.jsonc`, `**/wrangler.toml`, `**/package.json`, `**/package-lock.json` |
-| ha-config | privé | `yamllint`, `shell-and-bootstrap`, `check-config (2026.11.2)`, `template-tests (2026.11.2)` | aucun (socle) ; renommer ces deux checks à chaque montée de HA |
+| ha-config | privé | `yamllint`, `shell-and-bootstrap`, `check-config (2026.12.3)`, `template-tests (2026.12.3)` | aucun (socle) ; renommer ces deux checks à chaque montée de HA |
 | terraform-provider-polyfin | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) |
 | terraform-provider-aiostreams | public | `provider-go-tests`, `workflow-integrity` | aucun (socle) ; protection classique stricte : une PR en retard est `not_mergeable` |
 | Atlas | privé | aucun check (CI suspendue) | refusé (`repo_not_qualified`) jusqu'à la reprise de la CI |

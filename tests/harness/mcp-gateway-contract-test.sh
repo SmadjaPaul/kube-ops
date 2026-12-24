@@ -7,7 +7,7 @@
 # de celles ecrites ici ; une sortie reseau heritee ; une audience partagee entre profils ;
 # un profil sans client Authentik lie au seul groupe de son proprietaire ; une route
 # publique ; une image sans digest ; un secret litteral.
-# Statique : aucun reseau, aucune ecriture, aucun port.
+# Premier bloc statique. Le second joue les gardes sur la vraie passerelle, en local seulement (AGENTGATEWAY_BIN).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 python3 - <<'PY'
@@ -148,6 +148,9 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
+    "mcp-plateforme-rakazo": [
+        {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
+    ],
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
@@ -180,20 +183,6 @@ EMPTY_LISTINGS = {"conditional": [{
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
 IDENTITIES_FIRST = []
-oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
-if {f"mcp-{n}" for n in oauth_names} != set(REDIRECTS):
-    errors.append("profils MCP differents des clients OAuth declares")
-def occurrences(node, key):
-    if isinstance(node, dict):
-        return (key in node) + sum(occurrences(v, key) for v in node.values())
-    return sum(occurrences(v, key) for v in node) if isinstance(node, list) else 0
-# Ailleurs que dans les policies d'une route (backends[], targets[], listener...), la boucle ci-dessous ne la verrait pas.
-if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
-    errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
-audiences = []
-argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
-if "paul-agent" not in [r["name"] for r in routes]:
-    errors.append("paul-agent: route de l'agent personnel absente")
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -241,10 +230,219 @@ CLOUD_ARGO = {"list_applications", "get_application", "get_application_resource_
 # Precaution : l'appelant ne choisit jamais l'adresse jointe par le serveur Argo CD.
 ARGO_BASE_URL_GUARD = "has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)"
 ARGO_NAMES_GUARD = " ".join("""has(mcp.params.arguments) && (
-  (has(mcp.params.arguments.applicationName) && (size(string(mcp.params.arguments.applicationName)) > 253 ||
+  (has(mcp.params.arguments.applicationName) && (type(mcp.params.arguments.applicationName) != string || size(string(mcp.params.arguments.applicationName)) > 253 ||
   !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
-  (has(mcp.params.arguments.projectName) && (size(string(mcp.params.arguments.projectName)) > 253 ||
+  (has(mcp.params.arguments.projectName) && (type(mcp.params.arguments.projectName) != string || size(string(mcp.params.arguments.projectName)) > 253 ||
   !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))""".split())
+ENGINEERING_WRITE_GUARDS = [" ".join(g.split()) for g in (
+    r"""mcp.params.name.endsWith("CreateIssue") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in
+      ["team", "title", "description", "priority"]) && has(mcp.params.arguments.team) &&
+      type(mcp.params.arguments.team) == map && mcp.params.arguments.team.all(k, k == "key") &&
+      has(mcp.params.arguments.team.key) && mcp.params.arguments.team.key in ["PLT", "PRD"] &&
+      has(mcp.params.arguments.title) && has(mcp.params.arguments.description))""",
+    r"""mcp.params.name.endsWith("UpdateIssue") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issue) &&
+      type(mcp.params.arguments.issue) == map && mcp.params.arguments.issue.all(k, k == "id") &&
+      has(mcp.params.arguments.issue.id) && type(mcp.params.arguments.issue.id) == string &&
+      mcp.params.arguments.issue.id.matches("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+      && mcp.params.arguments.all(k, k in ["issue", "state", "priority", "milestone", "project", "dueDate", "labels",
+      "issueRelations"]))""",
+    r"""mcp.params.name.endsWith("UpdateIssue") && has(mcp.params.arguments) && has(mcp.params.arguments.labels) &&
+      !(type(mcp.params.arguments.labels) == list && mcp.params.arguments.labels.all(o, type(o) == map && has(o.type)
+      && o.all(k, k in ["type", "labels", "ids"]) && (o.type == "add" || (o.type == "remove" && !("ids" in o) &&
+      has(o.labels) && type(o.labels) == list && o.labels.all(l, type(l) == map && l.all(k, k == "name") &&
+      has(l.name) && type(l.name) == string &&
+      l.name.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$"))))))""",
+    r"""mcp.params.name.endsWith("UpdateIssue") && has(mcp.params.arguments) &&
+      has(mcp.params.arguments.issueRelations) && !(type(mcp.params.arguments.issueRelations) == list &&
+      mcp.params.arguments.issueRelations.all(r, type(r) == map && size(r) == 1 && r.all(k, k in ["isBlocking",
+      "isBlockedBy"])))""",
+    r"""mcp.params.name.endsWith("PostComment") && !(has(mcp.params.arguments) && has(mcp.params.arguments.target) &&
+      has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in ["body", "target"]) &&
+      type(mcp.params.arguments.target) == map && mcp.params.arguments.target.all(k, k in ["type", "id"]) &&
+      has(mcp.params.arguments.target.type) && mcp.params.arguments.target.type == "Issue" &&
+      has(mcp.params.arguments.target.id) && type(mcp.params.arguments.body) == string &&
+      size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)""",
+    r"""mcp.params.name.endsWith("PostComment") && has(mcp.params.arguments) && has(mcp.params.arguments.body) &&
+      mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|[\\&<\[])")""",
+)]
+# D-2026-12-23-05 : l'agent plateforme de Rakazo observe la plateforme et cree des tickets
+# retenus pour Paul. PLATFORM = cible -> (outils, hote amont, fichier de cle).
+# Lectures Linear : l'amont lit bien d'autres objets ; les gardes ci-dessous bornent les types et les champs.
+LINEAR_READ = "ListIssues ListProjects RetrieveEntities SearchEntities DescribeEntityTypes"
+LINEAR_READ_GUARDS = [" ".join(g.split()) for g in (
+    r"""mcp.params.name.endsWith("RetrieveEntities") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.entities) && type(mcp.params.arguments.entities) == list &&
+      mcp.params.arguments.entities.all(e, type(e) == map && e.all(k, k in ["type", "id"]) && has(e.type) && e.type
+      in ["Issue", "Project", "ProjectMilestone"]))""",
+    r"""mcp.params.name.endsWith("SearchEntities") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.entityType) && mcp.params.arguments.entityType in ["Issue", "Project"] &&
+      has(mcp.params.arguments.queries) && type(mcp.params.arguments.queries) == list &&
+      mcp.params.arguments.queries.all(s, type(s) == string && !s.matches(r"(?i)(^|[^a-z0-9])i-[0-9]+")))""",
+    r"""mcp.params.name.endsWith("DescribeEntityTypes") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.types) && type(mcp.params.arguments.types) == list &&
+      mcp.params.arguments.types.all(t, t in ["Issue", "Project", "ProjectMilestone", "Comment"]))""",
+    r"""(mcp.params.name.endsWith("ListIssues") || mcp.params.name.endsWith("ListProjects")) &&
+      has(mcp.params.arguments) && has(mcp.params.arguments.select) && !(type(mcp.params.arguments.select) == map &&
+      mcp.params.arguments.select.all(f, f in ["id", "identifier", "title", "name", "description", "summary",
+      "content", "status", "state", "priority", "assignee", "creator", "lead", "members", "labels", "team",
+      "project", "milestone", "projectMilestone", "milestones", "cycle", "parentIssue", "subIssues", "relations",
+      "blocks", "blockedBy", "relatedIssues", "duplicateOf", "attachments", "gitBranchName", "url", "health",
+      "progress", "startDate", "targetDate", "dueDate", "createdAt", "updatedAt", "startedAt", "completedAt",
+      "canceledAt", "archivedAt"] && (type(mcp.params.arguments.select[f]) == bool ||
+      (type(mcp.params.arguments.select[f]) == map && mcp.params.arguments.select[f].all(k, k in ["offset", "limit",
+      "grep"])))))""",
+    r"""(mcp.params.name.endsWith("RetrieveEntities") || mcp.params.name.endsWith("SearchEntities")) &&
+      has(mcp.params.arguments) && has(mcp.params.arguments.selectByType) &&
+      !(type(mcp.params.arguments.selectByType) == map && mcp.params.arguments.selectByType.all(t,
+      type(mcp.params.arguments.selectByType[t]) == map && mcp.params.arguments.selectByType[t].all(f, f ==
+      "comments" ? (mcp.params.name.endsWith("RetrieveEntities") && has(mcp.params.arguments.entities) &&
+      size(mcp.params.arguments.entities) == 1 && type(mcp.params.arguments.selectByType[t][f]) == map &&
+      mcp.params.arguments.selectByType[t][f].all(k, k in ["select", "limit", "offset"]) && "limit" in
+      mcp.params.arguments.selectByType[t][f] && type(mcp.params.arguments.selectByType[t][f].limit) == uint &&
+      mcp.params.arguments.selectByType[t][f].limit >= 1u && mcp.params.arguments.selectByType[t][f].limit <= 10u &&
+      (!("select" in mcp.params.arguments.selectByType[t][f]) ||
+      (type(mcp.params.arguments.selectByType[t][f].select) == map &&
+      mcp.params.arguments.selectByType[t][f].select.all(c, c in ["id", "body", "author", "parent", "replies", "url",
+      "createdAt", "updatedAt", "resolvedAt"] && type(mcp.params.arguments.selectByType[t][f].select[c]) == bool))))
+      : (f in ["id", "identifier", "title", "name", "description", "summary", "content", "status", "state",
+      "priority", "assignee", "creator", "lead", "members", "labels", "team", "project", "milestone",
+      "projectMilestone", "milestones", "cycle", "parentIssue", "subIssues", "relations", "blocks", "blockedBy",
+      "relatedIssues", "duplicateOf", "attachments", "gitBranchName", "url", "health", "progress", "startDate",
+      "targetDate", "dueDate", "createdAt", "updatedAt", "startedAt", "completedAt", "canceledAt", "archivedAt"] &&
+      (type(mcp.params.arguments.selectByType[t][f]) == bool || (type(mcp.params.arguments.selectByType[t][f]) == map
+      && mcp.params.arguments.selectByType[t][f].all(k, k in ["offset", "limit", "grep"])))))))""",
+)]
+PLATFORM = {
+    "linear": (LINEAR_READ, "https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
+    "linearwrite": ("CreateIssue", "https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
+    "argo": ("list_applications get_application get_application_resource_tree get_application_managed_resources "
+             "get_application_events get_application_workload_logs get_resource_events get_resources get_appproject "
+             "list_clusters", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", "/secrets/engineering-argo/token"),
+    "github": ("get_file_contents list_branches list_commits list_pull_requests pull_request_read list_issues issue_read "
+               "search_repositories search_code search_issues search_pull_requests get_commit list_tags get_tag "
+               "list_releases get_latest_release get_release_by_tag",
+               "https://api.githubcopilot.com/mcp/", "/secrets/engineering-github/token"),
+    "ghactions": ("actions_list actions_get get_job_logs",
+                  "https://api.githubcopilot.com/mcp/x/actions/readonly", "/secrets/engineering-github/token"),
+    "optio": ("optio_list_work optio_get_work optio_list_runs optio_context optio_list_agents optio_get_run_logs "
+              "optio_get_task_activity optio_get_pr_status optio_list_repos optio_list_triggers optio_get_models",
+              "http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token"),
+    "rhdh": (" ".join(sorted(RHDH_TOOLS)), RHDH_TARGET[0], RHDH_TARGET[1]["file"]),
+    "graf": ("list_datasources get_datasource check_datasources_health query_prometheus query_prometheus_histogram "
+             "list_prometheus_metric_names list_prometheus_metric_metadata list_prometheus_label_names "
+             "list_prometheus_label_values query_loki_logs query_loki_stats query_loki_patterns list_loki_label_names "
+             "list_loki_label_values analyze_loki_labels alerting_rules_read alerting_silences_read "
+             "alerting_manage_routing search_dashboards search_folders get_dashboard_by_uid get_dashboard_summary "
+             "get_dashboard_property get_dashboard_panel_queries list_dashboard_versions get_annotations "
+             "get_annotation_tags generate_deeplink",
+             "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp", "/secrets/grafana/token"),
+}
+# Les journaux d'une application peuvent porter des donnees de ses utilisateurs : espaces de la plateforme seulement.
+LOG_NAMESPACES = ("agent-observers agentgateway arc-systems argocd cert-manager cnpg-system csi-proxmox external-dns-private "
+                  "external-secrets falco keda kube-system kyverno longhorn-system mcp-gateway metrics-server monitoring "
+                  "optio reloader rhdh-poc trivy-system velero vertical-pod-autoscaler")
+PLATFORM_GUARDS = [" ".join(g.split()) for g in (
+    r"""mcp.params.name.endsWith("CreateIssue") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in
+      ["team", "title", "description", "priority", "labels"]) && has(mcp.params.arguments.team) &&
+      type(mcp.params.arguments.team) == map && mcp.params.arguments.team.all(k, k == "key") &&
+      has(mcp.params.arguments.team.key) && mcp.params.arguments.team.key in ["PLT", "PRD"] &&
+      has(mcp.params.arguments.title) && type(mcp.params.arguments.title) == string &&
+      size(mcp.params.arguments.title) <= 255 && mcp.params.arguments.title.matches(r"\S") &&
+      has(mcp.params.arguments.description) && type(mcp.params.arguments.description) == string &&
+      size(mcp.params.arguments.description) <= 10000 && mcp.params.arguments.description.matches(r"\S") &&
+      (!has(mcp.params.arguments.priority) || (type(mcp.params.arguments.priority) == uint &&
+      mcp.params.arguments.priority <= 4u)) && has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels)
+      == list && size(mcp.params.arguments.labels) == 2 && mcp.params.arguments.labels.all(l, type(l) == map &&
+      l.all(k, k == "name")) && mcp.params.arguments.labels.exists(l, l.name == "Needs-operator") &&
+      mcp.params.arguments.labels.exists(l, l.name == "Attend:décision"))""",
+    "LIST_APPLICATIONS", "LINEAR_READS",
+    ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD,
+    """mcp.params.name.endsWith("get_resources") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.resourceRefs) && type(mcp.params.arguments.resourceRefs) == list &&
+      size(mcp.params.arguments.resourceRefs) >= 1 && size(mcp.params.arguments.resourceRefs) <= 10 &&
+      mcp.params.arguments.resourceRefs.all(r, has(r.kind) && type(r.kind) == string &&
+      string(r.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") && !string(r.kind).matches("(?i)^secret$")))""",
+    """mcp.params.name.endsWith("get_application_managed_resources") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.kind) && type(mcp.params.arguments.kind) == string && string(mcp.params.arguments.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") &&
+      !string(mcp.params.arguments.kind).matches("(?i)^secret$"))""",
+    f"""mcp.params.name.endsWith("get_application_workload_logs") && !(has(mcp.params.arguments) &&
+      has(mcp.params.arguments.resourceRef) && has(mcp.params.arguments.resourceRef.namespace) &&
+      mcp.params.arguments.resourceRef.namespace in {cel_list(LOG_NAMESPACES)})""",
+    """(mcp.params.name.endsWith("get_dashboard_by_uid") || mcp.params.name.endsWith("get_dashboard_summary") ||
+      mcp.params.name.endsWith("get_dashboard_property") || mcp.params.name.endsWith("get_dashboard_panel_queries") ||
+      mcp.params.name.endsWith("list_dashboard_versions")) &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.uid) &&
+      mcp.params.arguments.all(k, k == "uid" || !k.matches("(?i)^uid$")) &&
+      type(mcp.params.arguments.uid) == string && string(mcp.params.arguments.uid).matches("^[A-Za-z0-9_-]{1,40}$") &&
+      !string(mcp.params.arguments.uid).matches("(?i)^homelab-mam$"))""",
+    """mcp.params.name.endsWith("alerting_manage_routing") &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.operation) &&
+      mcp.params.arguments.all(k, k == "operation" || !k.matches("(?i)^operation$")) &&
+      mcp.params.arguments.operation in ["get_notification_policies", "get_contact_points",
+      "get_time_intervals", "get_time_interval"])""")]
+# Reponses de Grafana : les lignes du domaine ferme sont retirees des listes, puis ce qui reste est refuse.
+CLOSED = r'matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")'
+GRAFANA = f'mcp.tool.target == "graf" && toJson(mcp.result).{CLOSED}'
+PLATFORM_RESPONSES = [
+    (GRAFANA + r""" && mcp.result.content.all(c, c.type == "text" && c.text.matches(r"^\s*[\[{]"))""",
+     f"""mcp.result.with(r, r.merge({{"content": r.content.map(c, c.merge({{"text": toJson(json(c.text).with(v,
+      type(v) == list ? v.filter(i, !toJson(i).{CLOSED}) :
+      v.mapValues(f, type(f) == list ? f.filter(i, !toJson(i).{CLOSED}) : f) ))}}))}}))"""),
+    (GRAFANA, None),
+]
+# Routes d'un agent de Rakazo : chemin, client OAuth et cibles exactes. Un meme client ne sert que des routes
+# du meme domaine : un jeton de l'agent personnel est refuse sur la route plateforme, et l'inverse.
+# Courriels actifs seulement quand l'adaptateur est liste ; sinon ni cible, ni regle, ni egress.
+MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
+SURE_ENV = "${SURE_MCP_TOKEN:-absent}"  # variable facultative, jamais un fichier : sinon la passerelle ne demarre pas
+ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
+              "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
+              "romm_play_history romm_recommendations")
+RAKAZO = {
+    "paul-agent": ("paul-agent", "mcp-paul-agent", {
+        "ha": (" ".join(sorted(PAUL_AGENT_HA)), "http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token"),
+        # Donnees personnelles de Paul (D-2026-12-23-05) : memes outils et memes gardes que paul-claude-code.
+        "sf": (" ".join(sorted(READ["sf"] | WRITE["sf"])),
+               "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp", "/secrets/sf/api-key"),
+        "pl": (" ".join(sorted(READ["pl"] | WRITE["pl"])),
+               "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", "/secrets/pl/token"),
+        # Lecture seule. Sans fichier de cle (None) : l'adaptateur porte la sienne, la passerelle n'envoie rien.
+        "bookorbit": ("list_libraries search_books get_book get_reading_progress get_book_shelf get_next_series_book "
+                      "get_related_books get_reading_history get_reading_stats",
+                      "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp", None),
+        "calendar": ("list_calendars list_events",
+                     "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/calendar/token"),
+        "romm": (ROMM_TOOLS,
+                 "http://romm-mcp.romm.svc.cluster.local:8000/mcp", None),
+        "immich": ("search_photos search_photo_metadata get_photo list_albums",
+                   "http://immich-mcp.immich.svc.cluster.local:3000/mcp", None),
+        # Sure (PLT-985) : lecture seule, par la liste d'outils de la passerelle.
+        "sure": ("get_transactions get_recurring_transactions get_accounts get_holdings get_balance_sheet "
+                 "get_income_statement get_tags get_categories get_merchants",
+                 "https://sure.smadja.dev/mcp", SURE_ENV)}),
+    "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
+}
+if MAIL_ON:
+    RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
+                                    "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
+PERSONAL_TARGETS = {t for name, (_, _, targets) in RAKAZO.items() if name != "plateforme-rakazo" for t in targets} | {"ha", "sf", "pl"}
+if PERSONAL_TARGETS & set(PLATFORM):
+    errors.append("une cible est a la fois personnelle et plateforme")
+CLIENT = {name: spec[1] for name, spec in RAKAZO.items()}
+oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
+if {CLIENT.get(n, f"mcp-{n}") for n in oauth_names} != set(REDIRECTS):
+    errors.append("profils MCP differents des clients OAuth declares")
+def occurrences(node, key):
+    if isinstance(node, dict):
+        return (key in node) + sum(occurrences(v, key) for v in node.values())
+    return sum(occurrences(v, key) for v in node) if isinstance(node, list) else 0
+# Ailleurs que dans les policies d'une route (backends[], targets[], listener...), la boucle ci-dessous ne la verrait pas.
+if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
+    errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
+audiences = []
+argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
+if "paul-agent" not in [r["name"] for r in routes]:
+    errors.append("paul-agent: route de l'agent personnel absente")
 for route in routes:
     name, pol = route["name"], route["policies"]
     auth = pol.get("mcpAuthentication") or {}
@@ -263,8 +461,9 @@ for route in routes:
         if auth.get("mode") != "strict":
             errors.append(f"{name}: authentification stricte absente")
         aud = auth.get("audiences") or []
-        if aud != [f"mcp-{name}"] or auth.get("clientId") != f"mcp-{name}" \
-                or auth.get("issuer") != f"https://auth.smadja.dev/application/o/mcp-{name}/":
+        client = CLIENT.get(name, f"mcp-{name}")
+        if aud != [client] or auth.get("clientId") != client \
+                or auth.get("issuer") != f"https://auth.smadja.dev/application/o/{client}/":
             errors.append(f"{name}: audience, client ou issuer ne designent pas le profil")
         audiences += aud
     claims = (auth.get("jwtValidationOptions") or {}).get("requiredClaims") or []
@@ -280,16 +479,14 @@ for route in routes:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
             continue
         allowed.setdefault(match[1], set()).update(re.findall(r'"([A-Za-z0-9_.-]+)"', match[2]))
-    expected_tools = ({"linear": {"list_issues", "get_issue", "list_projects", "get_project",
-                                  "list_comments", "list_milestones", "get_milestone"},
-                       "linearwrite": {"save_issue", "save_comment"},
+    expected_tools = ({"linear": set(LINEAR_READ.split()),
+                       "linearwrite": {"CreateIssue", "UpdateIssue", "PostComment"},
                        "argo": {"list_applications", "get_application"},
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"},
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS}
                       if name == "engineering" else
-                      {"linear": {"list_issues", "get_issue", "list_projects", "get_project",
-                                  "list_comments", "list_milestones", "get_milestone"},
+                      {"linear": set(LINEAR_READ.split()),
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
                        "rhdh": RHDH_TOOLS}
                       if name == "optio" else
@@ -297,26 +494,27 @@ for route in routes:
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL}
                       if name == "claude-cloud" else
-                      {"ha": PAUL_AGENT_HA}
-                      if name == "paul-agent" else {t: READ[t] | WRITE[t] for t in READ})
+                      {t: set(spec[0].split()) for t, spec in RAKAZO[name][2].items()}
+                      if name in RAKAZO else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     # Seule reecriture admise : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare).
     if pol.get("transformations") != (EMPTY_LISTINGS if name == "claude-cloud" else None):
         errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
-    engineering_guards = [
-        "mcp.params.name.endsWith(\"save_issue\") && !(has(mcp.params.arguments) && ((has(mcp.params.arguments.team) && mcp.params.arguments.team in [\"Platform\", \"Products\", \"PLT\", \"PRD\"] && has(mcp.params.arguments.title) && has(mcp.params.arguments.description) && mcp.params.arguments.all(k, k in [\"team\", \"title\", \"description\", \"priority\"])) || (has(mcp.params.arguments.id) && mcp.params.arguments.id.matches(r\"^(PLT|PRD)-[0-9]+$\") && mcp.params.arguments.all(k, k in [\"id\", \"state\", \"priority\", \"milestone\", \"project\", \"dueDate\", \"addLabels\", \"removeLabels\", \"blocks\", \"blockedBy\", \"removeBlocks\", \"removeBlockedBy\", \"patch\"]))))",
-        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.removeLabels) && (type(mcp.params.arguments.removeLabels) != list || !mcp.params.arguments.removeLabels.all(l, l.matches(r\"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$\")))",
-        "mcp.params.name.endsWith(\"save_issue\") && has(mcp.params.arguments) && has(mcp.params.arguments.patch) && !mcp.params.arguments.patch.all(p, p.op == \"append\")",
-        "mcp.params.name.endsWith(\"save_comment\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) && mcp.params.arguments.all(k, k in [\"issueId\", \"body\"]) && size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)",
-        "mcp.params.name.endsWith(\"save_comment\") && has(mcp.params.arguments) && has(mcp.params.arguments.body) && mcp.params.arguments.body.matches(r\"(?i)(optio-|reste\\s*:\\s*preuve|[\\\\&<\\[])\")",
-        "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
-        "mcp.params.name.endsWith(\"list_comments\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)",
-    ]
-    expected_guards = (engineering_guards + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
-                       else [engineering_guards[-1]] if name == "optio"
-                       else [engineering_guards[-2]] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
+    if name == "plateforme-rakazo":
+        responses, processors = processors[-2:], processors[:-2]
+        if [(g.get("kind"), g.get("methods"), " ".join(g.get("condition", "").split()),
+             " ".join(g.get("transform", "").split()), bool(g.get("reject"))) for g in responses] != [
+                ("expression", {"tools/call": "response"}, c, " ".join((t or "").split()), t is None)
+                for c, t in PLATFORM_RESPONSES]:
+            errors.append(f"{name}: filtre des reponses de Grafana absent ou modifie")
+    applications_guard = "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)"
+    expected_guards = (ENGINEERING_WRITE_GUARDS + [applications_guard] + LINEAR_READ_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
+                       else [x for g in PLATFORM_GUARDS for x in {"LIST_APPLICATIONS": [applications_guard], "LINEAR_READS": LINEAR_READ_GUARDS}.get(g, [g])]
+                       if name == "plateforme-rakazo"
+                       else LINEAR_READ_GUARDS if name == "optio"
+                       else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -342,59 +540,68 @@ for route in routes:
         # Miroir Python des deux conditions CEL figees ci-dessus (meme forme : « rejette si ... »). Le test
         # statique n'evalue pas le CEL ; la qualification runtime sur la passerelle reste le controle reel.
         conditions = " ".join(" ".join(g.get("condition", "").split()) for g in processors)
-        gate = re.search(r'removeLabels\.all\(l, l\.matches\(r"(.*?)"\)\)', conditions)
-        UPDATE = ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels",
-                  "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]
+        gate = re.search(r'l\.name\.matches\(r"(.*?)"\)', conditions)
+        UPDATE = ["issue", "state", "priority", "milestone", "project", "dueDate", "labels", "issueRelations"]
+        uid = "11111111-2222-3333-4444-555555555555"
 
-        def guard_rejects(args):
-            create = (args.get("team") in ["Platform", "Products", "PLT", "PRD"]
-                      and "title" in args and "description" in args
-                      and all(k in ["team", "title", "description", "priority"] for k in args))
-            update = (isinstance(args.get("id"), str)
-                      and re.search(r"^(PLT|PRD)-[0-9]+$", args["id"]) is not None
-                      and all(k in UPDATE for k in args))
-            labels = args.get("removeLabels", [])
-            gated = gate is None or not isinstance(labels, list) or not all(re.search(gate[1], x) for x in labels)
-            rewrite = any(p.get("op") != "append" for p in args.get("patch", []))
-            return not (create or update) or gated or rewrite
-        new = {"team": "Platform", "title": "t", "description": "d"}
-        accepted = [new, {**new, "team": "PRD", "priority": 1},
-                    {"id": "PLT-1", "state": "Done"}, {"id": "PRD-20", "priority": 1},
-                    {"id": "PLT-1", "milestone": "M1", "project": "P", "dueDate": "2027-01-01"},
-                    {"id": "PLT-1", "addLabels": ["wip:optio"]}, {"id": "PLT-1", "removeLabels": ["exec:local"]},
-                    {"id": "PLT-1", "removeLabels": ["wip:optio", "Différé", "agent:opus", "Intake"]},
-                    {"id": "PLT-1", "addLabels": ["Needs-operator"]},
-                    {"id": "PLT-1", "removeLabels": ["Needs-operator"]},
-                    {"id": "PLT-1", "blockedBy": ["PLT-2"], "removeBlocks": ["PLT-3"]},
-                    {"id": "PLT-1", "patch": [{"op": "append", "text": "Depot: kube-ops"}]}]
-        rejected = [{}, {"id": "OPS-1", "priority": 2}, {**new, "team": "Other"}, {"team": "Platform", "title": "t"},
-                    {**new, "assignee": "me"}, {**new, "labels": ["wip:x"]}, {**new, "state": "Done"},
-                    {"id": "PLT-1", "labels": []}, {"id": "PLT-1", "assignee": "me"}, {"id": "PLT-1", "delegate": "x"},
-                    {"id": "PLT-1", "team": "Products"}, {"id": "PLT-1", "title": "t"},
-                    {"id": "PLT-1", "description": "d"}, {"id": "PLT-1", "duplicateOf": "PLT-2"},
-                    {"id": "PLT-1", "parentId": "PLT-2"}, {"id": "PLT-1", "cycle": "1"},
-                    {"id": "PLT-1", "removeLabels": ["Needs-operator", "Attend:décision"]},
-                    {"id": "PLT-1", "removeLabels": ["exec:local", "needs operator"]},
-                    {"id": "PLT-1", "removeLabels": ["ATTEND:décision"]},
-                    {"id": "PLT-1", "removeLabels": ["cc3f7eef-9d19-4dd9-9537-d9579e3d7b06"]},
-                    {"id": "PLT-1", "removeLabels": ["wip:claude-1234"]},
-                    {"id": "PLT-1", "removeLabels": ["J3"]},
-                    {"id": "PLT-1", "removeLabels": {"wip:optio": "Needs-operator"}},
-                    {"id": "PLT-1", "patch": [{"op": "replace", "old_string": "a", "new_string": "b"}]},
-                    {"id": "PLT-1", "patch": [{"op": "append", "text": "x"}, {"op": "prepend", "text": "y"}]}]
-        wrong = [x for x in accepted if guard_rejects(x)] + [x for x in rejected if not guard_rejects(x)]
+        def guard_rejects(tool, args):
+            if tool == "CreateIssue":
+                team = args.get("team")
+                return not (all(k in ["team", "title", "description", "priority"] for k in args)
+                            and isinstance(team, dict) and set(team) == {"key"} and team["key"] in ["PLT", "PRD"]
+                            and "title" in args and "description" in args)
+            issue = args.get("issue")
+            if not (isinstance(issue, dict) and set(issue) == {"id"} and isinstance(issue["id"], str)
+                    and re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", issue["id"])
+                    and all(k in UPDATE for k in args)):
+                return True
+            for op in args.get("labels", []):
+                if op.get("type") == "add" and set(op) <= {"type", "labels", "ids"}:
+                    continue
+                if gate is None or op.get("type") != "remove" or set(op) != {"type", "labels"} \
+                        or not all(set(x) == {"name"} and re.search(gate[1], x["name"]) for x in op["labels"]):
+                    return True
+            return any(len(r) != 1 or not set(r) <= {"isBlocking", "isBlockedBy"} for r in args.get("issueRelations", []))
+
+        new = {"team": {"key": "PLT"}, "title": "t", "description": "d"}
+        one = {"issue": {"id": uid}}
+        drop = lambda *names: {**one, "labels": [{"type": "remove", "labels": [{"name": n} for n in names]}]}
+        accepted = [("CreateIssue", new), ("CreateIssue", {**new, "team": {"key": "PRD"}, "priority": 1}),
+                    ("UpdateIssue", {**one, "state": {"name": "Done"}}), ("UpdateIssue", {**one, "priority": 1}),
+                    ("UpdateIssue", {**one, "milestone": {"id": uid}, "project": {"id": uid}, "dueDate": {"date": "2027-01-01"}}),
+                    ("UpdateIssue", {**one, "labels": [{"type": "add", "labels": [{"name": "wip:optio"}]}]}),
+                    ("UpdateIssue", drop("exec:local")), ("UpdateIssue", drop("wip:optio", "Différé", "agent:opus", "Intake")),
+                    ("UpdateIssue", drop("Needs-operator")),
+                    ("UpdateIssue", {**one, "issueRelations": [{"isBlockedBy": uid}, {"isBlocking": uid}]})]
+        rejected = [("CreateIssue", {}), ("CreateIssue", {**new, "team": {"key": "OPS"}}),
+                    ("CreateIssue", {**new, "team": {"id": uid}}), ("CreateIssue", {**new, "team": "Platform"}),
+                    ("CreateIssue", {"team": {"key": "PLT"}, "title": "t"}),
+                    *[("CreateIssue", {**new, k: "x"}) for k in ("assignee", "labels", "state", "template", "parent")],
+                    ("UpdateIssue", {}), ("UpdateIssue", {"issue": {"id": "PLT-1"}, "priority": 2}),
+                    *[("UpdateIssue", {**one, k: "x"}) for k in
+                      ("assignee", "delegate", "team", "title", "description", "parent", "cycle", "sharedWith", "template")],
+                    ("UpdateIssue", drop("Needs-operator", "Attend:décision")), ("UpdateIssue", drop("needs operator")),
+                    ("UpdateIssue", drop("ATTEND:décision")), ("UpdateIssue", drop("wip:claude-1234")), ("UpdateIssue", drop("J3")),
+                    ("UpdateIssue", {**one, "labels": [{"type": "remove", "ids": [uid]}]}),
+                    ("UpdateIssue", {**one, "labels": [{"type": "remove", "labels": [{"id": uid, "name": "Intake"}]}]}),
+                    *[("UpdateIssue", {**one, "issueRelations": [{k: uid}]}) for k in
+                      ("unrelatedTo", "isDuplicateOf", "isRelatedTo", "isDuplicatedBy")]]
+        wrong = [x for x in accepted if guard_rejects(*x)] + [x for x in rejected if not guard_rejects(*x)]
         if wrong:
-            errors.append(f"engineering: garde save_issue differente de la politique attendue: {wrong}")
+            errors.append(f"engineering: garde CreateIssue/UpdateIssue differente de la politique attendue: {wrong}")
         # Static mirror only: provider key scope and actual CEL need runtime negatives.
         def comment_rejects(args):
-            return not ("issueId" in args and "body" in args
-                        and set(args) == {"issueId", "body"}
+            target = args.get("target")
+            return not (set(args) == {"body", "target"} and isinstance(target, dict) and set(target) == {"type", "id"}
+                        and target["type"] == "Issue"
                         and isinstance(args["body"], str) and 0 < len(args["body"]) <= 4000)
-        valid_comment = {"issueId": "PLT-1", "body": "Evidence: pending"}
-        invalid_comments = [{}, {"body": "x"}, {"issueId": "PLT-1", "body": ""},
-                            {"issueId": "PLT-1", "body": "x" * 4001},
-                            {**valid_comment, "id": "existing"}, {**valid_comment, "parentId": "thread"},
-                            {"projectId": "x", "body": "x"}]
+        on = {"type": "Issue", "id": uid}
+        valid_comment = {"target": on, "body": "Evidence: pending"}
+        invalid_comments = [{}, {"body": "x"}, {"target": on, "body": ""}, {"target": on, "body": "x" * 4001},
+                            {**valid_comment, "addToReview": True},
+                            {**valid_comment, "target": {"type": "Comment", "id": uid}},
+                            {**valid_comment, "target": {"type": "Project", "id": uid}},
+                            {**valid_comment, "target": {**on, "anchor": {"text": "x"}}}]
         if comment_rejects(valid_comment) or not all(comment_rejects(x) for x in invalid_comments):
             errors.append("engineering: commentaire append-only invalide")
 
@@ -412,27 +619,37 @@ for route in routes:
             errors.append("engineering: un commentaire ne doit pas porter un marqueur de la factory")
 
         def list_rejects(args):
-            return not ("limit" in args and 1 <= int(args["limit"]) <= 10)
-        if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 100}]):
-            errors.append("engineering: list_applications et list_comments doivent exiger une limite de 1 a 10")
+            return not (type(args.get("limit")) is int and 1 <= args["limit"] <= 10)
+        if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 11}, {"limit": "5"}, {"limit": 10.9}]):
+            errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
-    # PLT-796 (D-2026-12-22-09): health and documents stay closed to Paul's new agent.
-    if name == "paul-agent" and [t["name"] for t in targets] != ["ha"]:
-        errors.append("paul-agent: seul Home Assistant admis, ni SparkyFitness ni Paperless")
-    if name == "paul-agent":
+    # Ces adaptateurs (SDK MCP 1.x) refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
+    if any(t["name"] in ("pl", "bookorbit", "romm", "sure") and "mcp-protocol-version" not in
+           t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
+        errors.append(f"{name}: les cibles pl, bookorbit, romm et sure doivent retirer l'en-tete mcp-protocol-version")
+    if name in RAKAZO:
+        path, _, expected = RAKAZO[name]
         meta = auth.get("resourceMetadata") or {}
+        # Une cible hors de cette liste est un refus : la plateforme sur la route perso, le perso sur la plateforme.
+        found = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
+                 for t in targets}
+        if len(found) != len(targets) or found != {
+                t: (host, key if key == SURE_ENV else key and {"file": key}) for t, (_, host, key) in expected.items()}:
+            errors.append(f"{name}: cibles, endpoints ou credentials differents : {sorted(found)}")
+        if name == "paul-agent" and [be["mcp"].get("failureMode") for be in route["backends"]] != ["failOpen"]:
+            errors.append(f"{name}: un amont absent ne doit pas fermer les autres")
         if set(claims) != {"exp", "sub", "aud", "iss"}:
-            errors.append("paul-agent: claims exp, sub, aud et iss exiges sur chaque appel")
+            errors.append(f"{name}: claims exp, sub, aud et iss exiges sur chaque appel")
         if pol.get("localRateLimit") != [{"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]:
-            errors.append("paul-agent: limite de debit differente")
-        if meta.get("resource") != "https://mcp.smadja.dev/paul-agent/mcp" \
+            errors.append(f"{name}: limite de debit differente")
+        if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
                 or meta.get("scopesSupported") != ["openid", "offline_access"] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
-            errors.append("paul-agent: metadonnees de ressource differentes")
-        if route["matches"] != [{"path": p} for p in ({"exact": "/paul-agent/mcp"},
-                {"exact": "/.well-known/oauth-protected-resource/paul-agent/mcp"},
-                {"pathPrefix": "/.well-known/oauth-authorization-server/paul-agent/mcp"})]:
-            errors.append("paul-agent: chemins differents")
+            errors.append(f"{name}: metadonnees de ressource differentes")
+        if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
+                {"exact": f"/.well-known/oauth-protected-resource/{path}/mcp"},
+                {"pathPrefix": f"/.well-known/oauth-authorization-server/{path}/mcp"})]:
+            errors.append(f"{name}: chemins differents")
     if name == "engineering":
         expected_targets = {"linear": ("https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
                             "linearwrite": ("https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -451,7 +668,7 @@ for route in routes:
         github_policies = github.get("policies", {})
         if (set(github_policies) != {"backendAuth", "http"}
                 or set(github_policies.get("backendAuth", {})) != {"key"}
-                or github_policies.get("http") != {"requestTimeout": "30s"}):
+                or github_policies.get("http") != {"requestTimeout": "15s"}):
             errors.append("engineering: backendAuth et http doivent rester des politiques sœurs pour GitHub")
     if name == "optio":
         # Lecture seule : memes credentials amont lecture que l'ingenierie (deja montes), aucun autre.
@@ -474,14 +691,17 @@ for route in routes:
         errors.append(f"{name}: Postmill reserve a la route claude-cloud")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
+        if name == "paul-agent" and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
+            continue  # aucun credential envoye : verifie exactement plus haut
+        if name == "paul-agent" and target["name"] == "sure" and value == SURE_ENV:
+            continue  # variable d'un secret facultatif : verifiee plus bas
         if not isinstance(value, dict) or set(value) != {"file"}:
             errors.append(f"{name}: credential amont non lu d'un fichier ({target['name']})")
 if len(audiences) != len(set(audiences)):
     errors.append("audience partagee entre profils")
 
 entries = blueprint["entries"]
-for name in oauth_names:
-    client = f"mcp-{name}"
+for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
     providers = [e for e in entries if e["model"].endswith("oauth2provider") and e["attrs"].get("client_id") == client]
     apps = [e for e in entries if e["model"] == "authentik_core.application" and e["identifiers"].get("slug") == client]
     if len(providers) != 1 or len(apps) != 1:
@@ -546,6 +766,37 @@ argo = load("k8s/infrastructure/controllers/argocd-mcp/deployment.yaml")[0]
 if not any(e.get("name") == "MCP_READ_ONLY" and str(e.get("value")).lower() == "true" for e in argo["spec"]["template"]["spec"]["containers"][0]["env"]):
     errors.append("engineering: Argo MCP read-only requis")
 
+# Grafana : serveur en lecture, filtre des journaux impose par le serveur, sans voie de contournement.
+grafana = load("k8s/infrastructure/controllers/grafana-mcp/deployment.yaml")[0]["spec"]["template"]["spec"]["containers"][0]
+if grafana["args"] != ["-t", "streamable-http", "--address", ":8000", "--enabled-tools",
+                       "search,datasource,prometheus,loki,alerting,dashboard,navigation,annotations",
+                       "--disable-write", "--disable-api", "--disable-rendering", "--allowed-hosts",
+                       # Le nom sans port est celui que la passerelle envoie dans Host ; sans lui, 403.
+                       "grafana-mcp.agent-observers.svc.cluster.local,grafana-mcp.agent-observers.svc.cluster.local:8000", "--loki-enforced-matchers",
+                       'namespace=~"' + "|".join(LOG_NAMESPACES.split()) + '"', "--usage-stats=disabled"]:
+    errors.append("plateforme-rakazo: serveur Grafana sans lecture seule ou sans filtre des journaux")
+# Une seule cle, en lecture ; la passerelle ne recoit que son empreinte, la meme que celle exigee par le serveur.
+GRAFANA_HASH = '{{ printf "grafana-mcp-inbound:%s" .token | sha256sum }}'
+for file, secret, data in (
+        ("k8s/infrastructure/controllers/grafana-mcp/externalsecret.yaml", "grafana-mcp",
+         {"GRAFANA_SERVICE_ACCOUNT_TOKEN": "{{ .token }}", "MCP_GRAFANA_SERVER_TOKEN": GRAFANA_HASH}),
+        (f"{app}/external-secrets.yaml", "mcp-gateway-grafana", {"token": GRAFANA_HASH})):
+    spec = next((d["spec"] for d in load(file) if d["metadata"]["name"] == secret), {})
+    if spec.get("data") != [{"secretKey": "token", "remoteRef": {"key": "GRAFANA_AGENT_READ_TOKEN"}}] \
+            or spec["target"].get("template", {}).get("data") != data:
+        errors.append(f"plateforme-rakazo: jeton Grafana different ({secret})")
+if {"name": "grafana", "secret": {"secretName": "mcp-gateway-grafana", "defaultMode": 288}} not in deployment["volumes"] \
+        or {"name": "grafana", "mountPath": "/secrets/grafana", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+    errors.append("plateforme-rakazo: montage du jeton Grafana absent ou facultatif")
+grafana_policy = load("k8s/infrastructure/controllers/grafana-mcp/networkpolicy.yaml")[1]["spec"]
+if grafana_policy["ingress"] != [{"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway",
+        "app": "mcp-gateway"}}], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}]:
+    errors.append("plateforme-rakazo: entree du serveur Grafana differente")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "agent-observers",
+        "app.kubernetes.io/name": "grafana-mcp"}}], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]} \
+        not in load(f"{app}/network-policy.yaml")[0]["spec"]["egress"]:
+    errors.append("plateforme-rakazo: sortie vers le serveur Grafana absente")
+
 # GitHub App scope and rotation: never mount its private key.
 docs = load(f"{app}/external-secrets.yaml")
 generators = [d for d in docs if d["kind"] == "GithubAccessToken"]
@@ -581,6 +832,28 @@ if {"name": "engineering-optio", "secret": {"secretName": "mcp-gateway-engineeri
 if {"name": "engineering-optio", "mountPath": "/secrets/engineering-optio", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
     errors.append("engineering: token Optio non read-only")
 gateway_egress = load(f"{app}/network-policy.yaml")[0]["spec"]["egress"]
+# Sure (PLT-985) : secrets facultatifs des deux cotes, meme cle Doppler, aucune valeur dans Git.
+def doppler_keys(path, secret):
+    doc = next(d for d in load(path) if d and d["kind"] == "ExternalSecret" and d["metadata"]["name"] == secret)
+    return {d["secretKey"]: d["remoteRef"]["key"] for d in doc["spec"]["data"]}
+def secret_env(path, deployment):
+    spec = next(d for d in load(path) if d and d["kind"] == "Deployment" and d["metadata"]["name"] == deployment)
+    env = spec["spec"]["template"]["spec"]["containers"][0].get("env", [])
+    return {e["name"]: e.get("valueFrom", {}).get("secretKeyRef") for e in env}
+if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-sure") != {"token": "APP_SURE_MCP_API_TOKEN"} \
+        or doppler_keys("k8s/applications/catalog/sure/runtime.yaml", "sure-mcp") != {
+            "MCP_API_TOKEN": "APP_SURE_MCP_API_TOKEN", "MCP_USER_EMAIL": "APP_SURE_MCP_USER_EMAIL"}:
+    errors.append("sure: cles Doppler du serveur MCP differentes")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("SURE_MCP_TOKEN") != {
+        "name": "mcp-gateway-sure", "key": "token", "optional": True}:
+    errors.append("sure: SURE_MCP_TOKEN doit venir d'un secret facultatif")
+sure_env = secret_env("k8s/applications/catalog/sure/workloads.yaml", "sure-web")
+if any(sure_env.get(k) != {"name": "sure-mcp", "key": k, "optional": True} for k in ("MCP_API_TOKEN", "MCP_USER_EMAIL")):
+    errors.append("sure: MCP_API_TOKEN et MCP_USER_EMAIL doivent venir d'un secret facultatif")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "keda", "app.kubernetes.io/name": "http-add-on",
+                                     "app.kubernetes.io/component": "interceptor"}}],
+        "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("sure: egress de la passerelle vers l'intercepteur KEDA absent")
 optio_ingress = next(d["spec"]["ingress"] for d in load("k8s/applications/platform/optio/networkpolicy.yaml") if d["metadata"]["name"] == "optio-api")
 if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "optio", "app": "optio-api"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in gateway_egress:
     errors.append("engineering: egress Optio exact absent")
@@ -628,13 +901,682 @@ pods = alloy[alloy.index('loki.process "pods"'):]
 pods = pods[:pods.index("forward_to")]
 if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"paperless-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}', pods):
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="sure"\}`\s*action\s*= "drop"\s*\}', pods):
+    errors.append("les journaux du namespace sure doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
+# D-2026-12-22-09 : adaptateur BookOrbit. Image par digest, lecture seule, cle par ExternalSecret, reseau ferme.
+bo_docs = {d["kind"]: d for d in load("k8s/applications/media/bookorbit/mcp.yaml")}
+bo_box = bo_docs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"docker\.io/joshstrange/bookorbit-mcp:v[0-9.]+@sha256:[0-9a-f]{64}", bo_box["image"]):
+    errors.append("bookorbit-mcp: image revue et epinglee par digest exigee")
+if {"name": "BOOKORBIT_READ_ONLY", "value": "true"} not in bo_box["env"]:
+    errors.append("bookorbit-mcp: mode lecture seule exige")
+if any(e["name"] in ("MCP_PUBLIC_URL", "BOOKORBIT_PASSWORD", "BOOKORBIT_TOKEN") for e in bo_box["env"]) \
+        or [e for e in bo_box["env"] if "value" not in e] != [
+            {"name": "BOOKORBIT_API_KEY", "valueFrom": {"secretKeyRef": {"name": "bookorbit-mcp", "key": "api-key"}}}] \
+        or bo_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-key", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_BOOKORBIT_API_KEY"}}]:
+    errors.append("bookorbit-mcp: seule la cle dediee, sans envoi de fichier ni mot de passe")
+def bo_peer(namespace, labels, port):
+    return {"matchLabels": {"k8s:io.kubernetes.pod.namespace": namespace, **labels}}, [{"ports": [{"port": port, "protocol": "TCP"}]}]
+bo_from, bo_from_port = bo_peer("mcp-gateway", {"app": "mcp-gateway"}, "8000")
+bo_net = bo_docs["CiliumNetworkPolicy"]["spec"]
+bo_app, bo_app_port = bo_peer("media", {"app.kubernetes.io/name": "bookorbit"}, "3000")
+if bo_net["ingress"] != [{"fromEndpoints": [bo_from], "toPorts": bo_from_port}] or len(bo_net["egress"]) != 2 \
+        or bo_net["egress"][1] != {"toEndpoints": [bo_app], "toPorts": bo_app_port}:
+    errors.append("bookorbit-mcp: entree de la seule passerelle, sortie DNS et BookOrbit")
+bo_to, bo_to_port = bo_peer("media", {"app.kubernetes.io/name": "bookorbit-mcp"}, "8000")
+if {"toEndpoints": [bo_to], "toPorts": bo_to_port} not in gateway_egress:
+    errors.append("bookorbit-mcp: egress exact de la passerelle absent")
+if "bookorbit-mcp" not in [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+                           if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("bookorbit-mcp herite de la sortie clusterwide 10.0.0.0/8")
+media_wide = load("k8s/infrastructure/network/policies/applications/media/media/allow-media-access.yaml")[0]
+if "bookorbit-mcp" not in [v for e in media_wide["spec"]["endpointSelector"]["matchExpressions"]
+                           if e["key"] == "app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("bookorbit-mcp herite de la regle large media-access (Internet, 10.0.0.0/8, entree 8000)")
+# D-2026-12-23-05 : agenda RustiCal, premier lot en lecture seule (applique par l'adaptateur et par la route).
+CAL_TOOLS = {"list_calendars", "list_events"}
+def calendar_refusals(candidates):
+    found = []
+    for route in candidates:
+        for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
+            text = " ".join(rule.get("allow", "").split())
+            if not re.search(r"""mcp\.tool\.target == ['"]calendar['"]""", text):
+                continue
+            listed = re.fullmatch(r'mcp\.tool\.target == "calendar" && mcp\.tool\.name in \[([^\]]*)\]', text)
+            admitted = set(re.findall(r'"([^"]+)"', listed[1])) if listed else set()
+            if route["name"] != "paul-agent" or not admitted or admitted - CAL_TOOLS:
+                found.append("agenda: lecture seule, pour le seul agent personnel")
+    return found
+errors += calendar_refusals(routes)
+def calendar_sample(name, tool):
+    return [{"name": name, "policies": {
+        "mcpAuthorization": {"rules": [{"allow": f'mcp.tool.target == "calendar" && mcp.tool.name in ["{tool}"]'}]}}}]
+if calendar_refusals(calendar_sample("paul-agent", "list_events")):
+    errors.append("agenda: la regle attendue est refusee")
+for refused in (calendar_sample("paul-agent", "create_event"), calendar_sample("paul-agent", "update_event"),
+                calendar_sample("paul-agent", "delete_event"), calendar_sample("paul-claude-code", "list_events")):
+    if not calendar_refusals(refused):
+        errors.append("agenda: un refus attendu n'a pas eu lieu")
+cal_docs = load(f"{app}/calendar-mcp.yaml")
+cal_box = next(d for d in cal_docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"ghcr\.io/langmail/caldav-mcp:[0-9.]+@sha256:[0-9a-f]{64}", cal_box["image"]):
+    errors.append("calendar-mcp: image revue et epinglee par digest exigee")
+if [e for e in cal_box["env"] if e["name"] == "MCP_ACCESS"] != [{"name": "MCP_ACCESS", "value": "read-only"}]:
+    errors.append("calendar-mcp: lecture seule appliquee par l'adaptateur exigee")
+if cal_box.get("command") != ["sh", "-c", "exec node dist/index.js --http >/dev/null 2>&1"]:
+    errors.append("calendar-mcp ne doit rien ecrire dans le journal du conteneur")
+cal_alloy = open("k8s/infrastructure/monitoring/alloy/values.yaml").read()
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="mcp-gateway", pod=~"calendar-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}',
+                 cal_alloy[cal_alloy.index('loki.process "pods"'):]):
+    errors.append("les journaux de calendar-mcp doivent etre ecartes avant tout envoi")
+cal_net = next(d for d in cal_docs if d["kind"] == "CiliumNetworkPolicy")["spec"]
+cal_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
+if cal_net["ingress"] != [{"fromEndpoints": [cal_from], "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]}] \
+        or cal_net["egress"] != [
+            {"toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
+            {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "rustical-pilot",
+                                              "app.kubernetes.io/name": "rustical"}}],
+             "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]}]:
+    errors.append("calendar-mcp: entree de la seule passerelle, sortie vers RustiCal seul")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway",
+                                     "app.kubernetes.io/name": "calendar-mcp"}}],
+        "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("calendar-mcp: egress exact de la passerelle absent")
+if {"name": "calendar", "secret": {"secretName": "calendar-mcp-bearer", "defaultMode": 288}} not in deployment["volumes"]:
+    errors.append("calendar-mcp: jeton interne monte en fichier exige")
+if [(d["kind"], (d["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave"))
+        for d in cal_docs if d["metadata"]["name"] == "calendar-mcp-bearer"] != [("Password", "-1"), ("ExternalSecret", "-1")]:
+    errors.append("calendar-mcp: jeton interne genere avant la passerelle (sync-wave -1)")
 if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
     errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
+# D-2026-12-23-05 : adaptateur RomM. Image par digest, lecture seule, jeton par ExternalSecret, reseau ferme.
+ROMM_READ = set(ROMM_TOOLS.split())
+for route in routes:
+    for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
+        text = " ".join(rule.get("allow", "").split())
+        if '"romm"' in text:
+            listed = re.search(r"mcp\.tool\.name in \[([^\]]*)\]$", text)
+            admitted = set(re.findall(r'"([^"]+)"', listed[1])) if listed else set()
+            if route["name"] != "paul-agent" or not admitted or admitted - ROMM_READ:
+                errors.append("romm: lecture seule, pour le seul agent personnel")
+rm_docs = {d["kind"]: d for d in load("k8s/applications/games/romm/mcp.yaml")}
+rm_box = rm_docs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"ghcr\.io/rodrigosiviero/romm-mcp:v[0-9.]+@sha256:[0-9a-f]{64}", rm_box["image"]):
+    errors.append("romm-mcp: image revue et epinglee par digest exigee")
+if {"name": "ROMM_READ_ONLY", "value": "true"} not in rm_box["env"] or any(e["name"] == "ROMM_DEBUG" for e in rm_box["env"]):
+    errors.append("romm-mcp: lecture seule exigee, jamais de mode debug")
+if [e for e in rm_box["env"] if "value" not in e] != [
+        {"name": "ROMM_API_KEY", "valueFrom": {"secretKeyRef": {"name": "romm-mcp", "key": "api-token"}}}] \
+        or rm_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-token", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_ROMM_API_KEY"}}]:
+    errors.append("romm-mcp: seul le jeton dedie, par ExternalSecret")
+rm_net = rm_docs["CiliumNetworkPolicy"]["spec"]
+rm_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
+if rm_net["ingress"] != [{"fromEndpoints": [rm_from], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}] \
+        or len(rm_net["egress"]) != 3 or rm_net["egress"][1] != {
+            "toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]}:
+    errors.append("romm-mcp: entree de la seule passerelle, sortie DNS, Gateway interne et reveil KEDA")
+# La Gateway juge aussi la sortie du pod vers le service route (cilium/cilium#47617) : 403 sans cette regle.
+if rm_net["egress"][2:] != [{"toEndpoints": [{"matchLabels": {
+        "k8s:io.kubernetes.pod.namespace": "keda", "app.kubernetes.io/name": "http-add-on",
+        "app.kubernetes.io/component": "interceptor"}}], "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]:
+    errors.append("romm-mcp: sortie exacte vers l'intercepteur KEDA qui reveille RomM")
+rm_to = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "romm", "app.kubernetes.io/name": "romm-mcp"}}
+if {"toEndpoints": [rm_to], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("romm-mcp: egress exact de la passerelle absent")
+if "romm-mcp" not in [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+                      if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
+    errors.append("romm-mcp herite de la sortie clusterwide 10.0.0.0/8")
+# PLT-797 : adaptateur Immich. Image par digest, cle de lecture par ExternalSecret, reseau ferme.
+immich_docs = {d["kind"]: d for d in load("k8s/applications/media/immich/mcp.yaml")}
+immich_pod = immich_docs["Deployment"]["spec"]["template"]["spec"]
+immich_box = immich_pod["containers"][0]
+if not re.fullmatch(r"ghcr\.io/miguelarios/immich-mcp:[0-9.]+@sha256:[0-9a-f]{64}", immich_box["image"]):
+    errors.append("immich-mcp: image revue et epinglee par digest exigee")
+if [e for e in immich_box["env"] if "value" not in e] != [
+        {"name": "IMMICH_API_KEY", "valueFrom": {"secretKeyRef": {"name": "immich-mcp", "key": "api-key"}}}] \
+        or immich_docs["ExternalSecret"]["spec"]["data"] != [
+            {"secretKey": "api-key", "remoteRef": {"key": "APP_MCP_GATEWAY_PAUL_IMMICH_API_KEY"}}]:
+    errors.append("immich-mcp: cle lue du seul ExternalSecret dedie")
+def only(namespace, labels, port):
+    return {"matchLabels": {"k8s:io.kubernetes.pod.namespace": namespace, **labels}}, [{"ports": [{"port": port, "protocol": "TCP"}]}]
+from_gateway, gateway_port = only("mcp-gateway", {"app": "mcp-gateway"}, "3000")
+immich_net = immich_docs["CiliumNetworkPolicy"]["spec"]
+if immich_net["ingress"] != [{"fromEndpoints": [from_gateway], "toPorts": gateway_port}] or len(immich_net["egress"]) != 2:
+    errors.append("immich-mcp: entree de la seule passerelle, sortie DNS et serveur Immich")
+to_adapter, adapter_port = only("immich", {"app.kubernetes.io/name": "immich-mcp"}, "3000")
+if {"toEndpoints": [to_adapter], "toPorts": adapter_port} not in gateway_egress:
+    errors.append("immich-mcp: egress exact de la passerelle absent")
+essentials = [v for e in clusterwide["spec"]["endpointSelector"]["matchExpressions"]
+              if e["key"] == "k8s:app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]
+if "immich-mcp" not in essentials:
+    errors.append("immich-mcp herite de la sortie clusterwide 10.0.0.0/8")
+# Amont muet : la liste attend trois phases (initialize, notification, liste), chacune bornee par le delai de la
+# cible. Au-dela du delai de route, failOpen ne sert plus : toute la liste est perdue.
+for route in routes:
+    for backend in route["backends"]:
+        mcp = backend.get("mcp") or {}
+        if mcp.get("failureMode") != "failOpen" or route["name"] == "claude-cloud":  # delai long voulu pour Postmill
+            continue
+        limit = int(route["policies"]["timeout"]["requestTimeout"].removesuffix("s"))
+        for target in mcp["targets"]:
+            bound = target.get("policies", {}).get("http", {}).get("requestTimeout", "")
+            if not re.fullmatch(r"[0-9]+s", bound) or 3 * int(bound[:-1]) >= limit:
+                errors.append(f"{route['name']}: {target['name']} : 3 x delai de cible doit rester sous le delai de route")
+# D-2026-12-23-05 : courriels en lecture. Les outils d'ecriture de l'adaptateur sont refuses deux fois :
+# aucune regle de route ne peut les admettre, et l'adaptateur refuse de les executer.
+MAIL_READ = {"imap_list_mailboxes", "imap_search_messages", "imap_get_message"}
+for route in routes:
+    for rule in ((route.get("policies") or {}).get("mcpAuthorization") or {}).get("rules") or []:
+        text = " ".join(rule.get("allow", "").split())
+        if 'mcp.tool.target == "mail"' in text:
+            admitted = set(re.findall(r'"(imap_[a-z_]+)"', text))
+            if route["name"] != "paul-agent" or not admitted or admitted - MAIL_READ:
+                errors.append("courriels: lecture seule, pour le seul agent personnel")
+mail_docs = {d["kind"]: d for d in load(f"{app}/mail-mcp.yaml")}
+mail_box = mail_docs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+if not re.fullmatch(r"ghcr\.io/bradsjm/mail-imap-mcp-rs:v[0-9.]+@sha256:[0-9a-f]{64}", mail_box["image"]):
+    errors.append("mail-mcp: image revue et epinglee par digest exigee")
+if {"name": "MAIL_IMAP_WRITE_ENABLED", "value": "false"} not in mail_box["env"]:
+    errors.append("mail-mcp: ecriture refusee exigee")
+if mail_box.get("command") != ["sh", "-c", "exec /mail-imap-mcp-rs --transport http --http-bind-address 0.0.0.0 "
+                               "--http-port 8000 >/dev/null 2>&1"]:
+    errors.append("mail-mcp ne doit rien ecrire dans le journal du conteneur")
+mail_alloy = open("k8s/infrastructure/monitoring/alloy/values.yaml").read()
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="mcp-gateway", pod=~"mail-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}',
+                 mail_alloy[mail_alloy.index('loki.process "pods"'):]):
+    errors.append("les journaux de mail-mcp doivent etre ecartes avant tout envoi")
+mail_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
+mail_net = mail_docs["CiliumNetworkPolicy"]["spec"]
+if mail_net["ingress"] != [{"fromEndpoints": [mail_from], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}] \
+        or len(mail_net["egress"]) != 2 or mail_net["egress"][1] != {
+            "toFQDNs": [{"matchName": "imap.migadu.com"}], "toPorts": [{"ports": [{"port": "993", "protocol": "TCP"}]}]}:
+    errors.append("mail-mcp: entree de la seule passerelle, sortie DNS et IMAP 993, jamais SMTP")
+if ({"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway",
+                                      "app.kubernetes.io/name": "mail-mcp"}}],
+        "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]} in gateway_egress) != MAIL_ON:
+    errors.append("mail-mcp: egress de la passerelle present si et seulement si l'adaptateur est liste")
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 print("MCP_GATEWAY_CONTRACT=" + ("FAIL" if errors else
                                  f"PASS routes={len(routes)} argo_names={','.join(sorted(argo_names_routes))}"))
+sys.exit(1 if errors else 0)
+PY
+
+# Outils, gardes et refus croises des routes d'un agent de Rakazo, joues par la vraie passerelle epinglee.
+# Route telle que dans config.yaml, sauf l'authentification OAuth (retiree : le controle statique ci-dessus la
+# tient), les amonts (factices, en local) et les fichiers de cle (factices). Aucun service reel n'est appele.
+#   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/mcp-gateway-contract-test.sh
+python3 - <<'PY'
+import json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, yaml
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LABEL = "RAKAZO_GATEWAY_GUARD"
+app = "k8s/applications/platform/mcp-gateway"
+pinned = re.search(r"image: cr\.agentgateway\.dev/agentgateway:v([0-9.]+)@", open(f"{app}/deployment.yaml").read()).group(1)
+binary = os.environ.get("AGENTGATEWAY_BIN", "")
+
+
+def not_tested(reason):
+    print(f"{LABEL}=NOT_TESTED reason={reason} (agentgateway v{pinned} attendu dans AGENTGATEWAY_BIN)")
+    sys.exit(0)
+
+
+if not (binary and os.access(binary, os.X_OK)):
+    not_tested("binaire_absent")
+try:
+    version = json.loads(subprocess.check_output([binary, "--version"], timeout=30))["version"]
+except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+    not_tested("version_illisible")
+if version != pinned:
+    not_tested(f"version_{version}_differente")
+
+config = yaml.safe_load(open(f"{app}/config.yaml"))
+routes = {r["name"]: r for b in config["binds"] for l in b["listeners"] for r in l["routes"]}
+RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[(.+)\]$')
+
+
+def allowed(name):
+    found = set()
+    for rule in routes[name]["policies"]["mcpAuthorization"]["rules"]:
+        target, tools = RULE.match(" ".join(rule["allow"].split())).groups()
+        found |= {f"{target}_{tool}" for tool in re.findall(r'"([^"]+)"', tools)}
+    return found
+
+
+HELD = [{"name": "Needs-operator"}, {"name": "Attend:décision"}]
+ticket = {"team": {"key": "PLT"}, "title": "t", "description": "d", "labels": HELD}
+save = "linearwrite_CreateIssue"
+UID = "11111111-2222-3333-4444-555555555555"
+get, entities = "linear_RetrieveEntities", [{"type": "Issue", "id": "PLT-1"}]
+
+
+def full(comments={"limit": 10, "select": {"body": True, "author": True}}, **fields):
+    return {"entities": entities, "selectByType": {"Issue": {"description": True, "comments": comments, **fields}}}
+
+
+# Lectures Linear, pour chaque route qui les porte : une admise et des refusees par garde.
+LINEAR_OK = [
+    ("linear_ListIssues", {}), ("linear_ListIssues", {"select": {"title": True, "description": {"limit": 20}}}),
+    ("linear_ListProjects", {"select": {"name": True, "milestones": True}}),
+    (get, {"entities": entities}), (get, full()), (get, full({"limit": 1})),
+    (get, {"entities": [{"type": "Project", "id": "x"}, {"type": "ProjectMilestone", "id": UID}]}),
+    ("linear_SearchEntities", {"entityType": "Issue", "queries": ["PLT-1", "wifi"]}),
+    ("linear_SearchEntities", {"entityType": "Project", "queries": ["x"], "selectByType": {"Project": {"name": True}}}),
+    ("linear_DescribeEntityTypes", {"types": ["Issue", "Comment"]}),
+]
+LINEAR_KO = [
+    *[(get, {"entities": [{"type": kind, "id": "x"}]}) for kind in ("Document", "PullRequest", "User", "Customer", "Template")],
+    (get, {"entities": entities + [{"type": "Document", "id": "x"}]}), (get, {}),
+    *[("linear_SearchEntities", {"entityType": kind, "queries": ["x"]}) for kind in ("Combined", "Document", "PullRequest", "User")],
+    ("linear_SearchEntities", {"entityType": "Issue", "queries": ["I-12"]}),
+    ("linear_SearchEntities", {"entityType": "Issue", "queries": ["x", "voir i-3"]}),
+    ("linear_DescribeEntityTypes", {"types": ["Document"]}), ("linear_DescribeEntityTypes", {}),
+    # Pas de selection imbriquee, ni de champ hors liste, ni de commentaires hors RetrieveEntities.
+    *[(tool, {"select": select}) for tool in ("linear_ListIssues", "linear_ListProjects") for select in (
+        {"project": {"select": {"documents": True}}}, {"documents": True}, {"comments": True}, {"team": "x"})],
+    (get, full(project={"select": {"name": True}})), (get, full(documents=True)),
+    ("linear_SearchEntities", {"entityType": "Issue", "queries": ["x"], "selectByType": {"Issue": {"comments": {"limit": 1}}}}),
+    *[(get, full(comments)) for comments in (
+        True, {}, {"limit": 0}, {"limit": 11}, {"limit": "5"}, {"limit": 10.9},
+        {"limit": 5, "select": {"body": {"select": {"body": True}}}}, {"limit": 5, "select": {"issue": True}},
+        {"limit": 5, "grep": "x"})],
+    (get, {**full(), "entities": entities * 2}),
+    *[(f"linear_{old}", {}) for old in ("list_issues", "get_issue", "list_comments", "ListDocuments",
+                                         "ListPullRequests", "GetPullRequestDiff", "QueryIssueActivity")],
+]
+one = {"issue": {"id": UID}}
+change = "linearwrite_UpdateIssue"
+note = "linearwrite_PostComment"
+comment = {"body": "x", "target": {"type": "Issue", "id": UID}}
+unbind = lambda *names: {**one, "labels": [{"type": "remove", "labels": [{"name": n} for n in names]}]}
+pod = {"kind": "Pod", "name": "x", "namespace": "argocd", "version": "v1", "group": "", "uid": "u"}
+# Outils Argo nommant une application ou un projet : (outil, champ, autres arguments valides).
+ARGO_NAMES = [
+    ("argo_get_application", "applicationName", {}),
+    ("argo_get_application_resource_tree", "applicationName", {}),
+    ("argo_get_application_managed_resources", "applicationName", {"kind": "Deployment"}),
+    ("argo_get_application_events", "applicationName", {}),
+    ("argo_get_application_workload_logs", "applicationName", {"resourceRef": pod}),
+    ("argo_get_resource_events", "applicationName", {}),
+    ("argo_get_resources", "applicationName", {"resourceRefs": [pod]}),
+    ("argo_get_appproject", "projectName", {}),
+]
+LONG = ".".join(["a" * 63] * 3 + ["a" * 61])  # 253 caracteres
+LIMITED = ("argo_list_applications",)
+KINDS_REFUSED = ("", "K" * 64, "1Pod", "v1/Pod", "Secret ", "SECRET", ["Pod"], 1, True, None)
+GRAFANA_DASHBOARD = [f"graf_{tool}" for tool in (
+    "get_dashboard_by_uid", "get_dashboard_summary", "get_dashboard_property", "get_dashboard_panel_queries",
+    "list_dashboard_versions")]
+# route -> (appels transmis a l'amont, appels refuses avant l'amont)
+light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
+CASES = {
+    "paul-agent": ([
+        ("ha_homeassistant__GetLiveContext", {}), ("ha_calendar__get_events", {}), ("ha_intent__HassTurnOn", light),
+        ("pl_search_documents", {"query": "x"}), ("pl_get_document_content", {"id": 1}),
+        ("pl_update_document", {"id": 1, "title": "t"}), ("pl_create_tag", {"name": "t"}),
+        ("sf_sparky_get_daily_report", {}), ("sf_sparky_manage_food", {"action": "log_food"}),
+        ("bookorbit_search_books", {"query": "x"}), ("bookorbit_get_book_shelf", {"type": "continue-reading"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
+        ("immich_search_photos", {"query": "x"}),
+        *[(f"sure_{tool}", {}) for tool in ("get_transactions", "get_accounts", "get_balance_sheet")],
+    ], [
+        # Sure : aucune ecriture, ni get_budget (il cree le budget du mois), ni recherche de fichiers.
+        *[(f"sure_{tool}", {}) for tool in (
+            "get_budget", "update_budget", "create_transaction", "update_transaction", "delete_transaction",
+            "create_tag", "update_tag", "create_category", "update_category", "create_goal",
+            "import_bank_statement", "search_family_files", "create_bill", "record_bill_payment")],
+        ("mail_imap_update_message_flags", {}), ("mail_imap_move_message", {}), ("mail_imap_delete_message", {}),
+        # Services en lecture : ni ecriture, ni suppression, ni partage.
+        ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
+        ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
+        ("romm_romm_manage_collections", {}), ("romm_romm_update_rom", {}), ("romm_romm_system", {}),
+        ("immich_delete_asset", {}), ("immich_upload_asset", {}), ("immich_create_shared_link", {}),
+        # Serrures, volets, scripts et alarme : jamais, meme par une action generique.
+        ("ha_intent__HassTurnOn", {"name": "Porte"}), ("ha_intent__HassTurnOff", {"domain": ["lock"]}),
+        ("ha_lock__HassUnlock", {}), ("ha_alarm_control_panel__HassAlarmDisarm", {}),
+        # Paperless : ni suppression, ni partage, ni envoi, ni changement de proprietaire ou de regle.
+        ("pl_delete_document", {"id": 1}), ("pl_bulk_edit_documents", {}), ("pl_create_share_link", {}),
+        ("pl_email_document", {}), ("pl_update_document", {"id": 1, "owner": 2}),
+        ("pl_create_tag", {"name": "t", "match": "x"}),
+        # SparkyFitness : ni suppression, ni partage public, ni action absente de la liste.
+        (food, {"action": "delete_entry"}), (food, {"action": "delete_food"}), (food, {}),
+        ("sf_sparky_manage_exercise", {"action": "log_exercise", "is_public": True}),
+        # Aucun outil de plateforme (separation voulue par Paul).
+        ("linear_ListIssues", {}), (get, {"entities": entities}), (save, ticket), ("argo_list_applications", {"limit": 5}),
+        ("github_get_file_contents", {}), ("optio_optio_list_runs", {}), ("rhdh_search.query", {}),
+        ("graf_query_prometheus", {"datasourceUid": "p", "expr": "up", "endTime": "now"}), ("ghactions_get_job_logs", {}),
+    ]),
+    "plateforme-rakazo": ([
+        (save, ticket), (save, {**ticket, "team": {"key": "PRD"}, "priority": 2}),
+        *LINEAR_OK, ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
+        ("optio_optio_get_run_logs", {}), ("rhdh_search.query", {}),
+        *[(save, {**ticket, "priority": n}) for n in (0, 4)],
+        (save, {**ticket, "title": "t" * 255, "description": "d" * 10000}),
+        *[(tool, {"limit": n}) for tool in LIMITED for n in (1, 10)],
+        ("argo_get_application", {"applicationName": "kube-prometheus-stack"}),
+        ("argo_get_application_events", {"applicationName": "app-2.example"}),
+        ("argo_get_appproject", {"projectName": "default"}),
+        ("argo_get_appproject", {"projectName": LONG}), ("argo_get_application", {"applicationName": LONG}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [pod]}),
+        ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "Deployment"}),
+        ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "CiliumL2AnnouncementPolicy"}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [{**pod, "kind": "K" * 63}]}),
+        ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": pod}),
+        ("graf_query_prometheus", {"datasourceUid": "p", "expr": "up", "endTime": "now"}),
+        ("graf_query_loki_logs", {"datasourceUid": "l", "logql": '{namespace="argocd"}'}),
+        ("graf_alerting_manage_routing", {"operation": "get_contact_points"}),
+        *[(tool, {"uid": "homelab-platform"}) for tool in GRAFANA_DASHBOARD],
+        ("graf_get_dashboard_by_uid", {"uid": "u" * 40}),
+    ], [
+        # Aucune donnee personnelle des services en lecture.
+        ("bookorbit_search_books", {"query": "x"}), ("bookorbit_get_book_shelf", {"type": "continue-reading"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
+        ("immich_search_photos", {"query": "x"}),
+        ("mail_imap_search_messages", {}),
+        # Ticket : creation retenue pour Paul, jamais une modification.
+        (save, {k: v for k, v in ticket.items() if k != "labels"}),
+        (save, {**ticket, "labels": []}),
+        (save, {**ticket, "labels": HELD[:1]}),
+        (save, {**ticket, "labels": HELD + [{"name": "wip:optio"}]}),
+        (save, {**ticket, "labels": HELD[:1] * 2}),
+        (save, {**ticket, "labels": ["Needs-operator", "Attend:décision"]}),
+        (save, {**ticket, "labels": [{**HELD[0], "id": UID}, HELD[1]]}),
+        *[(save, {**ticket, "team": team}) for team in ("Platform", {"id": UID}, {"key": "OPS"}, {"key": "PLT", "id": UID})],
+        *[(save, {**ticket, field: {"id": UID}}) for field in ("assignee", "parent", "template", "project")],
+        *LINEAR_KO, (change, {**one, "priority": 1}),
+        (save, {**ticket, "id": "PLT-1"}),
+        (save, {"id": "PLT-1", "state": {"name": "Done"}}),
+        # Champs du ticket : texte non vide et borne, priorite entiere de 0 a 4.
+        *[(save, {**ticket, field: value}) for field in ("title", "description")
+          for value in ("", " \n", None, 1, ["t"])],
+        (save, {**ticket, "title": "t" * 256}), (save, {**ticket, "description": "d" * 10001}),
+        *[(save, {**ticket, "priority": n}) for n in (-1, 5, 99, 1.5, "1", True, None)],
+        (note, comment), ("linearwrite_DeleteIssue", one), ("linearwrite_BulkUpdateIssue", one),
+        ("linear_CreateIssue", ticket), ("linearwrite_RetrieveEntities", {"entities": entities}),
+        # Aucune valeur de Secret, ni par un vidage complet.
+        ("argo_get_resources", {"applicationName": "a"}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": []}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [pod, {**pod, "kind": "Secret"}]}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [{**pod, "kind": "secret"}]}),
+        ("argo_get_resources", {"applicationName": "a", "resourceRefs": [{"name": "x"}]}),
+        ("argo_get_application_managed_resources", {"applicationName": "a"}),
+        ("argo_get_application_managed_resources", {"applicationName": "a", "kind": "Secret"}),
+        # Type de ressource : forme Kubernetes, 63 caracteres au plus.
+        *[("argo_get_application_managed_resources", {"applicationName": "a", "kind": kind}) for kind in KINDS_REFUSED],
+        *[("argo_get_resources", {"applicationName": "a", "resourceRefs": [{**pod, "kind": kind}]}) for kind in KINDS_REFUSED],
+        # Adresse du serveur Argo CD : jamais choisie par l'appelant.
+        *[(tool, {field: "a", **more, "argocdBaseUrl": "https://example.com"}) for tool, field, more in ARGO_NAMES],
+        ("argo_list_applications", {"limit": 5, "argocdBaseUrl": "https://example.com"}),
+        ("argo_list_clusters", {"argocdBaseUrl": "https://example.com"}),
+        # Listes : limite entiere de 1 a 10.
+        *[(tool, more) for tool in LIMITED
+          for more in ({}, *({"limit": n} for n in (0, -1, 11, 10.9, "5", True, None)))],
+        # Noms d'application et de projet : noms Kubernetes seulement.
+        *[(tool, {field: value, **more}) for tool, field, more in ARGO_NAMES
+          for value in ("", "a/b", "a?b=c", "a#b", "a b", "../a", "a%2Fb", "a\\b", "a\n", "Https:a", ["a/b"], 1, True, "a" * 64, "a..b", "a.-b", LONG + "a")],
+        # Journaux : espaces de la plateforme seulement.
+        ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": {**pod, "namespace": "media"}}),
+        ("argo_get_application_workload_logs", {"applicationName": "a", "resourceRef": {"name": "x"}}),
+        # Grafana : le tableau ferme, sous toutes ses ecritures ; reglages d'un point de contact ; ecritures.
+        *[(tool, arguments) for tool in GRAFANA_DASHBOARD for arguments in (
+            {"uid": "homelab-mam"}, {"uid": "Homelab-MAM"}, {"UID": "homelab-mam"}, {}, {"uid": ""},
+            {"uid": "homelab-platform", "UID": "homelab-mam"}, {"uid": "a/../homelab-mam"}, {"uid": "homelab%2Dmam"})],
+        ("graf_alerting_manage_routing", {"operation": "get_contact_point", "contact_point_title": "x"}),
+        ("graf_alerting_manage_routing", {"operation": "get_contact_points", "Operation": "get_contact_point"}),
+        ("graf_alerting_manage_routing", {}),
+        ("graf_alerting_silences_write", {}), ("graf_alerting_rules_write", {}), ("graf_alerting_routing_write", {}),
+        ("graf_update_dashboard", {}), ("graf_create_annotation", {}), ("graf_update_datasource", {}),
+        ("graf_grafana_api_request", {}), ("graf_get_panel_image", {}),
+        # Identifiant de tableau : texte de 1 a 40 caracteres.
+        *[(tool, {"uid": value}) for tool in GRAFANA_DASHBOARD for value in ("", "u" * 41, "a/b", 1, True, None)],
+        # Ecritures non accordees, puis outils personnels.
+        ("argo_sync_application", {}), ("github_merge_pull_request", {}), ("ghactions_actions_run_trigger", {}),
+        ("optio_optio_create_work", {}),
+        ("ha_homeassistant__GetLiveContext", {}), ("pl_search_documents", {}), ("sf_sparky_get_daily_report", {}),
+    ]),
+    "engineering": ([
+        *LINEAR_OK,
+        (save, {k: v for k, v in ticket.items() if k != "labels"}),
+        (change, {**one, "state": {"name": "Done"}, "priority": 1, "dueDate": {"date": "2027-01-01"}}),
+        (change, {**one, "milestone": {"id": UID}, "project": {"id": UID}}),
+        (change, {**one, "labels": [{"type": "add", "labels": [{"name": "wip:optio"}]}]}),
+        (change, unbind("exec:local", "Needs-operator")),
+        (change, {**one, "issueRelations": [{"isBlocking": UID}, {"isBlockedBy": UID}]}),
+        (note, comment),
+    ], [
+        *LINEAR_KO,
+        (save, ticket), (save, {"title": "t", "description": "d", "team": {"key": "OPS"}}),
+        (change, {"issue": {"id": "PLT-1"}, "priority": 1}), (change, {**one, "title": "t"}),
+        (change, {**one, "description": "d"}), (change, {**one, "description": [{"type": "replace", "value": "x"}]}),
+        (change, {**one, "assignee": {"id": UID}}), (change, unbind("Attend:décision")),
+        (change, {**one, "labels": [{"type": "remove", "ids": [UID]}]}),
+        (change, {**one, "labels": [{"type": "remove", "labels": [{"id": UID}]}]}),
+        (change, {**one, "issueRelations": [{"unrelatedTo": UID}]}),
+        (change, {**one, "issueRelations": [{"isBlocking": UID, "unrelatedTo": UID}]}),
+        (note, {**comment, "addToReview": True}), (note, {**comment, "target": {"type": "Comment", "id": UID}}),
+        (note, {**comment, "body": "Reste : preuve RUNTIME"}),
+        *[(f"linearwrite_{tool}", {}) for tool in (
+            "DeleteIssue", "DeleteComment", "BulkUpdateIssue", "EditComment", "MergeIssueLabels", "CreateAutomation",
+            "UpdateTeam", "MergePullRequest", "PromptCodingSession", "save_issue", "save_comment")],
+    ]),
+    "optio": (LINEAR_OK, [*LINEAR_KO, (save, ticket), (note, comment)]),
+}
+if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
+    CASES["paul-agent"][0].append(("mail_imap_search_messages", {}))
+FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
+TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
+RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
+# (outil, reponse de l'amont, reponse attendue par l'agent ; None = refusee). Donnees fictives.
+OPEN_RULE = {"uid": "a", "title": "Node NotReady", "rule_group": "infrastructure", "for": 1.5}
+RESPONSES = [
+    ("graf_alerting_rules_read", [OPEN_RULE, {"uid": "b", "title": "x", "rule_group": "mam"},
+                                  {"uid": "c", "title": "MAM : x", "rule_group": "y"}], [OPEN_RULE]),
+    ("graf_alerting_rules_read", [OPEN_RULE], [OPEN_RULE]),
+    ("graf_alerting_rules_read", {"uid": "b", "title": "x", "rule_group": "mam"}, None),
+    ("graf_alerting_rules_read", {"uid": "c", "title": "MAM\u00a0: x"}, None),
+    ("graf_search_dashboards", {"dashboards": [{"uid": "homelab-platform"}, {"uid": "homelab-mam"}], "total": 2},
+     {"dashboards": [{"uid": "homelab-platform"}], "total": 2}),
+    ("graf_get_annotations", {"Payload": [{"id": 1, "text": "deploy"}, {"id": 2, "alertName": "MAM : x"}]},
+     {"Payload": [{"id": 1, "text": "deploy"}]}),
+    ("graf_alerting_silences_read", [{"id": "s", "comment": "MAM : x"}], []),
+    ("graf_query_prometheus", {"data": [{"metric": {"rule_group": "mam"}}, {"metric": {"namespace": "optio"}}]},
+     {"data": [{"metric": {"namespace": "optio"}}]}),
+    ("graf_query_loki_logs", {"data": [{"line": "[mam.x] y"}, {"line": "ready"}]}, {"data": [{"line": "ready"}]}),
+    ("graf_get_dashboard_property", "MyAnonaMouse", None),
+    ("graf_query_prometheus", "error: \"MAM : x\"", None),
+    ("graf_get_annotation_tags", ["mammoth", "dynamam", "a"], ["mammoth", "dynamam", "a"]),
+    # Une autre cible n'est pas filtree par ces deux gardes.
+    ("linear_ListIssues", {"title": "MAM : x"}, {"title": "MAM : x"}),
+]
+ANSWER = ["ok"]  # texte rendu par les amonts factices
+
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/mute":  # accepte la requete et ne repond jamais
+            time.sleep(75)
+            return
+        if self.path == "/sure":
+            # McpController de Sure 0.7.5 : jeton exige, versions connues seulement, 204 pour une notification.
+            refused = 401 if self.headers.get("Authorization") != "Bearer fake" else \
+                400 if self.headers.get("MCP-Protocol-Version", "2025-06-18") not in ("2025-03-26", "2025-06-18") \
+                else 204 if "id" not in message else 0
+            if refused:
+                self.send_response(refused)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        if "id" not in message:
+            self.send_response(202)
+            self.end_headers()
+            return
+        method, result = message["method"], {}
+        # Comme les adaptateurs en SDK MCP 1.x : 400 pour une version de protocole inconnue.
+        if self.path in ("/pl", "/bookorbit", "/romm") and self.headers.get("MCP-Protocol-Version", "2025-06-18") > "2025-11-25":
+            self.send_response(400)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if method == "initialize":
+            result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "fake", "version": "1"}}
+        elif method == "tools/list":
+            result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in TOOLS]}
+        elif method == "tools/call":
+            RECEIVED.append((self.path[1:], message["params"]["name"], message["params"].get("arguments")))
+            result = {"content": [{"type": "text", "text": ANSWER[0]}]}
+        body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+RAKAZO_VERSION = "2026-07-28"  # MCP_REQUEST_VERSION de Rakazo v0.39.0
+
+
+def rpc(port, method, params, version="2025-06-18", timeout=10):
+    extra = {}
+    if version == RAKAZO_VERSION:
+        extra = {"Mcp-Method": method}
+        params = {**params, "_meta": {"io.modelcontextprotocol/protocolVersion": version,
+                                      "io.modelcontextprotocol/clientCapabilities": {},
+                                      "io.modelcontextprotocol/clientInfo": {"name": "rakazo", "version": "0.1.0"}}}
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/mcp", method="POST",
+        data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
+        headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                 "MCP-Protocol-Version": version, **extra})
+    try:
+        raw = urllib.request.urlopen(request, timeout=timeout).read().decode()
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode()
+    raw = next((line[5:] for line in raw.splitlines() if line.startswith("data:")), raw)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return {"error": raw}
+
+
+def play(name, work, upstream, mute=None, sure_token="fake"):
+    """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
+    sure_token="" : secret absent, la passerelle demarre et seule la cible sure manque."""
+    errors, (accepted, refused) = [], CASES[name]
+    key = os.path.join(work, "fake-key")
+    with open(key, "w") as f:
+        f.write("fake")
+    route = json.loads(json.dumps(routes[name]))  # copie sans les objets partages par les ancres YAML
+    del route["matches"]
+    route["policies"].pop("mcpAuthentication" if "mcpAuthentication" in route["policies"] else "apiKey")
+    # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
+    route["policies"].pop("localRateLimit", None)
+    for target in route["backends"][0]["mcp"]["targets"]:
+        target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
+        # Sure lit une variable d'environnement : elle reste, pour prouver sa substitution.
+        if "backendAuth" in target["policies"] and target["name"] != "sure":
+            target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
+        if target["name"] == mute:
+            target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/mute"
+    port = free_port()
+    path = os.path.join(work, f"{name}.json")
+    with open(path, "w") as f:
+        json.dump({"config": {**{f"{n}Addr": f"127.0.0.1:{free_port()}" for n in ("admin", "stats", "readiness")},
+                              "logging": config["config"]["logging"]},
+                   "frontendPolicies": config["frontendPolicies"],
+                   "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+    log = open(os.path.join(work, f"{name}.log"), "w+")
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
+                               env={**{k: v for k, v in os.environ.items() if k != "SURE_MCP_TOKEN"},
+                                    **({"SURE_MCP_TOKEN": sure_token} if sure_token else {})})
+    try:
+        listing = {}
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                listing = rpc(port, "tools/list", {}, timeout=70)
+                break
+            except OSError:
+                pass
+        names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+        if mute:
+            expected = {tool for tool in allowed(name) if not tool.startswith(f"{mute}_")}
+            return [] if names == expected else [f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600]]
+        if not sure_token:
+            expected = {tool for tool in allowed(name) if not tool.startswith("sure_")}
+            return [] if names == expected else [f"{name}: sans jeton Sure : {sorted(names ^ expected)}"]
+        if names != allowed(name):
+            errors.append(f"{name}: outils listes differents : {sorted(names ^ allowed(name))}")
+        listing = rpc(port, "tools/list", {}, RAKAZO_VERSION)
+        names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+        if names != allowed(name):
+            errors.append(f"{name}: outils listes differents en {RAKAZO_VERSION} : {sorted(names ^ allowed(name))}")
+        for tool, arguments in accepted:
+            before = len(RECEIVED)
+            rpc(port, "tools/call", {"name": tool, "arguments": arguments})
+            if RECEIVED[before:] != [(*tool.split("_", 1), arguments)]:
+                errors.append(f"{name}: appel admis non transmis : {tool} {arguments}")
+        for tool, arguments in refused:
+            before = len(RECEIVED)
+            answer = rpc(port, "tools/call", {"name": tool, "arguments": arguments})
+            rejected = "error" in answer or answer.get("result", {}).get("isError") is True  # garde : isError
+            if len(RECEIVED) != before or not rejected:
+                errors.append(f"{name}: appel non refuse : {tool} {arguments}")
+        for tool, given, expected in RESPONSES if name == "plateforme-rakazo" else []:
+            ANSWER[0] = given if isinstance(given, str) else json.dumps(given, separators=(",", ":"), ensure_ascii=False)
+            answer = rpc(port, "tools/call", {"name": tool, "arguments": {}})
+            texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
+            if expected is None:
+                correct = ("error" in answer or answer["result"].get("isError") is True) and ANSWER[0] not in str(answer)
+            else:
+                correct = "error" not in answer and not answer["result"].get("isError") \
+                    and [json.loads(t) for t in texts] == [expected]
+            if not correct:
+                errors.append(f"{name}: reponse mal filtree : {tool} {given} -> {answer}")
+        ANSWER[0] = "ok"
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=30)
+    log.seek(0)
+    entries = [json.loads(line) for line in log if line.startswith("{")]
+    written = [sorted(e.get("write_fields") or []) for e in entries
+               if e.get("write_tool") == "CreateIssue" and e.get("http.status") == 200]
+    creations = [sorted(arguments) for tool, arguments in accepted if tool == save]
+    # Modification et commentaire : le journal garde l'identifiant du ticket.
+    ticketed = {e.get("write_tool") for e in entries if e.get("write_ticket") == UID}  # les refus par garde rendent aussi 200
+    if name == "engineering" and not {"UpdateIssue", "PostComment"} <= ticketed:
+        errors.append(f"{name}: journal d'acces sans le ticket des modifications")
+    if written[:len(creations)] != creations:  # outil et noms des champs, jamais les valeurs
+        errors.append(f"{name}: journal d'acces sans l'outil ou les champs des creations : {written}")
+    if errors:
+        log.seek(0)
+        print(log.read()[-2000:], file=sys.stderr)
+    return errors
+
+
+fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=fake.serve_forever, daemon=True).start()
+with tempfile.TemporaryDirectory() as work:
+    errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
+    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo")):
+        errors += play(name, work, fake.server_address[1], mute=target)
+    errors += play("paul-agent", work, fake.server_address[1], sure_token="")
+fake.shutdown()
+for error in errors:
+    print(f"FAIL {error}", file=sys.stderr)
+counts = " ".join(f"{name}={len(a)}_admis_{len(r)}_refuses" for name, (a, r) in CASES.items())
+print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} (amonts factices, sans OAuth ; amont muet saute)")
 sys.exit(1 if errors else 0)
 PY

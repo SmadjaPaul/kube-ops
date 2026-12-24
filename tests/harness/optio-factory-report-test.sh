@@ -399,7 +399,7 @@ RC=0
 PATH="$api_dir/bin:$PATH" \
   OPTIO_REPORT_FAKE_DIR="$api_dir" \
   OPTIO_API_TOKEN="fake-optio-token" \
-  OPTIO_API_URL="http://optio-api.test:4000" \
+  OPTIO_API_URL="http://optio-api.optio.svc.cluster.local:4000" \
   OPTIO_WORKSPACE_ID="fake-workspace" \
   bash "$script" --hours 1000000 >"$tmp/out" 2>"$tmp/err" || RC=$?
 [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=api got=$RC err=$(tr '\n' ' ' <"$tmp/err")"
@@ -428,6 +428,48 @@ grep -Fq "x-workspace-id	$workspace_hash" "$api_dir/headers.log" ||
   fail "reason=missing_workspace_header case=api headers=$(cat "$api_dir/headers.log")"
 cases=$((cases + 1))
 
+# --- 8 bis. hôte de l'API ------------------------------------------------------
+
+# Même appel que le travail planifié : aucune adresse donnée ; puis les autres adresses admises.
+for url in "" http://127.0.0.1:4000 http://localhost:14000; do
+  : >"$api_dir/calls.log"
+  RC=0
+  PATH="$api_dir/bin:$PATH" OPTIO_REPORT_FAKE_DIR="$api_dir" OPTIO_API_TOKEN="fake-optio-token" OPTIO_API_URL="$url" \
+    bash "$script" --hours 1000000 >"$tmp/out" 2>"$tmp/err" || RC=$?
+  [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=api-host url=$url got=$RC"
+  grep -Fq "${url:-http://optio-api.optio.svc.cluster.local:4000}/api/tasks" "$api_dir/calls.log" ||
+    fail "reason=unexpected_url case=api-host url=$url"
+  # Ni ~/.curlrc ni proxy.
+  if grep -Ev '^-q --noproxy \* ' "$api_dir/argv.log"; then fail "reason=proxy_not_disabled case=api-host"; fi
+done
+# Tout autre hôte : code 2, avant le premier appel.
+for url in https://api.example.com http://optio-api:4000 http://127.0.0.1.example.com:4000; do
+  : >"$api_dir/calls.log"
+  RC=0
+  PATH="$api_dir/bin:$PATH" OPTIO_REPORT_FAKE_DIR="$api_dir" OPTIO_API_TOKEN="fake-optio-token" OPTIO_API_URL="$url" \
+    bash "$script" >"$tmp/out" 2>"$tmp/err" || RC=$?
+  [[ "$RC" == "2" ]] || fail "reason=unexpected_rc case=api-refused url=$url got=$RC"
+  [[ ! -s "$api_dir/calls.log" ]] || fail "reason=call_before_refusal case=api-refused url=$url"
+done
+# --input : hors réseau, OPTIO_API_URL ne fait pas échouer ; le bilan hebdomadaire ne l'appelle pas.
+printf '[]\n' >"$tmp/empty-tasks.json"
+for weekly in "" --weekly; do
+  : >"$api_dir/calls.log"
+  RC=0
+  # shellcheck disable=SC2086
+  PATH="$api_dir/bin:$PATH" OPTIO_REPORT_FAKE_DIR="$api_dir" OPTIO_API_TOKEN="fake-optio-token" \
+    OPTIO_API_URL="https://api.example.com" \
+    bash "$script" $weekly --input "$tmp/empty-tasks.json" >"$tmp/out" 2>"$tmp/err" || RC=$?
+  [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=input-offline weekly=$weekly got=$RC"
+  if grep -Fq "api.example.com" "$api_dir/calls.log"; then fail "reason=call_to_refused_host case=input-offline"; fi
+done
+grep -Fq "adresse de l'API Optio non admise" "$tmp/out" || fail "reason=missing_notice case=input-offline"
+# Un --api-url explicite non admis reste refusé, même avec --input.
+RC=0
+bash "$script" --input "$tmp/empty-tasks.json" --api-url https://api.example.com >"$tmp/out" 2>"$tmp/err" || RC=$?
+[[ "$RC" == "2" ]] || fail "reason=unexpected_rc case=input-api-url got=$RC"
+cases=$((cases + 1))
+
 # --- 9. erreur d'API ---------------------------------------------------------
 
 printf '500\n' >"$api_dir/response.status"
@@ -435,7 +477,7 @@ RC=0
 PATH="$api_dir/bin:$PATH" \
   OPTIO_REPORT_FAKE_DIR="$api_dir" \
   OPTIO_API_TOKEN="fake-optio-token" \
-  OPTIO_API_URL="http://optio-api.test:4000" \
+  OPTIO_API_URL="http://optio-api.optio.svc.cluster.local:4000" \
   bash "$script" >"$tmp/out" 2>"$tmp/err" || RC=$?
 [[ "$RC" != "0" ]] || fail "reason=unexpected_rc case=api-error got=0"
 grep -Fq "HTTP 500" "$tmp/err" || fail "reason=missing_error case=api-error err=$(cat "$tmp/err")"
@@ -501,7 +543,7 @@ RC=0
 PATH="$tickets_dir/bin:$PATH" \
   OPTIO_REPORT_FAKE_DIR="$tickets_dir" \
   OPTIO_API_TOKEN="fake-optio-token" \
-  OPTIO_API_URL="http://optio-api.test:4000" \
+  OPTIO_API_URL="http://optio-api.optio.svc.cluster.local:4000" \
   bash "$script" --hours 1000000 --by-ticket --requests >"$tmp/out" 2>"$tmp/err" || RC=$?
 [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=requests got=$RC err=$(tr '\n' ' ' <"$tmp/err")"
 # Le journal de chaque tâche de la période est lu, en lecture.

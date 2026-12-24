@@ -660,8 +660,12 @@ class BudgetCommandTest(unittest.TestCase):
                 mod.main()
             self.assertEqual(json.loads(registry.read_text())[0]["dailyTokenBudget"], 7000000)
             self.assertIn('"dailyTokenBudget": 7000000', generated.read_text())
-            self.assertIn("amount: 7000000", gateway.read_text())
-            self.assertNotIn("amount: 5000000", gateway.read_text())
+            # Seul le budget de ce locataire change : un autre agent peut avoir le même montant.
+            head, name, tail = mod.AGENTGATEWAY_CONFIG.read_text().partition(
+                f"name: hermes-personal-{tenant['id']}-daily-tokens")
+            self.assertIn("amount: 5000000", tail)
+            self.assertEqual(gateway.read_text(),
+                             head + name + tail.replace("amount: 5000000", "amount: 7000000", 1))
 
 
 if __name__ == "__main__":

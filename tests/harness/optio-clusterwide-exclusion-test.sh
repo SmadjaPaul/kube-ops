@@ -24,7 +24,7 @@ yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kuber
 # PLT-645: agent application namespaces must not reach the administration LAN through this baseline.
 for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux \
   open-connector librechat agentgateway hindsight-personal agent-observers \
-  rakazo rakazo-sandboxes; do
+  rakazo rakazo-sandboxes postmill-restore-drill; do
   if excluded "$tmp/neg.yaml" "$namespace"; then
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
   fi
@@ -32,6 +32,12 @@ for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux \
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL namespace $namespace is not excluded from clusterwide-dns-kubeapi ($policy)"; exit 1
   fi
 done
+# PLT-1088: the drill copy is not monitored (same rule as the other restore drills).
+regex=$(yq '.spec.podMetricsEndpoints[0].relabelings[] | select(.action == "drop") | .regex' \
+  "$root/k8s/infrastructure/monitoring/scrape-targets/cnpg-podmonitor.yaml")
+if ! grep -qxE "$regex" <<<postmill-restore-drill; then
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL postmill-restore-drill is scraped by cnpg-instances"; exit 1
+fi
 drill_policy="$root/k8s/applications/platform/pg-shared-restore-drill/networkpolicy.yaml"
 if ! yq -e '.spec.egress[].toPorts[]? | select(.rules.dns[]?.matchPattern == "*")' "$drill_policy" >/dev/null; then
   echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL restore drill lacks DNS proxy for FQDN rules"; exit 1
@@ -113,13 +119,16 @@ if [ "$(yq -o=json -I=0 'select(.metadata.name == "hindsight-db-apiserver") | .s
   echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL hindsight-db lacks the Kubernetes API egress ($hindsight_policy)"; exit 1
 fi
 # PLT-645: the observer MCP servers reach DNS and their one application, never a Gateway VIP, a CIDR,
-# an entity or a name. Every pod of agent-observers must keep its own egress rules.
+# an entity or a name, but for the one Grafana Cloud host of grafana-mcp. Every pod of agent-observers must
+# keep its own egress rules.
 observer_egress() { # observer_egress FILE -> sorted "namespace/app:ports" of the CiliumNetworkPolicy egress
   yq -o=json eval-all '[select(.kind == "CiliumNetworkPolicy") | .spec.egress[]]' "$1" | jq -r '
     [.[] | if keys == ["toEndpoints", "toPorts"] and (.toEndpoints | length) == 1 then
         (.toEndpoints[0].matchLabels) as $l
         | $l["k8s:io.kubernetes.pod.namespace"] + "/" + ($l["app.kubernetes.io/name"] // $l["k8s:k8s-app"] // "*")
           + ":" + ([.toPorts[].ports[].port] | unique | join(","))
+      elif keys == ["toFQDNs", "toPorts"] and (.toFQDNs | length) == 1 and (.toFQDNs[0] | keys) == ["matchName"] then
+        "fqdn/" + .toFQDNs[0].matchName + ":" + ([.toPorts[].ports[].port] | unique | join(","))
       else "WIDENED" end] | sort | join(" ")'
 }
 controllers="$root/k8s/infrastructure/controllers"
@@ -127,12 +136,15 @@ argocd_policy="$controllers/argocd-mcp/ciliumnetworkpolicy.yaml"
 yq '.spec.egress += [{"toCIDRSet": [{"cidr": "10.0.20.192/32"}]}]' "$argocd_policy" > "$tmp/observer.yaml"
 [[ "$(observer_egress "$tmp/observer.yaml")" == *WIDENED* ]] || {
   echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a Gateway VIP rule was accepted for argocd-mcp"; exit 1; }
+yq '(.spec.egress[]? | select(has("toFQDNs")) | .toFQDNs) = [{"matchPattern": "*.grafana.net"}]' "$controllers/grafana-mcp/networkpolicy.yaml" > "$tmp/observer.yaml"
+[[ "$(observer_egress "$tmp/observer.yaml")" == *WIDENED* ]] || {
+  echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a wildcard name was accepted for grafana-mcp"; exit 1; }
 while read -r file expected; do
   actual=$(observer_egress "$controllers/$file")
   [ "$actual" = "$expected" ] || {
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL observer egress changed ($file): $actual"; exit 1; }
 done <<'EOF'
 argocd-mcp/ciliumnetworkpolicy.yaml argocd/argocd-server:8080 kube-system/kube-dns:53
-grafana-mcp/networkpolicy.yaml kube-system/kube-dns:53 monitoring/grafana:3000
+grafana-mcp/networkpolicy.yaml fqdn/smadja.grafana.net:443 kube-system/kube-dns:53
 EOF
 echo "OPTIO_CLUSTERWIDE_EXCLUSION=PASS"

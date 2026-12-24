@@ -119,21 +119,80 @@ Le modèle par défaut de l'instance est l'alias `personal/rakazo` d'Agentgatewa
 `agentgateway/llm-rakazo`. Seuls `rakazo-api` et `rakazo-worker` la reçoivent et joignent la passerelle (port 4000).
 Aucune clé de fournisseur n'est à saisir dans l'interface.
 
-Réglages laissés au défaut amont : contexte 32 768 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 4 096 jetons
-(`RAKAZO_LOCAL_MAX_TOKENS`).
+Taille : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons (`RAKAZO_LOCAL_MAX_TOKENS`).
+Défauts amont : 32 768 et 4 096, trop peu : la description des 125 outils en prend près de 29 000. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
+accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
+contexte (réponse maximale non publiée sur cette page).
+
+Coût d'une requête pleine sur Claude, sans cache : 0,13 USD d'entrée et 0,08 USD de réponse, soit 0,21 USD (0,11 USD aux
+défauts amont). Entrée relue du cache : 0,006 USD. La clé `rakazo` s'arrête à 10 M de jetons par 24 h, soit environ 138
+requêtes pleines, repli compris. Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota
+Claude est épuisé, elle rend l'erreur une fois et la suivante va à MiniMax.
 
 Premier contrôle, attendu `200` et le modèle servi (NOT_TESTED) : la commande de
 `docs/operations/agentgateway-rakazo.md`, puis un message à un bot dans l'interface.
 
-## Home Assistant
+## Agent personnel
 
-Rakazo lit Home Assistant par la passerelle MCP, route `paul-agent` (Home Assistant seul), avec le compte Authentik
-de Paul. Aucun jeton Home Assistant n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
+L'agent personnel joint les services de Paul par la passerelle MCP, route `paul-agent`, avec le compte Authentik de
+Paul : Home Assistant (`ha_`), Paperless (`pl_`) et SparkyFitness (`sf_`), en lecture et en écriture courante.
+En lecture seule : BookOrbit (`bookorbit_`), RustiCal (`calendar_`), RomM (`romm_`), Immich (`immich_`),
+et Sure (`sure_`).
+Aucun outil de plateforme. Suppression, partage, envoi, serrures et alarme restent refusés par la passerelle.
+Ajouter un service ou un agent, le prouver ou l'annuler : [mcp-ajouter.md](mcp-ajouter.md).
+
+Aucun jeton de ces services n'entre dans Rakazo. Réseau : `rakazo-api` et `rakazo-worker` joignent la Gateway
 interne (10.0.20.192:443) et, derrière elle, `mcp-gateway:3000` et le serveur Authentik `:9000` seulement.
 
-Agenda (D-2026-12-22-09) : la route ouvre en plus `ha_calendar__get_events`, lecture des événements du jour ou de la
-semaine. Aucun autre profil ne l'a, aucune écriture d'agenda n'est ouverte. Home Assistant n'offre l'outil que si un
-calendrier y est ajouté (Paramètres > Appareils et services) et exposé à Assist : ce consentement appartient à Paul.
+Livres (D-2026-12-22-09) : `k8s/applications/media/bookorbit/mcp.yaml` déploie un adaptateur en lecture seule, que
+seule la passerelle joint. La route `paul-agent` l'ouvre en lecture. Avant la fusion, Paul crée dans BookOrbit une clé
+`read`, sans permission ni accès administrateur, et la dépose dans Doppler `cluster/prd` sous
+`APP_MCP_GATEWAY_PAUL_BOOKORBIT_API_KEY`. Retour arrière : annuler le commit, puis révoquer la clé.
+
+Agenda RustiCal (D-2026-12-23-05) : `k8s/applications/platform/mcp-gateway/calendar-mcp.yaml` déploie un adaptateur
+CalDAV en lecture seule (`MCP_ACCESS=read-only` : il n'offre aucun outil d'écriture), que seule la passerelle joint. La
+route `paul-agent` l'ouvre en lecture : `list_calendars` et `list_events`. La création et la modification d'événements
+viendront dans un second lot. Avant la fusion, Paul crée dans RustiCal un jeton d'application pour cet agent et dépose
+l'identifiant et le jeton dans Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_RUSTICAL_USER` et
+`APP_MCP_GATEWAY_PAUL_RUSTICAL_APP_TOKEN`. Retour arrière : annuler le commit, puis supprimer le jeton dans RustiCal.
+
+Jeux (D-2026-12-23-05) : `romm-mcp` lit RomM avec un jeton client limité aux portées de lecture. La route `paul-agent`
+l'ouvre en lecture. Avant la fusion, Paul dépose dans Doppler `cluster/prd` `APP_MCP_GATEWAY_PAUL_ROMM_API_KEY`. Retour
+arrière : annuler le commit, supprimer le jeton dans RomM puis la clé.
+
+Photos (PLT-797) : `k8s/applications/media/immich/mcp.yaml` déploie un adaptateur en lecture seule, que seule la
+passerelle joint. La route `paul-agent` l'ouvre en lecture. Avant la fusion, Paul dépose dans Doppler `cluster/prd` une
+clé Immich aux droits de lecture sous `APP_MCP_GATEWAY_PAUL_IMMICH_API_KEY`. Retour arrière : annuler le commit, puis
+révoquer la clé.
+
+Courriels (D-2026-12-23-05) : `k8s/applications/platform/mcp-gateway/mail-mcp.yaml` décrit un adaptateur IMAP en
+lecture seule, que seule la passerelle joint. Il est dormant : absent de `kustomization.yaml`, sans cible, règle ni
+egress dans la passerelle. Activation : Paul crée dans Migadu une identité de la boîte avec son propre mot de passe,
+IMAP seul et sans envoi, et dépose l'adresse et le mot de passe dans Doppler `cluster/prd` sous
+`APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER` et `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD` ; une PR liste ensuite le
+fichier, ajoute l'egress de la passerelle et ouvre sur `paul-agent` `imap_list_mailboxes`, `imap_search_messages`
+et `imap_get_message` (préfixe `mail_`). Retour arrière : annuler le commit d'activation, puis supprimer l'identité.
+
+Finances (PLT-985) : serveur MCP intégré à Sure 0.7.5-hotfix.3, que la passerelle joint à
+`https://sure.smadja.dev/mcp`. Lecture seule, par la liste d'outils de la passerelle. Pas de compte par agent : les
+agents s'identifient par Authentik auprès de la passerelle. La route `paul-agent` ouvre `get_transactions`,
+`get_recurring_transactions`, `get_accounts`, `get_holdings`, `get_balance_sheet`, `get_income_statement`, `get_tags`,
+`get_categories` et `get_merchants`.
+
+Mise en service (NOT_TESTED) :
+
+1. Paul crée dans Doppler `cluster/prd` `APP_SURE_MCP_API_TOKEN` (`openssl rand -hex 32` : la valeur est substituée dans le YAML de la passerelle, sans guillemet ni `\`) et
+   `APP_SURE_MCP_USER_EMAIL` (adresse exacte de son compte Sure).
+2. Fusion, puis synchronisation Argo de `sure` et de `mcp-gateway`.
+3. Reloader ne redémarre pas sur la création d'un Secret (`reloadOnCreate: false`). Si les outils `sure_` manquent,
+   redémarrer une fois le Deployment `mcp-gateway` : il a pu démarrer avant le Secret, ou avant la clé Doppler
+   (relue en 1 h au plus). Sure prend le Secret à son réveil suivant.
+
+Sure dort à zéro (KEDA) : chaque `tools/list` de la route le réveille. Le délai de la cible est de 19 s (trois phases
+sous les 60 s de la route) et un démarrage à froid de Rails peut le dépasser : les outils `sure_` manquent alors de la
+liste, et un appel répété après le réveil les rend. Recharger le serveur MCP dans Rakazo si la liste est gardée en
+cache (durée du réveil et comportement de Rakazo : NOT_TESTED). Retour arrière : annuler le commit, puis supprimer les
+deux clés Doppler.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
@@ -152,6 +211,34 @@ Adresse de retour OAuth de Rakazo : `https://ai.smadja.dev/mcp/oauth/callback`, 
 blueprint Authentik `apps-mcp-gateway.yaml`. Vérifier que le blueprint est appliqué avant la première connexion.
 
 Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La connexion de bout en bout est NOT_TESTED.
+
+## Agent plateforme
+
+L'agent de l'organisation « Platform » de Rakazo a sa propre adresse et son propre client OAuth. Un jeton de l'agent
+personnel y est refusé, et l'inverse. Même procédure d'ajout que ci-dessus, dans l'organisation « Platform » seulement :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/plateforme/rakazo/mcp` |
+| OAuth client ID | `mcp-plateforme-rakazo` (client public avec PKCE, aucun secret) |
+
+Il observe Linear, Argo CD (état, événements, manifestes, journaux des espaces de la plateforme), GitHub (code, PR,
+versions, exécutions Actions et leurs journaux), Optio et RHDH. Il crée des tickets Linear dans Platform ou Products,
+avec les deux étiquettes `Needs-operator` et `Attend:décision` : le tri et le dispatch les laissent à Paul. Il ne modifie
+aucun ticket. Linear affiche comme auteur le détenteur de la clé d'écriture, partagée avec `engineering`.
+
+Refusés par la passerelle : service personnel, manifeste de type `Secret`, vidage de toutes les ressources d'une
+application, journaux d'un espace qui n'est pas de la plateforme, écriture sur Argo CD, GitHub ou Optio.
+
+Grafana Cloud (D-2026-12-23-05), en lecture par `grafana-mcp` : métriques, journaux, règles et état des alertes,
+silences, tableaux de bord, annotations. Le serveur ajoute à chaque requête de journaux un filtre sur les espaces de la
+plateforme. La passerelle refuse un tableau fermé et le détail d'un point de contact, retire des listes les lignes de
+ce domaine fermé, et refuse la réponse entière si elle ne peut pas les retirer. Le compteur `total` d'une recherche
+peut donc dépasser le nombre de lignes rendues. Aucune écriture : ni silence, ni règle, ni tableau, ni annotation.
+Les journaux de Grafana Cloud sont une sélection (avertissements et erreurs) ; pour le reste, utiliser les journaux
+d'Argo CD. Le jeton d'entrée du serveur est dérivé du jeton Grafana existant : après une rotation, compter jusqu'à une
+heure avant que les deux côtés concordent.
+Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN` pour jouer les gardes).
 
 ## Prérequis et preuves restantes
 

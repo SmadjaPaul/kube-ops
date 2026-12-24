@@ -55,7 +55,7 @@
     {
       "repo": "SmadjaPaul/ha-config", "base": "main", "enabled": true, "protection": "none", "review": "none",
       "workers": [{ "login": "homelab-optio-factory[bot]", "id": 361336813, "prefix": "optio/" }, { "login": "SmadjaPaul", "id": 42036416, "prefix": "claude/", "until": "2027-01-31T22:59:00Z" }],
-      "checks": { "yamllint": 15368, "shell-and-bootstrap": 15368, "check-config (2026.11.2)": 15368, "template-tests (2026.11.2)": 15368 },
+      "checks": { "yamllint": 15368, "shell-and-bootstrap": 15368, "check-config (2026.12.3)": 15368, "template-tests (2026.12.3)": 15368 },
       "paths": { "mode": "reserved-list", "maxFiles": 100, "maxLines": 4000, "reserved": [] }
     },
     {

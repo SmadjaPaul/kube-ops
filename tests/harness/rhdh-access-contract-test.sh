@@ -42,6 +42,9 @@ grep -Fq 'fromEntities: [host, remote-node, ingress]' k8s/applications/platform/
 # PLT-731 : le smoke PostSync prouve les refus (403) sans ecrire.
 for probe in S11 S12 S13; do grep -Fq "[ \"\$c\" = 403 ] && ok \"$probe" "$smoke"; done
 grep -Fq '/api/catalog/locations?dryRun=true' "$smoke"
+# PLT-731 : le smoke sonde aussi le refus sans identité de Search, TechDocs, Kubernetes et Scorecards.
+for api in 'search/query' 'techdocs/static/' 'kubernetes/clusters' 'scorecard/metrics'; do grep -E '^ *for u in ' "$smoke" | grep -Fq "$api"; done
+grep -Fq '[ "$c" = 401 ] && ok "S14' "$smoke"
 if grep -E '/api/catalog/locations([^?]|\?[^d])' "$smoke"; then
   echo 'RHDH_ACCESS_CONTRACT=FAIL ecriture catalogue sans dryRun dans le smoke' >&2
   exit 1

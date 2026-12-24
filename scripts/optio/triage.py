@@ -25,12 +25,15 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
 LINEAR_URL = "https://api.linear.app/graphql"
 DEFAULT_API_URL = "http://optio-api.optio.svc.cluster.local:4000"
+# The Optio token goes to the in-cluster service only (full name), or to a local port-forward.
+API_URL_ALLOWED = re.compile(r"http://(?:optio-api\.optio\.svc\.cluster\.local:4000|(?:127\.0\.0\.1|localhost):[0-9]{1,5})/?")
 RAW_BASE = "https://raw.githubusercontent.com/smadjapaul/kube-ops/main"
 SELECTOR_PATH = "scripts/optio/select-actions.sh"
 QUOTA_MODULE_PATH = "scripts/optio/quota.jq"  # PLT-750 : le sélecteur le lit à côté de lui
@@ -76,6 +79,15 @@ BLOCK_LABELS = {
 }
 # A final punctuation mark (« Dépôt: kube-ops. ») is not part of the name (PLT-533), as in select-actions.sh.
 REPO_LINE = re.compile(r"^[ \t]*d[ée]p[ôo]t[ \t]*:[ \t]*([A-Za-z0-9._-]*[A-Za-z0-9_-])[ \t]*[.,;:!]*[ \t]*$", re.I | re.M)
+# PLT-1027: same rule as the merger (`held`, factory-merge-decide.mjs) and dispatch.sh, on NFC text.
+_GAP = r"(?:(?!\n)[\W\d_]){0,20}"  # up to 20 characters that are not letters: bullet, number, box, quote
+RESERVED_LINE = re.compile(rf"^{_GAP}(?:\[x\]{_GAP})?Merge\s{{1,3}}réservé\s{{1,3}}à[\s*_]{{1,5}}Paul(?![^\W\d_])", re.I | re.M)
+RESERVED_TEXT = re.compile(
+    r"(?<![^\W\d_])(?:mandat|(?:ne[\s*_]{1,9}pas[\s*_]{1,9}(?:[^\W\d_]+[\s*_]{1,9})?(?:merger|fusionner)"
+    r"|(?:do[\s*_-]{1,9}not|don['’]t)[\s*_-]{1,9}(?:[^\W\d_]+[\s*_-]{1,9})?merge)(?![^\W\d_]))", re.I)
+RESERVED_USER = "Merge réservé à Paul : demande d'utilisateur"
+RESERVED_PARENT = "Merge réservé à Paul : demande du ticket parent"
+RESERVED_AUTOMATION = "Merge réservé à Paul : ticket écrit par un automate"
 PR_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)$", re.I)
 TICKET_ID = re.compile(r"(?<![A-Za-z0-9])((?:PLT|PRD)-\d+)(?![0-9])", re.I)
 TAGGED_ID = re.compile(r"[\(\[]((?:PLT|PRD)-\d+)[\)\]]", re.I)
@@ -152,7 +164,8 @@ ISSUES_QUERY = """query OptioTriage($after: String) {
       labels(first: 50) { nodes { id name } }
       assignee { id }
       parent { identifier }
-      children(first: 20) { nodes { identifier state { type } } }
+      creator { id }
+      children(first: 20, includeArchived: true) { nodes { identifier state { type } } }
       relations(first: 10) { nodes { type relatedIssue { id identifier state { type } } } }
       inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } }
       attachments(first: 25) { nodes { url title createdAt updatedAt metadata } }
@@ -175,6 +188,32 @@ RECURRING_QUERY = """query OptioRecurring($title: String!) {
     nodes { id identifier description completedAt canceledAt updatedAt state { type } }
   }
 }"""
+
+# Archiving: a closed ticket leaves the Linear limit. issueArchive without `trash`, undone by issueUnarchive.
+# The setting is one line of the instructions file; absent or unreadable, nothing is read or written.
+ARCHIVE_SETTING = re.compile(r"^Réglage ARCHIVAGE : (coupe|liste|actif), après ([1-9]\d{0,2}) jours$", re.M)
+CLOSED_TYPES = ("completed", "canceled", "duplicate")
+MAX_ARCHIVES = 20  # per pass, one attempt per ticket
+# children: unarchived sub-tickets only (issueArchive would take them along, so a parent waits for them).
+ARCHIVE_QUERY = """query OptioArchive($after: String) {
+  issues(first: 25, after: $after, filter: { team: { key: { in: ["PLT", "PRD"] } },
+      state: { type: { in: ["completed", "canceled", "duplicate"] } } }) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id identifier title description completedAt canceledAt
+      state { type }
+      labels(first: 50) { nodes { name } }
+      children(first: 1) { nodes { identifier } }
+      attachments(first: 25) { nodes { url } }
+      comments(first: 50) { pageInfo { hasNextPage } nodes { body createdAt } }
+    }
+  }
+}"""
+# Wider than REST_LINE on purpose: the triage writes « Reste : » in the middle of its own comments.
+REST_MENTION = re.compile(r"(?:^[ \t]*#+[ \t]*restes?\b[ \t:*]*|"
+                          r"(?<!\w)restes?(?:[ \t]+à[ \t]+\w+)?(?:[ \t]*\([^()\n]*\))?[ \t\xa0\u202f*]*:[ \t\xa0\u202f*]*)(.*)",
+                          re.I | re.M)
+REST_LIFTED = re.compile(r"(?:rien|aucune?|néant)[ \t\r.*]*$", re.I)
 
 
 class TriageError(Exception):
@@ -237,8 +276,12 @@ def http(method, url, headers, body=None):
     request = urllib.request.Request(url, data=body, headers=plain, method=method)
     if "Authorization" in headers:  # never copied onto a redirect
         request.add_unredirected_header("Authorization", headers["Authorization"])
+    if API_URL_ALLOWED.match(url):  # Optio API, plain http: a proxy would read the token
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+    else:
+        opener = urllib.request.urlopen
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with opener(request, timeout=60) as response:
             return response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode("utf-8", "replace")
@@ -492,6 +535,18 @@ def already_triaged(issue, now=None):
     return not (stamp and now - stamp >= REJUDGE_AFTER)
 
 
+def rest_open(issue):
+    """The last text that says « Reste » decides (title and description, then the comments by date):
+    lifted only when each of its mentions says rien, aucun or néant."""
+    comments = sorted(nodes(issue.get("comments")), key=lambda c: c.get("createdAt") or "")
+    found = False
+    for text in [f"{issue.get('title') or ''}\n{issue.get('description') or ''}"] + [c.get("body") for c in comments]:
+        values = REST_MENTION.findall(text or "")
+        if values:
+            found = any(not REST_LIFTED.match(value) for value in values)
+    return found
+
+
 class Triage:
     rank = {}  # PLT-1058: ticket -> place in the selector order
 
@@ -505,9 +560,10 @@ class Triage:
         self.journal = []
         self.counts = {key: 0 for key in (
             "tickets_read", "stock_before", "taken", "subtickets", "split", "blocked", "later",
-            "closed", "released", "noted", "rejected", "errors", "started", "review", "model_calls",
+            "closed", "released", "noted", "rejected", "archived", "archivable", "errors", "started", "review", "model_calls",
             "quota_skipped", "input_tokens", "output_tokens")}
         self.quota_hold = None
+        self.ordinary_creators = None  # read once, at the first split
         self.touched = set()
         self.token_refused = False
         self.bodies, self.body_reads = {}, 0
@@ -539,7 +595,9 @@ class Triage:
             payload = json.loads(text)
         except ValueError:
             payload = {}
-        if status != 200 or payload.get("errors") or not isinstance(payload.get("data"), dict):
+        # PLT-1027: an unreadable creator is not a failed read, the parts of that ticket are reserved.
+        errors = [e for e in payload.get("errors") or [] if "creator" not in (e.get("path") or [])]
+        if status != 200 or errors or not isinstance(payload.get("data"), dict):
             messages = "; ".join(clean(e.get("message"), 120) for e in payload.get("errors") or [])
             raise TriageError(f"Linear: HTTP {status} {messages}".strip())
         return payload["data"]
@@ -1524,6 +1582,25 @@ class Triage:
         self.counts["blocked"] += 1
         self.log(identifier, f"bloqué ({category}) : {reason} | geste : {action}")
 
+    def reserve_lines(self, issue):
+        """PLT-1027: the « Merge réservé à Paul » lines that the sub-tickets of this ticket carry."""
+        text = unicodedata.normalize("NFC", f"{issue.get('title') or ''}\n{issue.get('description') or ''}")
+        lines = [clean(line) for line in text.split("\n") if RESERVED_LINE.search(line)]
+        if self.ordinary_creators is None:
+            try:
+                with open(self.download(None, "scripts/optio/pi-release.json", "pi-release.json"), encoding="utf-8") as handle:
+                    listed = json.load(handle).get("ordinary_creators")
+            except (TriageError, OSError, ValueError, AttributeError):
+                listed = None
+            self.ordinary_creators = {c.lower() for c in listed if isinstance(c, str)} if isinstance(listed, list) else set()
+        creator = issue.get("creator")
+        creator = creator.get("id") if isinstance(creator, dict) else None
+        if not isinstance(creator, str) or creator.lower() not in self.ordinary_creators:
+            return lines + [RESERVED_USER]
+        if not lines and (RESERVED_LINE.search(text) or RESERVED_TEXT.search(text)):
+            return [RESERVED_PARENT]
+        return lines
+
     def split(self, issue, verdict, zones, room):
         """Returns the number of queue places used by the sub-tickets."""
         identifier = issue["identifier"]
@@ -1538,6 +1615,7 @@ class Triage:
             self.reject(identifier, f"découpage hors de 2 à {MAX_SUBTICKETS} sous-tickets", issue)
             return 0
         drafts = []
+        reserve = "".join(line + "\n\n" for line in self.reserve_lines(issue))
         for index, part in enumerate(parts):
             repo = part.get("repo") if isinstance(part, dict) else None
             title = clean(part.get("title"), 140) if repo else ""
@@ -1553,7 +1631,7 @@ class Triage:
                 return 0
             drafts.append({
                 "identifier": f"NEW-{index}", "title": title, "priority": issue.get("priority") or 3,
-                "description": f"Découpé de {identifier} par optio-triage.\n\n{body}\n\nDépôt: {repo}",
+                "description": f"Découpé de {identifier} par optio-triage.\n\n{reserve}{body}\n\nDépôt: {repo}",
                 "labels": {"nodes": []}, "createdAt": "", "assignee": None})
         refused = self.select(drafts)
         if refused:
@@ -1767,7 +1845,8 @@ class Triage:
                 if not any(e > closed_at for e in ends) and all(f"| {c} |" in known for c in rows):
                     self.log("causes récurrentes", "aucun échec ni cause nouvelle depuis la fermeture : rien recréé")
                     return
-        if existing and f"<!-- optio-recurrent:{key} -->" in (existing.get("description") or ""):
+        if existing and all(text in (existing.get("description") or "")
+                            for text in (f"<!-- optio-recurrent:{key} -->", RESERVED_AUTOMATION)):
             self.log(existing["identifier"], "causes récurrentes inchangées")
             return
         description = (
@@ -1776,7 +1855,7 @@ class Triage:
             f"causes vues {RECURRING_MIN} fois au moins (catégories, jamais d'extrait de journal).\n\n"
             f"| Cause | Tâches | Dernière |\n|---|---|---|\n{table}\n\n{spent}"
             "Geste attendu : traiter la cause la plus fréquente (quota, budget de requêtes, pod, consigne), "
-            f"puis fermer ce ticket ; il sera recréé si une cause revient.\n\n<!-- optio-recurrent:{key} -->")
+            f"puis fermer ce ticket ; il sera recréé si une cause revient.\n\n{RESERVED_AUTOMATION}\n\n<!-- optio-recurrent:{key} -->")
         if existing:
             self.update(existing, {"description": description})
             self.log(existing["identifier"], f"causes récurrentes mises à jour : {', '.join(rows)}")
@@ -1814,6 +1893,52 @@ class Triage:
                 self.counts["errors"] += 1
                 self.log(issue["identifier"], f"erreur : {error}")
 
+    # --- archiving --------------------------------------------------------------
+
+    def archive(self, mode, days):
+        """Archives the oldest closed tickets. The journal holds identifiers and a count, nothing from a ticket."""
+        if mode == "coupe":
+            return
+        closed, after = [], None
+        for _ in range(30):
+            page = self.linear(ARCHIVE_QUERY, {"after": after})["issues"]
+            closed += page["nodes"]
+            if not page["pageInfo"]["hasNextPage"]:
+                break
+            after = page["pageInfo"]["endCursor"]
+        else:
+            raise TriageError("Linear: more than 30 pages of closed tickets")
+        limit = self.now - dt.timedelta(days=days)
+        due = []
+        for issue in closed:
+            ended = parse_time(issue.get("completedAt") or issue.get("canceledAt"))
+            unread = ((issue.get("comments") or {}).get("pageInfo") or {}).get("hasNextPage") is not False
+            if (issue["state"]["type"] not in CLOSED_TYPES or not ended or ended > limit or unread
+                    or nodes(issue.get("children"))
+                    or any(name.lower() == "needs-operator" for name in label_names(issue))
+                    or rest_open(issue)
+                    or any((t.get("state") or "") not in IDLE_TASKS for t in self.linked_tasks(issue))):
+                continue
+            due.append((ended, issue["identifier"], issue["id"]))
+        due = sorted(due)[:MAX_ARCHIVES]
+        if mode != "actif" or not self.args.apply:
+            self.counts["archivable"] = len(due)
+            self.journal.append(f"archivage (liste seulement) : {len(due)} ticket(s) "
+                                f"{' '.join(entry[1] for entry in due)}".rstrip())
+            return
+        done = []
+        for _, identifier, issue_id in due:
+            try:
+                self.mutate("issueArchive", "mutation($id: String!) { issueArchive(id: $id) { success } }",
+                            {"id": issue_id})
+            except TriageError:  # no retry: the next pass reads again
+                self.counts["errors"] += 1
+                self.journal.append(f"archivage : erreur sur {identifier}, arrêt pour ce passage")
+                break
+            done.append(identifier)
+        self.counts["archived"] = len(done)
+        self.journal.append(f"archivage : {len(done)} ticket(s) archivé(s) {' '.join(done)}".rstrip())
+
     # --- pass -----------------------------------------------------------------------
 
     def run(self):
@@ -1827,6 +1952,8 @@ class Triage:
             raise TriageError("the instructions do not hold the TRIAGE passage")
         with open(instructions_file, encoding="utf-8") as handle:
             supervisor = re.search(r"Consigne SUPERVISEUR :\s*\n<<<\n(.*?)\n>>>", handle.read(), re.S)
+        with open(instructions_file, encoding="utf-8") as handle:
+            archiving = ARCHIVE_SETTING.search(handle.read())
         self.fetch()
         self.read_order()
         self.finished_parents()
@@ -1871,6 +1998,12 @@ class Triage:
         except TriageError as error:
             self.counts["errors"] += 1
             self.journal.append(f"causes récurrentes : erreur : {error}")
+        try:
+            if archiving:
+                self.archive(archiving.group(1), int(archiving.group(2)))
+        except TriageError:
+            self.counts["errors"] += 1
+            self.journal.append("archivage : lecture en erreur, aucun ticket archivé")
 
 
 def parse_args(argv):
@@ -1890,6 +2023,10 @@ def main(argv=None, env=None, transport=http, now=None):
     missing = [name for name in required if not env.get(name)]
     if missing:
         print("optio-triage: missing environment: " + ", ".join(missing), file=sys.stderr)
+        return 2
+    if not API_URL_ALLOWED.fullmatch(env.get("OPTIO_API_URL") or DEFAULT_API_URL):
+        print("optio-triage: OPTIO_API_URL must be the in-cluster Optio service or http://127.0.0.1:<port>",
+              file=sys.stderr)
         return 2
     triage = Triage(args, env, transport, now)
     status = 0

@@ -16,6 +16,12 @@ spec:
           # PLT-799: third-party MCP adapter that receives the Paperless token. Its own policy
           # (k8s/applications/catalog/paperless/mcp.yaml) is its whole egress.
           - paperless-mcp
+          # D-2026-12-22-09: same for the BookOrbit MCP adapter (k8s/applications/media/bookorbit/mcp.yaml).
+          - bookorbit-mcp
+          # D-2026-12-23-05: same for the RomM MCP adapter (k8s/applications/games/romm/mcp.yaml).
+          - romm-mcp
+          # PLT-797: same for the Immich MCP adapter (k8s/applications/media/immich/mcp.yaml).
+          - immich-mcp
       # PLT-390: preview namespaces get only their own minimal policy, never the
       # 10.0.0.0/8 allowance below (Cilium exposes namespace labels as selectors).
       - key: k8s:io.cilium.k8s.namespace.labels.smadja.dev/preview
@@ -42,6 +48,8 @@ spec:
           - pg-shared-restore-drill
           # PLT-758: restored application data. The drill policy is its whole egress.
           - cnpg-restore-drill
+          # PLT-1088: restored copy of pg-shared-homelab. The drill policy is its whole egress.
+          - postmill-restore-drill
           # PLT-676 (option B): Pi review Jobs and their runner carry their own default-deny policies
           # (k8s/optional/factory-review/networkpolicy.yaml); they must inherit neither 10.0.0.0/8, nor
           # the Kubernetes API, nor DNS "*". Guarded by tests/harness/optio-review-manifests-test.sh.
@@ -56,6 +64,8 @@ spec:
           - miniflux
           # PLT-1075: Postmill fetches user-supplied URLs. Its own policy is its whole egress.
           - postmill
+          # PLT-1085: the video workshop holds Postmill keys. Its own policy is its whole egress.
+          - atelier-video
           # PLT-645: agent application namespaces. Each one's own policy is its whole egress, so it
           # must grant DNS (with the DNS proxy rule when it uses toFQDNs) and, if needed, the API.
           - open-connector

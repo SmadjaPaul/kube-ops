@@ -20,7 +20,9 @@ metadata: {name: grist, namespace: grist}
 spec:
   parentRefs: [{name: internal, namespace: gateway}]
   hostnames: [grist.smadja.dev]
-  rules: [{backendRefs: [{name: grist, port: 80}]}]
+  # PLT-1074 : le trafic passe par le proxy KEDA, seul a savoir reveiller Grist a zero
+  # (ReferenceGrant : k8s/infrastructure/controllers/keda).
+  rules: [{backendRefs: [{name: keda-add-ons-http-interceptor-proxy, namespace: keda, port: 8080}]}]
 ---
 # Le pod execute les formules Python des utilisateurs : clusterwide-dns-kubeapi lui ouvre l'API
 # Kubernetes et 10.0.0.0/8, egressDeny les ferme (modele silverbullet). Sortie : DNS, OIDC et retour Gateway vers lui-meme.
@@ -32,6 +34,9 @@ spec:
   ingress:
     - fromEntities: [host, remote-node, ingress]
       toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
+    # PLT-1074 : le proxy KEDA relaie le trafic vers Grist et le reveille a zero.
+    - fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: keda, app.kubernetes.io/name: http-add-on, app.kubernetes.io/component: interceptor}}]
+      toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
   egress:
     - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
       toPorts: [{ports: [{protocol: UDP, port: "53"}, {protocol: TCP, port: "53"}], rules: {dns: [{matchPattern: "*"}]}}]
@@ -42,9 +47,10 @@ spec:
     - toFQDNs: [{matchName: auth.smadja.dev}]
       toPorts: [{ports: [{protocol: TCP, port: "443"}]}]
     # Retour Gateway (hairpin) : Envoy juge la sortie du pod vers le backend final. Les controles /admin
-    # « health-check » et « websockets » appellent https://grist.smadja.dev, servi par ce meme pod.
-    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: grist, app.kubernetes.io/name: grist}}]
-      toPorts: [{ports: [{protocol: TCP, port: "8484"}]}]
+    # « health-check » et « websockets » appellent https://grist.smadja.dev, route vers le proxy KEDA
+    # (PLT-1074).
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: keda, app.kubernetes.io/name: http-add-on, app.kubernetes.io/component: interceptor}}]
+      toPorts: [{ports: [{protocol: TCP, port: "8080"}]}]
   egressDeny:
     - toEntities: [kube-apiserver]
     - toCIDRSet: [{cidr: 10.0.0.0/8, except: [10.0.20.192/32]}]
@@ -75,7 +81,7 @@ metadata:
   namespace: grist
   annotations: {secret.reloader.stakater.com/reload: grist-oidc}
 spec:
-  replicas: 1
+  # Le nombre de replicas appartient a KEDA (interceptorroute.yaml).
   strategy: {type: Recreate}
   selector: {matchLabels: {app.kubernetes.io/name: grist}}
   template:
@@ -120,8 +126,8 @@ spec:
             capabilities: {drop: ["ALL"]}
           # Demarrage pyodide (formules) : ~7 s et bride a 2 CPU ; /admin lance deux tests en parallele,
           # chacun abandonne apres 10 s et le resultat reste en cache jusqu'au redemarrage. 4 CPU en pointe.
-          # Request 250m : le noeud unique est a 99 % de requests CPU, 500m ne s'ordonnance pas.
-          resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
+          # Request 100m : usage nul au repos (pointe 31m sur 7 jours) ; la pointe passe par la limite.
+          resources: {requests: {cpu: 100m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
           volumeMounts: [{name: data, mountPath: /persist}, {name: tmp, mountPath: /tmp}]
       volumes: [{name: data, persistentVolumeClaim: {claimName: grist-data}}, {name: tmp, emptyDir: {sizeLimit: 512Mi}}]
 ---

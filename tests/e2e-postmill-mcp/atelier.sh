@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# PLT-1085 : l'atelier video tel que le depot le deploie (rendu kustomize : conteneurs d'init,
+# ConfigMap, chemins montes, utilisateur, systeme de fichiers en lecture seule), interroge en direct.
+# Exige Docker (machine GitHub, jamais sur le Mac).
+# Aucun secret : jetons tires au hasard, jamais affiches, detruits a la sortie.
+# Sans image tirable (privee et illisible par la CI) : NOT_TESTED et code 2, jamais un succes.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+app=k8s/applications/catalog/atelier-video
+net=banc-$(openssl rand -hex 4)
+# shellcheck disable=SC2329 # appelee par trap
+cleanup() {
+  docker ps -aq --filter "name=^$net-" | xargs -r docker rm -fv >/dev/null 2>&1 || true
+  docker volume ls -q --filter "name=^$net-" | xargs -r docker volume rm >/dev/null 2>&1 || true
+  docker network rm "$net" >/dev/null 2>&1 || true
+  rm -rf "$work" || true
+}
+trap cleanup EXIT
+not_tested() {
+  echo "::warning title=Atelier video::ATELIER_E2E=NOT_TESTED $1"
+  echo "ATELIER_E2E=NOT_TESTED $1" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+  exit 2
+}
+fail() {
+  echo "ATELIER_E2E=FAIL $1" >&2
+  { docker logs "$net-atelier" 2>&1 | tail -30; } || true
+  exit 1
+}
+
+kubectl kustomize "$app" >"$work/rendu.yaml"
+yq -o=json 'select(.kind == "Deployment")' "$work/rendu.yaml" >"$work/deploiement.json"
+yq -o=json 'select(.kind == "Job")' "$work/rendu.yaml" >"$work/job.json"
+manifeste=deploiement
+pod() { jq -r ".spec.template.spec | $1" "$work/$manifeste.json"; }
+image=$(pod '.containers[0].image')
+docker pull -q "$image" >/dev/null 2>&1 || not_tested "image illisible par la CI de kube-ops"
+
+# Volumes du pod : ConfigMap et secrets en dossiers, le reste en volumes jetables.
+mkdir "$work/init" "$work/jetons" "$work/secrets"
+for fichier in $(yq -r 'select(.kind == "ConfigMap") | .data | keys | .[]' "$work/rendu.yaml"); do
+  F=$fichier yq -r 'select(.kind == "ConfigMap" and (.data | has(strenv(F)))) | .data[strenv(F)]' "$work/rendu.yaml" >"$work/init/$fichier"
+done
+(umask 077 && openssl rand -hex 32 | tr -d '\n' >"$work/jeton")
+for volume in jetons secrets; do
+  for item in $(pod ".volumes[] | select(.name == \"$volume\") | .secret.items[] | .key + \":\" + .path"); do
+    if [ "${item%%:*}" = jeton ]; then
+      cp "$work/jeton" "$work/$volume/${item#*:}"
+    else
+      openssl rand -hex 24 >"$work/$volume/${item#*:}"
+    fi
+  done
+done
+chmod -R a+rX "$work"
+chmod a+r "$work/jeton" "$work"/jetons/*
+uid=$(pod '.securityContext.runAsUser') gid=$(pod '.securityContext.fsGroup')
+for volume in donnees modeles config; do
+  docker volume create "$net-$volume" >/dev/null
+  # Ce que fait fsGroup sur le cluster : le volume appartient au groupe du pod.
+  docker run --rm --user 0 -v "$net-$volume:/v" --entrypoint chown "$image" "$uid:$gid" /v
+done
+
+# Options docker d'un conteneur du pod, lues dans le manifeste. Ecrit le tableau `opts`.
+options() { # <expression jq du conteneur>
+  local nom chemin lecture ligne
+  opts=(--user "$uid:$(pod '.securityContext.runAsGroup')")
+  [ "$(pod "$1.securityContext.readOnlyRootFilesystem")" = true ] || fail "racine inscriptible : $1"
+  opts+=(--read-only --cap-drop ALL --security-opt no-new-privileges)
+  while IFS=$'\t' read -r nom chemin lecture; do
+    case "$nom" in
+      tmp) opts+=(--tmpfs "$chemin:mode=1777") ;;
+      modele) opts+=(-v "$work/init:$chemin:ro") ;;
+      init | jetons | secrets) opts+=(-v "$work/$nom:$chemin:ro") ;;
+      *)
+        if [ "$lecture" = true ]; then lecture=:ro; else lecture=; fi
+        opts+=(-v "$net-$nom:$chemin$lecture")
+        ;;
+    esac
+  done < <(pod "$1.volumeMounts[] | [.name, .mountPath, (.readOnly // false)] | @tsv")
+  while IFS= read -r ligne; do
+    [ -z "$ligne" ] || opts+=(-e "$ligne")
+  done < <(pod "$1.env // [] | .[] | .name + \"=\" + .value")
+}
+
+init() { # [date de fin de delegation] : joue les conteneurs d'init dans l'ordre du manifeste
+  local i commande
+  for i in $(pod '.initContainers | keys | .[]'); do
+    options ".initContainers[$i]"
+    mapfile -t commande < <(pod ".initContainers[$i].command[]")
+    docker run --rm "${opts[@]}" ${1:+-e "DELEGATION_EXPIRE_LE=$1"} --entrypoint "${commande[0]}" \
+      "$image" "${commande[@]:1}" || fail "init $(pod ".initContainers[$i].name")"
+  done
+}
+
+demarrer() {
+  docker rm -f "$net-atelier" >/dev/null 2>&1 || true
+  options '.containers[0]'
+  docker run -d --name "$net-atelier" --network "$net" --network-alias atelier-video.atelier-video.svc.cluster.local \
+    -p 127.0.0.1::8000 "${opts[@]}" "$image" >/dev/null
+  serveur=http://$(docker port "$net-atelier" 8000/tcp | head -1)
+  for _ in $(seq 60); do curl -fsS -m 2 -o /dev/null "$serveur/sante" 2>/dev/null && return; sleep 2; done
+  fail "sante"
+}
+
+# Jeton lu dans un fichier : il n'apparait ni dans les arguments ni dans le journal.
+(umask 077 && printf 'Authorization: Bearer %s\n' "$(cat "$work/jeton")" >"$work/entete")
+entetes=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-06-18'
+  -H 'Host: atelier-video.atelier-video.svc.cluster.local:8000')
+rpc() { # <methode> <params json> : corps JSON de la reponse du serveur
+  curl -sS -m 90 "${entetes[@]}" -H @"$work/entete" \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$serveur/mcp" |
+    sed -n -e 's/^data: //' -e '/^{/p'
+}
+outil() { rpc tools/call "{\"name\":\"$1\",\"arguments\":$2}"; }
+etat() { docker run --rm -v "$net-donnees:/d:ro" --entrypoint cat "$image" /d/acces-paul.json | jq -r ".$1"; }
+
+docker network create "$net" >/dev/null
+manifeste=job
+options ".containers[0]"
+mapfile -t commande < <(pod ".containers[0].command[]")
+docker run --rm "${opts[@]}" --entrypoint "${commande[0]}" "$image" "${commande[@]:1}" || fail "Job du modele"
+manifeste=deploiement
+echo "modele telecharge par le Job, sans secret : PASS"
+init
+demarrer
+echo "sante : PASS"
+
+code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${entetes[@]}" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' "$serveur/mcp")
+[ "$code" = 401 ] || fail "sans jeton : $code"
+echo "401 sans jeton : PASS"
+
+# Le serveur en propose plus ; la liste fermee est celle de la passerelle (PR de la route).
+obtenus=$(rpc tools/list '{}' | jq -r '.result.tools[].name')
+for outil_attendu in creer_production lister_productions importer monter lire_montage corriger \
+  revenir_a previsualiser lister_versions exporter deposer_dans_postmill; do
+  grep -qx "$outil_attendu" <<<"$obtenus" || fail "outil absent : $outil_attendu"
+done
+echo "onze outils presents : PASS"
+
+production=$(outil creer_production '{"titre":"Banc"}' | jq -er '.result.structuredContent.production_id') ||
+  fail "creer_production"
+echo "creer_production : PASS"
+presente() { grep -q "$production" <<<"$(outil lister_productions '{}')"; }
+
+espace=$(etat workspace_id) delegation=$(etat delegation_id)
+init
+demarrer
+[ "$(etat workspace_id)" = "$espace" ] && [ "$(etat delegation_id)" = "$delegation" ] || fail "redemarrage : acces change"
+presente || fail "redemarrage : production perdue"
+echo "redemarrage, meme acces et memes donnees : PASS"
+
+init 2029-12-31T00:00:00.000Z
+demarrer
+[ "$(etat workspace_id)" = "$espace" ] || fail "renouvellement : espace change"
+[ "$(etat delegation_id)" != "$delegation" ] || fail "renouvellement : delegation inchangee"
+presente || fail "renouvellement : production perdue"
+echo "renouvellement dans le meme espace : PASS"
+echo "ATELIER_E2E=PASS" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"

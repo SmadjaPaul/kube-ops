@@ -291,6 +291,7 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
       window_end_timestamp_seconds: [], deployments_per_day: [], lead_time_median_seconds: [],
       change_failure_ratio: [], recovery_time_median_seconds: [], rework_ratio: [], ci_first_pass_ratio: [],
       cost_per_delivered_ticket_usd: ["basis", "label", "estimate"],
+      tokens_per_factory_ticket: [],
       status: ["indicator", "status"],
       case: ["indicator", "repo", "pr", "result"]
     } as $emitted |

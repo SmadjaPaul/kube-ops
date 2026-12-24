@@ -5,7 +5,8 @@
 #
 # Refuse : une autre Gateway que `internal` ; un autre nom ou un chemin hors de la liste ; un autre
 # port que 4000 ; une cle qui n'est plus stricte ; une cle `postmill` avec un autre alias ou sans
-# budget ; une entree reseau depuis la Gateway sur un autre port que 4000.
+# budget ; une entree reseau depuis la Gateway sur un autre port que 4000 ; Postmill sans sortie
+# vers ce pod (Cilium juge aussi le pod servi derriere la VIP).
 # Statique : aucun reseau, aucune ecriture, aucun port.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -45,6 +46,11 @@ policy = next(d for d in resources if d["kind"] == "CiliumNetworkPolicy")
 entities = [r for r in policy["spec"]["ingress"] if "fromEntities" in r]
 if entities != [{"fromEntities": ["ingress"], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]}]:
     errors.append("reseau : depuis la Gateway, le port 4000 seulement")
+client = next(d for d in docs("k8s/applications/catalog/postmill/networkpolicy.yaml") if d["metadata"]["name"] == "postmill-app")
+gateway = {"k8s:io.kubernetes.pod.namespace": "agentgateway", "app": "agentgateway"}
+exits = [r["toPorts"] for r in client["spec"]["egress"] if {"matchLabels": gateway} in r.get("toEndpoints", [])]
+if exits != [[{"ports": [{"protocol": "TCP", "port": "4000"}]}]]:
+    errors.append("reseau : Postmill doit sortir vers le pod agentgateway, port 4000 seulement")
 if errors:
     print("agentgateway llm route contract: FAIL\n" + "\n".join(errors))
     sys.exit(1)
