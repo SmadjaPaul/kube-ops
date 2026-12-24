@@ -52,9 +52,34 @@ min_age="$(sed -n 's/^ *\[ "\$age" -ge \([0-9]*\) \] || stop cluster_too_young$/
 [ -n "$sync_timeout" ] && [ -n "$min_age" ] && [ "$min_age" -gt "$sync_timeout" ] ||
   fail "reason=delete_during_sync min_age=$min_age sync_timeout=$sync_timeout"
 
-# Entrée et sortie du nettoyage refusées par défaut ; limite mémoire du plugin de restauration.
-[ "$(yq -o=json -I=0 'select(.kind == "CiliumNetworkPolicy") | .spec.enableDefaultDeny' "$work/check.yaml")" = '{"egress":true,"ingress":true}' ] ||
+# Entrée et sortie du contrôle et du nettoyage refusées par défaut ; limite mémoire du plugin.
+[ "$(yq -o=json -I=0 'select(.kind == "CiliumNetworkPolicy") | .spec.enableDefaultDeny' "$work/check.yaml" | grep -v -e '^---$' | sort -u)" = '{"egress":true,"ingress":true}' ] ||
   fail "reason=cleanup_default_deny"
+
+# --- réseau : les politiques Cilium s'additionnent. Sortie effective de chaque pod, par ses labels.
+cat "$work/drill.yaml" <(echo ---) "$work/check.yaml" |
+  yq -o=json -I=0 'select(.kind == "CiliumNetworkPolicy")' | jq -s . >"$work/policies.json"
+egress_of() { # $1 labels du pod (JSON)
+  jq -cS --argjson l "$1" 'def selected: . as $s
+      | ([($s.matchLabels // {}) | to_entries[] | $l[.key] == .value] | all)
+      and ([($s.matchExpressions // [])[] | . as $e | ($e.values | index($l[$e.key] // "")) as $i
+            | if $e.operator == "In" then $i != null elif $e.operator == "NotIn" then $i == null else error("operator") end] | all);
+    [.[] | select(.spec.endpointSelector | selected) | .spec.egress[]?]' "$work/policies.json"
+}
+verify_labels="$(yq -o=json -I=0 'select(.kind == "Job") | .spec.template.metadata.labels // {}' "$work/check.yaml")"
+verify_egress="$(egress_of "$verify_labels")"
+[ "$verify_egress" = "$(jq -cS . <<'JSON'
+[{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"postmill-restore-drill","cnpg.io/cluster":"postmill-restore"}}],
+  "toPorts":[{"ports":[{"port":"5432","protocol":"TCP"}]}]},
+ {"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],
+  "toPorts":[{"ports":[{"port":"53","protocol":"TCP"},{"port":"53","protocol":"UDP"}]}]}]
+JSON
+)" ] || fail "reason=verify_egress_too_wide $verify_egress"
+r2_of() { egress_of "$1" | jq '[.[] | select(has("toFQDNs"))] | length'; }
+[ "$(r2_of '{"cnpg.io/cluster":"postmill-restore"}')" = 1 ] || fail "reason=copy_without_r2"
+[ "$(r2_of '{}')" = 0 ] || fail "reason=unknown_pod_reaches_r2"
+[ "$(r2_of '{"app.kubernetes.io/name":"postmill-restore-cleanup"}')" = 0 ] || fail "reason=cleanup_reaches_r2"
+
 [ "$(yq -r 'select(.kind == "ObjectStore") | .spec.instanceSidecarConfiguration.resources.limits.memory' "$work/drill.yaml")" = 512Mi ] ||
   fail "reason=restore_sidecar_unbounded"
 

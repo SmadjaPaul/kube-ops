@@ -1,15 +1,17 @@
-# Toute la sortie de la copie : DNS, R2, l'API Kubernetes (instance CNPG), le namespace. Entrée : le
-# namespace et le port de statut de l'opérateur CNPG. Le namespace est exclu de clusterwide-dns-kubeapi.
+# Base du namespace : DNS, l'API Kubernetes (instance CNPG), le namespace. Entrée : le namespace et le
+# port de statut de l'opérateur CNPG. R2 : la politique suivante, pods de la copie seulement. Le
+# namespace est exclu de clusterwide-dns-kubeapi.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
   name: postmill-restore-drill
   namespace: postmill-restore-drill
 spec:
-  # Le pod de nettoyage a sa propre politique, plus étroite (../postmill-restore-check).
+  # Les pods de contrôle et de nettoyage ont leur propre politique, plus étroite
+  # (../postmill-restore-check).
   endpointSelector:
     matchExpressions:
-      - {key: app.kubernetes.io/name, operator: NotIn, values: [postmill-restore-cleanup]}
+      - {key: app.kubernetes.io/name, operator: NotIn, values: [postmill-restore-cleanup, postmill-restore-verify]}
   ingress:
     - fromEndpoints:
         - matchLabels: {"k8s:io.kubernetes.pod.namespace": postmill-restore-drill}
@@ -27,6 +29,18 @@ spec:
           rules:
             dns: [{matchPattern: "*"}]
     - toEntities: [kube-apiserver]
+---
+# R2 : les pods de la copie seulement (Job de restauration et instance, label posé par CNPG). Le DNS
+# filtré par nom que toFQDNs demande vient de la politique ci-dessus.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: postmill-restore-copy-r2
+  namespace: postmill-restore-drill
+spec:
+  endpointSelector:
+    matchLabels: {cnpg.io/cluster: postmill-restore}
+  egress:
     - toFQDNs:
         - matchPattern: "*.eu.r2.cloudflarestorage.com"
         - matchPattern: "homelab-backup-cnpg.*.eu.r2.cloudflarestorage.com"

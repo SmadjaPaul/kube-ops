@@ -304,12 +304,25 @@ dans le rendu de `k8s/infrastructure/network/policies`.
 Accord de Paul, 24/12/2026 : **cet essai seulement**, sur une copie temporaire de
 `pg-shared-homelab` (`orilue` comprise, car la restauration porte sur tout le cluster) ; en sortie
 des nombres de lignes, jamais le contenu ; copie supprimée à la fin. Il lève pour cet essai le
-refus B4 du 22/12. Il n'autorise ni la cible `orilue` ni un autre essai.
+refus B4 du 22/12. Il n'autorise ni la cible `orilue` ni un autre essai. L'accord porte sur la copie,
+sa sortie et sa suppression : il ne nomme ni le jeton R2 ni sa portée. B4 demandait un jeton limité à
+un préfixe ; ceux lus ci-dessous couvrent tout le bucket.
 Lu dans le tableau de bord Cloudflare le 24/12/2026 vers 11 h 30 : les deux jetons de restauration CNPG
 (`r2-cnpg-restore-ro`, émis le 15/11/2026, et `homelab-r2-cnpg-restore-ro`, émis le 12/11/2026) sont
 `Object Read only`, limités au bucket `homelab-backup-cnpg`. La lecture porte sur tout le bucket, pas
 sur un préfixe : elle couvre les archives de toutes les bases. Non prouvé : lequel des deux est
 derrière `R2_CNPG_RESTORE_RO_*` dans Doppler (déduit du nom ; aucune valeur lue).
+
+**Ce qui borne le risque, même si ce lien était faux** (autre clé, peut-être écrivaine) :
+
+- aucun archiveur WAL (`spec.plugins` absent), aucun `Backup`, aucune rétention sur l'`ObjectStore` :
+  l'`ObjectStore` ne sert que de source de restauration, rien n'y est écrit (contrat statique
+  `scripts/restore-drill-readonly-contract.sh`, en CI) ;
+- réseau : seuls les pods de la copie (Job de restauration et instance) atteignent R2 ; le Job de
+  contrôle, sous superutilisateur, ne joint que PostgreSQL de la copie et le DNS.
+
+Limite : la politique réseau choisit la destination, pas l'opération. Avec une clé écrivaine, rien
+côté réseau n'empêcherait une écriture dans R2 depuis les pods de la copie.
 
 Deux Applications :
 
@@ -335,8 +348,8 @@ seul mécanisme de suppression, et il ne vise que le Cluster `postmill-restore`.
 - Droits : `get` et `delete` sur ce Cluster, `get` sur le Job de contrôle et sur le PVC
   `postmill-restore-1`, tous nommés, dans ce namespace. Réseau : l'API Kubernetes seule.
 - Règle : il supprime le Cluster s'il a au moins 35 min et que le contrôle est fini, ou au moins
-  75 min sinon (**même sans Job de contrôle**). Au plus tard environ 85 min après sa création quand
-  l'API répond.
+  75 min sinon (**même sans Job de contrôle**). Au plus tard environ 85 min après sa création si
+  l'API répond et qu'une place de pod est libre.
 - Il couvre une copie arrivée tard et une copie recréée : chaque passage relit le cluster. Une panne de
   l'API, un refus ou une exécution bloquée (coupée à 5 min) n'arrêtent pas les passages suivants.
 - Une exécution **réussit** seulement si le Cluster et le PVC sont absents **et** si le contrôle est
@@ -370,6 +383,15 @@ La copie demande un volume de 20 Gi en `longhorn-drill`, sur le disque `fast` de
 Mémoire : PostgreSQL restauré a la limite du Cluster (1 Gi), le plugin barman-cloud 512 Mi
 (`ObjectStore.spec.instanceSidecarConfiguration.resources`).
 
+### Juste après la fusion
+
+1. Dans l'arbre de `app-postmill-restore-check`, le CronJob `postmill-restore-cleanup` existe ; en
+   10 min environ un Job enfant apparaît (le message n'est plus `CronJob has not been scheduled yet`).
+   Sans passage planifié, la suppression n'aura pas lieu : prévenir Paul.
+2. `app-postmill-restore-drill` reste `Synced`.
+3. 1 h 30 après la fusion, vérifier que la copie est absente (lectures ci-dessous). « Environ 85 min »
+   suppose une place de pod libre : un pod resté en attente est coupé à 5 min et la copie reste.
+
 ### Lecture de la preuve
 
 Portail MCP Argo CD, lecture seule, `get_application_resource_tree` sur `app-postmill-restore-check`.
@@ -384,8 +406,9 @@ CronJob qui n'a jamais réussi.
 | `CronJob has not been scheduled yet` (statut `Healthy`) | **aucune preuve** |
 | `The job is running. Its last execution may not have been successful` (statut `Healthy`) | relire après le passage |
 
-Le Job `postmill-restore-verify` : `Healthy` = `POSTMILL_RESTORE=PASS` ; `Degraded` = `FAIL`,
-`NOT_PROVEN`, plus d'une heure, ou restauration de plus de 30 min. Absent ou sans `health` :
+Le Job `postmill-restore-verify` : `Healthy` = `POSTMILL_RESTORE=PASS` ; `Degraded` = `FAIL` ou
+`NOT_PROVEN`, copie injoignable après 50 min d'attente par le script, ou Job coupé à 60 min
+(`activeDeadlineSeconds: 3600`). Absent ou sans `health` :
 `NOT_TESTED`. Les Jobs créés par le CronJob apparaissent aussi dans l'arbre (trois succès et un échec
 gardés).
 

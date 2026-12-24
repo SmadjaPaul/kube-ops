@@ -12,3 +12,23 @@ spec:
   enableDefaultDeny: {ingress: true, egress: true}
   egress:
     - toEntities: [kube-apiserver]
+---
+# Contrôle : PostgreSQL de la copie et le DNS, rien d'autre (ni R2 ni API Kubernetes). Entrée : aucune.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: postmill-restore-verify
+  namespace: postmill-restore-drill
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: postmill-restore-verify}
+  enableDefaultDeny: {ingress: true, egress: true}
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": postmill-restore-drill, cnpg.io/cluster: postmill-restore}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system, "k8s:k8s-app": kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: TCP}, {port: "53", protocol: UDP}]
