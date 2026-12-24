@@ -28,6 +28,10 @@ fi
 command -v jq >/dev/null 2>&1 || fail "reason=jq_missing"
 command -v yq >/dev/null 2>&1 || fail "reason=yq_missing"
 
+# Les témoins négatifs comparent les messages de PostgreSQL : un poste en français les traduit.
+unset LC_ALL
+export LC_MESSAGES=C
+
 # /tmp en dur : le chemin d'une socket Unix est limité à ~100 caractères.
 work="$(mktemp -d /tmp/pgr.XXXXXX)"
 # initdb refuse root : sous root, les serveurs tournent en `nobody`.

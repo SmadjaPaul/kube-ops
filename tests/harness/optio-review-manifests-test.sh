@@ -4,6 +4,13 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 dir="$repo_root/k8s/optional/factory-review"
+# Un shim mise choisit la version selon le répertoire courant, et dormant_scan change de répertoire :
+# les outils sont résolus ici, sinon yq échoue en silence et l'échappement YAML n'est plus décodé.
+if command -v mise >/dev/null 2>&1; then
+  for tool in yq jq node; do
+    if bin=$(cd "$repo_root" && mise which "$tool" 2>/dev/null); then PATH="${bin%/*}:$PATH"; fi
+  done
+fi
 for tool in kustomize yq jq node; do
   command -v "$tool" >/dev/null || { echo "OPTIO_REVIEW_MANIFESTS=BLOCKED reason=${tool}_required"; exit 2; }
 done
