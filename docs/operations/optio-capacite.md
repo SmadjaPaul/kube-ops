@@ -1,7 +1,7 @@
 # Optio : limites de capacité (PLT-519)
 
 Ce document fait foi pour le nombre d'agents Optio simultanés sur `homelab` (namespace `optio`, chart
-`oci://ghcr.io/jonwiggins/optio` 0.26.12). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
+`oci://ghcr.io/jonwiggins/optio` 0.30.0). Exploitation : `docs/operations/optio.md`, tickets : `docs/operations/optio-intake.md`.
 
 ## Plafonds natifs
 
@@ -12,11 +12,11 @@ Ce document fait foi pour le nombre d'agents Optio simultanés sur `homelab` (na
 | Reprises automatiques par tâche | `OPTIO_MAX_AUTO_RESUMES=3` | idem, même patch |
 | Agents par pod et pods du dépôt `kube-ops` | 5 agents par pod, 2 pods | réglages du dépôt dans l'interface Optio : hors Git (travail privé) |
 
-Le chart 0.26.12 n'expose aucune valeur pour les deux variables `OPTIO_MAX_*` (amont : 5 agents, 10 reprises) : le
+Le chart 0.30.0 n'expose aucune valeur pour les deux variables `OPTIO_MAX_*` (amont : 5 agents, 10 reprises) : le
 patch les pose.
 
 Le worker compte les tâches `provisioning` et `running` et retient la plus petite limite du dépôt :
-`maxConcurrentTasks`, ou agents par pod × pods (`apps/api/src/workers/task-worker.ts`, v0.26.12). Une tâche en trop
+`maxConcurrentTasks`, ou agents par pod × pods (`apps/api/src/workers/task-worker.ts`, v0.30.0). Une tâche en trop
 reste en file dans Optio. Optio ne distingue pas lecture et écriture : une tâche en lecture seule prend aussi la
 place de son dépôt. Hors de ce décompte, avec leur propre limite par défaut : les Jobs (dispatch, triage ;
 `OPTIO_MAX_WORKFLOW_CONCURRENT`, 5), les agents persistants (`OPTIO_MAX_PERSISTENT_AGENT_TURNS_RUNNING`, 5), les revues

@@ -74,6 +74,7 @@ silverbullet	silverbullet-data	IRREPLACEABLE	Personal and agent Markdown notes
 vikunja	vikunja-files	IRREPLACEABLE	Task attachments
 vikunja	vikunja-postgresql-1	IRREPLACEABLE	Tasks database
 wellness	sparkyfitness-db-1	IRREPLACEABLE	Sport and health data
+wellness	sparkyfitness-db-2	IRREPLACEABLE	Sport and health data
 databases	pg-shared-homelab-1	USEFUL	Shared database (Optio, Miniflux)
 databases	pg-shared-homelab-1-wal	USEFUL	Shared database WAL
 fleet	data-fleet-mysql-fast-0	USEFUL	Fleet device inventory

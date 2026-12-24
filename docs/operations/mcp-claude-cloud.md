@@ -17,10 +17,10 @@ passerelle, pod `mcp-gateway-7f4c48d584-5lbsn`) :
 Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 14 outils, seule écriture admise, en brouillon.
 `NOT_TESTED` au moment de PLT-1075 : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
 
-Depuis PLT-1085, la route sert aussi l'atelier vidéo : 11 outils, lecture et préparation de brouillon, jamais `publier`
+Depuis PLT-1085, la route sert aussi l'atelier vidéo : 15 outils, lecture et préparation de brouillon, jamais `publier`
 (liste dans `config.yaml`, accès dans `atelier-video-acces.md`). `NOT_TESTED` : appels réels par le portail.
 
-Effets de ces 11 outils (code de l'image, content-factory `58dd9a9a`) :
+Effets de ces 15 outils (code de l'image, content-factory `7feb7251`) :
 
 | Outils | Effet |
 |---|---|
@@ -28,7 +28,14 @@ Effets de ces 11 outils (code de l'image, content-factory `58dd9a9a`) :
 | `creer_production`, `monter`, `corriger`, `revenir_a` | nouvelle production ou nouvelle version ; une version existante n'est jamais modifiée |
 | `importer` | copie un fichier du seul dossier de dépôt de Paul |
 | `previsualiser`, `exporter` | rendu d'un fichier sur le volume de l'atelier |
+| `creer_voix_off` | fichier audio de synthèse dans l'espace de Paul, calculé sur place ; trois demandes en cours au plus. Toute diffusion reprend le texte d'attribution rendu par l'outil |
+| `poser_voix_off` | nouvelle version du montage avec cette voix |
+| `lister_medias_postmill` | lecture des vidéos de la médiathèque Postmill : identifiant, nom, type ; aucune adresse |
+| `importer_depuis_postmill` | copie une vidéo de la médiathèque dans la production ; l'appelant ne donne aucune adresse |
 | `deposer_dans_postmill` | envoi d'un export dans la médiathèque Postmill (`/api/public/v1/upload`) ; aucune publication créée. Le fichier devient lisible sans connexion par qui a son lien exact (128 bits aléatoires, bucket non listable) : risque accepté par D-2026-12-23-03, donc jamais de vidéo confidentielle |
+
+`lister_medias_postmill` et `importer_depuis_postmill` répondent « import depuis Postmill non activé » tant que
+l'atelier n'a pas le réglage `CF_POSTMILL_MEDIAS` et la sortie réseau correspondante (kube-ops#3079).
 
 Portée du jeton `APP_CONTENT_FACTORY_PAUL_TOKEN` : un espace, une délégation à durée limitée (`amorcer`), jamais fournis par
 un argument. Il ne porte pas `publication.publish`. S'il fuyait, son détenteur joindrait aussi, depuis le réseau du cluster, les

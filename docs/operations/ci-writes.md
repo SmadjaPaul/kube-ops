@@ -208,6 +208,34 @@ confondus) reste la référence d'avant PLT-214 et PLT-417, qui ont déplacé le
 écritures des runners vers la RAM et le tier bulk :
 [compute-baseline-2026-11-12.md](compute-baseline-2026-11-12.md).
 
+## Qualification de l'image `tools1-b929a0c`
+
+Relevé du 2026-12-24, avant la promotion sur les dix scale sets (PLT-1074).
+
+| Point | Image en service | Image promue |
+| --- | --- | --- |
+| Tag | `tools1-e2f3644` | `tools1-b929a0c` |
+| Index | `sha256:b6b0f5d810b291ef1939a7084196e97cd8193280d85f1db12d4fe6931da5b401` | `sha256:c33583e43bdcb9e49049efbf4ab675a11a8a56aae96e9ce04f1853515f461878` |
+| Révision de `main` | `e2f3644fecc98d96fa0ed4765fbebcd80667cc75` | `b929a0c954db0b5de574046398fee466acca5084` |
+| Run `image-build.yaml` (push sur `main`) | 51464681524 | 51599449601 |
+
+Publication : le journal du run 51599449601, `docker buildx imagetools inspect` et l'API du registre
+donnent le même digest d'index. L'index contient `linux/amd64` et `linux/arm64`.
+
+SBOM : sur chaque plateforme, 174 ajouts et aucun retrait, hors la ligne du digest de l'image.
+
+Outils :
+
+- `prek` 0.6.2 s'ajoute ; `/usr/local/bin/prek` suit `images/arc-ci-runner/mise.toml`. La version
+  0.6.1 reste dans l'image par les modules `dev-toolchain` ;
+- `semgrep` 1.190.0 et `osv-scanner` 2.8.1 s'ajoutent par le module `security`. Ils sont dans le
+  dossier partagé de `mise`, sans lien dans `/usr/local/bin`.
+
+Refaire la preuve : mêmes commandes que ci-dessous, avec les runs et le digest de ce tableau.
+
+Niveau : CI. Un job réussi par scale set sur la nouvelle image reste à produire après la fusion.
+Retour arrière : remettre le tag et le digest de l'image en service dans les dix fichiers et le contrat.
+
 ## Qualification de l'image `tools1-e2f3644`
 
 Relevé du 2026-12-24, avant la promotion sur les dix scale sets.
