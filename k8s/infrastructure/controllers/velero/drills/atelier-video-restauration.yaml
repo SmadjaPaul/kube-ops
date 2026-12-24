@@ -3,6 +3,8 @@
 # NON BRANCHE : aucune kustomization ne liste ce fichier. L'ajouter a celle de velero lance la
 # restauration ; il faut l'accord de Paul (docs/operations/atelier-video-restauration.md).
 # Ce fichier ne porte que des objets du namespace velero (la kustomization impose ce namespace).
+# Le pod restaure n'a pas d'ownerReference vers le ReplicaSet absent : Velero 1.18.5 les retire de tout
+# objet avant de le creer (pkg/restore/restore.go, resetMetadata). Rien a ajouter ici.
 apiVersion: v1
 kind: ConfigMap
 metadata:

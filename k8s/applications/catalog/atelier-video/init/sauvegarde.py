@@ -37,16 +37,21 @@ def integrite(connexion):
     return [ligne[0] for ligne in connexion.execute("pragma integrity_check")]
 
 
+def synchroniser(dossier):
+    """Rend durables les créations et les renommages faits dans ``dossier``."""
+    descripteur = os.open(dossier, os.O_RDONLY)
+    try:
+        os.fsync(descripteur)
+    finally:
+        os.close(descripteur)
+
+
 def publier(provisoire, chemin):
     """Écrit sur le disque puis remplace d'un coup."""
     with open(provisoire, "rb") as flux:
         os.fsync(flux.fileno())
     os.replace(provisoire, chemin)
-    dossier = os.open(chemin.parent, os.O_RDONLY)
-    try:
-        os.fsync(dossier)
-    finally:
-        os.close(dossier)
+    synchroniser(chemin.parent)
 
 
 def cloner(source, cible):
@@ -70,7 +75,7 @@ def cloner(source, cible):
 
 
 def productions(base):
-    """Nombre de productions, ou 0 si la base est absente ou illisible."""
+    """Nombre de productions : 0 si la base est absente, None si elle est illisible."""
     if not base.is_file():
         return 0
     try:
@@ -80,7 +85,7 @@ def productions(base):
         finally:
             connexion.close()
     except sqlite3.Error:
-        return 0
+        return None
 
 
 def copier(donnees):
@@ -90,9 +95,10 @@ def copier(donnees):
     try:
         cloner(donnees / "racine" / BASE, nouvelle)
         # Une base recréée vide ne doit jamais effacer la dernière bonne copie : le hook échoue.
-        if productions(nouvelle) == 0 and productions(dossier / BASE) > 0:
-            raise SystemExit("copie refusée : la base n'a aucune production, la copie précédente en a")
-        os.replace(nouvelle, dossier / BASE)
+        # Une copie précédente illisible compte comme bonne : dans le doute, elle reste.
+        if not productions(nouvelle) and productions(dossier / BASE) != 0:
+            raise SystemExit("copie refusée : la base n'a aucune production, la copie précédente reste")
+        publier(nouvelle, dossier / BASE)
     finally:
         nouvelle.unlink(missing_ok=True)
     # Les voix off ne sont pas enregistrées dans la base : leur liste est la seule trace.
@@ -124,12 +130,17 @@ def installer(donnees):
     # Un lien, pas un renommage : la base ne disparaît à aucun instant.
     if base.exists():
         os.link(base, ancienne)
-    # Le journal suit l'ancienne base et ne doit jamais s'appliquer à la copie.
+    # Le journal suit l'ancienne base et ne doit jamais s'appliquer à la copie. Coupé ici, la base
+    # reste sans son journal : relancer `installer` avant de rendre la main à l'atelier.
     for suffixe in ("-wal", "-shm"):
         journal = base.with_name(BASE + suffixe)
         if journal.exists():
             os.rename(journal, ancienne.with_name(ancienne.name + suffixe))
+    # Ordre durable : journaux écartés, puis base remplacée, puis seulement le marqueur.
+    synchroniser(donnees)
+    synchroniser(base.parent)
     os.replace(nouvelle, base)
+    synchroniser(base.parent)
     provisoire = marque.with_name(marque.name + ".partiel")
     provisoire.write_text(contenu, "utf-8")
     publier(provisoire, marque)

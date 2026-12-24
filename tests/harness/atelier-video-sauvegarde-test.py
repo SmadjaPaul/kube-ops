@@ -180,6 +180,45 @@ class Synthetique(unittest.TestCase):
         self.assertEqual({f.name: f.read_bytes() for f in (cible / "racine").glob("atelier.sqlite3*")}, avant)
         self.assertEqual(lancer("installer", cible)[0], 0)
 
+    def test_base_durable_avant_le_marqueur(self):
+        cible, base = self.volume_a_restaurer()
+        racine = base.parent.stat().st_ino
+        gestes = []
+        vrai_fsync, vrai_replace, vrai_rename = os.fsync, os.replace, os.rename
+
+        def fsync(descripteur):
+            if os.fstat(descripteur).st_ino == racine:
+                gestes.append("fsync racine")
+            vrai_fsync(descripteur)
+
+        def replace(source, but):
+            gestes.append(f"remplace {Path(but).name}")
+            vrai_replace(source, but)
+
+        def rename(source, but):
+            gestes.append(f"écarte {Path(source).name}")
+            vrai_rename(source, but)
+
+        with mock.patch.multiple(sauvegarde.os, fsync=fsync, replace=replace, rename=rename), \
+                mock.patch("builtins.print"):
+            sauvegarde.installer(cible)
+        remplacement = gestes.index("remplace atelier.sqlite3")
+        marqueur = gestes.index("remplace installee")
+        self.assertIn("fsync racine", gestes[remplacement:marqueur], gestes)
+        journal = gestes.index("écarte atelier.sqlite3-wal")
+        self.assertIn("fsync racine", gestes[journal:remplacement], gestes)
+
+    def test_copie_precedente_illisible_gardee(self):
+        copie = self.donnees / "sauvegarde/atelier.sqlite3"
+        copie.parent.mkdir()
+        copie.write_bytes(b"illisible" * 512)
+        self.ecrivain.close()
+        self.base.unlink()
+        self.recreer_vide()
+        code, sortie = lancer("copier", self.donnees)
+        self.assertNotEqual(code, 0, sortie)
+        self.assertEqual(copie.read_bytes(), b"illisible" * 512)
+
     def test_interruption_a_chaque_etape_puis_relance(self):
         class Coupure(BaseException):
             pass

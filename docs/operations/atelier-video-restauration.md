@@ -1,6 +1,6 @@
 # Atelier vidéo : sauvegarde et restauration (PLT-1088)
 
-Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copie, l'installation et le contrôle sont prouvés sans cluster ; **aucune restauration n'a été jouée sur le cluster**.
+Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copie, l'installation et le contrôle ont été joués sur un Mac avec le vrai code de l'atelier ([sortie datée](#preuve-sans-cluster)). **Aucune sauvegarde ni restauration n'a été jouée sur le cluster** : hook Velero, Kopia, `Restore` et pod vérificateur ne sont pas prouvés.
 
 ## Ce qui sauvegarde le volume `atelier-video-donnees`
 
@@ -14,7 +14,7 @@ Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copi
 - Dans la sauvegarde Velero, la base vivante `racine/atelier.sqlite3` peut être illisible : **ne jamais la reprendre**, installer la copie.
 - Si le hook échoue (`on-error: Continue`), les fichiers partent quand même, avec la copie de la veille. La sauvegarde sort `PartiallyFailed` et l'alerte `VeleroBackupPartialFailure` se lève. Velero 1.18.5 : avec `Fail`, le pod et son volume seraient sautés en entier (`pkg/backup/backup.go`, `backupItemBlock`).
 - `scheduleName` ne choisit que les sauvegardes `Completed`. Pour reprendre les fichiers d'un jour `PartiallyFailed`, nommer la sauvegarde (`backupName` à la place de `scheduleName`).
-- Le hook refuse de remplacer une copie qui a des productions par une base vide ou absente : il échoue, la copie reste.
+- Le hook refuse de remplacer une copie qui a des productions, ou qui est illisible, par une base vide ou absente : il échoue, la copie reste. Il ne voit pas une perte partielle (des productions en moins) : supprimer des productions est un geste normal.
 - Les fichiers sont lus après la copie : un export refait entre-temps sort « à refaire » (l'atelier le recalcule).
 - Ne sont pas sauvegardés : les Secrets (Doppler les recrée) et le modèle de transcription (retéléchargé).
 
@@ -47,7 +47,8 @@ L'essai attend l'accord de Paul. Ne rien lancer sans lui.
 
 1. Avant : `velero-daily-atelier-video` a une sauvegarde `Completed` faite **après** la fusion du hook, de moins de 26 heures, sans init container `restauration` sur le pod ; l'atelier a au moins une production avec montage et export. Le namespace `restore-atelier-video` et sa politique `default-deny` existent (Argo les crée avec cette procédure ; le relire avant).
 2. PR d'une ligne : ajouter `- drills/atelier-video-restauration.yaml` aux `resources` de `k8s/infrastructure/controllers/velero/kustomization.yaml`. Argo crée le `Restore` ; il écrit dans `restore-atelier-video`, jamais dans `atelier-video`.
-3. Lire le verdict : journaux Grafana Cloud `{namespace="restore-atelier-video", container="verification"}`.
+3. Le pod restauré n'a plus d'`ownerReferences` : Velero 1.18.5 les retire avant de créer l'objet ([`resetMetadata`](https://github.com/vmware-tanzu/velero/blob/v1.18.5/pkg/restore/restore.go#L2416-L2439)). Le ReplicaSet absent ne le fait donc pas supprimer (source lue, pas encore vu sur le cluster).
+   Lire le verdict : journaux Grafana Cloud `{namespace="restore-atelier-video", container="verification"}`.
 4. Réussite : `"resultat": "PASS"`, `productions` et `versions` égaux à ce que rend l'atelier en production, `manquants` et `modifies` vides, `copie_perimee` à `false`. L'âge maximal est **26 heures** (une sauvegarde par jour, plus la marge du contrôle), dans la commande du fichier d'essai. Pour contrôler exprès une sauvegarde plus ancienne, changer ce nombre dans la même PR. Noter la durée entre la fusion et le verdict.
 5. Retour arrière : retirer la ligne. Le namespace `restore-atelier-video` est permanent (`k8s/infrastructure/controllers/atelier-video-restore-island`, aucun trafic). Le pod et son volume (classe `longhorn-drill`) y restent : leur suppression est un geste d'écriture à part.
 
@@ -74,3 +75,13 @@ ATELIER_CODE=<clone de content-factory> python3 tests/harness/atelier-video-sauv
 ```
 
 Le second joue le vrai code de l'atelier : écritures en cours, hook, copie fichier par fichier, arrêt brutal (`SIGKILL`), installation et relecture ailleurs. Il montre aussi que, sans le hook, la base copiée est illisible.
+
+Sortie du second, le 24/12/2026 à 13:36 UTC (Mac, Python 3.12.16, content-factory `7feb7251e6c6`, image déclarée sur `main` à cette date) :
+
+```text
+Ran 14 tests in 8.311s
+OK
+sans hook : 31 versions validées avant la copie, relues : illisible (ContentFactoryError: base de données illisible)
+```
+
+La CI ne joue pas les deux tests du vrai code (dépôt privé) : les rejouer à la main après un changement d'image ou de `sauvegarde.py`. La coupure de courant et le disque plein sont simulés.
