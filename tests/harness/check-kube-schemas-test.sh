@@ -56,6 +56,9 @@ printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\ndata: {a: b}\ndata
 printf 'metadata: {name: a}\n' | cas 1 "missing 'kind' key" 'manifeste sans type refuse'
 deployment apps/v1beta9 'replicas: 1' | cas 1 'could not find schema for Deployment' 'version native inconnue refusee'
 printf 'apiVersion: networking.k8s.io/v1beta9\nkind: Ingress\nmetadata: {name: a}\n' | cas 1 'could not find schema for Ingress' 'version native inconnue (groupe a point) refusee'
+deployment apps.k8s.io/v1 'replicas: 1' | cas 1 'could not find schema for Deployment' 'groupe natif mal ecrit refuse (apps.k8s.io)'
+printf 'apiVersion: networking.k8s.oi/v1\nkind: NetworkPolicy\nmetadata: {name: a}\n' | cas 1 'could not find schema for NetworkPolicy' 'groupe natif mal ecrit refuse (networking.k8s.oi)'
+printf 'apiVersion: rbac.authorization.k8s/v1\nkind: Role\nmetadata: {name: a}\n' | cas 1 'could not find schema for Role' 'groupe natif mal ecrit refuse (rbac.authorization.k8s)'
 
 # Copie du controle avec un schema natif retire du fichier.
 mkdir -p "$tmp/depot/scripts" "$tmp/depot/policy"

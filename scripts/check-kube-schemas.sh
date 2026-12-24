@@ -59,9 +59,11 @@ while read -r group api kind name; do
 done <"$work/natifs"
 
 # Les types des groupes hors de Kubernetes, seuls sautes. Un groupe de CRD contient toujours un point.
+# Un type natif sous un groupe qui commence pareil (networking.k8s.oi) est une faute : il n'est pas saute.
 yq eval -N -r '(.apiVersion // "") + "/" + (.kind // "")' "$work/manifestes.yaml" | sort -u >"$work/types"
-skip="$(awk 'NR == FNR { natif[$1] = 1; next }
-  { split($0, p, "/"); if (p[1] ~ /\./ && !(p[1] in natif) && p[3] != "") print }' "$work/natifs" "$work/types" | paste -sd, -)"
+skip="$(awk 'NR == FNR { natif[$1] = 1; split($1, g, "."); proche[g[1] "/" $2 "/" $3] = 1; next }
+  { split($0, p, "/"); split(p[1], g, ".")
+    if (p[1] ~ /\./ && !(p[1] in natif) && p[3] != "" && !((g[1] "/" p[2] "/" tolower(p[3])) in proche)) print }' "$work/natifs" "$work/types" | paste -sd, -)"
 
 kubeconform -strict -summary -kubernetes-version "${version#v}" -skip "$skip" \
   -schema-location "$work/schemas/{{.Group}}_{{.ResourceAPIVersion}}_{{.ResourceKind}}.json" "$work/manifestes.yaml"
