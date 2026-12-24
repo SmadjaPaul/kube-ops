@@ -332,6 +332,19 @@ echo m >>k8s/applications/platform/platoke/d.yaml; echo m >>k8s/applications/too
 out=$(bash scripts/post-merge-affected.sh "$mixc"); expect "AFFECTED_APP name=platoke namespace=platoke argo=app-platoke stateful=no cluster=oracle-a1 platform=yes"
 FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run --only-cluster homelab "$mixc"
 expect "ONLY_CLUSTER=homelab apps=1"; expect "DECISION=ESCALATE"; expect "platform=mixed"; expect "commit_touches_platform_and_apps_no_revert"; refute "DECISION=REVERT"; refute "DRY_RUN git switch"
+# PLT-1095 : sens inverse du cas mixte — le commit touche une app platform du homelab (plat) et une app
+# ordinaire d'OKE (okeapp), le run tourne avec --only-cluster homelab : aucun retour arriere automatique.
+# En panne de deploiement => ESCALATE ; en echec d'app-test sans panne => NOTIFY golden_path_fail_no_revert.
+echo n >>k8s/applications/platform/plat/d.yaml; echo n >>k8s/applications/tools/okeapp/d.yaml; mixo=$(commit "fix: plat and okeapp")
+out=$(bash scripts/post-merge-affected.sh "$mixo")
+expect "AFFECTED_APP name=plat namespace=plat argo=app-plat stateful=no cluster=homelab platform=yes"
+expect "AFFECTED_APP name=okeapp namespace=okeapp argo=app-okeapp stateful=no cluster=oracle-a1"
+FX_DEPLOY=FAIL FX_APPTEST=FAIL run 1 --dry-run --only-cluster homelab "$mixo"
+expect "ONLY_CLUSTER=homelab apps=1"; expect "DECISION=ESCALATE"; expect "platform=mixed"; expect "commit_touches_platform_and_apps_no_revert"
+refute "DECISION=NOTIFY"; refute "DECISION=REVERT"; refute "DRY_RUN git switch"
+FX_DEPLOY=PASS FX_APPTEST=FAIL run 0 --dry-run --only-cluster homelab "$mixo"
+expect "ONLY_CLUSTER=homelab apps=1"; expect "DECISION=NOTIFY"; expect "golden_path_fail_no_revert"
+refute "DECISION=REVERT"; refute "DECISION=ESCALATE"; refute "DRY_RUN git switch"
 # --- neighbours: NOTIFY at most; a silent or empty Prometheus is NOT_PROVEN, never PASS
 rm -f "$tmp/prom.log"
 FX_PROM_LOG="$tmp/prom.log" FX_PROM_ITEMS=',{"metric":{"name":"other"}},{"metric":{"namespace":"db"}},{"metric":{"name":"app-plat"}}' run 0 --dry-run "$plat"

@@ -16,3 +16,21 @@ Les deux secrets vont dans le projet Doppler `cluster`, config `prd` : l'atelier
 - Vérifier que le pod démarre. `ImagePullBackOff` : le jeton GitHub `APP_FACTORY_ARC_GHCR_READ_TOKEN` ne lit pas le paquet privé `content-factory` ; Paul doit alors lui donner `read:packages`.
 - Déposer une vidéo : `cd ../homelab-infra && just kubectl cp <chemin absolu de la vidéo> atelier-video/<pod>:/donnees/depot/paul/`
 - Ajouter une personne : ses deux clés, une ligne dans `init/acces.py`, ses volumes dans `deployment.yaml`, sa route.
+
+## Modèles et voix off (PLT-1083)
+
+- Le Job `atelier-video-modele-v2` télécharge trois fichiers sur le volume `atelier-video-modeles` : la transcription (574 Mo) et la voix Kokoro (92 Mo et 28 Mo). Il lit `huggingface.co` seul. Chaque fichier a une révision figée et une empreinte SHA-256 (`init/modele.py`).
+- Les deux dépôts de la voix (`OllmOne/Kokoro-82M-v1.0-ONNX`, `fastrtc/kokoro-onnx`) sont des copies tierces. L'empreinte est celle de `content_factory/voix.py`. Si un dépôt disparaît, les fichiers déjà sur le volume restent utilisables ; un volume neuf demande une autre source.
+- Le Job se place sur le nœud de l'atelier en marche, car le volume est `ReadWriteOnce`.
+- Les outils de voix off ne sont pas ouverts par la passerelle MCP dans ce changement.
+
+## Retour à l'image précédente (`58dd9a9a`)
+
+Ce retour ne demande pas les fichiers de voix et ne télécharge rien.
+
+1. Faire un `git revert` de la fusion de la PR kube-ops#3059 : ancienne image, ancien script (transcription seule), ancienne ConfigMap `atelier-video-modele`. La ConfigMap `-v2` reste jusqu'à la fin de la synchronisation.
+2. Dans la même PR, garder le bloc `affinity` de `modele-job.yaml` et nommer le Job `atelier-video-modele-v3`.
+3. Le Job trouve le fichier de transcription déjà présent, avec la bonne empreinte. Il finit sans téléchargement. Les fichiers de voix restent sur le volume, sans usage.
+4. La base et les montages s'ouvrent avec l'ancienne image. Exception : une version avec `voix_off` y est illisible (`champ inconnu: voix_off`). Sortie : `revenir_a` sur une version sans voix.
+
+Avec un `git revert` seul (sans l'étape 2), le Job `v1` est recréé s'il a été retiré. Il ne télécharge rien non plus, mais il n'a pas de règle de placement : sur un autre nœud que l'atelier, il attend le volume `ReadWriteOnce` et la synchronisation ne finit pas. L'atelier reste alors sur la nouvelle image. Sortie : faire l'étape 2.

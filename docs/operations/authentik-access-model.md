@@ -35,6 +35,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
 | Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
+| Rakazo | `family`, `authentik-admins` | Route interne seulement. La première connexion OIDC crée le compte et sa propre organisation ; la liaison de groupe est la barrière d'entrée. Ni `friends` ni `professional`. Preuve et retour arrière : `docs/operations/rakazo-plt-985.md`. |
 
 Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana Admins`, `Grafana Users`, `Litellm Admins/Users`, `Open WebUI Users`, `Kubectl Users` et les groupes owner Hermes ne sont pas supprimés par cette simplification : ils servent encore à la compatibilité runtime, aux rôles applicatifs ou à l'isolation des données. Ils seront retirés uniquement après inventaire des memberships et des claims réellement consommés.
 

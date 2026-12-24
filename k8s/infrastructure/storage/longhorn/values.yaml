@@ -34,6 +34,10 @@ defaultSettings:
   v1DataEngine: true
   v2DataEngine: false
   defaultReplicaCount: '{"v1":"1","v2":"1"}'
+  # PLT-1074: host storage sometimes stalls for more than 16 s. A V1 engine
+  # fails its last replica after twice this value (50 s, under the 60 s SCSI
+  # timeout). V2 keeps the chart default. Applies at the next volume attach.
+  engineReplicaTimeout: '{"v1":"25","v2":"8"}'
   # The single fast disk already carries existing 1-replica volumes whose
   # scheduled capacity is above physical usage. 180% provides bounded virtual
   # headroom for the current set while retaining the 10% physical free-space

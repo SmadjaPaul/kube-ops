@@ -163,15 +163,15 @@ Un ticket au label `Research` n'est pas proposé, comme au triage.
 
 ## Ne pas reprendre sans fin
 
-Chaque jugement laisse un commentaire `optio-triage [empreinte] (palier|priorité|état|verdict)`. Le triage ne
-filtre pas par palier ni par priorité : tous les tickets prenables entrent dans la file, triés dans
+Chaque jugement laisse un commentaire `optio-triage [empreinte] (|priorité|état|verdict)`. Le triage ne
+filtre pas par priorité : tous les tickets prenables entrent dans la file, triés dans
 l'ordre de prise. Quand les tickets prioritaires sont écartés ou déjà jugés, le lot du passage est donc
-rempli par les paliers et priorités inférieurs.
+rempli par les priorités inférieures.
 
 Un ticket est rejugé :
 
 - si son titre ou sa description change, ou si quelqu'un commente après le jugement ;
-- si son jugement était `later`, `block` ou refusé, et que son palier, sa priorité ou son état (Backlog vers Todo)
+- si son jugement était `later`, `block` ou refusé, et que sa priorité ou son état (Backlog vers Todo)
   a changé, ou que 7 jours se sont écoulés ;
 - jamais par l'âge après `take` ou `split` (retirer `wip:optio` d'un ticket pris le retire de la factory).
 
