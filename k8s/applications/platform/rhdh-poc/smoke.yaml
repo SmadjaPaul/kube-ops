@@ -57,6 +57,11 @@ data:
       "302 https://auth.smadja.dev/application/o/authorize/?"*client_id=backstage*) ok "S10 OIDC 302 vers Authentik client_id=backstage" ;;
       *) ko "S10 OIDC : $(echo "$r" | sed 's/[?&]state=[^&]*//; s/[?&]nonce=[^&]*//' | head -c 200)" ;;
     esac
+    # PLT-731 : sans identité, les autres API de consultation répondent aussi 401 (GET seuls).
+    for u in 'search/query?term=atlas' techdocs/static/docs/default/component/atlas/index.html kubernetes/clusters scorecard/metrics; do
+      c=$(code "$B/api/$u")
+      [ "$c" = 401 ] && ok "S14 sans jeton 401 /api/${u%%\?*}" || ko "S14 sans jeton $c /api/${u%%\?*}"
+    done
     # PLT-731 : API catalogue fermée au jeton. Sondes sans écriture même si le refus manquait (dryRun, entrée vide).
     c=$(code -X POST -H "$A" -H "$J" "$B/api/catalog/locations?dryRun=true" -d '{"type":"url","target":"https://github.com/SmadjaPaul/Atlas/blob/main/catalog-info.yaml"}')
     [ "$c" = 403 ] && ok "S11 écriture catalogue refusée au jeton agent (403)" || ko "S11 écriture catalogue dryRun $c"
