@@ -460,6 +460,9 @@ une clé limitée à une équipe, comme celle de la route, et les nouveaux (`Cre
 changer cela. La route n'en montre qu'un, avec le même schéma. La passerelle écrit les arguments selon le nom, sans `id` :
 avec un `id`, `save_issue` modifierait un ticket existant.
 
+En version `2026-07-28` du protocole, Linear exige dans `_meta` la version et les capacités du client, et répond 400 sans
+elles (RUNTIME, lecture seule, 24/12/2026). La passerelle transmet la version et des capacités vides, rien d'autre.
+
 Toute autre panne de Linear (erreur JSON-RPC, code HTTP d’erreur, page illisible, délai) et un résultat sans contenu
 rendent la même phrase : la route
 remplace tout corps de réponse à un POST qui n’est pas un résultat. Elle lit donc la réponse entière avant de la rendre.

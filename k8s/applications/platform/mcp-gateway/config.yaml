@@ -613,7 +613,8 @@ binds:
                       !mcp.params.arguments.description.replace("\r\n", "\n").matches(r"[\p{Cc}\p{Zl}\p{Zp}&&[^\n\t]]"))
                     reject: give a one-line title (200 characters at most) and a plain text description (4000 at most), and nothing else
                   # Links and mentions become plain text, in the title and the description. Only the name and these two
-                  # texts go on: every other parameter of the caller is dropped.
+                  # texts go on, plus the protocol version and empty client capabilities: a 2026-07-28 upstream refuses
+                  # a request without them. Every other parameter of the caller is dropped.
                   - kind: expression
                     methods: {"tools/call": request}
                     transform: >-
@@ -623,7 +624,11 @@ binds:
                       .replace("\\", "⧵").replace("＼", "⧵").replace("﹨", "⧵")
                       .replace("@", "(at)").replace("＠", "(at)").replace("﹫", "(at)")
                       .replace("&", "+").replace("＆", "+").replace("﹠", "+"))].map(t,
-                      {"name": mcp.params.name, "arguments": {"title": t[0], "description": t[1]}})[0]
+                      {"name": mcp.params.name, "arguments": {"title": t[0], "description": t[1]}}.merge(
+                      has(mcp.params._meta) && "io.modelcontextprotocol/protocolVersion" in mcp.params._meta &&
+                      mcp.params._meta["io.modelcontextprotocol/protocolVersion"].matches(r"^\d{4}-\d{2}-\d{2}$") ?
+                      {"_meta": {"io.modelcontextprotocol/protocolVersion": mcp.params._meta["io.modelcontextprotocol/protocolVersion"],
+                      "io.modelcontextprotocol/clientCapabilities": {}}} : {}))[0]
                   # `(at)` is longer than what it replaces: the title is measured again, under the limit of Linear.
                   - kind: expression
                     methods: {"tools/call": request}

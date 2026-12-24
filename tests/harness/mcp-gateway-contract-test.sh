@@ -466,7 +466,11 @@ FAMILLE_CLEAN = (r'[[mcp.params.arguments.title, mcp.params.arguments.descriptio
                  r'.replace("\\", "⧵").replace("＼", "⧵").replace("﹨", "⧵") '
                  r'.replace("@", "(at)").replace("＠", "(at)").replace("﹫", "(at)") '
                  r'.replace("&", "+").replace("＆", "+").replace("﹠", "+"))].map(t, '
-                 r'{"name": mcp.params.name, "arguments": {"title": t[0], "description": t[1]}})[0]')
+                 r'{"name": mcp.params.name, "arguments": {"title": t[0], "description": t[1]}}.merge( '
+                 r'has(mcp.params._meta) && "io.modelcontextprotocol/protocolVersion" in mcp.params._meta && '
+                 r'mcp.params._meta["io.modelcontextprotocol/protocolVersion"].matches(r"^\d{4}-\d{2}-\d{2}$") ? '
+                 r'{"_meta": {"io.modelcontextprotocol/protocolVersion": mcp.params._meta["io.modelcontextprotocol/protocolVersion"], '
+                 r'"io.modelcontextprotocol/clientCapabilities": {}}} : {}))[0]')
 FAMILLE_TICKET = ('mcp.params.merge({"arguments": (mcp.params.name == "save_issue" ? '
                   '{"team": "b14487c3-fd48-48ed-8913-2d58cade3a20", "state": "triage", '
                   '"labels": ["Demande-famille", "Needs-operator", "Attend:décision"]} : '
@@ -1624,6 +1628,19 @@ class Fake(BaseHTTPRequestHandler):
             self.send_response(202)
             self.end_headers()
             return
+        # Comme Linear (mesure du 24/12) : en 2026-07-28, l'enveloppe du protocole est exigee dans _meta, sinon 400 ;
+        # la reponse est alors du JSON simple.
+        current = self.path == "/demandes" and self.headers.get("MCP-Protocol-Version") == RAKAZO_VERSION
+        if current and not {"io.modelcontextprotocol/protocolVersion", "io.modelcontextprotocol/clientCapabilities"} \
+                <= set(message["params"].get("_meta") or {}):
+            body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "error": {
+                "code": -32602, "message": "Invalid params: missing per-request envelope key(s)"}}).encode()
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         method, result = message["method"], {}
         # Comme les adaptateurs : 400 pour une version de protocole inconnue.
         if self.path in ("/pl", "/bookorbit", "/romm", "/mail", "/memoire") and self.headers.get("MCP-Protocol-Version", "2025-06-18") > "2025-11-25":
@@ -1662,7 +1679,7 @@ class Fake(BaseHTTPRequestHandler):
             elif FAILURE[0] == "sans-contenu" and method == "tools/call":
                 reply = {"result": {"content": []}}
         body = json.dumps({"jsonrpc": "2.0", "id": message["id"], **reply}).encode()
-        if self.path == "/demandes" and (not FAILURE[0] or FAILURE[0].endswith("flux")):  # comme Linear : SSE, une ligne data
+        if self.path == "/demandes" and (FAILURE[0].endswith("flux") or not FAILURE[0] and not current):  # flux, une ligne data
             body, kind = b"event: message\ndata: " + body + b"\n\n", "text/event-stream"
         if self.path == "/demandes" and method in ("tools/call", "tools/list") and FAILURE[0] == "page":
             body, kind = b"<p>message brut de l'amont</p>", "text/html"
@@ -1848,7 +1865,8 @@ def play_famille(work, upstream):
             data=raw or json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
             headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                      "MCP-Protocol-Version": version, "Accept-Encoding": "gzip",
-                     **({"Mcp-Method": method, "Mcp-Name": params["name"]} if version == RAKAZO_VERSION else {}), **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
+                     **({"Mcp-Method": method, **({"Mcp-Name": params["name"]} if "name" in params else {})}
+                        if version == RAKAZO_VERSION else {}), **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
         try:
             answer = urllib.request.urlopen(request, timeout=20)
         except urllib.error.HTTPError as error:
@@ -2006,15 +2024,27 @@ def play_famille(work, upstream):
                  "_meta": {"marque": "de-l-appelant"}, "inputResponses": {"marque": "de-l-appelant"},
                  "requestState": "de-l-appelant"})
             check(len(PARAMS) == 1 and "de-l-appelant" not in str(PARAMS), f"{name} : parametres transmis : {PARAMS}")
-        # La version de protocole de Rakazo passe toujours.
-        before = len(RECEIVED)
-        meta = {"io.modelcontextprotocol/protocolVersion": RAKAZO_VERSION,
-                "io.modelcontextprotocol/clientCapabilities": {},
-                "io.modelcontextprotocol/clientInfo": {"name": "rakazo", "version": "0.1.0"}}
-        answer = post(token("r"), "tools/call", {"name": tool, "arguments": valid, "_meta": meta},
-                      version=RAKAZO_VERSION)[1]
-        check(len(RECEIVED) == before + 1 and answer.get("result", {}).get("isError") is False,
-              f"appel en {RAKAZO_VERSION} : {answer}")
+        # La version de protocole de Rakazo : l'amont recoit l'enveloppe du protocole, reconstruite, et rien d'autre.
+        sent_meta = {"io.modelcontextprotocol/protocolVersion": RAKAZO_VERSION,
+                     "io.modelcontextprotocol/clientCapabilities": {"marque": "de-l-appelant"},
+                     "io.modelcontextprotocol/clientInfo": {"name": "de-l-appelant", "version": "1"},
+                     "marque": "de-l-appelant"}
+        envelope = {"io.modelcontextprotocol/protocolVersion": RAKAZO_VERSION,
+                    "io.modelcontextprotocol/clientCapabilities": {}}
+        for name, upstream in (("save_issue", OLD_TOOLS), ("CreateIssue", NEW_TOOLS)):
+            TOOLSET[0] = upstream
+            _, listing, _ = post(token("r"), "tools/list", {"_meta": sent_meta}, version=RAKAZO_VERSION)
+            check([t["name"] for t in listing.get("result", {}).get("tools", [])] == [f"demandes_{name}"],
+                  f"liste en {RAKAZO_VERSION} : {listing}")
+            PARAMS.clear()
+            before = len(RECEIVED)
+            answer = post(token(f"r-{name}"), "tools/call", {"name": f"demandes_{name}", "arguments": valid,
+                          "_meta": sent_meta, "inputResponses": {"marque": "de-l-appelant"},
+                          "requestState": "de-l-appelant", "task": {"marque": "de-l-appelant"}}, version=RAKAZO_VERSION)[1]
+            check(len(RECEIVED) == before + 1 and answer.get("result", {}).get("isError") is False
+                  and [set(p) for p in PARAMS] == [{"name", "arguments", "_meta"}] and PARAMS[0]["_meta"] == envelope,
+                  f"{name} en {RAKAZO_VERSION} : {answer} {PARAMS}")
+        TOOLSET[0] = OLD_TOOLS
         # Refus : tout champ impose ou de liaison, textes absents, vides, trop longs ou d'un autre type.
         for arguments in (
                 *[{**valid, k: v} for k, v in {
