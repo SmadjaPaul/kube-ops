@@ -709,7 +709,8 @@ binds:
                     {"jsonrpc": "2.0", "id": json(request.body).id, "result": {"isError": true, "content": [{"type": "text",
                     "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} :
                     {"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})
-              requestHeaderModifier: *headers
+              # No trace context of the caller goes upstream, neither as headers nor, from them, in `_meta`.
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage]}
               timeout: *timeouts
             backends:
               - mcp:

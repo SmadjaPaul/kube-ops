@@ -597,6 +597,7 @@ for route in routes:
                 ("expression", call, FAMILLE_GUARD, True), ("expression", call, "", False),
                 ("expression", call, "size(mcp.params.arguments.title) > 200", True), ("expression", call, "", False),
                 ("expression", listing, "", False), ("expression", {"tools/call": "response"}, "", False)] \
+                or pol.get("requestHeaderModifier") != {"remove": ["cookie", "traceparent", "tracestate", "baggage"]} \
                 or steps[1][4] != FAMILLE_CLEAN or not steps[3][4].startswith(FAMILLE_TICKET) or '" + jwt.sub + "' not in steps[3][4] \
                 or steps[5][4] != FAMILLE_ANSWER:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle et reponse fixe exiges")
@@ -1592,6 +1593,7 @@ OLD_TOOLS = ["save_issue", "save_comment", "delete_comment", "save_issue_label",
 NEW_TOOLS = ["CreateIssue", "UpdateIssue", "PostComment", "DeleteIssue", "CreateIssueLabel", "ListIssues"]
 TOOLSET = [OLD_TOOLS]
 PARAMS = []  # parametres complets des appels recus par l'amont des demandes
+SEEN = []  # (en-tetes, message) de tout ce que recoit l'amont des demandes
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -1619,6 +1621,8 @@ class Fake(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
+        if self.path == "/demandes":
+            SEEN.append(({k.lower() for k in self.headers.keys()}, message))
         if self.path == "/demandes" and self.headers.get("Authorization") != "Bearer fake":  # cle absente
             self.send_response(401)
             self.send_header("Content-Length", "0")
@@ -1858,7 +1862,7 @@ def play_famille(work, upstream):
                    "frontendPolicies": config["frontendPolicies"],
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
 
-    def post(bearer, method, params, raw=None, version="2025-06-18"):
+    def post(bearer, method, params, raw=None, version="2025-06-18", extra=None):
         """Code HTTP, reponse JSON-RPC, en-tetes."""
         request = urllib.request.Request(
             f"http://127.0.0.1:{port}/famille/demandes/mcp", method="POST",
@@ -1866,7 +1870,7 @@ def play_famille(work, upstream):
             headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                      "MCP-Protocol-Version": version, "Accept-Encoding": "gzip",
                      **({"Mcp-Method": method, **({"Mcp-Name": params["name"]} if "name" in params else {})}
-                        if version == RAKAZO_VERSION else {}), **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
+                        if version == RAKAZO_VERSION else {}), **(extra or {}), **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
         try:
             answer = urllib.request.urlopen(request, timeout=20)
         except urllib.error.HTTPError as error:
@@ -2024,6 +2028,22 @@ def play_famille(work, upstream):
                  "_meta": {"marque": "de-l-appelant"}, "inputResponses": {"marque": "de-l-appelant"},
                  "requestState": "de-l-appelant"})
             check(len(PARAMS) == 1 and "de-l-appelant" not in str(PARAMS), f"{name} : parametres transmis : {PARAMS}")
+        # Contexte de trace de l'appelant : la passerelle n'en recopie rien vers l'amont, ni en en-tete ni dans _meta ; a
+        # l'appel d'outil, _meta est reconstruit, meme si l'appelant y met ces cles.
+        trace = {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "tracestate": "a=de-l-appelant",
+                 "baggage": "a=de-l-appelant"}
+        for version in ("2025-06-18", RAKAZO_VERSION):
+            envelope = {}
+            if version == RAKAZO_VERSION:
+                envelope = {"io.modelcontextprotocol/protocolVersion": version,
+                            "io.modelcontextprotocol/clientCapabilities": {}}
+            for method, params in (("tools/list", {}), ("tools/call", {"name": tool, "arguments": valid}), ("server/discover", {})):
+                meta = {**envelope, **(trace if method == "tools/call" else {})}
+                SEEN.clear()
+                post(token(f"t-{version}-{method}"), method, {**params, "_meta": meta}, version=version, extra=trace)
+                leaked = sorted({key for headers, message in SEEN for key in trace
+                                 if key in headers or key in ((message.get("params") or {}).get("_meta") or {})})
+                check(SEEN and not leaked, f"contexte de trace transmis ({version}, {method}) : {leaked}")
         # La version de protocole de Rakazo : l'amont recoit l'enveloppe du protocole, reconstruite, et rien d'autre.
         sent_meta = {"io.modelcontextprotocol/protocolVersion": RAKAZO_VERSION,
                      "io.modelcontextprotocol/clientCapabilities": {"marque": "de-l-appelant"},
