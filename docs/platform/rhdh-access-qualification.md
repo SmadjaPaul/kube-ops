@@ -236,3 +236,9 @@ Retrait de `catalog` du jeton agent (07/12/2026, PLT-731) : STATIC. Preuve atten
 Rollback : revert de la PR d'activation pour remettre le plugin et `permission.enabled` à `false`, puis
 confirmer Argo Synced/Healthy et répéter le smoke de lecture. Cette PR de préparation seule ne touche pas
 la configuration active et ne requiert aucun rollback runtime.
+
+Observe le 24/12/2026 dans les logs du Job smoke : `SMOKE=PASS` avec S11 a S13. RUNTIME : PASS.
+
+Refus sans identite (24/12/2026, requetes sur la route interne) : `401` pour le catalogue, Search, TechDocs
+(metadonnees et pages), Kubernetes, Scorecards, Scaffolder et MCP. RUNTIME : PASS. La sonde S14 du smoke repete
+Search, TechDocs, Kubernetes et Scorecards. Argo CD n'est pas qualifie (aucune instance).

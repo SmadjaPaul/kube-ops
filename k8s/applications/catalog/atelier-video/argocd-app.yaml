@@ -1,0 +1,4 @@
+name: atelier-video
+namespace: atelier-video
+postMerge: notify
+preview: false

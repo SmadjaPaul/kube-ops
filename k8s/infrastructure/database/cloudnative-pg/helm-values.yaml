@@ -1,5 +1,12 @@
 replicaCount: 1
 
+# PLT-1074 : un disque bloqué fait expirer etcd ; avec 15 s / 10 s l'opérateur perd
+# son bail et redémarre. Bail 60 s, renouvellement 50 s (modèle Kyverno). CNPG 1.30
+# n'expose pas la période de reprise (2 s).
+additionalArgs:
+  - --leader-lease-duration=60
+  - --leader-renew-deadline=50
+
 monitoring:
   podMonitorEnabled: true
   grafanaDashboard:

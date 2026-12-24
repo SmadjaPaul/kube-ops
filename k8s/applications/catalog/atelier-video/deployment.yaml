@@ -1,0 +1,124 @@
+# PLT-1085 : atelier video (content-factory), MCP HTTP. Un seul replica : SQLite et verrou des travaux
+# lourds sont sur le volume (content-factory docs/deploiement.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atelier-video
+  annotations:
+    secret.reloader.stakater.com/reload: atelier-video-paul
+    # Apres le telechargement du modele (modele-job.yaml).
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: atelier-video}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: atelier-video}
+      annotations:
+        backup.velero.io/backup-volumes-excludes: modeles,modele,tmp,config,init,jetons,secrets
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      # Cherche le nom exact d'abord : la regle DNS n'admet que ces noms (networkpolicy.yaml).
+      dnsConfig: {options: [{name: ndots, value: "1"}]}
+      imagePullSecrets: [{name: atelier-video-ghcr-pull}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: modele
+          # Publiee par content-factory (publish-image.yml). L'ancre sert les trois conteneurs.
+          image: &image ghcr.io/smadjapaul/content-factory:58dd9a9a4ced224c661461dff2c257738b260e8e@sha256:6ecd23538cc1b759d3f73620014e2a07eda0ef49772d17418599944af2ec67a2
+          command: [python3, /modele/modele.py, verifier]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext: &durci
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: modele, mountPath: /modele, readOnly: true}
+            - {name: modeles, mountPath: /modeles, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+        - name: acces
+          image: *image
+          command: [python3, /init/acces.py]
+          env:
+            # Fin de la delegation des agents. La repousser ici avant l'echeance.
+            - {name: DELEGATION_EXPIRE_LE, value: "2027-12-31T00:00:00.000Z"}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext: *durci
+          volumeMounts:
+            - {name: init, mountPath: /init, readOnly: true}
+            - {name: donnees, mountPath: /donnees}
+            - {name: config, mountPath: /config}
+            - {name: jetons, mountPath: /jetons, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: atelier
+          image: *image
+          env:
+            - name: CF_HTTP_HOTES
+              value: "atelier-video.atelier-video.svc.cluster.local:8000,atelier-video.atelier-video.svc.cluster.local"
+            # HTTPS obligatoire (code de l'atelier) : nom interne, resolu vers la Gateway interne.
+            - {name: POSTMILL_URL, value: "https://postmill.smadja.dev"}
+          ports:
+            - {name: http, containerPort: 8000}
+          startupProbe:
+            httpGet: {path: /sante, port: http}
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: {path: /sante, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "2", memory: 3Gi}
+          securityContext: *durci
+          volumeMounts:
+            - {name: donnees, mountPath: /donnees}
+            - {name: modeles, mountPath: /modeles, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: secrets, mountPath: /secrets, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: donnees
+          persistentVolumeClaim: {claimName: atelier-video-donnees}
+        - name: modeles
+          persistentVolumeClaim: {claimName: atelier-video-modeles}
+        - name: init
+          configMap: {name: atelier-video-init}
+        - name: modele
+          configMap: {name: atelier-video-modele}
+        - name: config
+          emptyDir: {sizeLimit: 1Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 512Mi}
+        - name: jetons
+          secret:
+            secretName: atelier-video-paul
+            defaultMode: 0440
+            items: [{key: jeton, path: paul}]
+        - name: secrets
+          secret:
+            secretName: atelier-video-paul
+            defaultMode: 0440
+            items: [{key: postmill-paul, path: postmill-paul}]

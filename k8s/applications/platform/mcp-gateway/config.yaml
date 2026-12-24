@@ -6,6 +6,10 @@
 #   - the agent is the OAuth client (token audience = the client id);
 #   - the owner is fixed by Authentik: only the owner group may authorize that application
 #     (apps-mcp-gateway.yaml). The agent never declares its owner.
+# Two domains for the owner's own agent: /paul-agent/mcp holds the owner's data, /plateforme/<agent>/mcp the
+# observation of the platform; no tool is on both sides. The two domains have two OAuth clients, so a
+# token of one is refused on the other. Another person = another owner group on the same
+# client, plus an upstream identity of that person. Nobody else is admitted today.
 # Authorization is deny by default: only `allow` rules, so a tool that is not listed is
 # refused on tools/call and hidden from tools/list. An empty rule list would allow all.
 # Never listed here: deletion, sharing, sending to a third party, money, locks, alarms,
@@ -25,7 +29,7 @@ frontendPolicies:
       owner: 'jwt.sub'
       # Linear writes only: tool, ticket id and field names, never the values.
       write_tool: 'mcp.tool.target == "linearwrite" ? mcp.tool.name : null'
-      write_ticket: 'mcp.tool.target == "linearwrite" ? (has(mcp.tool.arguments.id) ? mcp.tool.arguments.id : mcp.tool.arguments.issueId) : null'
+      write_ticket: 'mcp.tool.target == "linearwrite" ? (has(mcp.tool.arguments.issue) ? mcp.tool.arguments.issue.id : (has(mcp.tool.arguments.target) ? mcp.tool.arguments.target.id : null)) : null'
       write_fields: 'mcp.tool.target == "linearwrite" ? mcp.tool.arguments.map(k, k) : null'
 binds:
   - port: 3000
@@ -76,7 +80,8 @@ binds:
                       "script__maison_musique_volume"]
                   # SparkyFitness (PLT-798), tools that only read (daily_checkin_wizard returns
                   # text). Never listed: photo and label analysis (AI provider), developer tools.
-                  - allow: >-
+                  - &sf_read
+                    allow: >-
                       mcp.tool.target == "sf" && mcp.tool.name in [
                       "sparky_list_exercises", "sparky_get_exercise_details", "sparky_search_exercises",
                       "sparky_get_exercise_diary", "sparky_get_daily_exercise_totals",
@@ -95,7 +100,8 @@ binds:
                       "sparky_get_dashboard", "sparky_compare_metrics", "sparky_daily_checkin_wizard"]
                   # SparkyFitness, tools that mix reads and writes: each one also needs a guard
                   # below that restricts its action.
-                  - allow: >-
+                  - &sf_write
+                    allow: >-
                       mcp.tool.target == "sf" && mcp.tool.name in [
                       "sparky_manage_exercise", "sparky_manage_food", "sparky_manage_workout_plans",
                       "sparky_manage_run_program", "sparky_manage_checkin", "sparky_manage_symptoms",
@@ -106,7 +112,8 @@ binds:
                       "sparky_manage_habits", "sparky_manage_goals", "sparky_manage_profile",
                       "sparky_food_assistant_state"]
                   # Paperless, read.
-                  - allow: >-
+                  - &pl_read
+                    allow: >-
                       mcp.tool.target == "pl" && mcp.tool.name in [
                       "list_documents", "query_documents", "search_documents", "get_document",
                       "get_document_content", "list_document_notes", "list_tags",
@@ -114,7 +121,8 @@ binds:
                       "get_document_type", "list_custom_fields", "get_custom_field",
                       "list_storage_paths", "list_tasks"]
                   # Paperless, routine writes. Arguments are restricted by the guards below.
-                  - allow: >-
+                  - &pl_write
+                    allow: >-
                       mcp.tool.target == "pl" && mcp.tool.name in [
                       "create_document_note", "create_custom_field", "update_document",
                       "create_tag", "update_tag", "create_correspondent", "update_correspondent",
@@ -299,11 +307,12 @@ binds:
                           key:
                             value: {file: /secrets/ha/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # SparkyFitness (PLT-798), native MCP. The key is the owner's own, scope full:
                     # only the rules and guards above separate routine writes from the rest.
                     # The key is administrative; accepted exception, see homelab-infra docs/decisions.md D-2026-12-08-06.
-                    - name: sf
+                    - &sf_target
+                      name: sf
                       mcp:
                         host: http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp
                       policies:
@@ -311,18 +320,23 @@ binds:
                           key:
                             value: {file: /secrets/sf/api-key}
                         http:
-                          requestTimeout: 20s
+                          requestTimeout: 15s
                     # Paperless (PLT-799), through the adapter in namespace paperless. The token is
                     # the one of the Paperless user agent-paul, which has no delete right.
-                    - name: pl
+                    - &pl_target
+                      name: pl
                       mcp:
                         host: http://paperless-mcp.paperless.svc.cluster.local:3000/mcp
                       policies:
                         backendAuth:
                           key:
                             value: {file: /secrets/pl/token}
+                        # Rakazo announces 2026-07-28; the adapter answers 400 to a version it does not
+                        # know. Without the header it takes the request.
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]
                         http:
-                          requestTimeout: 20s
+                          requestTimeout: 15s
           - name: paul-hermes
             matches:
               - path: {exact: /paul-hermes/mcp}
@@ -414,7 +428,6 @@ binds:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
-                  failureMode: failOpen
                   targets:
                     # Native MCP of Postmill (nginx strips /api). Service port 80, pod port 5000.
                     # Same admin API key as the claude-cloud route.
@@ -427,9 +440,10 @@ binds:
                             value: {file: /secrets/postmill/api-key}
                         http:
                           requestTimeout: 170s
-          # PLT-796 (D-2026-12-22-09): Paul's new personal agent, its own identity. Home Assistant
-          # only. Mail, finance and health (SparkyFitness, Paperless) are closed for this agent:
-          # neither their rules nor their upstreams are on this route.
+          # PLT-796 (D-2026-12-22-09, D-2026-12-23-05): Paul's personal agent, its own identity. It
+          # receives the owner's personal services, in read and routine write as accepted there, and no
+          # platform tool. Same rules, guards and upstreams
+          # as the two routes above, plus one Home Assistant read.
           - name: paul-agent
             matches:
               - path: {exact: /paul-agent/mcp}
@@ -452,10 +466,32 @@ binds:
                 rules:
                   - *ha_read
                   - *ha_write
+                  - *sf_read
+                  - *sf_write
+                  - *pl_read
+                  - *pl_write
                   # Calendar, read (D-2026-12-22-09). This agent only. Home Assistant offers the
                   # tool only when a calendar is exposed to Assist.
                   - allow: >-
                       mcp.tool.target == "ha" && mcp.tool.name in ["calendar__get_events"]
+                  # BookOrbit, read. The adapter holds its own read key (namespace media).
+                  - allow: >-
+                      mcp.tool.target == "bookorbit" && mcp.tool.name in ["list_libraries", "search_books",
+                      "get_book", "get_reading_progress", "get_book_shelf", "get_next_series_book",
+                      "get_related_books", "get_reading_history", "get_reading_stats"]
+                  # RustiCal calendar, read. Bearer generated in the cluster, not an owner key.
+                  - allow: >-
+                      mcp.tool.target == "calendar" && mcp.tool.name in ["list_calendars", "list_events"]
+                  # RomM, read. The adapter holds its own read token (namespace romm).
+                  - allow: >-
+                      mcp.tool.target == "romm" && mcp.tool.name in ["romm_stats", "romm_list_platforms",
+                      "romm_browse_roms", "romm_search_roms", "romm_get_rom", "romm_get_collection_roms",
+                      "romm_list_firmware", "romm_manage_saves", "romm_manage_states", "romm_play_history",
+                      "romm_recommendations"]
+                  # Immich, read. The adapter holds its own read key (namespace immich).
+                  - allow: >-
+                      mcp.tool.target == "immich" && mcp.tool.name in ["search_photos", "search_photo_metadata",
+                      "get_photo", "list_albums"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -465,7 +501,41 @@ binds:
                   statefulMode: stateless
                   prefixMode: always
                   failureMode: failOpen
-                  targets: [*ha_target]
+                  targets:
+                    - *ha_target
+                    - *sf_target
+                    - *pl_target
+                    - name: bookorbit
+                      mcp:
+                        host: http://bookorbit-mcp.media.svc.cluster.local:8000/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
+                        http:
+                          requestTimeout: 15s
+                    - name: calendar
+                      mcp:
+                        host: http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/calendar/token}
+                        http:
+                          requestTimeout: 15s
+                    - name: romm
+                      mcp:
+                        host: http://romm-mcp.romm.svc.cluster.local:8000/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
+                        http:
+                          requestTimeout: 15s
+                    - name: immich
+                      mcp:
+                        host: http://immich-mcp.immich.svc.cluster.local:3000/mcp
+                      policies:
+                        http:
+                          requestTimeout: 15s
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
@@ -488,20 +558,74 @@ binds:
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
+                      mcp.tool.target == "linear" && mcp.tool.name in ["ListIssues", "ListProjects", "RetrieveEntities", "SearchEntities", "DescribeEntityTypes"]
                   - allow: >-
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"]
                   - allow: >-
                       mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
               mcpGuardrails:
                 processors:
-                  - kind: expression
+                  # Linear reads (the upstream reads many kinds of objects): tickets, projects and milestones only.
+                  - &linear_entities_guard
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("list_comments") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_comments needs a limit between 1 and 10
+                      mcp.params.name.endsWith("RetrieveEntities") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.entities) && type(mcp.params.arguments.entities) == list &&
+                      mcp.params.arguments.entities.all(e, type(e) == map && e.all(k, k in ["type", "id"]) &&
+                      has(e.type) && e.type in ["Issue", "Project", "ProjectMilestone"]))
+                    reject: read Issue, Project or ProjectMilestone entities only
+                  # An exact identifier resolves whatever the type asked: no initiative identifier (I-12).
+                  - &linear_search_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("SearchEntities") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.entityType) && mcp.params.arguments.entityType in ["Issue", "Project"] &&
+                      has(mcp.params.arguments.queries) && type(mcp.params.arguments.queries) == list &&
+                      mcp.params.arguments.queries.all(s, type(s) == string && !s.matches(r"(?i)(^|[^a-z0-9])i-[0-9]+")))
+                    reject: search Issue or Project only, with plain queries
+                  - &linear_describe_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("DescribeEntityTypes") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.types) && type(mcp.params.arguments.types) == list &&
+                      mcp.params.arguments.types.all(t, t in ["Issue", "Project", "ProjectMilestone", "Comment"]))
+                    reject: describe Issue, Project, ProjectMilestone or Comment only
+                  # A nested selection would walk to other objects (documents, pull requests): listed fields only.
+                  - &linear_list_select_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("ListIssues") || mcp.params.name.endsWith("ListProjects")) &&
+                      has(mcp.params.arguments) && has(mcp.params.arguments.select) &&
+                      !(type(mcp.params.arguments.select) == map && mcp.params.arguments.select.all(f, f in ["id", "identifier", "title", "name", "description", "summary", "content", "status", "state", "priority", "assignee", "creator", "lead", "members", "labels", "team", "project", "milestone", "projectMilestone", "milestones", "cycle", "parentIssue", "subIssues", "relations", "blocks", "blockedBy", "relatedIssues", "duplicateOf", "attachments", "gitBranchName", "url", "health", "progress", "startDate", "targetDate", "dueDate", "createdAt", "updatedAt", "startedAt", "completedAt", "canceledAt", "archivedAt"] &&
+                      (type(mcp.params.arguments.select[f]) == bool || (type(mcp.params.arguments.select[f]) == map &&
+                      mcp.params.arguments.select[f].all(k, k in ["offset", "limit", "grep"])))))
+                    reject: select listed fields, without nested selection; read comments with RetrieveEntities
+                  # Comments: one entity, 1 to 10 at a time (a long thread is large). The gateway reads a JSON
+                  # integer that is not negative as a CEL uint.
+                  - &linear_entity_select_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("RetrieveEntities") || mcp.params.name.endsWith("SearchEntities")) &&
+                      has(mcp.params.arguments) && has(mcp.params.arguments.selectByType) &&
+                      !(type(mcp.params.arguments.selectByType) == map && mcp.params.arguments.selectByType.all(t,
+                      type(mcp.params.arguments.selectByType[t]) == map && mcp.params.arguments.selectByType[t].all(f, f == "comments" ?
+                      (mcp.params.name.endsWith("RetrieveEntities") && has(mcp.params.arguments.entities) && size(mcp.params.arguments.entities) == 1 &&
+                      type(mcp.params.arguments.selectByType[t][f]) == map &&
+                      mcp.params.arguments.selectByType[t][f].all(k, k in ["select", "limit", "offset"]) &&
+                      "limit" in mcp.params.arguments.selectByType[t][f] && type(mcp.params.arguments.selectByType[t][f].limit) == uint &&
+                      mcp.params.arguments.selectByType[t][f].limit >= 1u && mcp.params.arguments.selectByType[t][f].limit <= 10u &&
+                      (!("select" in mcp.params.arguments.selectByType[t][f]) || (type(mcp.params.arguments.selectByType[t][f].select) == map &&
+                      mcp.params.arguments.selectByType[t][f].select.all(c, c in ["id", "body", "author", "parent", "replies", "url", "createdAt", "updatedAt", "resolvedAt"] &&
+                      type(mcp.params.arguments.selectByType[t][f].select[c]) == bool)))) :
+                      (f in ["id", "identifier", "title", "name", "description", "summary", "content", "status", "state", "priority", "assignee", "creator", "lead", "members", "labels", "team", "project", "milestone", "projectMilestone", "milestones", "cycle", "parentIssue", "subIssues", "relations", "blocks", "blockedBy", "relatedIssues", "duplicateOf", "attachments", "gitBranchName", "url", "health", "progress", "startDate", "targetDate", "dueDate", "createdAt", "updatedAt", "startedAt", "completedAt", "canceledAt", "archivedAt"] && (type(mcp.params.arguments.selectByType[t][f]) == bool ||
+                      (type(mcp.params.arguments.selectByType[t][f]) == map &&
+                      mcp.params.arguments.selectByType[t][f].all(k, k in ["offset", "limit", "grep"])))))))
+                    reject: select listed fields without nested selection, and comments of one entity with a limit between 1 and 10
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -509,6 +633,8 @@ binds:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
+                  # One upstream down must not close the others.
+                  failureMode: failOpen
                   targets:
                     # Same read-scoped upstream credentials as the engineering route (mounted once).
                     - name: linear
@@ -519,7 +645,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-linear/api-key}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     - name: github
                       mcp:
                         host: https://api.githubcopilot.com/mcp/
@@ -528,7 +654,7 @@ binds:
                           key:
                             value: {file: /secrets/engineering-github/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # Knowledge portal (catalog, TechDocs): agent-headless token, read plugins only on the RHDH side.
                     - name: rhdh
                       mcp:
@@ -538,7 +664,7 @@ binds:
                           key:
                             value: {file: /secrets/rhdh/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
           # Read-only route for the Claude cloud sessions, reached through the Cloudflare MCP portal
           # (homelab-infra terraform/cloudflare/mcp-portal.tf). The portal authenticates Paul, then
           # presents this static key; it is the only holder of the key. The path is private: the
@@ -557,8 +683,12 @@ binds:
                     metadata: {name: claude-cloud-portal, owner: paul}
               mcpAuthorization:
                 rules:
+                  # Argo CD, read: state, resource tree, events, project. Never listed: workload logs (excluded
+                  # by D-2026-12-21-03), get_resources and get_application_managed_resources (live manifests).
                   - allow: >-
-                      mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
+                      mcp.tool.target == "argo" && mcp.tool.name in [
+                      "list_applications", "get_application", "get_application_resource_tree",
+                      "get_application_events", "get_resource_events", "get_appproject"]
                   - allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
                   - allow: >-
@@ -576,13 +706,14 @@ binds:
                       "integrationSchedulePostTool"]
               mcpGuardrails:
                 processors:
-                  - kind: expression
+                  - &list_applications_guard
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("list_applications") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_applications needs a limit between 1 and 10
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint &&
+                        mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)
+                    reject: list_applications needs an integer limit between 1 and 10
                   # Draft only. A draft starts no publishing workflow (posts.service.ts, v2.0.0).
                   # To allow direct publication, Paul widens this list of types, in review.
                   - kind: expression
@@ -604,6 +735,24 @@ binds:
                       mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
                       !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))
                     reject: give a public https url, and nothing else
+                  # Argo CD arguments: application and project names have the Kubernetes form, 253 characters at most.
+                  - &argo_names_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      has(mcp.params.arguments) && (
+                      (has(mcp.params.arguments.applicationName) && (type(mcp.params.arguments.applicationName) != string || size(string(mcp.params.arguments.applicationName)) > 253 ||
+                      !string(mcp.params.arguments.applicationName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))) ||
+                      (has(mcp.params.arguments.projectName) && (type(mcp.params.arguments.projectName) != string || size(string(mcp.params.arguments.projectName)) > 253 ||
+                      !string(mcp.params.arguments.projectName).matches("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"))))
+                    reject: applicationName and projectName must be Kubernetes names
+                  # The Argo CD server sends its own token to this address: only its default is admitted.
+                  - &argo_base_url_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)
+                    reject: argocdBaseUrl is not admitted
               # agentgateway 1.8.1 always advertises prompts and resources, but no upstream here has any:
               # it then relays their "Method not found" (-32601), and the portal sync fails with 0 tools.
               # Answer these three listings with an empty list; any other answer stays unchanged.
@@ -689,17 +838,22 @@ binds:
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
+                  - &linear_read
+                    allow: >-
+                      mcp.tool.target == "linear" && mcp.tool.name in ["ListIssues", "ListProjects", "RetrieveEntities", "SearchEntities", "DescribeEntityTypes"]
                   - allow: >-
-                      mcp.tool.target == "linear" && mcp.tool.name in ["list_issues", "get_issue", "list_projects", "get_project", "list_comments", "list_milestones", "get_milestone"]
-                  - allow: >-
-                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["save_issue", "save_comment"]
-                  - allow: >-
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["CreateIssue", "UpdateIssue", "PostComment"]
+                  - &argo_read
+                    allow: >-
                       mcp.tool.target == "argo" && mcp.tool.name in ["list_applications", "get_application"]
-                  - allow: >-
+                  - &github_read
+                    allow: >-
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories"]
-                  - allow: >-
+                  - &optio_read
+                    allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
-                  - allow: >-
+                  - &rhdh_read
+                    allow: >-
                       mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
               # Paul, 14/12: Hermes manages deliveries and the roadmap on existing tickets. Refused:
               # delete and archive (no such tool), administration, removal of the human gates, and the
@@ -708,20 +862,26 @@ binds:
               # a claimed ticket » are prompt rules, and the access log keeps the ticket id and fields.
               mcpGuardrails:
                 processors:
+                  # Creation: Platform or Products by key.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_issue") &&
-                      !(has(mcp.params.arguments) &&
-                        ((has(mcp.params.arguments.team) &&
-                        mcp.params.arguments.team in ["Platform", "Products", "PLT", "PRD"] &&
-                        has(mcp.params.arguments.title) &&
-                        has(mcp.params.arguments.description) &&
-                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"])) ||
-                        (has(mcp.params.arguments.id) &&
-                        mcp.params.arguments.id.matches(r"^(PLT|PRD)-[0-9]+$") &&
-                        mcp.params.arguments.all(k, k in ["id", "state", "priority", "milestone", "project", "dueDate", "addLabels", "removeLabels", "blocks", "blockedBy", "removeBlocks", "removeBlockedBy", "patch"]))))
-                    reject: create in Platform or Products, or update by id the state, priority, milestone, project, due date, labels (add or remove), blocking relations or appended description
+                      mcp.params.name.endsWith("CreateIssue") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["team", "title", "description", "priority"]) &&
+                      has(mcp.params.arguments.team) && type(mcp.params.arguments.team) == map && mcp.params.arguments.team.all(k, k == "key") &&
+                      has(mcp.params.arguments.team.key) && mcp.params.arguments.team.key in ["PLT", "PRD"] &&
+                      has(mcp.params.arguments.title) && has(mcp.params.arguments.description))
+                    reject: create with team key PLT or PRD, title, description and optional priority
+                  # Update by ticket UUID. The team bound is the one of the write key.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("UpdateIssue") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.issue) && type(mcp.params.arguments.issue) == map && mcp.params.arguments.issue.all(k, k == "id") &&
+                      has(mcp.params.arguments.issue.id) && type(mcp.params.arguments.issue.id) == string &&
+                      mcp.params.arguments.issue.id.matches("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") &&
+                      mcp.params.arguments.all(k, k in ["issue", "state", "priority", "milestone", "project", "dueDate", "labels", "issueRelations"]))
+                    reject: update by issue id the state, priority, milestone, project, due date, labels or blocking relations
                   # Only admission labels can be removed, by name. Needs-operator is removable since PLT-746
                   # (decision of Paul, 2026-12-18); the gateway cannot read who set it or the PR state, so
                   # the conditions (set by the automaton, PR merged, never Attend:* nor a secret deletion)
@@ -730,26 +890,30 @@ binds:
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
-                      has(mcp.params.arguments.removeLabels) &&
-                      (type(mcp.params.arguments.removeLabels) != list ||
-                       !mcp.params.arguments.removeLabels.all(l, l.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$")))
+                      mcp.params.name.endsWith("UpdateIssue") && has(mcp.params.arguments) && has(mcp.params.arguments.labels) &&
+                      !(type(mcp.params.arguments.labels) == list && mcp.params.arguments.labels.all(o, type(o) == map && has(o.type) &&
+                      o.all(k, k in ["type", "labels", "ids"]) && (o.type == "add" || (o.type == "remove" &&
+                      !("ids" in o) && has(o.labels) && type(o.labels) == list && o.labels.all(l, type(l) == map &&
+                      l.all(k, k == "name") && has(l.name) && type(l.name) == string &&
+                      l.name.matches(r"(?i)^(wip:optio|exec:(local|cloud)|agent:(opus|sonnet|haiku|claude|codex)|différé|intake|needs-operator)$"))))))
                     reject: 'remove by name only wip:optio, exec:local, exec:cloud, agent labels, Différé, Intake or Needs-operator'
+                  # unrelatedTo removes every relation of a ticket, so only blocking relations are added.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_issue") && has(mcp.params.arguments) &&
-                      has(mcp.params.arguments.patch) &&
-                      !mcp.params.arguments.patch.all(p, p.op == "append")
-                    reject: a description is changed by append only
+                      mcp.params.name.endsWith("UpdateIssue") && has(mcp.params.arguments) && has(mcp.params.arguments.issueRelations) &&
+                      !(type(mcp.params.arguments.issueRelations) == list && mcp.params.arguments.issueRelations.all(r, type(r) == map &&
+                      size(r) == 1 && r.all(k, k in ["isBlocking", "isBlockedBy"])))
+                    reject: add blocking relations only
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_comment") &&
-                      !(has(mcp.params.arguments) &&
-                        has(mcp.params.arguments.issueId) && has(mcp.params.arguments.body) &&
-                        mcp.params.arguments.all(k, k in ["issueId", "body"]) &&
-                        size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
+                      mcp.params.name.endsWith("PostComment") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.target) && has(mcp.params.arguments.body) &&
+                      mcp.params.arguments.all(k, k in ["body", "target"]) && type(mcp.params.arguments.target) == map &&
+                      mcp.params.arguments.target.all(k, k in ["type", "id"]) && has(mcp.params.arguments.target.type) && mcp.params.arguments.target.type == "Issue" &&
+                      has(mcp.params.arguments.target.id) && type(mcp.params.arguments.body) == string &&
+                      size(mcp.params.arguments.body) > 0 && size(mcp.params.arguments.body) <= 4000)
                     reject: append a bounded issue comment only; no edit, project or other parent
                   # PLT-746: the triage and the dispatcher trust these markers in comments; an agent
                   # that reads untrusted text must not be able to write them. Backslash, &, < and [ are
@@ -757,26 +921,20 @@ binds:
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
-                      mcp.params.name.endsWith("save_comment") && has(mcp.params.arguments) &&
+                      mcp.params.name.endsWith("PostComment") && has(mcp.params.arguments) &&
                       has(mcp.params.arguments.body) &&
                       mcp.params.arguments.body.matches(r"(?i)(optio-|reste\s*:\s*preuve|[\\&<\[])")
                     reject: factory markers belong to triage and the dispatcher
                   # PLT-607: an unbounded list is about 260 KB and cost 0.86 M input tokens in one turn.
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("list_applications") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_applications needs a limit between 1 and 10
+                  - *list_applications_guard
                   # PLT-746: evidence and blocker reasons live in comments; a long thread is large.
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("list_comments") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) &&
-                        int(mcp.params.arguments.limit) >= 1 && int(mcp.params.arguments.limit) <= 10)
-                    reject: list_comments needs a limit between 1 and 10
+                  - *linear_entities_guard
+                  - *linear_search_guard
+                  - *linear_describe_guard
+                  - *linear_list_select_guard
+                  - *linear_entity_select_guard
+                  - *argo_names_guard
+                  - *argo_base_url_guard
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
@@ -784,8 +942,11 @@ binds:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
+                  # One upstream down must not close the others.
+                  failureMode: failOpen
                   targets:
-                    - name: linear
+                    - &linear_target
+                      name: linear
                       mcp:
                         host: https://mcp.linear.app/mcp/readonly
                       policies:
@@ -793,10 +954,11 @@ binds:
                           key:
                             value: {file: /secrets/engineering-linear/api-key}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # Separate provider key restricted to the two engineering teams.
                     # Never use the dispatcher key or a personal unrestricted credential.
-                    - name: linearwrite
+                    - &linearwrite_target
+                      name: linearwrite
                       mcp:
                         host: https://mcp.linear.app/mcp
                       policies:
@@ -804,8 +966,9 @@ binds:
                           key:
                             value: {file: /secrets/engineering-linear-write/api-key}
                         http:
-                          requestTimeout: 30s
-                    - name: argo
+                          requestTimeout: 15s
+                    - &argo_target
+                      name: argo
                       mcp:
                         host: http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp
                       policies:
@@ -813,9 +976,10 @@ binds:
                           key:
                             value: {file: /secrets/engineering-argo/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # PLT-769: only the dedicated renewable read-only installation token.
-                    - name: github
+                    - &github_target
+                      name: github
                       mcp:
                         host: https://api.githubcopilot.com/mcp/
                       policies:
@@ -823,9 +987,10 @@ binds:
                           key:
                             value: {file: /secrets/engineering-github/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # Observe the existing dispatcher; no direct launch or administration tools.
-                    - name: optio
+                    - &optio_target
+                      name: optio
                       mcp:
                         host: http://optio-api.optio.svc.cluster.local:4000/api/mcp
                       policies:
@@ -833,9 +998,10 @@ binds:
                           key:
                             value: {file: /secrets/engineering-optio/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
                     # Knowledge portal (catalog, TechDocs): agent-headless token, read plugins only on the RHDH side.
-                    - name: rhdh
+                    - &rhdh_target
+                      name: rhdh
                       mcp:
                         host: http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1
                       policies:
@@ -843,4 +1009,205 @@ binds:
                           key:
                             value: {file: /secrets/rhdh/token}
                         http:
-                          requestTimeout: 30s
+                          requestTimeout: 15s
+          # D-2026-12-23-05: platform agent of Rakazo. It observes the whole platform and
+          # creates tickets held for Paul. No personal service: neither a rule nor an upstream. Its OAuth
+          # client is its own, so a token of the personal agent is refused here, and the reverse.
+          - name: plateforme-rakazo
+            matches:
+              - path: {exact: /plateforme/rakazo/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/plateforme/rakazo/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/plateforme/rakazo/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-plateforme-rakazo/
+                audiences: [mcp-plateforme-rakazo]
+                clientId: mcp-plateforme-rakazo
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/plateforme/rakazo/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - *linear_read
+                  # Creation only: see the guard below.
+                  - allow: >-
+                      mcp.tool.target == "linearwrite" && mcp.tool.name in ["CreateIssue"]
+                  # Argo CD, read-only server (MCP_READ_ONLY) and read-only account: state, events, manifests, logs.
+                  - *argo_read
+                  - allow: >-
+                      mcp.tool.target == "argo" && mcp.tool.name in [
+                      "get_application_resource_tree", "get_application_managed_resources",
+                      "get_application_events", "get_application_workload_logs", "get_resource_events",
+                      "get_resources", "get_appproject", "list_clusters"]
+                  - *github_read
+                  - allow: >-
+                      mcp.tool.target == "github" && mcp.tool.name in [
+                      "search_code", "search_issues", "search_pull_requests", "get_commit", "list_tags",
+                      "get_tag", "list_releases", "get_latest_release", "get_release_by_tag"]
+                  - allow: >-
+                      mcp.tool.target == "ghactions" && mcp.tool.name in ["actions_list", "actions_get", "get_job_logs"]
+                  - *optio_read
+                  - allow: >-
+                      mcp.tool.target == "optio" && mcp.tool.name in [
+                      "optio_context", "optio_list_agents", "optio_get_run_logs", "optio_get_task_activity",
+                      "optio_get_pr_status", "optio_list_repos", "optio_list_triggers", "optio_get_models"]
+                  - *rhdh_read
+                  # Grafana Cloud, read-only server: metrics, logs of the platform, alerts and dashboards.
+                  - allow: >-
+                      mcp.tool.target == "graf" && mcp.tool.name in [
+                      "list_datasources", "get_datasource", "check_datasources_health",
+                      "query_prometheus", "query_prometheus_histogram", "list_prometheus_metric_names",
+                      "list_prometheus_metric_metadata", "list_prometheus_label_names", "list_prometheus_label_values",
+                      "query_loki_logs", "query_loki_stats", "query_loki_patterns", "list_loki_label_names",
+                      "list_loki_label_values", "analyze_loki_labels",
+                      "alerting_rules_read", "alerting_silences_read", "alerting_manage_routing",
+                      "search_dashboards", "search_folders", "get_dashboard_by_uid", "get_dashboard_summary",
+                      "get_dashboard_property", "get_dashboard_panel_queries", "list_dashboard_versions",
+                      "get_annotations", "get_annotation_tags", "generate_deeplink"]
+              mcpGuardrails:
+                processors:
+                  # A ticket is created, never changed. The two labels hold it for Paul: the triage and the
+                  # dispatcher take no such ticket.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("CreateIssue") &&
+                      !(has(mcp.params.arguments) &&
+                        mcp.params.arguments.all(k, k in ["team", "title", "description", "priority", "labels"]) &&
+                        has(mcp.params.arguments.team) && type(mcp.params.arguments.team) == map &&
+                        mcp.params.arguments.team.all(k, k == "key") && has(mcp.params.arguments.team.key) &&
+                        mcp.params.arguments.team.key in ["PLT", "PRD"] &&
+                        has(mcp.params.arguments.title) && type(mcp.params.arguments.title) == string &&
+                        size(mcp.params.arguments.title) <= 255 && mcp.params.arguments.title.matches(r"\S") &&
+                        has(mcp.params.arguments.description) && type(mcp.params.arguments.description) == string &&
+                        size(mcp.params.arguments.description) <= 10000 && mcp.params.arguments.description.matches(r"\S") &&
+                        (!has(mcp.params.arguments.priority) || (type(mcp.params.arguments.priority) == uint && mcp.params.arguments.priority <= 4u)) &&
+                        has(mcp.params.arguments.labels) && type(mcp.params.arguments.labels) == list &&
+                        size(mcp.params.arguments.labels) == 2 &&
+                        mcp.params.arguments.labels.all(l, type(l) == map && l.all(k, k == "name")) &&
+                        mcp.params.arguments.labels.exists(l, l.name == "Needs-operator") &&
+                        mcp.params.arguments.labels.exists(l, l.name == "Attend:décision"))
+                    reject: 'create only, with team key, title, description, optional priority 0 to 4 and labels exactly Needs-operator and Attend:décision, by name'
+                  - *list_applications_guard
+                  - *linear_entities_guard
+                  - *linear_search_guard
+                  - *linear_describe_guard
+                  - *linear_list_select_guard
+                  - *linear_entity_select_guard
+                  - *argo_names_guard
+                  - *argo_base_url_guard
+                  # Manifests: name the resources (no full dump) and never a Secret.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("get_resources") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.resourceRefs) &&
+                        type(mcp.params.arguments.resourceRefs) == list &&
+                        size(mcp.params.arguments.resourceRefs) >= 1 && size(mcp.params.arguments.resourceRefs) <= 10 &&
+                        mcp.params.arguments.resourceRefs.all(r, has(r.kind) && type(r.kind) == string &&
+                          string(r.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") && !string(r.kind).matches("(?i)^secret$")))
+                    reject: get_resources needs 1 to 10 resourceRefs, each with a valid kind other than Secret
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("get_application_managed_resources") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.kind) && type(mcp.params.arguments.kind) == string &&
+                        string(mcp.params.arguments.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") &&
+                        !string(mcp.params.arguments.kind).matches("(?i)^secret$"))
+                    reject: get_application_managed_resources needs a valid kind, other than Secret
+                  # Container logs: platform namespaces only. The logs of an application can hold the data of
+                  # its users; a namespace that is not listed is refused.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("get_application_workload_logs") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.resourceRef) &&
+                        has(mcp.params.arguments.resourceRef.namespace) &&
+                        mcp.params.arguments.resourceRef.namespace in ["agent-observers", "agentgateway",
+                        "arc-systems", "argocd", "cert-manager",
+                        "cnpg-system", "csi-proxmox", "external-dns-private", "external-secrets", "falco",
+                        "keda", "kube-system", "kyverno", "longhorn-system", "mcp-gateway", "metrics-server",
+                        "monitoring", "optio", "reloader", "rhdh-poc", "trivy-system", "velero",
+                        "vertical-pod-autoscaler"])
+                    reject: container logs are admitted for platform namespaces only
+                  # Dashboards: one argument "uid" (the server ignores its case), and one dashboard is closed.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("get_dashboard_by_uid") ||
+                      mcp.params.name.endsWith("get_dashboard_summary") ||
+                      mcp.params.name.endsWith("get_dashboard_property") ||
+                      mcp.params.name.endsWith("get_dashboard_panel_queries") ||
+                      mcp.params.name.endsWith("list_dashboard_versions")) &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.uid) &&
+                        mcp.params.arguments.all(k, k == "uid" || !k.matches("(?i)^uid$")) &&
+                        type(mcp.params.arguments.uid) == string && string(mcp.params.arguments.uid).matches("^[A-Za-z0-9_-]{1,40}$") &&
+                        !string(mcp.params.arguments.uid).matches("(?i)^homelab-mam$"))
+                    reject: a dashboard needs its uid, and this dashboard must be a platform one
+                  # Contact points: names and types only. The full settings can hold an address or a key.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("alerting_manage_routing") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.operation) &&
+                        mcp.params.arguments.all(k, k == "operation" || !k.matches("(?i)^operation$")) &&
+                        mcp.params.arguments.operation in ["get_notification_policies", "get_contact_points",
+                        "get_time_intervals", "get_time_interval"])
+                    reject: the settings of a contact point are closed, use get_contact_points
+                  # Answers of Grafana. Rows of the closed media domain (rules, dashboards, annotations,
+                  # silences, series) are removed from the lists. The next guard refuses what is left.
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: >-
+                      mcp.tool.target == "graf" && toJson(mcp.result).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)") &&
+                      mcp.result.content.all(c, c.type == "text" && c.text.matches(r"^\s*[\[{]"))
+                    transform: >-
+                      mcp.result.with(r, r.merge({"content": r.content.map(c, c.merge({"text": toJson(json(c.text).with(v,
+                      type(v) == list ? v.filter(i, !toJson(i).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")) :
+                      v.mapValues(f, type(f) == list ? f.filter(i, !toJson(i).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")) : f)
+                      ))}))}))
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: >-
+                      mcp.tool.target == "graf" && toJson(mcp.result).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")
+                    reject: this answer holds data that is closed to the platform agent
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets:
+                    - *linear_target
+                    - *linearwrite_target
+                    - *argo_target
+                    - *github_target
+                    # Same GitHub App token, official read-only Actions toolset: runs, jobs and their logs.
+                    - name: ghactions
+                      mcp:
+                        host: https://api.githubcopilot.com/mcp/x/actions/readonly
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/engineering-github/token}
+                        http:
+                          requestTimeout: 15s
+                    - *optio_target
+                    - *rhdh_target
+                    # Read-only Grafana server; its log filter and its flags are in grafana-mcp/deployment.yaml.
+                    - name: graf
+                      mcp:
+                        host: http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/grafana/token}
+                        http:
+                          requestTimeout: 15s

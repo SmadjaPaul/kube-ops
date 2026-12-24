@@ -8,5 +8,6 @@ resources:
 - immich-server
 - immich-ml
 - restic-backup
+- mcp.yaml
 generatorOptions:
   disableNameSuffixHash: true

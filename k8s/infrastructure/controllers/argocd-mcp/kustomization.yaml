@@ -4,5 +4,4 @@ resources:
   - namespace.yaml
   - deployment.yaml
   - ciliumnetworkpolicy.yaml
-  - http-route.yaml
   - externalsecret.yaml

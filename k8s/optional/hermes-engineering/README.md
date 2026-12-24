@@ -1,5 +1,7 @@
 # Hermes Engineering — opération H24 (PLT-746)
 
+**État au 24/12/2026 : arrêté** (`replicaCount: 0`, PLT-1057), job planifié compris. Les données (PVC, sauvegardes, clés, comptes, route) sont gardées. Retour arrière : revert du commit, puis synchronisation manuelle **sans prune**. La suite de ce document décrit l'instance en marche.
+
 **Application enregistrée, synchronisation manuelle, Prune=false.** `k8s/bootstrap/argocd-root/hermes-engineering-application.yaml` est générée par `render_application.py`. Ne pas appliquer ce dossier directement. L'HTTPRoute privée (kube-ops#2634) est sur Gateway internal ; URL https://hermes-engineering.smadja.dev ; Authentik groupe Paul seul. L'instance personnelle conserve son namespace, ses credentials et son PVC. D-2026-12-11-01 (homelab-infra#976) fait foi.
 
 Le chart 1.31.0 et Hermes v0.23.6 sont épinglés dans values.json. Namespace hermes-engineering, release hermes, PVC et identité d'inférence dédiés, alias engineering/default, fallback vide, aucun jeton Kubernetes ni terminal/code_execution/browser. Agentgateway LLM et MCP Gateway séparés.
@@ -30,6 +32,7 @@ Le triage sélectionne les tickets Backlog/Todo sans assigné, sans claim local 
 
 ## Écarts au 14/12 (PLT-746)
 
+- Noms d'outils Linear du 24/12 : `ListIssues`, `ListProjects`, `RetrieveEntities`, `SearchEntities`, `DescribeEntityTypes`, `CreateIssue`, `UpdateIssue`, `PostComment` (NOT_TESTED au runtime). Les mentions `save_*`, `list_*` et `get_*` Linear de cette page sont datées. L'ajout à une description et le retrait d'une relation de blocage ne sont plus admis. `factory_monitor.py` lit `linear_ListIssues` (toutes les pages) et sort en erreur sur une réponse inattendue.
 - `save_comment` : PASS (appel réel depuis Hermes, PLT-866), après le droit « Write » donné à la clé d'écriture. Ce droit est plus large que les outils : la passerelle est la seule borne.
 - Ajoutés à la route, NOT_TESTED avant sync de `mcp-gateway` : `list_comments` (limit 1 à 10), `list_milestones`, `get_milestone` (22 outils) ; `save_issue` par `id` : état, priorité, jalon, projet, échéance, ajout et retrait de labels, relations de blocage, description par ajout ; refus des marqueurs de la factory dans `save_comment`.
 - Refusés : suppression et archivage (aucun outil), administration, retrait de tout label hors `wip:optio`, `exec:local`, `exec:cloud`, `agent:*`, `Différé`, `Intake` (donc jamais `Needs-operator` ni `Attend:*`), `labels`, titre, assignee, delegate, équipe, parent.

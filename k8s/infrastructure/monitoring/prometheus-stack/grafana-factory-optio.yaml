@@ -823,6 +823,44 @@ data:
           "options": {
             "showHeader": true
           }
+        },
+        {
+          "id": 22,
+          "type": "stat",
+          "title": "Jetons par ticket livré",
+          "description": "Jetons des clés de la Factory sur la fenêtre, par ticket d'une PR Factory fusionnée. No data : non collecté ou aucun ticket, voir le tableau des statuts.",
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 6,
+            "h": 5
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_tokens_per_factory_ticket[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "Jetons par ticket livré"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "No data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
         }
       ]
     }

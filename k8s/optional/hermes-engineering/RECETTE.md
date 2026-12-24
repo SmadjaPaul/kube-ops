@@ -15,7 +15,7 @@ Aucune étape ne s'exécute avant que tous les prérequis soient prouvés. Synch
 1. Merger l'admission (cette PR) : l'Application apparaît `OutOfSync`, sans ressource.
 2. Après preuve des prérequis, synchroniser manuellement sans prune ; attendre le Deployment Ready (PVC, ExternalSecret `hermes-engineering-runtime`). Qualifier les probes et l'accès via la seule gateway interne ; ne pas élargir aux nœuds.
 3. Après admission de la route privée et connexion OAuth, depuis le pod : `tools/list` sur `https://mcp.smadja.dev/engineering/mcp` avec le jeton Authentik de Paul (consentement de Paul, pas de MFA simulé).
-4. Appel autorisé : `list_issues` (lecture). Appel hors périmètre attendu refusé : outil d'écriture (`save_issue`) ou autre audience.
+4. Appel autorisé : `ListIssues` (lecture). Appel hors périmètre attendu refusé : outil d'écriture (`CreateIssue`) ou autre audience.
 5. Consigner dans PLT-746 : SHA, horodatage, sorties sans secret.
 
 ## Retour arrière

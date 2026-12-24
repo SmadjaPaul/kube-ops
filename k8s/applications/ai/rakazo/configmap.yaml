@@ -21,6 +21,9 @@ data:
   PI_DEFAULT_CREDENTIALS: host
   RAKAZO_LOCAL_MODELS: personal/rakazo
   RAKAZO_LOCAL_MODELS_URL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
+  # Fenetre utile et longueur de reponse, sous les limites de Claude et du repli MiniMax. Cout : runbook.
+  RAKAZO_LOCAL_CONTEXT_WINDOW: "64000"
+  RAKAZO_LOCAL_MAX_TOKENS: "8192"
   API_HOST: 0.0.0.0
   API_PORT: "3100"
   API_PROXY_TARGET: http://rakazo-api:3100
@@ -36,6 +39,8 @@ data:
   # mcp.smadja.dev et auth.smadja.dev resolvent vers la Gateway interne (10.0.20.192). Reglage amont unique,
   # valable pour toute l'instance ; les destinations internes restent bornees par networkpolicy.yaml.
   MCP_ALLOW_PRIVATE_ENDPOINT: "true"
+  # PLT-1057 : permet de declarer une connexion de modele vers la passerelle interne (nom d hote exact, sans URL).
+  RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS: agentgateway.agentgateway.svc.cluster.local
   # Computers desactives dans cette PR (BLOCKED : isolation a prouver, voir le runbook).
   SANDBOX_PROVIDER: none
   DB_POOL_MAX: "10"

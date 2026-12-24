@@ -26,7 +26,7 @@ bash scripts/optio/dispatch.sh --apply     # exécution
 |---|---|---|
 | `LINEAR_INTAKE_KEY` (`LINEAR_API_KEY` acceptée en repli) | secret privé, écrit par `optio-secret-sync` | en-tête `Authorization` de la requête Linear |
 | `OPTIO_API_TOKEN` | secret privé | en-tête `Authorization: Bearer` de l'API Optio |
-| `OPTIO_API_URL` | variable du travail | base de l'API Optio (défaut `http://optio-api.optio.svc.cluster.local:4000`) |
+| `OPTIO_API_URL` | variable du travail | base de l'API Optio (défaut `http://optio-api.optio.svc.cluster.local:4000`) ; seuls ce service et `http://127.0.0.1:<port>` (ou `localhost`) sont admis, sinon code 2 avant tout appel |
 | `OPTIO_WORKSPACE_ID` | variable du travail | en-tête `x-workspace-id` |
 | `OPTIO_DISPATCH_LOCK_FILE` | variable du travail | fichier de verrou local (défaut `$TMPDIR/optio-dispatch.lock`) |
 
@@ -84,8 +84,8 @@ même sans fichier de release. L'agent ouvre la PR et fournit les preuves requis
 
 **Dépôts admis sur Pi (PLT-639).** Les dépôts de `pi.admit` dans
 `pi-release.json` rejoignent cette liste dès la lecture de la release : aucune tâche LLM ne reçoit la consigne
-AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ni de passage en prête
-(PLT-1027). La classe « faible risque » de D-2026-12-01-01, suspendue par PLT-1027, n'a plus de code (PLT-915) :
+AUTRE-DEPOT ou REPRISE. Aucune consigne ne demande de merge ; seule la consigne de code, donnée à toute tâche de ticket
+kube-ops (Pi ou Claude Code), demande le passage en prête d'une PR ordinaire et finie (PLT-1027). La classe « faible risque » de D-2026-12-01-01, suspendue par PLT-1027, n'a plus de code (PLT-915) :
 une PR verte d'agent-harness n'a de reprise que si le panneau des PR montre un commentaire ou une revue en
 commentaire de Paul ou de la factory, où un refus « **[CHANGES REQUESTED]** » peut se trouver. Sinon, le ticket
 est prévenu comme pour les autres dépôts sans merge.
@@ -117,6 +117,23 @@ protection (plan gratuit). Les règles ci-dessus sont une consigne et une sélec
 Une consigne absente des instructions (fichier de `docs/operations/optio-intake.md` trop ancien) fait échouer le
 passage : aucune tâche d'un dépôt sans merge n'est créée, l'erreur est comptée.
 
+## Origine du ticket (PLT-1027)
+
+Un ticket est ordinaire si son créateur Linear (`creator.id`) figure dans `ordinary_creators` de `pi-release.json`
+et si ni son titre ni sa description ne portent de réserve : ligne « Merge réservé à Paul », `MANDAT`, « ne pas merger »
+(même règle que le mergeur, [factory-merge.md](factory-merge.md)). Dans tous les autres cas (autre créateur, créateur
+absent ou illisible, liste absente, réserve écrite), quel que soit le dépôt, le prompt impose : PR en brouillon à la fin,
+« Refs » au lieu de « Fixes », et une ligne « Merge réservé à Paul » dans la description de la PR : celle du ticket, ou
+« demande d'utilisateur », ou « demande du ticket ».
+
+Un automate qui écrit un ticket à partir d'un texte ou d'une mesure extérieurs y met lui-même la ligne : relevé Proxmox et
+causes récurrentes du triage. Un sous-ticket du triage reprend la réserve de son parent ; si le créateur du parent n'est
+pas dans la liste ou n'est pas lisible, il porte « Merge réservé à Paul : demande d'utilisateur ».
+
+**Condition (PLT-1056).** Une entrée ouverte à un utilisateur ou à l'agent personnel crée ses tickets avec une
+identité Linear distincte, jamais celle de la liste. Ce contrôle ne vaut que sous cette condition : il lit le compte qui a
+créé le ticket, pas la personne à l'origine de la demande.
+
 ## Admission de nouvelles tâches Pi
 
 Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
@@ -125,6 +142,7 @@ Le planificateur accepte un fichier local `--pi-release`. Il part de l'export
 | Champ | Valeur |
 |---|---|
 | `owner`, `repos` | Export Atlas avec `name`, `entrypoint`, `factory_profile`, `factory_merge` pour chaque dépôt |
+| `ordinary_creators` | Identifiants Linear opaques des créateurs dont les tickets sont ordinaires ([origine du ticket](#origine-du-ticket-plt-1027)). Ni nom ni e-mail |
 | `pi.image` | Référence OCI de l'image de pod Optio dérivée, épinglée par `@sha256:<digest>` |
 | `pi.bundles` | Objet qui associe chaque profil admis à la référence OCI épinglée de son bundle |
 | `pi.admit` | Noms des dépôts autorisés à démarrer de nouvelles tâches d'implémentation en Pi. Comparaison insensible à la casse |
@@ -276,7 +294,7 @@ Limite : un outil long qui n'écrit aucun événement pendant 3 h rend la tâche
 |---|---|
 | D1 conflit masqué | une PR de ce dépôt que l'API Optio dit `mergeable=false` est en conflit, même avec un verdict de checks « cleared » : correction (3 au plus, puis un avis), aucune revue. `mergeable` inconnu : rien |
 | D2 revues en double | aucune revue créée ni reprise tant qu'une revue ou une correction de la PR est active |
-| D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac » (casse ignorée), quand son critère exige une preuve USER (ligne « Niveau: … USER », « USER par Paul » ou « geste de Paul », PLT-951) ou qu'il porte `Needs-operator` (avis « exige une preuve USER » ou « label Needs-operator »), ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo et reçoit un avis « pas de tâche (raison) », une fois par raison. La lecture est textuelle : une autre formulation n'est pas reconnue |
+| D3 vérification impossible | pas de tâche de vérification quand le ticket « exige / depuis / sur le Mac » (casse ignorée), quand son critère exige une preuve USER (ligne « Niveau: … USER », « USER par Paul » ou « geste de Paul », PLT-951) ou qu'il porte `Needs-operator` (avis « exige une preuve USER » ou « label Needs-operator »), quand le ticket contient le mot `RUNTIME` en majuscules (avis « preuve RUNTIME sans mesure fournie », PLT-956 : le pod ne lit que la PR et le dépôt), ni avant la fin d'un délai « N h après » ou « N jours après », compté depuis le commentaire du triage. Le ticket reste en Todo et reçoit un avis « pas de tâche (raison) », une fois par raison. La lecture est textuelle : une autre formulation n'est pas reconnue |
 | D4 tâches périmées | hors dépôt principal, une tâche `needs_attention` dont la PR est mergée ou fermée est annulée (10 lectures au plus par passage). Une reprise finie sur la tête ne bloque plus un conflit apparu ensuite : nouvelle reprise après 1 h, 3 au plus, jamais sur un brouillon |
 | D5 check indicatif | un échec de `stateful-plan` seul (non requis, `continue-on-error`) ne lance aucune correction (`ADVISORY_CHECKS`). Les autres checks, requis ou non, sont corrigés. La consigne de merge ne change pas : un check rouge interdit toujours le merge |
 
@@ -428,10 +446,11 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    catégorie de la cause, jamais un extrait de journal) et, au plafond, pose `Needs-operator` avec le geste attendu
    ([optio-triage.md](optio-triage.md)).
 7. **Les consignes** — recopiées mot pour mot depuis `docs/operations/optio-intake.md` : la consigne de code
-   (avec `(IDENTIFIANT)` remplacé par l'identifiant du ticket), la consigne REVUE, la consigne CORRECTION, la
+   (avec `IDENTIFIANT` remplacé par l'identifiant du ticket), la consigne REVUE, la consigne CORRECTION, la
    consigne AUTRE-DEPOT, la consigne REPRISE, la consigne SANS-MERGE, la consigne REPRISE-SANS-MERGE et la
-   phrase de fin. La consigne dépend du dépôt : un dépôt sans merge reçoit SANS-MERGE (ou REPRISE-SANS-MERGE)
-   au lieu d'AUTRE-DEPOT (ou REPRISE). Le fichier est lu quand `--instructions` le donne,
+   phrase de fin. La consigne dépend du dépôt : kube-ops reçoit la consigne de code ; un autre dépôt sans merge reçoit
+   SANS-MERGE (ou REPRISE-SANS-MERGE) au lieu d'AUTRE-DEPOT (ou REPRISE). Un ticket kube-ops non ordinaire reçoit
+   AUTRE-DEPOT ([origine du ticket](#origine-du-ticket-plt-1027)). Le fichier est lu quand `--instructions` le donne,
    sinon téléchargé depuis `main` par `raw.githubusercontent.com` (hors quota de l'API GitHub) ; il n'est
    téléchargé que s'il y a au moins une création à faire.
 8. **Le modèle et le propriétaire** — tâche de Paul (`owner: me`) sur la passerelle. PLT-909 : une tâche de
@@ -548,8 +567,13 @@ Mesure du 29/11 : médiane 64 requêtes par tâche, p90 163 ; PLT-483 a fait 396
 deux relances.
 
 * **Consigne** (code, AUTRE-DEPOT, SANS-MERGE) : 150 requêtes au plus (budget Pi `repo-worker`, PLT-958), repli vers la 125e, plus petite tranche d'abord, PR en brouillon
-  dès le premier commit, laissée en brouillon sans `gh pr ready` ni merge (GO d'une relecture indépendante
-  obligatoire, PLT-1027), 2 sous-agents au plus. Une reprise repasse une PR prête en brouillon avant tout push et
+  dès le premier commit, 2 sous-agents au plus. Fin de tâche (PLT-1027) : dans kube-ops (Pi ou Claude Code), l'agent attend
+  la CI (cinq lectures au plus). Une PR ordinaire et finie passe en prête par `gh pr ready <numéro>` si les checks requis
+  (hors factory-review) sont verts sur la tête, ou si l'attente est épuisée sans check rouge ; `factory-review` et
+  `factory-merge` exigent ensuite les checks requis. Restent en brouillon : chemin réservé, ligne « Merge réservé à Paul »,
+  demande d'utilisateur (D-2026-12-22-06), travail incomplet ou coupé par le budget, check rouge ou annulé, checks
+  illisibles ou absents. Autres dépôts :
+  brouillon jusqu'au GO d'une relecture indépendante. Une reprise repasse une PR prête en brouillon avant tout push et
   ne merge jamais. C'est une consigne : le
   script ne compte pas les requêtes. Les consignes de revue, correction, reprise et vérification ne changent pas.
 * **Une seule relance** (D-2026-12-17-01) : le budget de tours est compté par ticket, sur les tâches sans PR.
@@ -580,7 +604,7 @@ deux relances.
   test ni skill de tâche ; ce qu'elle ne peut pas juger est un défaut. C'est une consigne, pas un plafond.
 * **Brouillon** : une PR en brouillon n'est jamais relue. Quand plus aucun travail du ticket n'est actif, le ticket
   reçoit un commentaire, une fois (kube-ops : pas de revue `[REVUE PR-N …]` existante ; autres dépôts : la PR n'est
-  pas reprise). La suite revient à l'orchestrateur local : relecture indépendante, puis
+  pas reprise). La suite d'un brouillon revient à l'orchestrateur local : relecture indépendante, puis
   « Ready for review » après GO.
 * **Limite connue** : Optio v0.26.4 passe en `pr_opened`, sans message d'erreur, toute tâche en échec qui a une PR.
   Une tâche coupée (429, budget) après l'ouverture du brouillon n'est donc pas reprise : elle donne ce commentaire.
@@ -646,7 +670,9 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
 * Création : une tâche `[PLT-n] vérification RUNTIME` quand la PR citée par le commentaire (`merge à vérifier
   <url>`) est mergée (état lu par l'API Optio), sans assigné ni label `Différé`, `Attend:*`, (`Needs-operator` et critère USER : avis sans tâche, PLT-951)
   `wip:*`, et sans autre tâche active du ticket. Idempotence : aucune seconde tâche tant qu'une tâche de ce nom est
-  active ou terminée depuis moins de 24 h ; 3 tâches de vérification au plus par ticket. Elle prend une place
+  active ou terminée depuis moins de 24 h ; un verdict par commentaire « Reste : preuve RUNTIME », donc par merge
+  (PLT-956), et 3 tâches au plus par ticket. Un verdict `not_proven` ou illisible laisse une seconde tentative, pas
+  de troisième ; une tâche perdue sans verdict (`failed`, `cancelled`) ne compte pas comme verdict. Elle prend une place
   d'agent, avant les tâches de code, et ne fait pas partie du plafond de 5 créations. Consigne VERIFICATION
   ([optio-intake.md](optio-intake.md)) : mesure en lecture seule, aucune PR, aucune écriture dans le cluster.
 * Verdict : la tâche n'a pas d'accès à Linear. Elle termine par une ligne `OPTIO_VERIF={"verdict":…,"comment":…}`.
@@ -655,8 +681,8 @@ prouvée, avec le commentaire « Reste : preuve RUNTIME ». Le dispatch ne le pr
   fois par tâche). `proven` passe aussi le ticket à Done ; `needs_operator` pose `Needs-operator` ; `not_proven` ou
   l'absence de ligne laissent le ticket ouvert. La tâche restée en `needs_attention` est ensuite annulée.
 * Vérificateur sans accès (PLT-659) : le verdict `no_access` poste `Vérificateur sans accès …`, sans `Needs-operator`
-  ni Done. Une seconde tentative a lieu après 24 h ; deux verdicts de ce type postérieurs au dernier commentaire
-  « Reste : preuve RUNTIME » laissent le ticket à la voie locale. Une panne passagère est `not_proven`.
+  ni Done. Le ticket reste à la voie locale jusqu'à un nouveau commentaire « Reste : preuve RUNTIME ».
+  Une panne passagère est `not_proven`.
 * Dépôt (PLT-659) : quand la seule ligne `Niveau:` du ticket dit `STATIC` ou `CI` (texte sans RUNTIME) et que la PR est
   dans un autre dépôt configuré du même propriétaire, la tâche tourne dans ce dépôt. Sinon elle tourne dans kube-ops.
 * Pas de boucle : le triage ne remet pas en Todo un ticket dont une tâche de vérification est active ou terminée

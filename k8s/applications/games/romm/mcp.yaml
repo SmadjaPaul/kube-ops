@@ -1,0 +1,119 @@
+# D-2026-12-23-05: read-only MCP adapter for Paul's personal agent (rodrigosiviero/romm-mcp, MIT),
+# called by the MCP gateway only. Read-only is set three times: the RomM client API token holds read
+# scopes only (enforced by RomM), ROMM_READ_ONLY refuses the write actions, and the gateway route
+# that opens it must list the admitted tools.
+# The token is here and not in the gateway because the adapter reads it from its environment. The
+# network policy below admits the gateway only. ROMM_DEBUG stays unset.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: romm-mcp
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: doppler-cluster
+    kind: ClusterSecretStore
+  target:
+    name: romm-mcp
+    creationPolicy: Owner
+  data:
+    # Stored in Doppler by the owner: client API token with read scopes only.
+    - secretKey: api-token
+      remoteRef: {key: APP_MCP_GATEWAY_PAUL_ROMM_API_KEY}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: romm-mcp
+  annotations:
+    secret.reloader.stakater.com/reload: "romm-mcp"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: romm-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: romm-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      # RomM sleeps at zero replicas: the internal Gateway wakes it. Never the public address.
+      hostAliases:
+        - ip: 10.0.20.192
+          hostnames: [romm.smadja.dev]
+      containers:
+        - name: romm-mcp
+          image: ghcr.io/rodrigosiviero/romm-mcp:v1.1.0@sha256:01ccc7d9fc9456e3ad62eb5b11c1af96c6c58d84246c2f968a1e92135d840b1e
+          env:
+            - {name: ROMM_BASE_URL, value: "https://romm.smadja.dev"}
+            - {name: ROMM_READ_ONLY, value: "true"}
+            - {name: MCP_TRANSPORT, value: "http"}
+            - {name: MCP_PORT, value: "8000"}
+            - name: ROMM_API_KEY
+              valueFrom:
+                secretKeyRef: {name: romm-mcp, key: api-token}
+          ports: [{name: mcp, containerPort: 8000}]
+          readinessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 5m, memory: 64Mi}
+            limits: {cpu: "500m", memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: romm-mcp}
+spec:
+  selector: {app.kubernetes.io/name: romm-mcp}
+  ports: [{name: mcp, port: 8000, targetPort: mcp}]
+---
+# Default deny both ways. The pod is excluded by name from clusterwide-dns-kubeapi, so this is its
+# whole egress: DNS, the internal Gateway and the backend it routes to. The kubelet probes come from the node (host).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: romm-mcp
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: romm-mcp}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    # The Gateway also judges this pod's egress to the routed backend (cilium/cilium#47617, PLT-825):
+    # here the KEDA interceptor that wakes RomM. Without this rule the Gateway answers 403.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: keda
+            app.kubernetes.io/name: http-add-on
+            app.kubernetes.io/component: interceptor
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]

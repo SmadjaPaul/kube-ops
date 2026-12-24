@@ -6,12 +6,20 @@ Part of PLT-985. The personal agent Rakazo calls one Agentgateway alias, `person
 Configuration: `k8s/applications/platform/agentgateway/resources.yaml` (key `rakazo`, models
 `personal/rakazo-claude` and `personal/rakazo-minimax`, virtual model `personal/rakazo`, policy `rakazo-retry`).
 
-## Rule: no mail, no finances, no health
+## Rule: personal services, no platform tool
 
-While a MiniMax fallback exists, the MCP identity of this agent (`mcp-paul-agent`, route `paul-agent`) must not
-receive mail, finance or health services. Paperless is refused too, because it can hold such documents.
-`tests/harness/agentgateway-rakazo-route-test.sh` admits Home Assistant only, on every MCP route that is not in
-its list of routes of the other agents.
+The personal agent (`mcp-paul-agent`, route `paul-agent`) may receive the personal services of its owner, and no
+platform tool (D-2026-12-23-05). This replaces the earlier rule, which admitted Home Assistant only.
+`tests/harness/agentgateway-rakazo-route-test.sh` lists the upstreams of each route: add a new one there first.
+
+The platform agent (`mcp-plateforme-rakazo`, route `plateforme-rakazo`) is a separate identity. It receives the
+observation of the platform and no personal service. The same test refuses an upstream of one domain on the other.
+
+## Family share: personal/famille
+
+The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: MiniMax (`MiniMax-M4`), no
+fallback, 2,000,000 tokens per rolling 24 h. The namespace `rakazo` holds its copy (Secret `rakazo-llm-famille`).
+No pod mounts it yet: the default model stays `personal/rakazo`.
 
 ## What triggers the fallback
 
@@ -49,8 +57,9 @@ MiniMax. The `retry` policy sends the refused request again, so the client does 
 - **Claude**: the monthly spend limit of the Claude console (50 USD) is the only cap of Claude alone. It covers
   every use of the same console organization, not Rakazo only. A dedicated workspace with its own limit would
   isolate Rakazo.
-- **Key `rakazo`**: 5,000,000 tokens per rolling 24 h, Claude and MiniMax together. Above it, the gateway blocks
-  the key, fallback included. Agentgateway has no budget per provider.
+- **Key `rakazo`**: 10,000,000 tokens per rolling 24 h, Claude and MiniMax together. Above it, the gateway blocks
+  the key, fallback included. Agentgateway has no budget per provider. The count includes cache reads,
+  which cost 20 times less than input on Claude: 5.25 M tokens cost about 4 USD on 2026-12-24.
 - 50 USD buys about 15 M uncached input tokens (30 USD) and 2 M output tokens (20 USD) per month, at 2 and
   10 USD/M ([prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-12-23). The token budget
   of the key allows a much higher spend than 50 USD per month: the console limit is the one that stops it.

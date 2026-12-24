@@ -11,7 +11,7 @@ _.path = ["{{env.HOME}}/.cache/kube-ops-venv/bin"]  # PyYAML venv of `mise run s
 [tools]
 node = "26.15.1"        # .nvmrc, package.json engines (bundles npm)
 python = "3.15.3"      # tests/harness/*.py, scripts
-just = "1.59.0"         # .justfile
+just = "1.60.0"         # .justfile
 jq = "1.8.2"
 yq = "4.55.1"           # scripts/ci-install-tools.sh pin
 kustomize = "5.8.3"

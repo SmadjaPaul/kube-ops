@@ -49,6 +49,7 @@ optio_tests=(
   tests/harness/optio-dispatch-test.sh
   tests/harness/optio-dispatch-quota-test.sh
   tests/harness/optio-dispatch-verify-test.sh
+  tests/harness/optio-dispatch-pi-test.sh
   tests/harness/optio-factory-report-test.sh
   tests/harness/optio-metrics-contract-test.sh
   tests/harness/optio-pi-image-test.sh

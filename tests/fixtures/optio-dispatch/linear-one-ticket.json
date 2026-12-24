@@ -4,6 +4,7 @@
       "nodes": [
         {
           "identifier": "PLT-900",
+          "creator": {"id": "00000000-0000-4000-8000-0000000000aa"},
           "title": "Reprise du graphique de latence",
           "description": "Reprise du graphique de latence.\n\nDépôt: kube-ops\n",
           "priority": 2,

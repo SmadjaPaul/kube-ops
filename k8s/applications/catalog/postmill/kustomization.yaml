@@ -13,3 +13,8 @@ configMapGenerator:
     namespace: postmill
     files:
       - nginx.conf
+  - name: postmill-patch
+    namespace: postmill
+    files:
+      - patch-bluesky.cjs
+      - register-ai.cjs
