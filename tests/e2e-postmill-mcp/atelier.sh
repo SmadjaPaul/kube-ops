@@ -133,10 +133,11 @@ echo "401 sans jeton : PASS"
 # Le serveur en propose plus ; la liste fermee est celle de la passerelle (PR de la route).
 obtenus=$(rpc tools/list '{}' | jq -r '.result.tools[].name')
 for outil_attendu in creer_production lister_productions importer monter lire_montage corriger \
-  revenir_a previsualiser lister_versions exporter deposer_dans_postmill; do
+  revenir_a previsualiser lister_versions exporter deposer_dans_postmill \
+  creer_voix_off poser_voix_off lister_medias_postmill importer_depuis_postmill; do
   grep -qx "$outil_attendu" <<<"$obtenus" || fail "outil absent : $outil_attendu"
 done
-echo "onze outils presents : PASS"
+echo "quinze outils presents : PASS"
 
 # La passerelle du depot : liste fermee, `publier` absent et refuse. La suite passe par elle.
 gateway=$(grep -oE 'cr.agentgateway.dev/agentgateway:[^" ]+@sha256:[0-9a-f]{64}' k8s/applications/platform/mcp-gateway/deployment.yaml | head -1)
@@ -158,10 +159,11 @@ rpc() {
     sed -n -e 's/^data: //' -e '/^{/p'
 }
 attendus=$(printf 'video_%s\n' creer_production lister_productions importer monter lire_montage corriger \
-  revenir_a previsualiser lister_versions exporter deposer_dans_postmill | sort)
+  revenir_a previsualiser lister_versions exporter deposer_dans_postmill \
+  creer_voix_off poser_voix_off lister_medias_postmill importer_depuis_postmill | sort)
 obtenus=$(rpc tools/list '{}' | jq -r '.result.tools[].name' | sort)
 [ "$obtenus" = "$attendus" ] || fail "outils par la passerelle : $obtenus"
-echo "passerelle, onze outils, publier absent : PASS"
+echo "passerelle, quinze outils, publier absent : PASS"
 outil() { rpc tools/call "{\"name\":\"video_$1\",\"arguments\":$2}"; }
 for exclu in publier preparer_publication etat_publication demander_approbation; do
   outil "$exclu" '{"publication_id":"pub_banc"}' | jq -e '.error != null or .result.isError == true' >/dev/null ||
