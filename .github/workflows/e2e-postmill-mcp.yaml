@@ -10,6 +10,10 @@ on:
       - 'k8s/applications/catalog/postmill/patch-bluesky.cjs'
       - 'k8s/applications/catalog/postmill/nginx.conf'
       - 'k8s/applications/catalog/postmill/register-ai.cjs'
+      - 'k8s/applications/catalog/postmill/externalsecret.yaml'
+      - 'k8s/applications/platform/agentgateway/eso-k8s-reader-rbac.yaml'
+      - 'k8s/applications/platform/agentgateway/postmill-key.yaml'
+      - 'k8s/applications/platform/agentgateway/resources.yaml'
       - '.github/workflows/e2e-postmill-mcp.yaml'
 
 permissions:

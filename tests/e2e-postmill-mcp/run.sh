@@ -17,7 +17,7 @@ net=banc-$(openssl rand -hex 4)
 # shellcheck disable=SC2329 # appelee par trap
 cleanup() {
   docker ps -aq --filter "name=^$net-" | xargs -r docker rm -fv >/dev/null 2>&1 || true
-  docker network rm "$net" >/dev/null 2>&1 || true
+  docker network rm "$net-llm" "$net" >/dev/null 2>&1 || true
   rm -rf "$work" || true
 }
 trap cleanup EXIT
@@ -31,6 +31,8 @@ for _ in $(seq 60); do docker exec "$net-pg" pg_isready -q -h 127.0.0.1 -d postm
 enckey=$(openssl rand -hex 32)
 # shellcheck source=tests/e2e-postmill-mcp/ia.sh
 . $here/ia.sh
+# shellcheck source=tests/e2e-postmill-mcp/modeles.sh
+. $here/modeles.sh
 ia 1 BASE_NON_MIGREE # avant le premier demarrage de Postmill
 start postmill -p 127.0.0.1::5000 \
   -e MAIN_URL=$site -e FRONTEND_URL=$site -e NEXT_PUBLIC_BACKEND_URL=$site/api -e BACKEND_INTERNAL_URL=http://localhost:3000 \

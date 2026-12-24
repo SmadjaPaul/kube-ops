@@ -87,6 +87,7 @@ ia_scenario() {
   check "lu par Postmill : ajoute, configure, non principal" "$ours"' | .isConfigured and .enabled and (.isActive | not)
     and .credentials.baseURL == "https://llm.smadja.dev/v1" and .defaultModel == "text/fast" and .reasoningModel == "text/strong"'
   same_key 1
+  modeles
   ia 2 CLE_MISE_A_JOUR
   same_key 2
   [ "$(rows anthropic)" = "$avant" ] || { echo "FAIL fournisseur Anthropic modifie"; exit 1; }
