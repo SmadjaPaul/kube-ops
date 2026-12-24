@@ -68,7 +68,7 @@ mémoire partagée, même quand tu t'arrêtes sans travail. Un passage ne modifi
    attendent une intervention). Places libres = 5 moins ce nombre.
 5. Prends au plus 5 tickets par passage, sans dépasser les places libres : les Urgent d'abord, puis les tickets
    au label `Rangé` dans l'ordre manuel de Linear (`sortOrder`), puis les autres par priorité (1 avant 4, 0 en dernier),
-   palier (P0, J1 à J7), nombre de tickets débloqués et ancienneté. N'en prends pas deux qui modifient les mêmes fichiers.
+   nombre de tickets débloqués et ancienneté. N'en prends pas deux qui modifient les mêmes fichiers.
 6. Pour chacun, crée une tâche avec optio_create_work :
    - name : "[IDENTIFIANT] titre du ticket" ;
    - when : manual ;

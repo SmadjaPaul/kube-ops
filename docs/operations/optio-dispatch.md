@@ -62,7 +62,7 @@ Ordre de prise (PLT-1058), dans cet ordre :
 
 1. les tickets Urgent (dommage en cours) ;
 2. les tickets avec le label Linear `Rangé`, dans l'ordre manuel de Linear (`sortOrder`), puis priorité et ancienneté ;
-3. tous les autres : priorité, palier, nombre de tickets ouverts débloqués, ancienneté.
+3. tous les autres : priorité, nombre de tickets ouverts débloqués, ancienneté.
 
 Pour ranger : ouvrir une vue Linear filtrée sur `Rangé` avec le tri « Manual » et glisser les tickets. Poser le label
 fait entrer un ticket dans la liste, le retirer l'en sort. Chaque ticket a une position manuelle, même jamais rangé :
