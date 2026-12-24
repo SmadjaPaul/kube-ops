@@ -1,10 +1,10 @@
-# Telecharge le modele de transcription une fois, dans un pod sans aucun secret de l'atelier : lui seul
-# joint Hugging Face (networkpolicy.yaml). Le Deployment (vague 1) attend sa fin et verifie l'empreinte.
-# Un Job ne se modifie pas : autre modele ou autre image = nouveau nom (-v2).
+# Telecharge les modeles (transcription et voix) une fois, dans un pod sans aucun secret de l'atelier : lui seul
+# joint Hugging Face (networkpolicy.yaml). Le Deployment (vague 1) attend sa fin et verifie les empreintes.
+# Un Job ne se modifie pas : autre modele ou autre image = nouveau nom (-v3).
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: atelier-video-modele-v1
+  name: atelier-video-modele-v2
   annotations:
     argocd.argoproj.io/sync-wave: "0"
 spec:
@@ -24,6 +24,15 @@ spec:
       hostIPC: false
       # Cherche le nom exact d'abord : la regle DNS n'admet que ces noms.
       dnsConfig: {options: [{name: ndots, value: "1"}]}
+      # Volume RWO deja monte par l'atelier en marche : meme noeud que lui. Ce pod satisfait sa propre
+      # regle : aucun blocage quand l'atelier n'existe pas encore.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchExpressions:
+                  - {key: app.kubernetes.io/name, operator: In, values: [atelier-video, atelier-video-modele]}
       imagePullSecrets: [{name: atelier-video-ghcr-pull}]
       securityContext:
         runAsNonRoot: true
@@ -34,7 +43,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: modele
-          image: ghcr.io/smadjapaul/content-factory:58dd9a9a4ced224c661461dff2c257738b260e8e@sha256:6ecd23538cc1b759d3f73620014e2a07eda0ef49772d17418599944af2ec67a2
+          image: ghcr.io/smadjapaul/content-factory:7feb7251e6c6476ee2ab0b582b39bbeb035e0ac4@sha256:bc5042eb8c82a2b606f104c15538e2d943bf8674760977d64f14e1d38a868155
           command: [python3, /modele/modele.py, telecharger]
           resources:
             requests: {cpu: 50m, memory: 64Mi}

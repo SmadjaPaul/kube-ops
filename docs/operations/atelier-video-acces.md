@@ -16,3 +16,15 @@ Les deux secrets vont dans le projet Doppler `cluster`, config `prd` : l'atelier
 - Vérifier que le pod démarre. `ImagePullBackOff` : le jeton GitHub `APP_FACTORY_ARC_GHCR_READ_TOKEN` ne lit pas le paquet privé `content-factory` ; Paul doit alors lui donner `read:packages`.
 - Déposer une vidéo : `cd ../homelab-infra && just kubectl cp <chemin absolu de la vidéo> atelier-video/<pod>:/donnees/depot/paul/`
 - Ajouter une personne : ses deux clés, une ligne dans `init/acces.py`, ses volumes dans `deployment.yaml`, sa route.
+
+## Modèles et voix off (PLT-1083)
+
+- Le Job `atelier-video-modele-v2` télécharge trois fichiers sur le volume `atelier-video-modeles` : la transcription (574 Mo) et la voix Kokoro (92 Mo et 28 Mo). Il lit `huggingface.co` seul. Chaque fichier a une révision figée et une empreinte SHA-256 (`init/modele.py`).
+- Les deux dépôts de la voix (`OllmOne/Kokoro-82M-v1.0-ONNX`, `fastrtc/kokoro-onnx`) sont des copies tierces. L'empreinte est celle de `content_factory/voix.py`. Si un dépôt disparaît, les fichiers déjà sur le volume restent utilisables ; un volume neuf demande une autre source.
+- Le Job se place sur le nœud de l'atelier en marche, car le volume est `ReadWriteOnce`.
+- Les outils de voix off ne sont pas ouverts par la passerelle MCP dans ce changement.
+
+## Retour à l'image précédente (`58dd9a9a`)
+
+1. Dans Git, remettre l'ancienne image (tag et digest) dans `deployment.yaml` et `modele-job.yaml`, et renommer le Job en `atelier-video-modele-v3`. Ne pas annuler le reste : un simple `git revert` recrée le Job `v1` sans la règle de placement, et il peut rester en attente sur un autre nœud.
+2. La base et les montages s'ouvrent avec l'ancienne image. Exception : une version avec `voix_off` y est illisible (`champ inconnu: voix_off`). Sortie : `revenir_a` sur une version sans voix.
