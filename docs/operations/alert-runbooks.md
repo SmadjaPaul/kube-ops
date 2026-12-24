@@ -48,7 +48,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : corriger l'erreur de manifeste ou de hook. Pour un sync bloqué, voir `scripts/argo-terminate-stuck-sync.sh`.
 
 ### ArgoCDOrphanedResourcesGrowing
-- **Signal** : le nombre d'orphelins augmente. L'alerte reste active 1 h après la dernière hausse (PLT-995) : les objets de CronJob font osciller le compte.
+- **Signal** : le nombre d'orphelins augmente. L'alerte reste active 6 h après la dernière hausse (PLT-995) : les objets de CronJob font osciller le compte.
 - **Première vérification** : la liste des orphelins dans l'UI Argo ou `status.resources` de l'Application (`scripts/argo-orphan-inventory.sh`).
 - **Action** : traiter la cause de la croissance (souvent un chart qui change de nom de ressource) avant de nettoyer. Voir `docs/operations/argo-orphan-cleanup.md`.
 
@@ -353,7 +353,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : aucune côté cluster. Fenêtre `5h` : les 429 `Token Plan usage limit has been reached` cessent au reset. Fenêtre `weekly` : réduire la consommation (voir PLT-603) ou attendre le reset hebdomadaire.
 
 ### MiniMaxQuotaWeeklyHigh
-- **Signal** : la fenêtre hebdomadaire du forfait MiniMax est à 80 % ou plus (étiquette `used_percent`).
+- **Signal** : la fenêtre hebdomadaire du forfait MiniMax est à 80 % ou plus. Le pourcentage exact est dans la description de l'alerte.
 - **Première vérification** : [docs/operations/minimax-quota.md](minimax-quota.md) ; consommation par clé dans le tableau de bord Agentgateway.
 - **Action** : lever le pied sur les lanes les plus gourmandes avant l'épuisement ; sinon rien.
 

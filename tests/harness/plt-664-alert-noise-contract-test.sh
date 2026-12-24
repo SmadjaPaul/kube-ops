@@ -138,7 +138,7 @@ receiver="$(yq -r '.alertmanager.config.route.receiver // "absent"' "$values")"
 duration() { # <alerte> <champ>
   yq -r "select(.kind == \"PrometheusRule\") | .spec.groups[].rules[] | select(.alert == \"$1\") | .$2 // \"absent\"" "$argocd"
 }
-for entry in ArgoCDOrphanedResourcesGrowing:keep_firing_for:1h \
+for entry in ArgoCDOrphanedResourcesGrowing:keep_firing_for:6h \
   ArgoCDApplicationDegraded:for:15m ArgoCDApplicationOutOfSync:keep_firing_for:30m; do
   IFS=: read -r alert field want <<<"$entry"
   got="$(duration "$alert" "$field")"
