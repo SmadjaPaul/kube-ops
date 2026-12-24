@@ -92,7 +92,8 @@ spec:
               valueFrom: { secretKeyRef: { name: paperless-runtime, key: PAPERLESS_SECRET_KEY } }
             - { name: PAPERLESS_TIME_ZONE, value: "Europe/Paris" }
             - { name: PAPERLESS_OCR_LANGUAGE, value: "fra+eng" }
-            # PLT-799 : voir agent-share.yaml. 2 = compte du propriétaire des documents partagés.
+            # PLT-799 : voir agent-share.yaml. 14 = compte Authentik du propriétaire des documents partagés
+            # (sans administration). 2 = ancien compte local, administrateur.
             # agent_share (PLT-799) et connexion Authentik de la famille (PLT-176).
             - { name: PAPERLESS_APPS, value: "agent_share,allauth.socialaccount.providers.openid_connect" }
             - name: PAPERLESS_SOCIALACCOUNT_PROVIDERS
@@ -101,7 +102,7 @@ spec:
             # Groupe créé par agent-share.yaml : droits bornés par le propriétaire, aucune administration.
             - { name: PAPERLESS_SOCIAL_ACCOUNT_DEFAULT_GROUPS, value: famille }
             - { name: PYTHONPATH, value: /usr/src/paperless/ext }
-            - { name: AGENT_SHARE_OWNER_ID, value: "2" }
+            - { name: AGENT_SHARE_OWNER_ID, value: "14" }
             - { name: AGENT_SHARE_USER, value: agent-paul }
           ports: [{ name: http, containerPort: 8000 }]
           securityContext:
