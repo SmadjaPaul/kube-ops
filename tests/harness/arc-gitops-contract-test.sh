@@ -152,9 +152,9 @@ assert_yq "$homelab_runner_values | [.template.spec.volumes[] | select(has(\"per
 assert_yq "$homelab_runner_values | [.template.spec.containers[0].volumeMounts[] | select(.name == \"tf-plugin-cache\") | .mountPath] | join(\",\")" '/opt/tf-plugin-cache'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].name" 'runner'
 # PLT-935 : image qualifiée avant promotion. Runs, digests, écart des SBOM et commandes de contrôle :
-# docs/operations/ci-writes.md, « Qualification de l'image tools1-e2f3644 ». Retour arrière : l'ancien digest.
+# docs/operations/ci-writes.md, « Qualification de l'image tools1-b929a0c ». Retour arrière : l'ancien digest.
 assert_yq "$homelab_runner_values | .template.spec.containers[0].image" \
-  'ghcr.io/smadjapaul/arc-ci-runner:tools1-e2f3644@sha256:b6b0f5d810b291ef1939a7084196e97cd8193280d85f1db12d4fe6931da5b401'
+  'ghcr.io/smadjapaul/arc-ci-runner:tools1-b929a0c@sha256:c33583e43bdcb9e49049efbf4ab675a11a8a56aae96e9ce04f1853515f461878'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.allowPrivilegeEscalation" 'false'
 assert_yq "$homelab_runner_values | .template.spec.containers[0].securityContext.seccompProfile.type" 'RuntimeDefault'
 
