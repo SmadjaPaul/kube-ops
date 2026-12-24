@@ -22,6 +22,7 @@ After Atlas routes the mission here: this file → one skill from the table → 
 
 | Task | Entry |
 |---|---|
+| "I want to…" (app, network, SSO, backup, secret, database, alert, upgrade, MCP) | `docs/golden-paths.md` |
 | unfamiliar repository | `.agents/skills/repo-navigation` |
 | add a service (golden path, `just app-test`, preview, post-merge revert) | `.agents/skills/deploy-a-service` |
 | retire a service | `docs/operations/service-onboarding.md` |
