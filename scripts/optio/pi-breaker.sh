@@ -26,7 +26,7 @@
 #       écrit la sous-liste admise (admit moins les dépôts suspendus) sur stdout ;
 #   pi-breaker.sh throttle --signals FILE [--policy FILE]
 #       PLT-993 : régulation du passage par les métriques (seuils : « throttle » de la politique). Écrit
-#       {caps: {<réserve>: {cap, reason}}, high_only, hold_dev, lines} ; une ligne de journal par signal.
+#       {caps: {<réserve>: {cap, reason}}, hold_dev, lines} ; une ligne de journal par signal.
 #
 # Entrées :
 #   --events  [{"repo","task_id","finished_at","observed_at"?,"kind","source","detail"}] ; un événement
@@ -38,7 +38,7 @@
 #   --lifts   {"schema":1,"lifts":[{"repo","at","by"}]} ; absent : aucune levée ;
 #   --admit   tableau de noms de dépôts (pi.admit de pi-release.json) ;
 #   --signals {"slots", "busy": {"passerelle","pi"}, "minimax": {"windows":[…]}|null, "pi_tokens": n|null,
-#             "platform_eur": n|null, "needs_you": n, "in_review": n} ; null = absente, illisible ou périmée.
+#             "needs_you": n, "in_review": n} ; null = absente, illisible ou périmée.
 # Échec fermé : toute entrée illisible, sorte d'événement inconnue ou horodatage invalide donne le
 # code 2 sans état ; « filter » écrit alors [] (aucun dépôt admis sur Pi).
 # Codes de retour : 0 succès, 2 usage ou entrée invalide.
@@ -96,7 +96,7 @@ if [ "$mode" = throttle ]; then
     def tiers: type == "array" and all(.[]; (.used | pos) and (.slots | count));
     .schema == 1 and (.throttle
       | (.unknown_slots | count) and (.minimax | (.percent_per_task | pos) and (."5h" | tiers) and (.weekly | tiers))
-        and (.pi_tokens | (.limit | pos) and (.per_task | pos)) and (.platform_eur.high_only_from | pos)
+        and (.pi_tokens | (.limit | pos) and (.per_task | pos))
         and (.review | (.needs_you_max | count) and (.in_review_max | count)
              and (.proof_title | type == "string" and length > 0 and ((. as $re | "" | test($re)) | not))))
     ' "$work/policy.json" >/dev/null 2>&1 || die "invalid throttle policy"
@@ -104,7 +104,7 @@ if [ "$mode" = throttle ]; then
     def count: type == "number" and . >= 0 and . == floor;
     def measure: . == null or (type == "number" and . >= 0);
     (.slots | count) and (.busy.passerelle | count) and (.busy.pi | count) and (.needs_you | count) and (.in_review | count)
-    and has("pi_tokens") and (.pi_tokens | measure) and has("platform_eur") and (.platform_eur | measure)
+    and has("pi_tokens") and (.pi_tokens | measure)
     and has("minimax") and (.minimax == null or (.minimax.windows | type == "array" and (map(.w) | sort) == ["5h", "weekly"]
       and all(.[]; (.status == 1 and (.used | type == "number")) or (.status == 2 and (.end | type == "number")) or .status == 3)))
     ' "$work/signals.json" >/dev/null 2>&1 || die "invalid signals"
@@ -134,16 +134,12 @@ if [ "$mode" = throttle ]; then
         else {cap: ([.limit - $busy, 0] | max), reason: "\(.reason), \(.limit | tasks) (\($busy) en vol)"} end;
       def line: .reason + " -> " + (if .limit == null or .limit >= $s.slots then "aucun frein" else (.limit | tasks) end);
       ($minimax | map(select(.limit != null)) | min_by(.limit) // {limit: null}) as $tight
-    | (if $s.platform_eur != null and $s.platform_eur >= $t.platform_eur.high_only_from
-       then "budget plateforme prévu à \($s.platform_eur) € : priorité haute ou urgente seulement" else null end) as $high
     | (if $s.needs_you > $t.review.needs_you_max or $s.in_review > $t.review.in_review_max
        then "file de revue pleine (Needs you \($s.needs_you), PR ouvertes \($s.in_review)) : preuve ou vérification seulement"
        else null end) as $hold
     | {caps: ({passerelle: ($tight | cap($s.busy.passerelle)), pi: ($tokens | cap($s.busy.pi))} | with_entries(select(.value != null))),
-       high_only: $high, hold_dev: $hold, proof_title: $t.review.proof_title,
+       hold_dev: $hold, proof_title: $t.review.proof_title,
        lines: ([$minimax[] | line] + [($tokens | line),
-         ($high // (if $s.platform_eur == null then "budget plateforme : mesure absente, illisible ou périmée -> aucun frein"
-                    else "budget plateforme prévu à \($s.platform_eur) € -> aucun frein" end)),
          ($hold // "file de revue : Needs you \($s.needs_you), PR ouvertes \($s.in_review) -> aucun frein")])}
     ' <"$work/signals.json" || die "throttle failed"
   exit 0

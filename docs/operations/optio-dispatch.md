@@ -349,19 +349,19 @@ passage sur stderr. Un frein ne fait qu'ôter des lancements ; il ne change jama
 | fenêtre MiniMax 5 h | tâches en vol sur la passerelle : 2 dès 50 %, 1 dès 60 %, aucune dès 70 % ([réserve de `factory-review`](minimax-quota.md#réserve-pour-factory-review)) | 1 tâche au plus |
 | fenêtre MiniMax hebdomadaire | 1 dès 80 % (seuil de `MiniMaxQuotaWeeklyHigh`), aucune dès 85 % (même réserve) | 1 tâche au plus |
 | jetons `optio-pi` sur 24 h | tâches Pi en vol : (80 M − consommé) / 12 M ; budget nommé dans le journal ; un ticket Pi attend, il ne passe pas sur Claude Code | 1 tâche Pi au plus |
-| coût prévu du mois (`billing_cost_eur`) | dès 16 € (80 % de 20 €) : tickets et reprises de priorité haute ou urgente seulement | aucun frein, comme l'alerte Grafana ; dit dans le journal |
 | file de revue | plus de 5 tâches `needs_attention` ou plus de 10 `pr_opened` dans Optio : seulement les titres « Preuve », « Prouver », « Vérification », « Vérifier » | sans objet : `/api/tasks` illisible arrête le passage |
 
 Les tâches déjà lancées comptent dans ces plafonds (les figées rendent leur place, comme plus haut). Mesure du 21/12 :
 trois tâches lancées à 69 % ont vidé la fenêtre avant le relevé suivant, d'où 10 % par tâche ; une tâche Pi a consommé
-12,8 M de jetons, d'où 12 M. Les vérifications RUNTIME et les reprises de PR passent malgré la file de revue et le coût :
+12,8 M de jetons, d'où 12 M. Les vérifications RUNTIME et les reprises de PR passent malgré la file de revue :
 elles vident la file. Politique `throttle` illisible : 1 tâche au plus sur la passerelle, 0 si une fenêtre est
-épuisée, erreur comptée. La priorité d'une reprise est lue avec son ticket (état « started » compris) ; sans priorité,
-la reprise attend au-delà de 16 €. Chaque requête Prometheus a un délai de 10 s. Le test vérifie que 80 M est aussi le
+épuisée, erreur comptée. Chaque requête Prometheus a un délai de 10 s. Le test vérifie que 80 M est aussi le
 budget de `agentgateway/resources.yaml`.
 
-Limites : `billing_cost_eur` n'a pas encore de collecteur (homelab-infra `budget-rules.tf`), ce frein est donc inactif ; la
-file « In Review » est lue par les PR ouvertes d'Optio, pas par l'état Linear ; la reprise native d'Optio (`autoResume`) et
+Le dispatch n'a aucun frein en euros : les modèles des tâches sont sur abonnement, et la borne dure est le budget de
+jetons par clé de la passerelle (`agentgateway/resources.yaml`).
+
+Limites : la file « In Review » est lue par les PR ouvertes d'Optio, pas par l'état Linear ; la reprise native d'Optio (`autoResume`) et
 les travaux planifiés ne passent pas par le dispatch ; `increase()` ignore les jetons du premier relevé après un
 redémarrage de la passerelle.
 

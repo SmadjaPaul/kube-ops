@@ -27,7 +27,7 @@ jq -e '. == {schema: 1,
   success: ["success"], success_sources: ["pi-merge", "owner-merge", "optio-merged"],
   consecutive_failures: 2, max_age_days: 7, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"],
   throttle: {unknown_slots: 1, minimax: {percent_per_task: 10, "5h": [{used: 50, slots: 2}, {used: 60, slots: 1}, {used: 70, slots: 0}],
-      weekly: [{used: 80, slots: 1}, {used: 85, slots: 0}]}, pi_tokens: {limit: 80000000, per_task: 12000000}, platform_eur: {high_only_from: 16},
+      weekly: [{used: 80, slots: 1}, {used: 85, slots: 0}]}, pi_tokens: {limit: 80000000, per_task: 12000000},
     review: {needs_you_max: 5, in_review_max: 10, proof_title: "^(preuve|prouver|vérification|vérifier)( |$)"}},
   admission_rejections: [
     {repo: "agent-harness", task_id: "6f3d9628-700c-480e-9689-a9be0b3f82cf", created_at: "2026-12-01T23:22:04Z"},
@@ -267,7 +267,7 @@ rc=0; out=$(bash "$script" filter --admit "$tmp/admit.json" --state "$tmp/state.
 
 # throttle (PLT-993) : seuils livrés, plafonds, entrées refusées. Les cas câblés sont dans optio-dispatch-test.sh.
 throttle() { # <nom> <signaux modifiés> <condition jq> [politique]
-  jq -n '{slots: 3, busy: {passerelle: 0, pi: 0}, pi_tokens: 0, platform_eur: null, needs_you: 0, in_review: 0,
+  jq -n '{slots: 3, busy: {passerelle: 0, pi: 0}, pi_tokens: 0, needs_you: 0, in_review: 0,
     minimax: {windows: [{w: "5h", status: 1, used: 10}, {w: "weekly", status: 1, used: 10}]}} | '"$2" >"$tmp/signals.json"
   rc=0
   bash "$script" throttle --signals "$tmp/signals.json" --policy "${4:-$policy}" >"$tmp/out" 2>/dev/null || rc=$?
@@ -275,7 +275,7 @@ throttle() { # <nom> <signaux modifiés> <condition jq> [politique]
   else jq -e "$3" "$tmp/out" >/dev/null || fail "case=$1 rc=$rc out=$(cat "$tmp/out")"; fi
   cases=$((cases + 1))
 }
-throttle free '.' '.caps == {} and .high_only == null and .hold_dev == null and (.lines | length) == 5'
+throttle free '.' '.caps == {} and .hold_dev == null and (.lines | length) == 4'
 throttle tier-49 '.minimax.windows[0].used = 49.9' '.caps == {}'
 throttle tier-59 '.minimax.windows[0].used = 59.9' '.caps.passerelle.cap == 2'
 throttle tier-60 '.minimax.windows[0].used = 60' '.caps.passerelle.cap == 1'

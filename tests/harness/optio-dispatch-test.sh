@@ -374,11 +374,10 @@ setup_case() {
   # PLT-993 : métriques saines par défaut (fenêtres sans limite : aucun frein) ; un fichier retiré simule une mesure absente.
   prom_vector "[$(prom_quota 0 3 0 3 0)]" >"$dir/prom.json"
   prom_vector '[{"metric":{},"value":[1,"1000000"]}]' >"$dir/prom-tokens.json"
-  prom_vector '[{"metric":{},"value":[1,"5"]}]' >"$dir/prom-eur.json"
   # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
-    printf '%s\n' 'GET client_token_usage_sum prom-tokens.json' 'GET billing_cost_eur prom-eur.json'
+    printf '%s\n' 'GET client_token_usage_sum prom-tokens.json'
     printf '%s\n' 'GET /api/v1/query prom.json'
     printf '%s\n' 'GET /reviews?per_page= github-reviews.json'
     printf '%s\n' 'GET /comments?per_page= github-comments.json'
@@ -2035,24 +2034,6 @@ check_quota reg-absent 1 0
 journal "quota MiniMax : mesure absente, illisible ou périmée -> 1 tâche(s) au plus"
 cases=$((cases + 1))
 
-# Budget plateforme : au-delà de 80 % de 20 €, priorité haute ou urgente seulement ; sans mesure, aucun frein.
-for setup in "16|1" "15.9|3" "absent|3" "NaN|3" "double|3"; do
-  IFS='|' read -r eur want <<<"$setup"
-  dir="$(prom_case "reg-eur-$eur" 0 1 10 1 10)"
-  three "$dir" '[2,3,0]'
-  if [ "$eur" = absent ]; then rm "$dir/prom-eur.json"
-  elif [ "$eur" = double ]; then prom_vector '[{"metric":{"a":"1"},"value":[1,"20"]},{"metric":{"a":"2"},"value":[1,"20"]}]' >"$dir/prom-eur.json"
-  else prom_vector "[{\"metric\":{},\"value\":[1,\"$eur\"]}]" >"$dir/prom-eur.json"; fi
-  check_quota "reg-eur-$eur" "$want" 0
-  case "$eur" in
-    16) journal "budget plateforme prévu à 16 € : priorité haute"
-      jq -e 'any(.skipped[]; .id == "PLT-901" and (.reason | test("priorité haute")))' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=missing_priority_skip" ;;
-    15.9) journal "budget plateforme prévu à 15.9 € -> aucun frein" ;;
-    *) journal "budget plateforme : mesure absente, illisible ou périmée -> aucun frein" ;;
-  esac
-  cases=$((cases + 1))
-done
-
 # File de revue : au-delà du seuil, ni ticket ni reprise de développement ; preuve et vérification passent.
 for setup in "needs_attention|6|2|0" "needs_attention|5|3|1" "pr_opened|11|2|0"; do
   IFS='|' read -r state count want retries <<<"$setup"
@@ -2067,20 +2048,6 @@ for setup in "needs_attention|6|2|0" "needs_attention|5|3|1" "pr_opened|11|2|0";
   if [ "$retries" = 0 ]; then journal "file de revue pleine"; else journal "file de revue : Needs you $count"; fi
   cases=$((cases + 1))
 done
-
-# Au-delà de 16 € : une reprise porte sur un ticket « started », sa priorité est lue avec lui.
-dir="$(prom_case reg-eur-retry 0 1 10 1 10)"
-cp "$fixture_dir/linear-empty.json" "$dir/linear.json"
-prom_vector '[{"metric":{},"value":[1,"16"]}]' >"$dir/prom-eur.json"
-write_tasks "$dir" '[(600, 601) | task("r\(.)"; "[PLT-\(.)] travail"; "failed") + {errorMessage: "Timed out waiting for pod", completedAt: (now - 7200 | floor | todate)}]'
-jq -n '{data: {issues: {nodes: [[600, 1], [601, 3]] | map({identifier: "PLT-\(.[0])", priority: .[1],
-  state: {type: "started", name: "In Progress"}, labels: {nodes: [{name: "wip:optio"}]}})}}}' >"$dir/linear-retry.json"
-run_dispatch "$dir"
-expect_rc "$dir" 0 reg-eur-retry
-jq -e '[.retries[].name] == ["[PLT-600] travail"] and any(.skipped[]; .id == "[PLT-601] travail" and (.reason | test("priorité haute")))' \
-  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=retry_priority actions=$(actions_of "$dir")"
-grep -Fq 'identifier\n      priority' <<<"$(grep -h OptioRetry "$dir"/body.*)" || fail "reason=retry_query_without_priority"
-cases=$((cases + 1))
 
 # Une tâche figée rend sa place dans la régulation aussi : à 50 %, deux créations.
 dir="$(prom_case reg-stale 0 1 50 1 10)"
