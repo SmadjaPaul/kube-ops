@@ -10,16 +10,30 @@ import urllib.request
 # Empreintes : content-factory (e2e-image-http.yml et content_factory/voix.py).
 # Adresses : huggingface.co seul (networkpolicy.yaml), revision figee ; l'empreinte fait foi.
 # Chaque appel garde son adresse en toutes lettres (semgrep).
+
+
+def ouvrir_transcription():
+    return urllib.request.urlopen("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin")
+
+
+def ouvrir_voix():
+    return urllib.request.urlopen("https://huggingface.co/OllmOne/Kokoro-82M-v1.0-ONNX/resolve/c160d43de3dcea93501b2dbf89a2ed1f6db48e28/kokoro-v1.0.int8.onnx")
+
+
+def ouvrir_styles():
+    return urllib.request.urlopen("https://huggingface.co/fastrtc/kokoro-onnx/resolve/8d07950c9b6c87ce6809e9bba7bd494336217c2a/voices-v1.0.bin")
+
+
 MODELES = {
     "ggml-large-v3-turbo-q5_0.bin": (
         "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-        lambda: urllib.request.urlopen("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin")),
+        ouvrir_transcription),
     "kokoro-v1.0.int8.onnx": (
         "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb",
-        lambda: urllib.request.urlopen("https://huggingface.co/OllmOne/Kokoro-82M-v1.0-ONNX/resolve/c160d43de3dcea93501b2dbf89a2ed1f6db48e28/kokoro-v1.0.int8.onnx")),
+        ouvrir_voix),
     "voices-v1.0.bin": (
         "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-        lambda: urllib.request.urlopen("https://huggingface.co/fastrtc/kokoro-onnx/resolve/8d07950c9b6c87ce6809e9bba7bd494336217c2a/voices-v1.0.bin")),
+        ouvrir_styles),
 }
 
 
