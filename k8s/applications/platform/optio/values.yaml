@@ -1,6 +1,6 @@
 # PLT-339 (D-2026-11-25-05, MANDAT 30): Optio upstream, unmodified, chart oci://ghcr.io/jonwiggins/optio
-# 0.26.12 (digest sha256:5eb539f6dff7796b3fbfbfece56604952a46494824da9afc2b58d60da4531fa9, checked
-# 07/12). Render diff 0.26.9 -> 0.26.12 reviewed in PLT-773.
+# 0.30.0 (digest sha256:2d58a318e8557f51b91447c0d298c77c82d57ac46301229255c8746f7f5b44fa, checked
+# 22/12). Render diff 0.26.12 -> 0.30.0: docs/operations/optio.md.
 # Every secret is referenced by name (existingSecrets / existingSecret), never written here.
 
 namespace: optio
@@ -21,14 +21,14 @@ workspaces:
   creation: admins
 
 api:
-  image: {repository: ghcr.io/jonwiggins/optio-api, tag: "0.26.12@sha256:ce2f4bc79736126cdd598b54b99f838aaf1356e805a9112b970fe6b5411df1a3", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/jonwiggins/optio-api, tag: "0.30.0@sha256:439cc6a43813573a3207b619d87d380221d5085b04fa12a649ff2191e755316f", pullPolicy: IfNotPresent}
   replicas: 1
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {cpu: "1", memory: 1Gi}
 
 web:
-  image: {repository: ghcr.io/jonwiggins/optio-web, tag: "0.26.12@sha256:bbeb0c48bb4becb0fed1090528b8ada4abf2ba2b6c1577af043cdb8a93110b4a", pullPolicy: IfNotPresent}
+  image: {repository: ghcr.io/jonwiggins/optio-web, tag: "0.30.0@sha256:0a2a4b8f0952604b7288e5f9ac955531b93518321088fa63745baf178f803754", pullPolicy: IfNotPresent}
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {cpu: 500m, memory: 512Mi}
@@ -37,8 +37,8 @@ agent:
   image:
     repository: ghcr.io/jonwiggins/optio-agent-base
     # Tag only: Optio builds preset images as {prefix}{preset}:{tag}, a digest here would be wrong
-    # for every preset. optio-agent-base:0.26.12 = sha256:26777a4579f4cbb339634092e18e512efe65d040923002d5db37efcea7794f01 (07/12).
-    tag: "0.26.12"
+    # for every preset. optio-agent-base:0.30.0 = sha256:556ebd059452bf92534947bb839cc55dff4951294dd80cd2125e77629a8b89d1 (22/12).
+    tag: "0.30.0"
     prefix: "ghcr.io/jonwiggins/optio-agent-"
   # PSA restricted: no root initContainer, runAsNonRoot on agent pods (k8s-workload-service.ts).
   rootless: true

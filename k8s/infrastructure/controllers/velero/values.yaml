@@ -160,6 +160,9 @@ nodeAgent:
       operator: "Equal"
       value: "true"
       effect: "NoSchedule"
+  # Voir node-agent-config.yaml : un seul pod de volume en préparation.
+  extraArgs:
+    - --node-agent-configmap=velero-node-agent-config
 
 metrics:
   enabled: true

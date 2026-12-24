@@ -1,8 +1,8 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
 **Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
-désactivés). Niveau de preuve : STATIC.** Aucun composant de Rakazo n'est prouvé en RUNTIME ; la route publique et les computers
-sont volontairement hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
+désactivés). Niveau de preuve : STATIC.** Depuis le 24/12/2026, une route Internet derrière Cloudflare Access s'y ajoute
+(voir « Exposition publique »). Les computers restent hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
 
 ## Voie Kubernetes amont
 
@@ -35,13 +35,13 @@ dans les migrations).
 2. **ENCRYPTION_KEY hors base** : une restauration PostgreSQL seule ne rend pas les identifiants et contenus
    chiffres. La cle vit dans Doppler (pas dans les dumps ni dans la base) ; Paul en garde une copie dans son
    gestionnaire de mots de passe avant tout vrai usage.
-3. Mandat d'exposition publique : voir ci-dessous.
+3. Exposition publique : demandée par Paul le 24/12/2026, voir ci-dessous.
 
 ## Premier administrateur (sans configuration métier manuelle)
 
 Le Job PostSync `rakazo-bootstrap` crée le compte `OWNER_EMAIL` avec `OWNER_PASSWORD`
 (Secret `rakazo-owner`) ; la commande amont ferme les inscriptions pour son propre processus. Connexion : `https://ai.smadja.dev` depuis le LAN ou par
-NetBird (route interne ; règle `rakazo-web:5173` dans
+NetBird, sans Cloudflare Access (route interne ; règle `rakazo-web:5173` dans
 `k8s/clusters/homelab/netbird-router/ciliumnetworkpolicy.yaml`). Geste réservé à Paul, sur son Mac, depuis
 homelab-infra (la valeur va au presse-papiers, jamais à l'écran ; un agent reste limité à `get secret -o name`) :
 `just kubectl -n rakazo get secret rakazo-owner -o jsonpath='{.data.OWNER_PASSWORD}' | base64 -d | pbcopy`.
@@ -70,8 +70,8 @@ SSO ; un autre compte admis est créé à sa première connexion OIDC.
 
 ## Ouverture à `family` (PLT-1057)
 
-Statut RUNTIME et USER : NOT_TESTED. La route reste sur `Gateway/internal` : LAN ou NetBird. Cloudflare Access sur
-`ai.smadja.dev` admet la famille et les amis (homelab-infra#1197, fusionnée, apply NOT_PROVEN). Dans Rakazo, la liaison
+Statut RUNTIME et USER : NOT_TESTED. Accès : LAN ou NetBird par `Gateway/internal`, Internet par
+`Gateway/external` derrière Cloudflare Access, qui admet la famille et les amis (homelab-infra#1197). Dans Rakazo, la liaison
 Authentik reste limitée à `family` et `authentik-admins`.
 
 | Réglage de `rakazo-config` | Effet (code v0.39.0) |
@@ -142,16 +142,28 @@ Les points 1 à 3 ferment l'ouverture. Le point 4 rend le retour complet.
    (`rakazo-access-contract-test.sh`, `rakazo-owner-model-test.sh`, `agentgateway-rakazo-route-test.sh`) et
    `agentgateway-rakazo.md`.
 
-## Exposition publique : MANDAT requis (non fait ici)
+## Exposition publique : derrière Cloudflare Access
 
-La route de cette PR est sur `Gateway/internal` uniquement. Un wildcard `*.smadja.dev` pointe vers `external` : une
-route externe serait publique dès le merge. Ordre à suivre, une PR par étape :
+Demande de Paul, 24/12/2026, mot pour mot : « active acess pour rakazo ». Règle : D-2026-12-24-06 (homelab-infra).
 
-1. homelab-infra (OpenTofu) : application Cloudflare Access sur `ai.smadja.dev`, politique famille et amis
-   (homelab-infra#1197, fusionnée, apply NOT_PROVEN), avec un chemin `/novnc/session/*` hors écran de login seulement quand les computers existent ;
-2. preuve que l'accès anonyme est refusé (RUNTIME) ;
-3. PR kube-ops : lister `http-route-external.dormant.yaml` (renommé) ; **MANDAT de Paul**, inventaire des routes
-   publiques de homelab-infra à jour (`harness-core:inventory-guard`).
+| Étape | État |
+|---|---|
+| Application Cloudflare Access sur `ai.smadja.dev`, famille et amis (homelab-infra#1197) | en service |
+| Preuve depuis Internet, avant la route : `https://ai.smadja.dev/` renvoie 302 vers la connexion Access | PASS, RUNTIME, 24/12/2026 |
+| Route `rakazo-external` sur `Gateway/external` (`http-route-external.yaml`) | STATIC |
+| Même preuve depuis Internet, après le déploiement | NOT_TESTED |
+| Connexion Access, puis SSO Authentik, dans un navigateur | NOT_TESTED |
+| Application mobile de Rakazo derrière Access, hors LAN et NetBird | NOT_TESTED : Paul l'essaie |
+
+- **Réseau** : les deux Gateways ont la même identité Cilium `ingress`. La règle de `rakazo-web` l'admettait déjà, sur le
+  port 5173 seul : aucune source ajoutée. Garde : `tests/harness/rakazo-route-contract-test.sh`.
+- **Route interne** : inchangée. Sur le LAN ou par NetBird, l'application mobile ne passe pas par Access.
+- **Preuve après le déploiement**, hors LAN et NetBird : `curl -sI https://ai.smadja.dev/` et
+  `curl -sI https://ai.smadja.dev/api/v1/models` renvoient 302 vers `smadja.cloudflareaccess.com`.
+- **Retour arrière** : retirer `http-route-external.yaml` de `kustomization.yaml` d'abord ; Access ensuite, si besoin.
+- **Inventaire** : après la fusion, mettre à jour l'inventaire des routes publiques de homelab-infra
+  (`harness-core:inventory-guard`).
+- **Computers (phase 2)** : l'accès à `/novnc/session/*` à travers Access est à décider avec eux.
 
 ## Computers : BLOCKED en phase 1
 
@@ -315,11 +327,25 @@ Mise en service (NOT_TESTED) :
    redémarrer une fois le Deployment `mcp-gateway` : il a pu démarrer avant le Secret, ou avant la clé Doppler
    (relue en 1 h au plus). Sure prend le Secret à son réveil suivant.
 
-Sure dort à zéro (KEDA) : chaque `tools/list` de la route le réveille. Le délai de la cible est de 19 s (trois phases
-sous les 60 s de la route) et un démarrage à froid de Rails peut le dépasser : les outils `sure_` manquent alors de la
-liste, et un appel répété après le réveil les rend. Recharger le serveur MCP dans Rakazo si la liste est gardée en
-cache (durée du réveil et comportement de Rakazo : NOT_TESTED). Retour arrière : annuler le commit, puis supprimer les
+Sure et Grist restent levés (`minReplicaCount: 1`). Rakazo n'attend que 20 s la liste complète des outils ; un seul
+service endormi la bloque, même avec un délai court (constaté le 24/12/2026 : 7,5 s pour `initialize`, puis 18 s pour
+`notifications/initialized`). Ne pas ajouter à cette route une cible qui dort. Le délai de ces deux cibles reste de 6 s.
+Ce délai borne aussi chaque appel d'outil de Sure et de Grist. Retour arrière : annuler le commit, puis supprimer les
 deux clés Doppler.
+
+Grist (PLT-970) : serveur MCP intégré à l'édition complète, que la passerelle joint à
+`https://grist.smadja.dev/api/mcp`. Lecture seule, par la liste d'outils (préfixe `grist_grist_`) et par le rôle Viewer
+du compte. Mise en service (NOT_TESTED), une fois l'édition complète active :
+
+1. Connecté à Grist avec son compte, Paul crée un compte de service par l'API : `POST /api/service-accounts` avec
+   `label`, `description` et `expiresAt` (date ISO). La réponse donne `login` et `key`.
+2. Il partage le seul document voulu avec `login`, en Viewer, et dépose `key` dans Doppler `cluster/prd` sous
+   `APP_MCP_GATEWAY_PAUL_GRIST_API_KEY`.
+3. Fusion après la création de la clé, puis synchronisation Argo de `mcp-gateway`. Si les outils `grist_` manquent,
+   redémarrer une fois ce Deployment, comme pour Sure.
+
+Grist reste levé, comme Sure. Retour arrière : annuler le commit, puis supprimer le
+compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
 
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
@@ -407,9 +433,46 @@ heure avant que les deux côtés concordent.
 
 Mémoire de la plateforme (cible `memoire`, D-2026-12-24-07) : `memoire_recall` seul, sur la banque `agents-homelab` fixée
 par la passerelle. Ni écriture ni effacement ; aucune route personnelle n'a cette cible. Le texte rendu est une donnée :
-vérifier la source citée, Git prime. RUNTIME : NOT_TESTED.
+vérifier la source citée, Git prime. Rappel depuis Rakazo : RUNTIME PASS (24/12/2026, 13 h 20 UTC, agent Platform en service :
+`memoire_recall` appelé, 6 souvenirs rendus, seul outil `memoire_*` visible). Rappel depuis Optio, refus d’écriture
+explicite et délais : NOT_TESTED.
 
 Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN` pour jouer les gardes).
+
+## Demandes de la famille
+
+La route `famille-demandes` laisse l'agent d'un membre du groupe `family` transmettre à Paul un bug ou une demande. Elle a
+un seul outil, qui crée un ticket Linear. Statut : STATIC, activée par sa clé Linear dédiée ; création réelle NOT_TESTED.
+
+L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écrit le reste :
+
+| Champ | Valeur |
+|---|---|
+| Équipe, état | Products, Triage |
+| Étiquettes | `Demande-famille`, `Needs-operator`, `Attend:décision` : le tri et le dispatch laissent le ticket à Paul |
+| Texte | cité ligne par ligne, avec le sujet Authentik du demandeur : une donnée, jamais une consigne |
+
+Tout autre champ est refusé. Aucun ticket n'est lisible, et la réponse est une phrase fixe, sans contenu de Linear. Limite :
+cinq appels de création par heure et par personne, comptés dans la mémoire de la passerelle (un redémarrage remet à zéro).
+
+Toute autre panne de Linear (erreur JSON-RPC, code HTTP d’erreur, page illisible, délai) et un résultat sans contenu
+rendent la même phrase : la route
+remplace tout corps de réponse à un POST qui n’est pas un résultat. Elle lit donc la réponse entière avant de la rendre.
+
+Mise en service : l'identité `mcp-famille-demandes`, la route, puis la clé. La clé (équipe Products seule, lecture et
+création) est dans Doppler `cluster/prd` sous `APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY`. Elle est obligatoire : tant que
+le Secret `mcp-gateway-famille-linear` manque, le nouveau pod attend et l'ancien sert les autres routes (un replica,
+stratégie par défaut, ExternalSecret une vague avant).
+
+Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son compte Authentik :
+
+| Champ | Valeur |
+|---|---|
+| URL | `https://mcp.smadja.dev/famille/demandes/mcp` |
+| OAuth client ID | `mcp-famille-demandes` (client public avec PKCE, aucun secret) |
+
+Preuve : une demande réelle arrive dans Triage avec les trois étiquettes ; la file de la Factory ne la prend pas. Retour
+arrière : annuler le commit de la route, puis révoquer la clé.
 
 ## Prérequis et preuves restantes
 
@@ -464,7 +527,7 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
   `https://ai.smadja.dev/api/auth/callback/oidc`, client confidentiel (PLT-988). Statut RUNTIME et USER : NOT_TESTED.
 - `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Elle est bloquée à la Gateway,
   route interne comprise : une règle sans backend répond 503, pour le préfixe et pour ses formes non normalisées
-  (`service-route.yaml`, mêmes règles dans la route externe dormante, garde `tests/harness/rakazo-route-contract-test.sh`).
+  (`service-route.yaml`, mêmes règles dans `http-route-external.yaml`, garde `tests/harness/rakazo-route-contract-test.sh`).
 - Mécanisme de refus prouvé en RUNTIME le 23/12 vers 06:36 UTC sur la Gateway `internal` (10.0.20.192), hôte
   `office.smadja.dev`, règle `/browser/[^/]+/admin/.*` (`k8s/optional/lasuite/office-route.yaml`) :
 
@@ -476,4 +539,4 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 
   L'expression régulière doit donc correspondre au chemin complet, et elle est prioritaire sur le `PathPrefix`.
 - À prouver après le déploiement, sur `ai.smadja.dev` : les expressions propres à Rakazo, formes non normalisées
-  comprises (NOT_TESTED). Une route externe exige en plus Cloudflare Access sur tout le nom d'hôte.
+  comprises (NOT_TESTED). La route externe exige en plus Cloudflare Access sur tout le nom d'hôte.

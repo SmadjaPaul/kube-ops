@@ -1,6 +1,5 @@
-# PLT-1074 : grist est un outil de saisie personnel, inactif la plupart du temps ; il dort a zero
-# et se reveille sur le premier hit, par le proxy KEDA (namespace keda). Ni webhook (sortie bornee
-# par la CiliumNetworkPolicy) ni tache planifiee ; une websocket ouverte le garde leve.
+# PLT-970 : grist reste leve (minReplicaCount 1), car la passerelle MCP l'interroge. Le trafic passe
+# par le proxy KEDA (namespace keda).
 apiVersion: http.keda.sh/v1beta1
 kind: InterceptorRoute
 metadata:
@@ -38,7 +37,9 @@ spec:
     kind: Deployment
     name: grist
   # PVC ReadWriteOnce et SQLite : une seule instance.
-  minReplicaCount: 0
+  # PLT-970 : 1 et non 0. La passerelle MCP interroge ce service a chaque liste d'outils ; endormi, il fait
+  # depasser les 20 s de Rakazo et l'agent personnel perd tous ses outils (constate le 24/12/2026).
+  minReplicaCount: 1
   maxReplicaCount: 1
   cooldownPeriod: 300
   triggers:

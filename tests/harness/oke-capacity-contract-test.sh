@@ -21,4 +21,10 @@ echo "[$cluster,$store]" | count | jq -e '.cpu == 240 and .mem == 1216 and .miss
 echo "[$cluster]" | count | jq -e '.missing == ["Cluster/pg"]' >/dev/null || { echo "FAIL: missing ObjectStore accepted" >&2; exit 1; }
 echo '[{"kind":"Pod","metadata":{"name":"p"}},{"kind":"ScaledJob","metadata":{"name":"j"}}]' | count \
   | jq -e '.unsupported == ["Pod/p","ScaledJob/j"]' >/dev/null || { echo "FAIL: bare Pod or ScaledJob not refused" >&2; exit 1; }
+# barman-cloud (Talos et OKE) : jamais d'élection de chef, donc une réplique et Recreate.
+for root in k8s/infrastructure/database/cloudnative-pg k8s/clusters/oracle-a1/cnpg-barman-plugin; do
+  rendered="$(cd "$repo_root" && cat "$(bash scripts/lib/render-cache.sh render "$root")")"
+  got="$(yq eval-all 'select(.kind == "Deployment" and .metadata.name == "barman-cloud") | [.spec.replicas, .spec.strategy.type, ([.spec.template.spec.containers[0].args[] | select(test("^--leader-elect"))] | length)] | join("/")' - <<<"$rendered")"
+  [ "$got" = "1/Recreate/0" ] || { echo "FAIL: $root barman-cloud replicas/strategy/leader-elect = '$got', expected 1/Recreate/0" >&2; exit 1; }
+done
 echo "OK: OKE capacity contract"

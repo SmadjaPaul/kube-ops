@@ -152,6 +152,17 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+    # Entre instances de la base (réplication et état), avant d'ajouter une réplique.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: wellness
+            cnpg.io/cluster: sparkyfitness-db
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+            - port: "8000"
+              protocol: TCP
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

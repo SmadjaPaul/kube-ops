@@ -206,13 +206,13 @@ check_app "$work/searxng.yaml" "$keda_dir" searxng searxng search.smadja.dev sea
 check_app "$work/trilium.yaml" "$keda_dir" trilium trilium trilium.smadja.dev trilium 8080 8080 "trilium" ||
   fail "trilium : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 # sure : le web porte le trafic, le worker attend le web (il ne peut pas rester seul) ;
-# les deux sont ramenes a zero et reveilles par la meme route.
-check_app "$work/sure.yaml" "$keda_dir" sure sure sure.smadja.dev sure 80 3000 "sure-web sure-worker" ||
+# les deux gardent un replica : la passerelle MCP interroge sure (PLT-970).
+check_app "$work/sure.yaml" "$keda_dir" sure sure sure.smadja.dev sure 80 3000 "sure-web sure-worker" 1 ||
   fail "sure : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 check_app "$work/romm.yaml" "$keda_dir" romm romm romm.smadja.dev romm 8080 8080 "romm" ||
   fail "romm : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
-# PLT-1074 : grist (interne seulement) dort a zero.
-check_app "$work/grist.yaml" "$keda_dir" grist grist grist.smadja.dev grist 80 8484 "grist" ||
+# PLT-970 : grist (interne seulement) garde un replica, pour la meme raison.
+check_app "$work/grist.yaml" "$keda_dir" grist grist grist.smadja.dev grist 80 8484 "grist" 1 ||
   fail "grist : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 check_internal_caller "$work/gpt-researcher.yaml" ||
   fail "gpt-researcher : l appel en cluster a searxng ne passe pas par le proxy KEDA (une requete a froid echouerait)"
@@ -263,20 +263,24 @@ break_app bad-no-cnp-trilium "$trilium_root" trilium trilium trilium.smadja.dev 
   mutate network-policy.yaml CiliumNetworkPolicy '.spec.ingress = []'
 break_app bad-no-grant "$searxng_root" searxng searxng search.smadja.dev searxng 80 8080 "searxng" \
   mutate_no_grant searxng "" "" 1
+break_app bad-min-replicas-sure "$sure_root" sure sure sure.smadja.dev sure 80 3000 "sure-web sure-worker" \
+  mutate interceptorroute.yaml ScaledObject '.spec.minReplicaCount = 0' 1
+break_app bad-min-replicas-grist "$grist_root" grist grist grist.smadja.dev grist 80 8484 "grist" \
+  mutate interceptorroute.yaml ScaledObject '.spec.minReplicaCount = 0' 1
 break_app bad-min-replicas-romm "$romm_root" romm romm romm.smadja.dev romm 8080 8080 "romm" \
   mutate interceptorroute.yaml ScaledObject '.spec.minReplicaCount = 1'
 break_app bad-backend-sure "$sure_root" sure sure sure.smadja.dev sure 80 3000 "sure-web sure-worker" \
-  mutate service-route.yaml HTTPRoute '.spec.rules[0].backendRefs[0].name = "sure"'
+  mutate service-route.yaml HTTPRoute '.spec.rules[0].backendRefs[0].name = "sure"' 1
 break_app bad-pinned-replicas-sure "$sure_root" sure sure sure.smadja.dev sure 80 3000 "sure-web sure-worker" \
-  mutate workloads.yaml Deployment '.spec.replicas = 1'
+  mutate workloads.yaml Deployment '.spec.replicas = 1' 1
 break_app bad-no-cnp-sure "$sure_root" sure sure sure.smadja.dev sure 80 3000 "sure-web sure-worker" \
-  mutate networkpolicy.yaml CiliumNetworkPolicy '.spec.ingress = []'
+  mutate networkpolicy.yaml CiliumNetworkPolicy '.spec.ingress = []' 1
 break_app bad-no-grant-romm "$romm_root" romm romm romm.smadja.dev romm 8080 8080 "romm" \
   mutate_no_grant romm "" ""
 break_app bad-target-service "$romm_root" romm romm romm.smadja.dev romm 8080 8080 "romm" \
   mutate service.yaml Service '.spec.ports[0].port = 9999'
 break_app bad-target-service-sure "$sure_root" sure sure sure.smadja.dev sure 80 3000 "sure-web sure-worker" \
-  mutate service-route.yaml Service '.spec.ports[0].port = 9999'
+  mutate service-route.yaml Service '.spec.ports[0].port = 9999' 1
 
 # --- le test est branche sur les deux portes du depot ---------------------------------------
 # Le contrat est un sous-check npm (`npm run check:keda-scale-to-zero`) : le CI, qui execute

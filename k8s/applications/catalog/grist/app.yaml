@@ -108,6 +108,8 @@ spec:
             # PLT-970 : edition complete, deja dans l'image (aucun telechargement). La cle est verifiee sur place,
             # sans sortie reseau. Facultative : sans elle, Grist demarre en essai de 30 jours. Cle echue ou essai
             # fini : documents en lecture seule. Retour : retirer ces variables (edition Community, donnees intactes).
+            # Une cle refusee met les pages et l'API en erreur alors que le pod reste Ready : ouvrir un document apres
+            # tout changement de cle.
             - {name: GRIST_SERVER_EDITION, value: full}
             - {name: GRIST_ACTIVATION, valueFrom: {secretKeyRef: {name: grist-activation, key: GRIST_ACTIVATION, optional: true}}}
             # Serveur MCP integre (/api/mcp), par cle API ; le serveur OAuth de Grist reste eteint.

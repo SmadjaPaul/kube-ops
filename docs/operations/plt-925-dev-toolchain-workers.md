@@ -19,14 +19,14 @@ Status : NOT_PROVEN. Niveau atteint : STATIC. Accès : résolu (dépôt public, 
 | Contenu exposé | Versions d'outils, aucun secret (`scripts/check.sh` le contrôle) | Aucun |
 | Jeton à renouveler | Non | Non (jeton d'installation de 1 h, généré à chaque build) |
 | Pods Optio | `include = git::https://…` sans identifiant | Identifiant à fournir au pod, non prouvé |
-| Contrainte | Décision D-2026-12-18-02 dit « privé » : amendement à écrire dans `homelab-infra/docs/decisions.md` (merge de Paul seul) | Même amendement non nécessaire |
+| Contrainte | D-2026-12-18-02 disait « privé » : amendée par D-2026-12-19-01 | Amendement non nécessaire |
 
 Recommandation : A.
 
 ## Contenu STATIC prêt
 
 - `bin/mise` : retiré de cette PR (revue `factory-review` : repli sur un binaire du cache sans somme de contrôle, `bin/mise:23`). Il revient avec la PR de `.optio/setup.sh`, après décision sur ce point. Version à épingler : mise 2026.12.2 (le lock de dev-toolchain est au format 5, illisible par 2026.11.7).
-- `images/arc-ci-runner/Dockerfile` : télécharge dev-toolchain au SHA `ac0f0d0e7150b1f3bf262335f88bc839701e03bc` (`DEV_TOOLCHAIN_SHA`), puis `mise install --locked` des modules `base kube iac python node ci` dans le dossier partagé. Aucune version recopiée. La liste historique de `mise.toml` (multi-versions, pilotée par `drift.py`) reste le cache des dépôts non migrés ; elle se vide à mesure que chaque dépôt inclut les modules.
+- `images/arc-ci-runner/Dockerfile` : télécharge dev-toolchain au SHA `ac0f0d0e7150b1f3bf262335f88bc839701e03bc` (`DEV_TOOLCHAIN_SHA`), puis `mise install --locked` des modules `base kube iac python node ci security` dans le dossier partagé. Aucune version recopiée. La liste historique de `mise.toml` (multi-versions, pilotée par `drift.py`) reste le cache des dépôts non migrés ; elle se vide à mesure que chaque dépôt inclut les modules.
 - dev-toolchain (PR #5 mergée) : module `ci` (terraform, yamllint, markdownlint-cli2, zizmor, kyverno, vale, prek, ruby).
 
 ## Limites connues (revue adverse du 2026-12-19, PASS conditionnel)
@@ -35,7 +35,7 @@ Recommandation : A.
 - `check-pins.sh` et `drift.py` lisent `mise.toml` et `mise.lock` de l'image, pas ceux de dev-toolchain. Un suivi est à ouvrir : sans lui, une fausse alerte de dérive est possible.
 - `DEV_TOOLCHAIN_SHA` n'est suivi par aucun Renovate : il change par PR manuelle.
 - Le tarball codeload n'a pas de somme de contrôle : le SHA complet fixe le contenu, et le lock vérifie les téléchargements d'outils. Exceptions sans somme de plateforme : yamllint (pipx) et markdownlint-cli2 (npm).
-- L'amendement de D-2026-12-18-02 (dépôt public) n'est pas écrit dans `homelab-infra/docs/decisions.md` : merge de Paul seul. Ne pas clore PLT-925 sans lui.
+- Le dépôt public est acté par D-2026-12-19-01 (`homelab-infra/docs/decisions.md`, homelab-infra#1075).
 
 ## Écarts de versions à trancher avant la bascule
 

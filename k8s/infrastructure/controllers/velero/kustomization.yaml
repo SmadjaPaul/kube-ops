@@ -10,6 +10,7 @@ resources:
   - drills/plt222-ntfy-r2-backup.yaml
   - repository-config.yaml
   - maintenance-job-config.yaml
+  - node-agent-config.yaml
   - prometheusrule.yaml
 
 helmCharts:

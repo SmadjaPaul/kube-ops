@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # PLT-985: /api/v1/plugin-submissions is an upstream public route that this instance does not need.
-# The rendered application must hold exactly one HTTPRoute, on Gateway internal, whose first rule has
-# no backend and stops that path, non-normalized forms included. The dormant external route must
-# carry the same rules. Read-only, no cluster access. Self-test: unsafe copies must be refused.
+# The rendered application must hold exactly two HTTPRoutes, one on Gateway internal and one on Gateway
+# external (behind Cloudflare Access). In both, the first rule has no backend and stops that path,
+# non-normalized forms included. Only the Gateways and the node reach the web Pod, on its port only.
+# Read-only, no cluster access. Self-test: unsafe copies must be refused.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 app="$root/k8s/applications/ai/rakazo"
@@ -44,18 +45,31 @@ rules_ok() {
   ' <<<"$1" >/dev/null
 }
 
-# active_ok ROUTES_JSON -> one single route, on Gateway internal only, with the expected rules.
+# active_ok ROUTES_JSON -> the internal and the external route, nothing else, each with the expected rules.
 active_ok() {
-  jq -e 'length == 1 and .[0].kind == "HTTPRoute"
-    and .[0].spec.parentRefs == [{"name": "internal", "namespace": "gateway"}]
-    and .[0].spec.hostnames == ["ai.smadja.dev"]' <<<"$1" >/dev/null || return 1
-  rules_ok "$(jq -c '.[0]' <<<"$1")"
+  jq -e 'length == 2 and all(.[]; .kind == "HTTPRoute" and .spec.hostnames == ["ai.smadja.dev"])
+    and (map({(.metadata.name): .spec.parentRefs}) | add) == {
+      "rakazo": [{"name": "internal", "namespace": "gateway"}],
+      "rakazo-external": [{"name": "external", "namespace": "gateway"}]}' <<<"$1" >/dev/null || return 1
+  rules_ok "$(jq -c '.[0]' <<<"$1")" && rules_ok "$(jq -c '.[1]' <<<"$1")"
 }
 
-active=$(kustomize build "$app" | routes)
-dormant=$(routes <"$app/http-route-external.dormant.yaml" | jq -c '.[0]')
-active_ok "$active" || fail "the rendered route must be single, internal, and block the path"
-rules_ok "$dormant" || fail "the dormant external route does not block the path"
+# ingress_ok POLICIES_JSON -> the web Pod accepts the Gateways and the node on 5173, and no policy adds a source.
+ingress_ok() {
+  jq -e 'all(.[]; .kind == "CiliumNetworkPolicy" and (has("specs") | not))
+    and (map(select(.metadata.name == "rakazo-web")) | length == 1
+      and .[0].spec.endpointSelector == {"matchLabels": {"app": "rakazo-web"}}
+      and .[0].spec.ingress == [{"fromEntities": ["host", "remote-node", "ingress"],
+        "toPorts": [{"ports": [{"protocol": "TCP", "port": "5173"}]}]}])
+    and all(.[] | select(.metadata.name != "rakazo-web" and (.spec.ingress // []) != [] and .spec.ingress != [{}]);
+      .spec.endpointSelector.matchLabels.app as $a | $a != null and $a != "rakazo-web")' <<<"$1" >/dev/null
+}
+
+rendered=$(kustomize build "$app")
+active=$(routes <<<"$rendered" | jq -c 'sort_by(.metadata.name)')
+policies=$(yq -o=json -I=0 'select(.kind == "*NetworkPolicy")' <<<"$rendered" | jq -sc .)
+active_ok "$active" || fail "the rendered routes must be one internal and one external, each blocking the path"
+ingress_ok "$policies" || fail "the web Pod must accept the Gateways and the node only, on its port only"
 
 web='[{"name": "rakazo-web", "port": 5173}]'
 mutations=(
@@ -65,10 +79,31 @@ mutations=(
   '.[0].spec.rules[0].matches[0].method = "GET"'
   ".[0].spec.rules[0].backendRefs = $web"
   ".[0].spec.rules += [{\"matches\": [{\"path\": {\"type\": \"Exact\", \"value\": \"/api/v1/plugin-submissions\"}}], \"backendRefs\": $web}]"
+  'del(.[1].spec.rules[0])'
+  'del(.[1].spec.rules[0].matches[1])'
+  'del(.[1].spec.rules[0].matches[2])'
+  '.[1].spec.rules[0].matches[0].method = "GET"'
+  ".[1].spec.rules[0].backendRefs = $web"
   '.[0].spec.parentRefs[0].name = "external"'
+  '.[1].spec.parentRefs[0].name = "internal"'
+  '.[1].spec.hostnames += ["x.smadja.dev"]'
+  'del(.[0])'
+  'del(.[1])'
   '. + .'
 )
 for mutation in "${mutations[@]}"; do
   if active_ok "$(jq -c "$mutation" <<<"$active")"; then fail "self-test: accepted $mutation"; fi
+done
+web_policy='(.[] | select(.metadata.name == "rakazo-web"))'
+policy_mutations=(
+  "$web_policy.spec.ingress[0].fromEntities += [\"world\"]"
+  "$web_policy.spec.ingress[0].toPorts[0].ports[0].port = \"3100\""
+  "del($web_policy.spec.ingress[0].toPorts)"
+  "$web_policy.spec.ingress += [{\"fromEntities\": [\"cluster\"]}]"
+  '(.[] | select(.metadata.name == "rakazo-baseline")).spec.ingress = [{"fromEntities": ["cluster"]}]'
+  'del(.[] | select(.metadata.name == "rakazo-web"))'
+)
+for mutation in "${policy_mutations[@]}"; do
+  if ingress_ok "$(jq -c "$mutation" <<<"$policies")"; then fail "self-test: accepted $mutation"; fi
 done
 echo "RAKAZO_ROUTE_CONTRACT=PASS"
