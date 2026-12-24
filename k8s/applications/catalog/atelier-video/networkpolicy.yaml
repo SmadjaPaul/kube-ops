@@ -60,6 +60,7 @@ spec:
               - matchName: huggingface.co
               - matchPattern: "*.aws.cdn.hf.co"
               - matchPattern: "*.gcp.cdn.hf.co"
+    # huggingface.co redirige ce fichier vers us.aws.cdn.hf.co (releve le 24/12/2026, trois essais).
     - toFQDNs:
         - matchName: huggingface.co
         - matchPattern: "*.aws.cdn.hf.co"
