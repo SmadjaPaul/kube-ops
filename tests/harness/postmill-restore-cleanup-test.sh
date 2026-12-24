@@ -64,6 +64,14 @@ now=$(cat "$STATE/clock")
 args="$*"
 object() { jq -cn --argjson t "$1" --arg c "${2:-}" \
   '{metadata: {creationTimestamp: ($t | todateiso8601)}, status: {conditions: (if $c == "" then [] else [{type: $c, status: "True"}] end)}}'; }
+# Instant de création du Cluster présent ; vide : absent. CLUSTER_AGAIN : recréé après suppression.
+born() {
+  if [ "$now" -ge "${CLUSTER_FROM:-60}" ] && [ "$now" -lt "${CLUSTER_UNTIL:-999999}" ] && [ ! -e "$STATE/deleted" ]; then
+    echo "${CLUSTER_FROM:-60}"
+  elif [ -n "${CLUSTER_AGAIN:-}" ] && [ "$now" -ge "$CLUSTER_AGAIN" ] && [ ! -e "$STATE/deleted2" ]; then
+    echo "$CLUSTER_AGAIN"
+  fi
+}
 case "$args" in
   *" get jobs.batch postmill-restore-verify "*)
     [ -z "${VERIFY_ABSENT:-}" ] || exit 0
@@ -71,13 +79,14 @@ case "$args" in
     [ "$now" -lt "${VERIFY_END:-999999}" ] || condition=${VERIFY_RESULT:-Complete}
     object 0 "$condition" ;;
   *" get clusters.postgresql.cnpg.io postmill-restore "*)
-    if [ "$now" -ge "${CLUSTER_FROM:-60}" ] && [ ! -e "$STATE/deleted" ]; then object "${CLUSTER_FROM:-60}"; fi ;;
+    born=$(born); [ -z "$born" ] || object "$born" ;;
   *" get persistentvolumeclaims postmill-restore-1 "*)
-    if [ -n "${PVC_STUCK:-}" ]; then echo persistentvolumeclaim/postmill-restore-1
-    elif [ "$now" -ge "${CLUSTER_FROM:-60}" ] && [ ! -e "$STATE/deleted" ]; then echo persistentvolumeclaim/postmill-restore-1; fi ;;
+    if [ -n "${PVC_STUCK:-}" ] || [ "$now" -lt "${PVC_UNTIL:-0}" ] || [ -n "$(born)" ]; then
+      echo persistentvolumeclaim/postmill-restore-1
+    fi ;;
   *" delete clusters.postgresql.cnpg.io postmill-restore "*)
     [ -z "${DELETE_DENIED:-}" ] || exit 1
-    echo "$now" >"$STATE/deleted" ;;
+    if [ -e "$STATE/deleted" ]; then echo "$now" >"$STATE/deleted2"; else echo "$now" >"$STATE/deleted"; fi ;;
   *) echo "unexpected: $args" >>"$STATE/unexpected"; exit 1 ;;
 esac
 FAKE
@@ -121,7 +130,17 @@ reason refus delete_not_effective
 scenario reprise 143 2160 VERIFY_END=600 VERIFY_RESULT=Failed KILL_AFTER_DELETE=1
 scenario reprise 0 2160 VERIFY_END=600 VERIFY_RESULT=Failed
 # Pod neuf sur une copie déjà partie : le contrôle Complete suffit, un contrôle en échec ne prouve rien.
+ends_at() { [ "$(cat "$work/$1/clock")" = "$2" ] || fail "reason=$1_end_time got=$(cat "$work/$1/clock") want=$2"; }
 scenario pod-neuf 0 '' CLUSTER_FROM=999999 VERIFY_END=0
+ends_at pod-neuf 2115
+# Relance avant le hook : contrôle déjà Complete, copie pas encore là. Attendre, puis la supprimer.
+scenario relance-avant-hook 0 3900 CLUSTER_FROM=1800 VERIFY_END=0
+# Une apparition remet l'absence continue à zéro (partie à 1605, donc pas de PASS avant 3705).
+scenario reapparition 0 '' CLUSTER_FROM=1500 CLUSTER_UNTIL=1605 VERIFY_END=0
+ends_at reapparition 3705
+# Recréée après la suppression, pendant l'attente du PVC : supprimée de nouveau.
+scenario recreee 0 2160 VERIFY_END=600 PVC_UNTIL=2400 CLUSTER_AGAIN=2250
+[ "$(cat "$work/recreee/deleted2" 2>/dev/null)" = 4350 ] || fail "reason=recreated_copy_not_deleted"
 scenario pod-neuf-echec 1 '' CLUSTER_FROM=999999 VERIFY_END=0 VERIFY_RESULT=Failed
 
 # --- relance par Git seul, telle que le runbook la décrit : le Job change de nom, rien d'autre.

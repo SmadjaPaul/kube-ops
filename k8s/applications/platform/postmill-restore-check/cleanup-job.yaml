@@ -1,5 +1,7 @@
 # Supprime le seul Cluster de la copie, contrôle réussi ou non. Complete = Cluster et PVC absents, après
-# une suppression faite par ce Job ou un contrôle Complete. Cluster jamais supprimé ici : échec.
+# une suppression faite par ce Job ; sinon après un contrôle Complete ET 2100 s d'absence continue
+# observée par ce Job (un hook en cours peut encore créer le Cluster). Toute réapparition remet ce
+# délai à zéro ; une copie recréée est supprimée de nouveau. Sans cela : échec.
 # Relance : nouveau nom (postmill-restore-cleanup-2), un Job étant immuable ; voir le runbook.
 # Pas avant 2100 s d'âge : la synchronisation Argo qui a posé le Cluster (hook) dure au plus 1800 s
 # (controller.sync.timeout.seconds) ; supprimer pendant qu'elle tourne la ferait recréer le Cluster.
@@ -60,9 +62,17 @@ spec:
                 [ -n "$job" ] || job='{}'
                 complete=$(printf '%s' "$job" | jq '[.status.conditions[]? | select(.status == "True" and .type == "Complete")] | length') || continue
                 finished=$(printf '%s' "$job" | jq '[.status.conditions[]? | select(.status == "True" and (.type == "Complete" or .type == "Failed"))] | length') || continue
-                found=$(cluster) || continue
+                # Une lecture en échec n'observe rien : l'absence continue repart de zéro.
+                found=$(cluster) || { rm -f "$HOME/absent"; continue; }
                 if [ -n "$found" ]; then
-                  age=$(( now - $(printf '%s' "$found" | epoch) )) || continue
+                  rm -f "$HOME/absent"
+                  born=$(printf '%s' "$found" | epoch) || continue
+                  # Autre Cluster que le précédent : suppression et délais à refaire.
+                  if [ "$born" != "$(cat "$HOME/born" 2>/dev/null)" ]; then
+                    rm -f "$HOME/first-delete" "$HOME/deleted" "$HOME/gone"
+                    echo "$born" >"$HOME/born"
+                  fi
+                  age=$(( now - born ))
                   [ "$age" -ge 2100 ] || continue
                   [ "$finished" != 0 ] || [ "$age" -ge 4500 ] || continue
                   [ -s "$HOME/first-delete" ] || echo "$now" >"$HOME/first-delete"
@@ -73,16 +83,19 @@ spec:
                   [ $(( now - $(cat "$HOME/first-delete") )) -lt 900 ] || fail delete_not_effective
                   continue
                 fi
-                # Cluster absent : PASS seulement s'il a été supprimé par ce Job, ou si le contrôle est Complete.
-                if [ -e "$HOME/deleted" ] || [ "$complete" != 0 ]; then
+                # Cluster absent : PASS s'il a été supprimé par ce Job ; sinon contrôle Complete et absence
+                # continue de 2100 s (plus qu'une synchronisation).
+                [ -s "$HOME/absent" ] || echo "$now" >"$HOME/absent"
+                if [ -e "$HOME/deleted" ] ||
+                  { [ "$complete" != 0 ] && [ $(( now - $(cat "$HOME/absent") )) -ge 2100 ]; }; then
                   left=$(pvc) || continue
                   if [ -z "$left" ]; then echo 'CLEANUP=PASS cluster=absent pvc=absent'; exit 0; fi
                   [ -s "$HOME/gone" ] || echo "$now" >"$HOME/gone"
                   [ $(( now - $(cat "$HOME/gone") )) -lt 900 ] || fail pvc_still_present
                   continue
                 fi
-                # Jamais supprimé ici : la copie peut encore arriver, ce n'est pas une preuve.
-                [ $(( now - started )) -lt 4500 ] || fail cluster_not_deleted_by_this_job
+                # Jamais supprimé ici et contrôle non Complete : la copie peut encore arriver.
+                [ "$complete" != 0 ] || [ $(( now - started )) -lt 4500 ] || fail cluster_not_deleted_by_this_job
               done
           volumeMounts:
             - {name: tmp, mountPath: /tmp}

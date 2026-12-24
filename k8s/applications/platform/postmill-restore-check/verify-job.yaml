@@ -1,6 +1,8 @@
-# Lit les seules bases `postmill` et `postmillinngest` de la copie : pg_dump, relecture par
-# pg_restore dans une base temporaire, comptes égaux. Seuls des nombres et le verdict sortent
-# (journal et message de fin du conteneur). Job Complete = PASS ; Failed = FAIL ou NOT_PROVEN.
+# Lit les seules bases `postmill` et `postmillinngest` de la copie : pg_dump par tube vers pg_restore
+# dans une base temporaire `_relu`, comptes égaux. Aucun dump sur disque (un OOMKill n'en laisse donc
+# pas, et /tmp ne borne pas la taille de la base) ; `_relu` part avec le Cluster. Seuls des nombres et
+# le verdict sortent (journal et message de fin du conteneur). Job Complete = PASS ; Failed = FAIL ou
+# NOT_PROVEN.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -63,8 +65,6 @@ spec:
               unproven() { emit "POSTMILL_RESTORE=NOT_PROVEN reason=$1"; exit 1; }
               number() { [[ $2 =~ ^[0-9]+$ ]] || fail count_format; emit "$1=$2"; }
               q() { psql -X -At -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
-              work=$(mktemp -d) || fail workdir
-              trap 'rm -rf "${work:?}"' EXIT
               deadline=$(( $(date +%s) + 3000 ))
               until q postmill 'select 1' >/dev/null; do
                 [ "$(date +%s)" -lt "$deadline" ] || fail connect
@@ -79,9 +79,13 @@ spec:
                 q "$db" "create database $copy_db owner $db template template0" >/dev/null || fail "create_database_$db"
                 extensions=$(q "$db" "select format('create extension if not exists %I cascade;', extname) from pg_extension where extname <> 'plpgsql' order by 1") || fail "extension_$db"
                 [ -z "$extensions" ] || q "$copy_db" "$extensions" >/dev/null || fail "extension_$db"
-                pg_dump -Fc -d "$db" -f "$work/$db.dump" >/dev/null || fail "pg_dump_$db"
-                pg_restore --exit-on-error --no-owner --no-comments --role="$db" -d "$copy_db" "$work/$db.dump" >/dev/null || fail "pg_restore_$db"
-                rm -f "${work:?}/${db:?}.dump"
+                status=(0 0)
+                pg_dump -Fc -d "$db" |
+                  pg_restore --exit-on-error --no-owner --no-comments --role="$db" -d "$copy_db" >/dev/null || status=("${PIPESTATUS[@]}")
+                # 141 = SIGPIPE : pg_dump coupé parce que pg_restore s'est arrêté.
+                case "${status[0]}" in 0 | 141) ;; *) fail "pg_dump_$db" ;; esac
+                [ "${status[1]}" = 0 ] || fail "pg_restore_$db"
+                [ "${status[0]}" = 0 ] || fail "pg_dump_$db"
                 restored=$(q "$db" "$counts") || fail "count_restored_$db"
                 # Relue sous le rôle applicatif : un objet laissé à postgres échoue ici.
                 copy=$(PGOPTIONS="$PGOPTIONS -c role=$db" q "$copy_db" "$counts") || fail "count_copy_$db"
@@ -102,4 +106,4 @@ spec:
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
       volumes:
-        - {name: tmp, emptyDir: {sizeLimit: 2Gi}}
+        - {name: tmp, emptyDir: {sizeLimit: 16Mi}}

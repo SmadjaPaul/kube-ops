@@ -223,8 +223,12 @@ aucune Application Argo : sa présence dans `main` ne crée rien et ne lit aucun
 
 **Activation interdite sans un nouvel accord explicite de Paul.** La voie déclare un `ObjectStore`
 en lecture seule dans le namespace du drill : c'est l'objet de B4. Paul a refusé B4 le 22/12/2026
-pour la cible `orilue` (comme B1 et B2) ; le drill Optio existant est antérieur au refus. La portée
-réelle de la clé `R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
+pour la cible `orilue` (comme B1 et B2) ; le drill Optio existant est antérieur au refus.
+Lu dans le tableau de bord Cloudflare le 24/12/2026 vers 11 h 30 : les deux jetons de restauration CNPG
+(`r2-cnpg-restore-ro`, émis le 15/11/2026, et `homelab-r2-cnpg-restore-ro`, émis le 12/11/2026) sont
+`Object Read only`, limités au bucket `homelab-backup-cnpg`. La lecture porte sur tout le bucket, pas
+sur un préfixe : elle couvre les archives de toutes les bases. Non prouvé : lequel des deux est
+derrière `R2_CNPG_RESTORE_RO_*` dans Doppler (déduit du nom ; aucune valeur lue).
 
 Elle restaure `pg-shared-homelab` depuis R2 dans le namespace `orilue-restore-drill`, puis le Job
 `orilue-restore-verify` fait `pg_dump -Fc` de la copie, `pg_restore` dans la base `orilue_relu` de
@@ -293,14 +297,19 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 ## Essai Postmill (PLT-1088)
 
 Statut : **`NOT_TESTED`.** La fusion lance l'essai. La PR réseau (namespace exclu de
-`clusterwide-dns-kubeapi` et de la collecte CNPG) est dans `main` ; vérifier avant la fusion qu'elle
-est appliquée.
+`clusterwide-dns-kubeapi` et de la collecte CNPG) est dans `main`. Lu le 24/12/2026 à 11 h 22
+(Grafana Cloud) : `infra-network` `Synced` et `Healthy`, et l'exclusion `postmill-restore-drill` est
+dans le rendu de `k8s/infrastructure/network/policies`.
 
 Accord de Paul, 24/12/2026 : **cet essai seulement**, sur une copie temporaire de
 `pg-shared-homelab` (`orilue` comprise, car la restauration porte sur tout le cluster) ; en sortie
 des nombres de lignes, jamais le contenu ; copie supprimée à la fin. Il lève pour cet essai le
-refus B4 du 22/12. Il n'autorise ni la cible `orilue` ni un autre essai. La portée réelle de la clé
-`R2_CNPG_RESTORE_RO_*` reste `NOT_PROVEN`.
+refus B4 du 22/12. Il n'autorise ni la cible `orilue` ni un autre essai.
+Lu dans le tableau de bord Cloudflare le 24/12/2026 vers 11 h 30 : les deux jetons de restauration CNPG
+(`r2-cnpg-restore-ro`, émis le 15/11/2026, et `homelab-r2-cnpg-restore-ro`, émis le 12/11/2026) sont
+`Object Read only`, limités au bucket `homelab-backup-cnpg`. La lecture porte sur tout le bucket, pas
+sur un préfixe : elle couvre les archives de toutes les bases. Non prouvé : lequel des deux est
+derrière `R2_CNPG_RESTORE_RO_*` dans Doppler (déduit du nom ; aucune valeur lue).
 
 Deux Applications :
 
@@ -314,7 +323,9 @@ leurs relectures `_relu`), sous le superutilisateur de la copie. Les comptes com
 restaurée à sa relecture, pas à la base vivante. Protections de journaux : celles de la cible
 `orilue` (ci-dessus), plus `log_error_verbosity=terse`, et `log_min_messages=panic` sur les sessions
 du Job (leurs erreurs n'entrent pas au journal serveur). `pg_restore` s'arrête à la première erreur ;
-seuls le code d'étape et des nombres sortent. Les dumps restent sur `emptyDir` le temps de la relecture.
+seuls le code d'étape et des nombres sortent. `pg_dump` envoie son flux à `pg_restore` par un tube :
+aucun dump n'est écrit sur disque, et un échec de l'un ou de l'autre donne `FAIL` avec sa raison. La
+base `_relu` est dans la copie et part avec elle.
 
 ### Suppression de la copie
 
@@ -324,10 +335,11 @@ Le Job `postmill-restore-cleanup` supprime le seul Cluster `postmill-restore`, c
   `postmill-restore-1`, tous nommés, dans ce namespace. Réseau : l'API Kubernetes seule.
 - Délai : au moins 35 min après la création du Cluster ; ensuite dès que le contrôle est fini ; à
   75 min au plus tard, **même sans Job de contrôle**.
-- Il réussit seulement si le Cluster et le PVC sont absents, **et** si ce Job a supprimé le Cluster
-  ou si le contrôle est `Complete`. Cluster jamais supprimé par lui et contrôle non `Complete` : il
-  échoue à 75 min (`cluster_not_deleted_by_this_job`). Un PASS ne couvre donc jamais une copie qui
-  n'est pas encore arrivée.
+- Il réussit seulement si le Cluster et le PVC sont absents, **et** si ce Job a supprimé le Cluster,
+  ou si le contrôle est `Complete` et que ce Job a observé 35 min d'absence **continue** depuis son
+  départ (plus qu'une synchronisation). Toute réapparition remet ce délai à zéro. Une copie recréée
+  après sa suppression est supprimée de nouveau. Cluster jamais supprimé par lui et contrôle non
+  `Complete` : il échoue à 75 min (`cluster_not_deleted_by_this_job`).
 - La reprise reste dans le même pod (`restartPolicy: OnFailure`). Un pod remplacé (nœud perdu) après
   la suppression, avec un contrôle en échec, donne un `Degraded` alors que la copie est partie.
 - CNPG pose le Cluster comme propriétaire du pod, du PVC et des Secrets qu'il crée : Kubernetes les
@@ -366,7 +378,7 @@ Mémoire : PostgreSQL restauré a la limite du Cluster (1 Gi), le plugin barman-
 | Job | `Healthy` | `Degraded` | `Progressing` |
 | --- | --- | --- | --- |
 | `postmill-restore-verify` | `POSTMILL_RESTORE=PASS` | `FAIL`, `NOT_PROVEN`, plus d'une heure, ou restauration de plus de 30 min | en cours |
-| `postmill-restore-cleanup` | Cluster et PVC absents, supprimés par ce Job ou après un contrôle `Complete` | **suppression non prouvée : la copie est peut-être présente** | attendu jusqu'à 90 min |
+| `postmill-restore-cleanup` | Cluster et PVC absents, supprimés par ce Job, ou contrôle `Complete` et 35 min d'absence continue | **suppression non prouvée : la copie est peut-être présente** | attendu jusqu'à 90 min |
 
 **Un Job absent de la liste, `Missing` ou sans `health` ne prouve rien.** Contrôle absent :
 `NOT_TESTED`. Nettoyage absent : application non synchronisée, ou Job retiré par une relance (sa
@@ -399,9 +411,9 @@ après coup.
    contrôle est fini, à 75 min sinon, même sans Job de contrôle. L'ancien Job peut rester un moment
    après la synchronisation (`PruneLast` : Argo le retire après que le reste est sain), sans empêcher
    la suppression (**déduit, non exécuté**). Lire le nouveau Job, pas l'ancien.
-3. Lire `health.status` du nouveau Job. Si la copie était déjà absente et que le contrôle n'est pas
-   `Complete`, il finit `Degraded` après 75 min : rien à supprimer, mais la suppression reste
-   `NOT_PROVEN`.
+3. Lire `health.status` du nouveau Job. Si la copie était déjà absente : contrôle `Complete`, il
+   finit `Healthy` après 35 min d'absence continue ; sinon `Degraded` après 75 min : rien à
+   supprimer, mais la suppression reste `NOT_PROVEN`.
 
 ### Retrait, après lecture du résultat
 

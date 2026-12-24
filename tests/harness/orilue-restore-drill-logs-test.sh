@@ -230,9 +230,32 @@ sql -c 'alter system set log_connections = on'
 pm_stop
 pm_start
 
+# Le dump ne passe que par le tube : pg_restore note que son entrée est un tube et qu'aucun fichier
+# n'existe dans le répertoire temporaire du Job.
+mkdir "$pm/shim" "$pm/jobtmp"
+cat >"$pm/shim/pg_restore" <<SHIM
+#!/usr/bin/env bash
+[ -p /dev/stdin ] && : >>"$pm/piped"
+[ -z "\$(find "$pm/jobtmp" -type f)" ] || : >>"$pm/dump-file"
+[ -z "\${RESTORE_EXIT:-}" ] || exit "\$RESTORE_EXIT"
+exec "$bindir/pg_restore" "\$@"
+SHIM
+# DUMP_CUT : flux coupé à N octets ; DUMP_EXIT : code de sortie imposé après le flux.
+cat >"$pm/shim/pg_dump" <<SHIM
+#!/usr/bin/env bash
+if [ -n "\${DUMP_CUT:-}" ]; then
+  "$bindir/pg_dump" "\$@" | head -c "\$DUMP_CUT"
+else
+  "$bindir/pg_dump" "\$@"
+fi
+rc=\$?
+exit "\${DUMP_EXIT:-\$rc}"
+SHIM
+chmod +x "$pm/shim/pg_restore" "$pm/shim/pg_dump"
+
 run_job() { # $1 script ; sortie dans $pm/out, message de fin du conteneur dans $pm/end
-  PATH="$bindir:$PATH" PGHOST="$pm/sock" PGUSER=postgres TERMINATION_LOG="$pm/end" \
-    bash -ec "$(cat "$1")" >"$pm/out" 2>&1
+  PATH="$pm/shim:$bindir:$PATH" PGHOST="$pm/sock" PGUSER=postgres TERMINATION_LOG="$pm/end" \
+    TMPDIR="$pm/jobtmp" bash -ec "$(cat "$1")" >"$pm/out" 2>&1
 }
 only_numbers() {
   if grep -Evq '^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|(FAIL|NOT_PROVEN) reason=[a-z_]+))$' "$pm/out"; then return 1; fi
@@ -243,15 +266,47 @@ run_job "$pm/job.sh" || fail "reason=postmill_nominal $(tail -1 "$pm/out")"
   grep -qx 'postmillinngest_rows=2' "$pm/out" && grep -qx 'postmill_table_ApiKey=1' "$pm/out"; } ||
   fail "reason=postmill_nominal_output"
 grep -q 'POSTMILL_RESTORE=PASS' "$pm/end" || fail "reason=postmill_termination_message"
+{ [ -e "$pm/piped" ] && [ ! -e "$pm/dump-file" ] && [ -z "$(find "$pm/jobtmp" -type f)" ]; } ||
+  fail "reason=postmill_dump_on_disk"
+if grep -Eq 'mktemp|pg_dump .* (-f|--file)' "$pm/job.sh"; then fail "reason=postmill_dump_on_disk"; fi
 pm_stop
 read_dbs=$(sed -n 's/.*connection authorized:.* database=\([a-z_]*\).*/\1/p' "$pm/server.all" | sort -u | tr '\n' ' ')
 [ "$read_dbs" = "postmill postmill_relu postmillinngest postmillinngest_relu " ] ||
   fail "reason=postmill_databases_read $read_dbs"
 
+drop_relu() {
+  sql -c 'drop database if exists postmill_relu' -c 'drop database if exists postmillinngest_relu'
+}
+# $1 cas, $2 raison attendue ; le reste : réglages des doublures. Un bout du tube en échec : jamais
+# PASS, et la raison désigne le bon bout.
+broken_pipe_case() {
+  local name=$1 want=$2
+  shift 2
+  pm_start
+  drop_relu
+  # shellcheck disable=SC2163 # "$@" porte des affectations NOM=valeur
+  if (export "$@"; run_job "$pm/job.sh"); then fail "reason=postmill_${name}_accepted"; fi
+  pm_stop
+  { grep -qx "POSTMILL_RESTORE=FAIL reason=$want" "$pm/out" && only_numbers; } ||
+    fail "reason=postmill_${name}_output $(tail -1 "$pm/out")"
+}
+broken_pipe_case flux_coupe pg_dump_postmill DUMP_CUT=2000 DUMP_EXIT=1
+# Flux complet et comptes égaux, mais pg_dump sort en échec : seul son code le dit.
+broken_pipe_case dump_en_echec pg_dump_postmill DUMP_EXIT=1
+broken_pipe_case restore_en_echec pg_restore_postmill DUMP_EXIT=141 RESTORE_EXIT=1
+# Mutation : sans le code de pg_dump, le même échec passe.
+# shellcheck disable=SC2016 # motifs littéraux du script du Job
+sed -e '/case "\${status\[0\]}"/d' -e '/\[ "\${status\[0\]}" = 0 \]/d' "$pm/job.sh" >"$pm/job.status.sh"
+if cmp -s "$pm/job.sh" "$pm/job.status.sh"; then fail "reason=postmill_status_mutation_did_not_apply"; fi
+pm_start
+drop_relu
+(export DUMP_EXIT=1; run_job "$pm/job.status.sh") || fail "reason=postmill_status_mutation_not_detected"
+pm_stop
+
 # Ligne fautive à la relecture : la contrainte accepte la source et refuse la copie, et l'erreur cite
 # la valeur dans son message même (`invalid input syntax`), que `terse` ne retire pas.
 pm_start
-sql -c 'drop database postmill_relu' -c 'drop database postmillinngest_relu'
+drop_relu
 sql -d postmill >/dev/null <<'SQL'
 set role postmill;
 create function refuse_relu(v text) returns boolean language plpgsql as
