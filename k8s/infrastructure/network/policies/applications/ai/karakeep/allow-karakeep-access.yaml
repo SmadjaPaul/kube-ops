@@ -54,6 +54,15 @@ spec:
     - ports:
       - port: "9000"
         protocol: TCP
+  # PLT-959 : resume a la demande, par la passerelle de modeles.
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: agentgateway
+        app: agentgateway
+    toPorts:
+    - ports:
+      - port: "4000"
+        protocol: TCP
   - toCIDR: ["10.0.0.0/8"]
     toPorts:
     - ports:

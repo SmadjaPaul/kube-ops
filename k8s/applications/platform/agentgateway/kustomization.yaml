@@ -12,6 +12,7 @@ resources:
   - optio-pi-key.yaml
   - rakazo-key.yaml
   - postmill-key.yaml
+  - karakeep-key.yaml
   - http-route.yaml
   - review-llm-key.yaml
   - minimax-quota-exporter.yaml
