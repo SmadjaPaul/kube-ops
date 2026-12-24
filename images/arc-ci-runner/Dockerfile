@@ -30,7 +30,8 @@ ARG IMAGE_VERSION=tools1
 ARG MISE_VERSION=2026.12.14 # renovate: datasource=github-releases depName=jdx/mise
 # PLT-925 : SHA complet de SmadjaPaul/dev-toolchain (source unique des outils, comme sur le Mac).
 ARG DEV_TOOLCHAIN_SHA=ac0f0d0e7150b1f3bf262335f88bc839701e03bc
-ARG DEV_TOOLCHAIN_MODULES="base kube iac python node ci"
+# security : semgrep et osv-scanner, sinon retéléchargés à chaque job (PLT-1074).
+ARG DEV_TOOLCHAIN_MODULES="base kube iac python node ci security"
 # Fourni par BuildKit (amd64 ou arm64) ; vide avec le builder classique, d'ou le
 # repli sur dpkg --print-architecture.
 ARG TARGETARCH
