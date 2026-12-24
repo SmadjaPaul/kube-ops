@@ -46,10 +46,10 @@ spec:
             limits: { cpu: "1", memory: 512Mi }
           volumeMounts:
             - { name: next, mountPath: /next }
-        # Defaut amont de la v2.0.0 : aucune connexion Bluesky n'aboutit (voir patch-bluesky.cjs).
+        # Defauts amont de la v2.0.0 : connexion Bluesky impossible, motif d'echec masque (patch-bluesky.cjs).
         - name: patch-bluesky
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
-          command: ["node", "/patch/patch-bluesky.cjs", "/app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js", "/patched/bluesky.js"]
+          command: ["node", "/patch/patch-bluesky.cjs", "/app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js", "/patched/bluesky.js", "/app/apps/backend/dist/libraries/nestjs-libraries/src/integrations/integration.missing.scopes.js", "/patched/scopes-filter.js"]
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -165,6 +165,7 @@ spec:
             - { name: tmp, mountPath: /tmp }
             - { name: next, mountPath: /app/apps/frontend/.next }
             - { name: patched, mountPath: /app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js, subPath: bluesky.js, readOnly: true }
+            - { name: patched, mountPath: /app/apps/backend/dist/libraries/nestjs-libraries/src/integrations/integration.missing.scopes.js, subPath: scopes-filter.js, readOnly: true }
         # Ecoute sur la boucle locale. Les ports connect (8289, 50052, 50053) ecoutent sur toutes les
         # interfaces : la CiliumNetworkPolicy n'admet que le port 5000.
         - name: inngest
