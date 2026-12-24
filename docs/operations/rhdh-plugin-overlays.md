@@ -97,6 +97,17 @@ Références amont : [configuration Kubernetes Backstage](https://backstage.io/d
 [RBAC Argo CD](https://argo-cd.readthedocs.io/en/stable/operator-manual/rbac/),
 [backend Argo CD communautaire](https://github.com/backstage/community-plugins/blob/main/workspaces/argocd/plugins/argocd-backend/README.md).
 
+## Recherche dans les pages TechDocs
+
+RHDH 2.1 n'inclut pas le module `@backstage/plugin-search-backend-module-techdocs`. `values.yaml` l'ajoute
+depuis `rhdh-plugin-export-overlays` (tag `bs_1.54.9__0.4.17`, digest `sha256:cf133fdd...`, Backstage
+1.54.9). Il indexe les sites des entités annotées `backstage.io/techdocs-ref` toutes les 10 minutes,
+rythme de la synchronisation git-sync ; une page publiée apparaît donc après 20 minutes environ au plus.
+Un passage lit les fichiers `search_index.json` (environ 5 Mo au total pour les sites publiés le
+2026-12-24). Effet mémoire attendu : pointe brève de quelques dizaines de Mio pendant un passage, pour une
+limite de 2 Gio ; estimation, **NOT_PROVEN** avant mesure runtime. La limite ne change pas. Preuve
+runtime : sonde S15 de `smoke.yaml`. Rollback : revert du commit.
+
 ## Ordre d'activation, rollback, budget, stockage
 
 1. Vues opérationnelles : après la qualification de l’identité, choisir le namespace pilote,
