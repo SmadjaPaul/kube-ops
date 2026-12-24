@@ -19,7 +19,6 @@ EXPECTED = {
     "filesSearch",
     "generatePostContent",
     "generateImageTool",
-    "uploadFromUrlTool",
     "integrationSchedulePostTool",
 }
 failures = []
@@ -155,19 +154,11 @@ def guards(url, key):
         "integrationSchedulePostTool", {"socialPost": [dict(post, type="draft")]}
     ):
         failures.append("brouillon refuse par la passerelle")
-    refuse = "give a public https url"
-    for u in (
-        "https://auth.smadja.dev/x.png",
-        "https://10.0.20.192/x.png",
-        "http://example.com/x.png",
-        "https://user@auth.smadja.dev/x.png",
-    ):
-        if refuse not in tool("uploadFromUrlTool", {"url": u}):
-            failures.append(f"adresse {u} non refusee")
-    if refuse in tool(
+    # Hors de la liste, meme avec une adresse publique valide : refus de la passerelle, pas de Postmill.
+    if "unknown resource" not in tool(
         "uploadFromUrlTool", {"url": "https://www.gstatic.com/webp/gallery/1.png"}
     ):
-        failures.append("adresse publique refusee")
+        failures.append("import par adresse non refuse par la passerelle")
     if "deleted" in tool("deletePost", {"postId": "inexistant"}).lower():
         failures.append("suppression non refusee")
     tool("integrationList", {})

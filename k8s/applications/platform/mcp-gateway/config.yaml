@@ -363,7 +363,7 @@ binds:
               timeout: *timeouts
             backends: *paul_backends
           # PLT-1075: Postmill for Paul's personal agent (Rakazo), its own identity and its own route,
-          # the claude-cloud list and draft guard minus uploadFromUrlTool; this one reaches nothing else. Postmill refuses nothing to its
+          # the claude-cloud list and draft guard; this one reaches nothing else. Postmill refuses nothing to its
           # key (role admin, needed to write), so this closed list is the only limit. Never listed:
           # deletion, approveDraft, reschedulePost, comments, campaigns, paid media studio, and the
           # `ask_*` sub-agents, which hold those tools and would bypass the list.
@@ -910,11 +910,10 @@ binds:
                       "integrationList", "integrationSchema", "listPosts", "getPost",
                       "analyticsOverview", "analyticsPost", "bestTime", "recommendations",
                       "watchlist", "filesSearch"]
-                  # Postmill, write: generate, upload, create a post (draft only, guard below).
+                  # Postmill, write: generate, create a post (draft only, guard below).
                   - allow: >-
                       mcp.tool.target == "postmill" && mcp.tool.name in [
-                      "generatePostContent", "generateImageTool", "uploadFromUrlTool",
-                      "integrationSchedulePostTool"]
+                      "generatePostContent", "generateImageTool", "integrationSchedulePostTool"]
                   # Atelier video (PLT-1085): read and prepare a draft. Never listed: `publier` (also
                   # refused by the server for an agent), `preparer_publication`, `etat_publication` and
                   # `demander_approbation` (Postiz path, unused by the image).
@@ -947,17 +946,6 @@ binds:
                       size(mcp.params.arguments.socialPost) > 0 &&
                       mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))
                     reject: only drafts are admitted, set type to draft on every post
-                  # Postmill may reach the internal Gateway (its SSRF allowlist): public https names
-                  # only, no address, no user info, no port, never smadja.dev. No paid stock import.
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("uploadFromUrlTool") &&
-                      !(has(mcp.params.arguments) && has(mcp.params.arguments.url) &&
-                      mcp.params.arguments.all(k, k == "url") &&
-                      mcp.params.arguments.url.matches(r"^https://([A-Za-z0-9-]+[.])+[A-Za-z]{2,}([/?#].*)?$") &&
-                      !mcp.params.arguments.url.matches(r"(?i)^https://([a-z0-9-]+[.])*smadja[.]dev([/?#]|$)"))
-                    reject: give a public https url, and nothing else
                   # Argo CD arguments: application and project names have the Kubernetes form, 253 characters at most.
                   - &argo_names_guard
                     kind: expression
