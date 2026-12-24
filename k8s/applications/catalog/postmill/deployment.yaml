@@ -6,7 +6,7 @@ metadata:
   name: postmill
   namespace: postmill
   annotations:
-    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-media-s3,postmill-oidc,postmill-runtime,postmill-session,postmill-inngest-event,postmill-inngest-signing"
+    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-media-s3,postmill-oidc,postmill-runtime,postmill-session,postmill-inngest-event,postmill-inngest-signing,postmill-llm"
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -60,6 +60,27 @@ spec:
           volumeMounts:
             - { name: patch, mountPath: /patch, readOnly: true }
             - { name: patched, mountPath: /patched }
+        # PLT-1084 : fournisseur « OpenAI Compatible » avec la cle generee dans le cluster (register-ai.cjs).
+        # Avant Postmill, qui garde la cle en memoire. Sort toujours en 0 ; base vide : voir register-ai-attente.
+        - name: register-ai
+          image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
+          command: ["node", "/patch/register-ai.cjs"]
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: postmill-db, key: DATABASE_URL } }
+            - name: ENCRYPTION_KEY
+              valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
+            - name: LLM_API_KEY
+              valueFrom: { secretKeyRef: { name: postmill-llm, key: API_KEY, optional: true } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: patch, mountPath: /patch, readOnly: true }
       containers:
         - name: postmill
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
@@ -182,6 +203,33 @@ spec:
             limits: { cpu: "1", memory: 1Gi }
           volumeMounts:
             - { name: inngest-tmp, mountPath: /tmp }
+        # Premiere installation : l'organisation nait apres le demarrage du pod. Reessaie chaque minute, puis dort.
+        - name: register-ai-attente
+          image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
+          command: ["sh", "-c", "trap 'exit 0' TERM; until node /patch/register-ai.cjs --attente & wait $!; do sleep 60 & wait $!; done; sleep infinity & wait"]
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: postmill-db, key: DATABASE_URL } }
+            - name: ENCRYPTION_KEY
+              valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
+            - name: LLM_API_KEY
+              valueFrom: { secretKeyRef: { name: postmill-llm, key: API_KEY, optional: true } }
+          # Boucle vivante seulement : un enregistrement impossible ne doit pas retirer Postmill du Service.
+          readinessProbe:
+            exec: { command: ["sh", "-c", "kill -0 1"] }
+            periodSeconds: 60
+          livenessProbe:
+            exec: { command: ["sh", "-c", "kill -0 1"] }
+            periodSeconds: 60
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: patch, mountPath: /patch, readOnly: true }
       volumes:
         - name: uploads
           persistentVolumeClaim: { claimName: postmill-uploads }

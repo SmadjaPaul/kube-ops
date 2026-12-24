@@ -17,3 +17,4 @@ configMapGenerator:
     namespace: postmill
     files:
       - patch-bluesky.cjs
+      - register-ai.cjs

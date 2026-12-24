@@ -17,7 +17,7 @@ net=banc-$(openssl rand -hex 4)
 # shellcheck disable=SC2329 # appelee par trap
 cleanup() {
   docker ps -aq --filter "name=^$net-" | xargs -r docker rm -fv >/dev/null 2>&1 || true
-  docker network rm "$net" >/dev/null 2>&1 || true
+  docker network rm "$net-llm" "$net" >/dev/null 2>&1 || true
   rm -rf "$work" || true
 }
 trap cleanup EXIT
@@ -28,11 +28,17 @@ docker network create "$net" >/dev/null
 start pg -e POSTGRES_PASSWORD=banc -e POSTGRES_DB=postmill "$postgres"
 start valkey "$valkey"
 for _ in $(seq 60); do docker exec "$net-pg" pg_isready -q -h 127.0.0.1 -d postmill && break; sleep 1; done
+enckey=$(openssl rand -hex 32)
+# shellcheck source=tests/e2e-postmill-mcp/ia.sh
+. $here/ia.sh
+# shellcheck source=tests/e2e-postmill-mcp/modeles.sh
+. $here/modeles.sh
+ia 1 BASE_NON_MIGREE # avant le premier demarrage de Postmill
 start postmill -p 127.0.0.1::5000 \
   -e MAIN_URL=$site -e FRONTEND_URL=$site -e NEXT_PUBLIC_BACKEND_URL=$site/api -e BACKEND_INTERNAL_URL=http://localhost:3000 \
   -e DATABASE_URL=postgresql://postgres:banc@pg:5432/postmill -e REDIS_URL=redis://valkey:6379/0 -e IS_GENERAL=true \
   -e DISABLE_REGISTRATION=false -e API_LIMIT=100000 -e STORAGE_PROVIDER=local -e UPLOAD_DIRECTORY=/uploads --tmpfs /uploads:mode=1777 \
-  -e "JWT_SECRET=$(openssl rand -hex 32)" -e "ENCRYPTION_KEY=$(openssl rand -hex 32)" "$postmill"
+  -e "JWT_SECRET=$(openssl rand -hex 32)" -e "ENCRYPTION_KEY=$enckey" "$postmill"
 pm=$(url postmill 5000)
 for _ in $(seq 90); do curl -fsS -m 5 -o /dev/null "$pm/api/health/live" 2>/dev/null && break; sleep 4; done
 curl -fsS "$pm/api/health/live" || { docker logs --tail 60 "$net-postmill"; exit 1; }
@@ -44,6 +50,8 @@ if [ "${1:-}" = isolation ]; then
 fi
 
 api() { curl -sS -m 60 -H "Origin: $site" -H 'Content-Type: application/json' "$@"; }
+ia 1 SANS_ORGANISATION
+attente
 api -D "$work/h" -o "$work/register" "$pm/api/auth/register" \
   -d "{\"provider\":\"LOCAL\",\"email\":\"banc@example.com\",\"password\":\"$(openssl rand -hex 16)Aa1!\",\"company\":\"banc\",\"name\":\"banc\"}"
 jwt=$(sed -n 's/^[Ss]et-[Cc]ookie: auth=\([^;]*\).*/\1/p' "$work/h" | tr -d '\r')
@@ -70,6 +78,7 @@ start_gateway() { # <nom> <dossier des secrets> [--strict] ; adresse dans $gw
 }
 
 rc=0
+ia_scenario
 echo "== Postmill direct"; BENCH_KEY=$pmkey python3 $here/check.py direct "$pm/api/mcp" || rc=1
 start_gateway strict "$work/secrets" --strict
 echo "== Passerelle, Postmill seul, pannes visibles"; BENCH_KEY=$entry python3 $here/check.py gateway "$gw" || rc=1
