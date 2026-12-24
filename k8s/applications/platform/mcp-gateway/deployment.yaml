@@ -36,9 +36,9 @@ spec:
               valueFrom: {secretKeyRef: {name: mcp-gateway-sure, key: token, optional: true}}
             - name: GRIST_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-grist, key: token, optional: true}}
-            # Optional while famille-demandes-secret.dormant.yaml is not listed (route famille-demandes).
+            # Not optional (famille-demandes-secret.yaml): without the key the new pod waits and the running one serves.
             - name: FAMILY_LINEAR_API_KEY
-              valueFrom: {secretKeyRef: {name: mcp-gateway-famille-linear, key: api-key, optional: true}}
+              valueFrom: {secretKeyRef: {name: mcp-gateway-famille-linear, key: api-key}}
           ports:
             - {name: mcp, containerPort: 3000}
             - {name: stats, containerPort: 15020}

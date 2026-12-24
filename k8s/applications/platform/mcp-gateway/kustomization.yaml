@@ -10,6 +10,7 @@ resources:
   - external-secrets.yaml
   - calendar-mcp.yaml
   - mail-mcp.yaml
+  - famille-demandes-secret.yaml
 # The name hash restarts the pod on every config change.
 configMapGenerator:
   - name: mcp-gateway-config

@@ -403,7 +403,7 @@ Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN
 ## Demandes de la famille
 
 La route `famille-demandes` laisse l'agent d'un membre du groupe `family` transmettre à Paul un bug ou une demande. Elle a
-un seul outil, qui crée un ticket Linear. Statut : STATIC, dormante tant que sa clé Linear n'existe pas.
+un seul outil, qui crée un ticket Linear. Statut : STATIC, activée par sa clé Linear dédiée ; création réelle NOT_TESTED.
 
 L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écrit le reste :
 
@@ -420,16 +420,12 @@ Toute autre panne de Linear (erreur JSON-RPC, code HTTP d’erreur, page illisib
 rendent la même phrase : la route
 remplace tout corps de réponse à un POST qui n’est pas un résultat. Elle lit donc la réponse entière avant de la rendre.
 
-Mise en service, dans cet ordre (NOT_TESTED) :
+Mise en service : l'identité `mcp-famille-demandes`, la route, puis la clé. La clé (équipe Products seule, lecture et
+création) est dans Doppler `cluster/prd` sous `APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY`. Elle est obligatoire : tant que
+le Secret `mcp-gateway-famille-linear` manque, le nouveau pod attend et l'ancien sert les autres routes (un replica,
+stratégie par défaut, ExternalSecret une vague avant).
 
-1. Fusionner l'identité `mcp-famille-demandes`, puis vérifier dans Authentik que le blueprint est appliqué. La route vient
-   ensuite, dans une seconde PR : la passerelle lit les clés de signature à son chargement.
-2. Dans Linear : activer le Triage de l'équipe Products, créer l'étiquette `Demande-famille`, et créer une clé limitée à
-   cette équipe et à la création de tickets. La déposer dans Doppler `cluster/prd` sous
-   `APP_MCP_GATEWAY_FAMILY_LINEAR_API_KEY`.
-3. Une PR : ajouter `famille-demandes-secret.dormant.yaml` à `kustomization.yaml` et retirer `optional: true` de
-   `FAMILY_LINEAR_API_KEY` dans `deployment.yaml`. Le pod redémarre avec la clé.
-4. Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son compte Authentik :
+Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son compte Authentik :
 
 | Champ | Valeur |
 |---|---|
