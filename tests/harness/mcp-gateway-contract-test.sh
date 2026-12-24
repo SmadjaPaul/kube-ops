@@ -1114,6 +1114,9 @@ for route in routes:
             bound = target.get("policies", {}).get("http", {}).get("requestTimeout", "")
             if not re.fullmatch(r"[0-9]+s", bound) or 3 * int(bound[:-1]) >= limit:
                 errors.append(f"{route['name']}: {target['name']} : 3 x delai de cible doit rester sous le delai de route")
+            # Rakazo n'attend que 20 s la liste d'outils. Une cible qui dort (KEDA) ne doit pas couter les autres.
+            elif target["name"] in {"sure", "grist"} and 3 * int(bound[:-1]) >= 20:
+                errors.append(f"{route['name']}: {target['name']} : 3 x delai doit rester sous les 20 s de Rakazo")
 # D-2026-12-23-05 : courriels en lecture. Les outils d'ecriture de l'adaptateur sont refuses deux fois :
 # aucune regle de route ne peut les admettre, et l'adaptateur refuse de les executer.
 MAIL_READ = {"imap_list_mailboxes", "imap_search_messages", "imap_get_message"}
