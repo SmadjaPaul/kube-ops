@@ -49,7 +49,7 @@ et du code de BookOrbit 3.13.0.
 OPDS est un catalogue : votre application y parcourt et télécharge les livres.
 
 1. Dans BookOrbit, sur le web, ouvrez les paramètres, puis **OPDS**.
-2. Ajoutez un compte OPDS. Choisissez un nom et un mot de passe d'au moins
+2. Ajoutez un compte OPDS. Choisissez un nom (3 caractères ou plus) et un mot de passe d'au moins
    8 caractères. Gardez-les pour vous.
 3. Dans votre application de lecture, ajoutez un catalogue OPDS avec cette
    adresse, ce nom et ce mot de passe :
