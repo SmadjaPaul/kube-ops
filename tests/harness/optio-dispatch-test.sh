@@ -2265,7 +2265,7 @@ for variant in "failing true 0" "pending false 0" "passing true 1"; do
       fail "reason=resume_task_is_native"
   fi
 done
-# Demande de changement sur tâche native : Optio reprend, aucune REPRISE.
+# Demande de changement sur tâche native, sans date au panneau : aucune relance.
 dir="$(new_case native-changes-requested)"
 harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
 open_pr "$dir" 98 "feat: travail (PLT-552)" false
@@ -2273,6 +2273,118 @@ status_of "$dir" 98 open passing true
 jq '.reviewStatus = "changes_requested"' "$dir/status-98.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/status-98.json"
 run_dispatch "$dir" --apply
 expect_counter "$dir" resumed 0 native-changes-requested
+# Demande de changement datée qu'Optio n'a pas reprise (optio#812) : la tâche native repart elle-même,
+# une fois ; aucune tâche REPRISE n'est créée. Dates en secondes avant maintenant.
+# native_review <cas> <revue> <dernier commit> [champs de la tâche] [événements] [tête au panneau] [checks] [reviewStatus]
+native_review() {
+  dir="$(new_case "native-review-$1")"
+  harness_tasks "$dir" "[h(\"o1\"; \"[PLT-552] travail\"; \"pr_opened\") | own(98) | .autoResume = true | . + (${4:-{\}})]"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open "${7:-passing}" true
+  jq --arg s "${8:-changes_requested}" '.reviewStatus = $s' "$dir/status-98.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/status-98.json"
+  jq -n --argjson at "$2" --argjson push "$3" --arg head "${6:-cccc3333dddd}" '{items: [{facts: {
+    url: "https://github.com/SmadjaPaul/agent-harness/pull/98", headSha: $head, lastPushAt: (now - $push | floor | todate),
+    reviews: [{author: "SmadjaPaul", state: "changes_requested", submittedAt: (now - $at | floor | todate)}], comments: []}}]}' \
+    >"$dir/inbox.json"
+  add_route "$dir" "/api/pr-inbox" inbox.json
+  jq -n "def ev(\$t; \$ago): {trigger: \$t, createdAt: (now - \$ago | floor | todate)}; {events: ${5:-[]}}" >"$dir/optio-events.json"
+  sed 's|^POST /retry .*|&\nPOST /force-restart optio-retry.json|' "$dir/routes.tsv" >"$dir/routes.tmp" && mv "$dir/routes.tmp" "$dir/routes.tsv"
+}
+expect_native_review() { # <cas> <relances> [raison]
+  expect_rc "$dir" 0 "native-review-$1"
+  expect_counter "$dir" resumed "$2" "native-review-$1"
+  expect_posts "$dir" "/api/tasks/o1/force-restart" "$2" "native-review-$1"
+  expect_posts "$dir" "/api/tasks" 0 "native-review-$1"
+  [ -z "${3:-}" ] || jq -e --arg r "$3" 'any(.skipped[]; .reason | contains($r))' <<<"$(actions_of "$dir")" >/dev/null ||
+    fail "reason=missing_native_review_skip case=$1 want=$3 actions=$(actions_of "$dir")"
+}
+started='ev("task_submitted"; 9000)'
+native_review left 1800 7200 '{}' "[$started]"
+run_dispatch "$dir"
+expect_posts "$dir" "/force-restart" 0 native-review-dry
+jq -e '.resumes | length == 1 and .[0].restart == "o1"' <<<"$(actions_of "$dir")" >/dev/null ||
+  fail "reason=missing_planned_restart actions=$(actions_of "$dir")"
+run_dispatch "$dir" --apply
+expect_native_review left 1
+jq -e 'keys == ["prompt"] and (.prompt | contains("la PR #98 du dépôt agent-harness") and contains("Jamais de merge ni de passage en prête par toi"))' \
+  <<<"$(body_of "$dir" "/force-restart")" >/dev/null || fail "reason=unsafe_restart_prompt"
+# Passage suivant : la relance est dans l'historique, même tête et même revue, rien ne repart.
+native_review again 1800 7200 '{}' "[$started, ev(\"force_restart\"; 700)]"
+run_dispatch "$dir" --apply
+expect_native_review again 0 "déjà reprise"
+# optio#812 corrigé en amont : Optio a repris lui-même ; la seconde voie se tait. Avant son délai, elle attend.
+native_review upstream-fixed 1800 7200 '{}' "[$started, ev(\"auto_resume_review\"; 1770)]"
+run_dispatch "$dir" --apply
+expect_native_review upstream-fixed 0 "déjà reprise"
+native_review upstream-first 60 7200 '{}' "[$started]"
+run_dispatch "$dir" --apply
+expect_native_review upstream-first 0 "reprise native Optio"
+# Tâche en cours : relancée par Optio (queued, running), ou agent encore actif sur une PR déjà ouverte.
+for state in queued provisioning running; do
+  native_review "$state" 1800 7200 "{state: \"$state\"}" "[$started]"
+  run_dispatch "$dir" --apply
+  expect_native_review "$state" 0
+done
+native_review agent-active 1800 7200 '{lastActivityAt: (now - 60 | todate)}' "[$started]"
+run_dispatch "$dir" --apply
+expect_native_review agent-active 0 "reprise native Optio"
+# Optio a rendu la main à un humain : aucune relance.
+native_review attention 1800 7200 '{state: "needs_attention"}' "[$started]"
+run_dispatch "$dir" --apply
+expect_native_review attention 0 "reprise native Optio"
+# Tête changée depuis la revue, ou panneau en retard sur la tête : la demande ne relance rien.
+native_review moved-head 1800 900 '{}' "[$started]"
+run_dispatch "$dir" --apply
+expect_native_review moved-head 0 "antérieure à la tête"
+native_review stale-panel 1800 7200 '{}' "[$started]" aaaa1111bbbb
+run_dispatch "$dir" --apply
+expect_native_review stale-panel 0 "non datée sur la tête"
+# Revue levée depuis : l'état en direct ne demande plus rien.
+native_review dismissed 1800 7200 '{}' "[$started]" "" passing approved
+run_dispatch "$dir" --apply
+expect_posts "$dir" "/force-restart" 0 native-review-dismissed
+# Plafond commun de 3, reprises natives comprises ; le ticket est prévenu. Deux reprises : une place reste.
+cap='ev("auto_resume_ci-fix"; 6000), ev("force_restart"; 5000)'
+native_review cap 1800 2000 '{}' "[$started, $cap, ev(\"auto_resume_ci-fix\"; 4000)]"
+followup "$dir" started closes "" 98
+run_dispatch "$dir" --apply
+expect_native_review cap 0 "reprises de PR au plafond : 3"
+expect_counter "$dir" notices 1 native-review-cap
+native_review under-cap 1800 2000 '{}' "[$started, $cap]"
+run_dispatch "$dir" --apply
+expect_native_review under-cap 1
+# CI rouge et demande de changement : la CI rouge reste à Optio.
+native_review red 1800 7200 '{}' "[$started]" "" failing
+run_dispatch "$dir" --apply
+expect_native_review red 0 "reprise native Optio"
+# Coupe-circuit vidé : aucune relance.
+native_review breaker 1800 7200 '{}' "[$started]"
+OPTIO_NATIVE_RESUME_REPOS="" run_dispatch "$dir" --apply
+expect_native_review breaker 0 "reprise native Optio"
+# Historique illisible : aucune relance.
+native_review no-history 1800 7200
+printf '500\n' >"$dir/optio-events.json.status"
+run_dispatch "$dir" --apply
+expect_native_review no-history 0 "historique de la tâche illisible"
+# Optio refuse (409, la tâche est repartie entre-temps) : rien n'est créé à la place.
+native_review refused 1800 7200 '{}' "[$started]"
+printf '{}\n' >"$dir/refused.json"
+printf '409\n' >"$dir/refused.json.status"
+sed 's|^POST /force-restart .*|POST /force-restart refused.json|' "$dir/routes.tsv" >"$dir/routes.tmp" && mv "$dir/routes.tmp" "$dir/routes.tsv"
+run_dispatch "$dir" --apply
+expect_counter "$dir" resumed 0 native-review-refused
+expect_posts "$dir" "/api/tasks" 0 native-review-refused
+# Dépôt public : la demande d'un tiers ne relance rien, celle de Paul si.
+for author in "un-tiers|0" "SmadjaPaul|1"; do
+  native_review "public-${author%|*}" 1800 7200 '{}' "[$started]"
+  jq --arg a "${author%|*}" '.items[0].facts.reviews[0].author = $a' "$dir/inbox.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/inbox.json"
+  for file in optio-tasks.json optio-prs.json inbox.json routes.tsv; do
+    sed 's/agent-harness/terraform-provider-polyfin/g' "$dir/$file" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/$file"
+  done
+  run_dispatch "$dir" --apply
+  expect_native_review "public-${author%|*}" "${author#*|}"
+done
+cases=$((cases + 1))
 # Coupe-circuit du job vidé : une tâche autoResume déjà créée reste réservée à Optio ; aucune reprise concurrente.
 dir="$(new_case native-breaker-resume)"
 harness_tasks "$dir" '[h("o1"; "[PLT-552] travail"; "pr_opened") | own(98) | .autoResume = true]'
@@ -3945,6 +4057,22 @@ dir="$(breaker_case breaker-consecutive "[$f1, $f2]")"
 run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
 expect_rc "$dir" 0 breaker-consecutive
 expect_suspended "$dir" breaker-consecutive consecutive
+# Demande de changement sur une tâche Pi native d'un dépôt suspendu : aucune relance sur Pi (optio#812).
+for failures in "[$f1, $f2]|0" "[$f1]|1"; do
+  dir="$(breaker_case "breaker-native-review-${failures##*|}" "${failures%|*} + [h(\"o1\"; \"[PLT-552] travail\"; \"pr_opened\") | own(98) | . + {autoResume: true, agentType: \"pi\"}]")"
+  open_pr "$dir" 98 "feat: travail (PLT-552)" false
+  status_of "$dir" 98 open passing
+  jq '.reviewStatus = "changes_requested"' "$dir/status-98.json" >"$dir/s.tmp" && mv "$dir/s.tmp" "$dir/status-98.json"
+  jq -n '{items: [{facts: {url: "https://github.com/SmadjaPaul/agent-harness/pull/98", headSha: "cccc3333dddd",
+    lastPushAt: (now - 7200 | floor | todate), comments: [],
+    reviews: [{author: "SmadjaPaul", state: "changes_requested", submittedAt: (now - 1800 | floor | todate)}]}}]}' >"$dir/inbox.json"
+  add_route "$dir" "/api/pr-inbox" inbox.json
+  jq -n '{events: []}' >"$dir/optio-events.json"
+  run_dispatch "$dir" --pi-release "$dir/release.json" --pi-breaker-dir "$dir/breaker"
+  jq -e --argjson n "${failures##*|}" '([.resumes[] | select(.restart == "o1" and .agentType == "pi")] | length) == $n
+    and ($n == 1 or any(.skipped[]; .reason | contains("coupe-circuit Pi")))' <<<"$(actions_of "$dir")" >/dev/null ||
+    fail "reason=suspended_native_review want=${failures##*|} actions=$(actions_of "$dir")"
+done
 cases=$((cases + 1))
 
 # Seuls les rejets historiques approuvés par dépôt, tâche et date de création sont neutres.
