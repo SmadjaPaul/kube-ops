@@ -60,9 +60,31 @@ jobs:
           persist-credentials: false
       - run: bash tests/e2e-postmill-mcp/run.sh budget
 
+  atelier-image:
+    # L'image est privee : la CI de kube-ops peut-elle la lire ? Sinon l'essai est saute, pas reussi.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lisible: ${{ steps.sonde.outputs.lisible }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: sonde
+        run: |
+          image=$(grep -oE 'ghcr\.io/smadjapaul/content-factory:[^ ]+@sha256:[0-9a-f]{64}' k8s/applications/catalog/atelier-video/deployment.yaml | head -1)
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            echo 'lisible=true' >>"$GITHUB_OUTPUT"
+          else
+            echo 'lisible=false' >>"$GITHUB_OUTPUT"
+            echo '::warning title=Atelier video::ATELIER_E2E=NOT_TESTED image illisible par la CI : job atelier-video saute'
+            echo 'ATELIER_E2E=NOT_TESTED image illisible par la CI : job atelier-video saute' >>"$GITHUB_STEP_SUMMARY"
+          fi
+
   atelier-video:
-    # L'atelier video tel que le depot le deploie, derriere la route claude-cloud (PLT-1085).
-    # NOT_TESTED tant que l'image n'est pas publiee ou lisible par ce jeton : aucun droit ajoute ici.
+    # L'atelier video tel que le depot le deploie (PLT-1085). Grise (saute) : NOT_TESTED.
+    needs: atelier-image
+    if: needs.atelier-image.outputs.lisible == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

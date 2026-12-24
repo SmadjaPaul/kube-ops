@@ -15,6 +15,14 @@ from content_factory.mcp_http import amorcer
 PERSONNES = [("paul", "claude-cloud")]
 EXPIRE_LE = os.environ["DELEGATION_EXPIRE_LE"]
 
+
+def ecrire(fichier, contenu):
+    """Ecriture atomique : un arret au milieu ne laisse jamais un fichier tronque."""
+    provisoire = fichier.with_name(fichier.name + ".tmp")
+    provisoire.write_text(contenu)
+    os.replace(provisoire, fichier)
+
+
 acces = []
 for personne, agent in PERSONNES:
     fichier = Path(f"/donnees/acces-{personne}.json")
@@ -23,7 +31,7 @@ for personne, agent in PERSONNES:
         droits = amorcer(Path("/donnees/racine"), personne, agent, EXPIRE_LE,
                          espace=etat.get("workspace_id", ""))
         etat = {**droits, "expire_le": EXPIRE_LE}
-        fichier.write_text(json.dumps(etat))
+        ecrire(fichier, json.dumps(etat))
     depot = Path(f"/donnees/depot/{personne}")
     depot.mkdir(parents=True, exist_ok=True)
     jeton = Path(f"/jetons/{personne}").read_bytes().strip()
@@ -33,4 +41,4 @@ for personne, agent in PERSONNES:
                   "workspace_id": etat["workspace_id"], "agent": agent,
                   "delegation_id": etat["delegation_id"], "depot": str(depot),
                   "postmill_cle_fichier": f"/secrets/postmill-{personne}"})
-Path("/config/acces.json").write_text(json.dumps({"acces": acces}))
+ecrire(Path("/config/acces.json"), json.dumps({"acces": acces}))

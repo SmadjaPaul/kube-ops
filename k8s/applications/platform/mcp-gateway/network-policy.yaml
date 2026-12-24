@@ -85,13 +85,6 @@ spec:
             app.kubernetes.io/name: postmill
       toPorts:
         - ports: [{port: "5000", protocol: TCP}]
-    # Atelier video MCP (PLT-1085).
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: atelier-video
-            app.kubernetes.io/name: atelier-video
-      toPorts:
-        - ports: [{port: "8000", protocol: TCP}]
     # Calendar MCP adapter (D-2026-12-23-05).
     - toEndpoints:
         - matchLabels:
