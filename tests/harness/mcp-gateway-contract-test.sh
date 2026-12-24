@@ -315,6 +315,9 @@ LINEAR_READ_GUARDS = [" ".join(g.split()) for g in (
       (type(mcp.params.arguments.selectByType[t][f]) == bool || (type(mcp.params.arguments.selectByType[t][f]) == map
       && mcp.params.arguments.selectByType[t][f].all(k, k in ["offset", "limit", "grep"])))))))""",
 )]
+# D-2026-12-24-07 : memoire de la plateforme. Rappel seul, banque fixee par l'adresse, deux routes nommees.
+MEMOIRE = ("http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/", {"file": "/secrets/memoire/api-key"})
+MEMOIRE_ROUTES = {"optio", "plateforme-rakazo"}
 PLATFORM = {
     "linear": (LINEAR_READ, "https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
     "linearwrite": ("CreateIssue", "https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -331,6 +334,7 @@ PLATFORM = {
               "optio_get_task_activity optio_get_pr_status optio_list_repos optio_list_triggers optio_get_models",
               "http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token"),
     "rhdh": (" ".join(sorted(RHDH_TOOLS)), RHDH_TARGET[0], RHDH_TARGET[1]["file"]),
+    "memoire": ("recall", MEMOIRE[0], MEMOIRE[1]["file"]),
     "graf": ("list_datasources get_datasource check_datasources_health query_prometheus query_prometheus_histogram "
              "list_prometheus_metric_names list_prometheus_metric_metadata list_prometheus_label_names "
              "list_prometheus_label_values query_loki_logs query_loki_stats query_loki_patterns list_loki_label_names "
@@ -397,6 +401,7 @@ PLATFORM_RESPONSES = [
 # du meme domaine : un jeton de l'agent personnel est refuse sur la route plateforme, et l'inverse.
 # Courriels actifs seulement quand l'adaptateur est liste ; sinon ni cible, ni regle, ni egress.
 MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
+SURE_ENV = "${SURE_MCP_TOKEN:-absent}"  # variable facultative, jamais un fichier : sinon la passerelle ne demarre pas
 ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
               "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
               "romm_play_history romm_recommendations")
@@ -417,7 +422,11 @@ RAKAZO = {
         "romm": (ROMM_TOOLS,
                  "http://romm-mcp.romm.svc.cluster.local:8000/mcp", None),
         "immich": ("search_photos search_photo_metadata get_photo list_albums",
-                   "http://immich-mcp.immich.svc.cluster.local:3000/mcp", None)}),
+                   "http://immich-mcp.immich.svc.cluster.local:3000/mcp", None),
+        # Sure (PLT-985) : lecture seule, par la liste d'outils de la passerelle.
+        "sure": ("get_transactions get_recurring_transactions get_accounts get_holdings get_balance_sheet "
+                 "get_income_statement get_tags get_categories get_merchants",
+                 "https://sure.smadja.dev/mcp", SURE_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
 }
 if MAIL_ON:
@@ -486,7 +495,7 @@ for route in routes:
                       if name == "engineering" else
                       {"linear": set(LINEAR_READ.split()),
                        "github": {"get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"},
-                       "rhdh": RHDH_TOOLS}
+                       "rhdh": RHDH_TOOLS, "memoire": {"recall"}}
                       if name == "optio" else
                       {"argo": CLOUD_ARGO,
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
@@ -621,17 +630,18 @@ for route in routes:
         if list_rejects({"limit": 10}) or not all(list_rejects(x) for x in [{}, {"limit": 0}, {"limit": 11}, {"limit": "5"}, {"limit": 10.9}]):
             errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
-    # Ces adaptateurs (SDK MCP 1.x) refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
-    if any(t["name"] in ("pl", "bookorbit", "romm") and "mcp-protocol-version" not in
+    # Ces adaptateurs refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
+    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire") and "mcp-protocol-version" not in
            t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
-        errors.append(f"{name}: les cibles pl, bookorbit et romm doivent retirer l'en-tete mcp-protocol-version")
+        errors.append(f"{name}: les cibles pl, bookorbit, romm, sure, mail et memoire doivent retirer l'en-tete mcp-protocol-version")
     if name in RAKAZO:
         path, _, expected = RAKAZO[name]
         meta = auth.get("resourceMetadata") or {}
         # Une cible hors de cette liste est un refus : la plateforme sur la route perso, le perso sur la plateforme.
         found = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
                  for t in targets}
-        if len(found) != len(targets) or found != {t: (host, key and {"file": key}) for t, (_, host, key) in expected.items()}:
+        if len(found) != len(targets) or found != {
+                t: (host, key if key == SURE_ENV else key and {"file": key}) for t, (_, host, key) in expected.items()}:
             errors.append(f"{name}: cibles, endpoints ou credentials differents : {sorted(found)}")
         if name == "paul-agent" and [be["mcp"].get("failureMode") for be in route["backends"]] != ["failOpen"]:
             errors.append(f"{name}: un amont absent ne doit pas fermer les autres")
@@ -673,8 +683,8 @@ for route in routes:
                          for t in targets}
         if optio_targets != {"linear": ("https://mcp.linear.app/mcp/readonly", {"file": "/secrets/engineering-linear/api-key"}),
                              "github": ("https://api.githubcopilot.com/mcp/", {"file": "/secrets/engineering-github/token"}),
-                             "rhdh": RHDH_TARGET}:
-            errors.append("optio: seuls Linear lecture, GitHub lecture et RHDH lecture (jeton agent), credentials amont dedies a la lecture")
+                             "rhdh": RHDH_TARGET, "memoire": MEMOIRE}:
+            errors.append("optio: seuls Linear lecture, GitHub lecture, RHDH lecture (jeton agent) et rappel memoire, credentials amont dedies a la lecture")
     if name == "claude-cloud":
         # Portail Cloudflare : observation seule, credentials amont lecture deja montes. Seule ecriture : Postmill, en brouillon (PLT-1075).
         cloud_targets = {t["name"]: (t["mcp"]["host"], t.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value"))
@@ -689,10 +699,15 @@ for route in routes:
         errors.append(f"{name}: Postmill reserve a la route claude-cloud")
     if name != "claude-cloud" and any(t["name"] == "video" or "atelier-video" in t["mcp"]["host"] for t in targets):
         errors.append(f"{name}: atelier video reserve a la route claude-cloud")
+    if name not in MEMOIRE_ROUTES and ("memoire" in allowed or any(
+            t["name"] == "memoire" or "hindsight" in t["mcp"]["host"] for t in targets)):
+        errors.append(f"{name}: memoire de la plateforme reservee aux routes {sorted(MEMOIRE_ROUTES)}")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if name == "paul-agent" and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
             continue  # aucun credential envoye : verifie exactement plus haut
+        if name == "paul-agent" and target["name"] == "sure" and value == SURE_ENV:
+            continue  # variable d'un secret facultatif : verifiee plus bas
         if not isinstance(value, dict) or set(value) != {"file"}:
             errors.append(f"{name}: credential amont non lu d'un fichier ({target['name']})")
 if len(audiences) != len(set(audiences)):
@@ -830,11 +845,58 @@ if {"name": "engineering-optio", "secret": {"secretName": "mcp-gateway-engineeri
 if {"name": "engineering-optio", "mountPath": "/secrets/engineering-optio", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
     errors.append("engineering: token Optio non read-only")
 gateway_egress = load(f"{app}/network-policy.yaml")[0]["spec"]["egress"]
+# Sure (PLT-985) : secrets facultatifs des deux cotes, meme cle Doppler, aucune valeur dans Git.
+def doppler_keys(path, secret):
+    doc = next(d for d in load(path) if d and d["kind"] == "ExternalSecret" and d["metadata"]["name"] == secret)
+    return {d["secretKey"]: d["remoteRef"]["key"] for d in doc["spec"]["data"]}
+def secret_env(path, deployment):
+    spec = next(d for d in load(path) if d and d["kind"] == "Deployment" and d["metadata"]["name"] == deployment)
+    env = spec["spec"]["template"]["spec"]["containers"][0].get("env", [])
+    return {e["name"]: e.get("valueFrom", {}).get("secretKeyRef") for e in env}
+if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-sure") != {"token": "APP_SURE_MCP_API_TOKEN"} \
+        or doppler_keys("k8s/applications/catalog/sure/runtime.yaml", "sure-mcp") != {
+            "MCP_API_TOKEN": "APP_SURE_MCP_API_TOKEN", "MCP_USER_EMAIL": "APP_SURE_MCP_USER_EMAIL"}:
+    errors.append("sure: cles Doppler du serveur MCP differentes")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("SURE_MCP_TOKEN") != {
+        "name": "mcp-gateway-sure", "key": "token", "optional": True}:
+    errors.append("sure: SURE_MCP_TOKEN doit venir d'un secret facultatif")
+sure_env = secret_env("k8s/applications/catalog/sure/workloads.yaml", "sure-web")
+if any(sure_env.get(k) != {"name": "sure-mcp", "key": k, "optional": True} for k in ("MCP_API_TOKEN", "MCP_USER_EMAIL")):
+    errors.append("sure: MCP_API_TOKEN et MCP_USER_EMAIL doivent venir d'un secret facultatif")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "keda", "app.kubernetes.io/name": "http-add-on",
+                                     "app.kubernetes.io/component": "interceptor"}}],
+        "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("sure: egress de la passerelle vers l'intercepteur KEDA absent")
 optio_ingress = next(d["spec"]["ingress"] for d in load("k8s/applications/platform/optio/networkpolicy.yaml") if d["metadata"]["name"] == "optio-api")
 if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "optio", "app": "optio-api"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in gateway_egress:
     errors.append("engineering: egress Optio exact absent")
 if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]} not in optio_ingress:
     errors.append("engineering: ingress Optio exact absent")
+
+# Memoire : la cle que le serveur verifie, montee en fichier obligatoire ; reseau de pod a pod, port de l'API seul.
+if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-memoire") != {"api-key": "APP_HINDSIGHT_MCP_API_KEY"} \
+        or doppler_keys("k8s/optional/personal-ai-2026/hindsight/externalsecrets.yaml", "hindsight-runtime").get(
+            "HINDSIGHT_API_TENANT_API_KEY") != "APP_HINDSIGHT_MCP_API_KEY":
+    errors.append("memoire: cle de la passerelle differente de celle du serveur")
+if [(d["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave") for d in load(f"{app}/external-secrets.yaml")
+        if d["metadata"]["name"] == "mcp-gateway-memoire"] != ["-1"]:
+    errors.append("memoire: secret cree avant la passerelle (sync-wave -1)")
+if {"name": "memoire", "secret": {"secretName": "mcp-gateway-memoire", "defaultMode": 288}} not in deployment["volumes"] \
+        or {"name": "memoire", "mountPath": "/secrets/memoire", "readOnly": True} not in deployment["containers"][0]["volumeMounts"]:
+    errors.append("memoire: montage de la cle absent ou facultatif")
+memoire_port = [{"ports": [{"port": "8888", "protocol": "TCP"}]}]
+if [r for r in gateway_egress if "hindsight" in str(r)] != [{"toEndpoints": [{"matchLabels": {
+        "k8s:io.kubernetes.pod.namespace": "hindsight-personal", "app.kubernetes.io/name": "hindsight",
+        "app.kubernetes.io/component": "api"}}], "toPorts": memoire_port}]:
+    errors.append("memoire: sortie de la passerelle vers la seule API Hindsight exigee")
+memoire_ingress = load("k8s/optional/personal-ai-2026/hindsight/networkpolicy.yaml")[0]["spec"]["ingress"]
+if [r for r in memoire_ingress if "mcp-gateway" in str(r)] != [{"fromEndpoints": [{"matchLabels": {
+        "k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}], "toPorts": memoire_port}]:
+    errors.append("memoire: entree de Hindsight depuis la passerelle, port de l'API seul")
+# Rakazo annonce 2026-07-28 : la passerelle transmet alors l'appel sans `initialize`, que le mode a sessions refuse.
+memoire_env = load("k8s/bootstrap/argocd-root/personal-hindsight-application.yaml")[0]["spec"]["source"]["helm"]["valuesObject"]["api"]["env"]
+if memoire_env.get("HINDSIGHT_API_MCP_STATELESS") != "true" or "ApiKeyTenantExtension" not in str(memoire_env.get("HINDSIGHT_API_TENANT_EXTENSION")):
+    errors.append("memoire: Hindsight sans session et avec cle exigee")
 
 # PLT-961: Optio agent pods reach the gateway on its service port only, both ways.
 optio_agents = next(d["spec"]["egress"] for d in load("k8s/applications/platform/optio/networkpolicy.yaml") if d["metadata"]["name"] == "optio-agents")
@@ -877,6 +939,8 @@ pods = alloy[alloy.index('loki.process "pods"'):]
 pods = pods[:pods.index("forward_to")]
 if not re.search(r'stage\.match \{\s*selector = `\{namespace="paperless", pod=~"paperless-mcp-\.\*"\}`\s*action\s*= "drop"\s*\}', pods):
     errors.append("les journaux de paperless-mcp doivent etre ecartes avant tout envoi")
+if not re.search(r'stage\.match \{\s*selector = `\{namespace="sure"\}`\s*action\s*= "drop"\s*\}', pods):
+    errors.append("les journaux du namespace sure doivent etre ecartes avant tout envoi")
 if 'exec node build/index.js --http --port 3000 >/dev/null 2>&1' not in open("k8s/applications/catalog/paperless/mcp.yaml").read():
     errors.append("paperless-mcp ne doit rien ecrire dans le journal du conteneur")
 # D-2026-12-22-09 : adaptateur BookOrbit. Image par digest, lecture seule, cle par ExternalSecret, reseau ferme.
@@ -1185,6 +1249,14 @@ KINDS_REFUSED = ("", "K" * 64, "1Pod", "v1/Pod", "Secret ", "SECRET", ["Pod"], 1
 GRAFANA_DASHBOARD = [f"graf_{tool}" for tool in (
     "get_dashboard_by_uid", "get_dashboard_summary", "get_dashboard_property", "get_dashboard_panel_queries",
     "list_dashboard_versions")]
+# Memoire : le rappel passe ; tout autre outil de l'adresse a banque unique (Hindsight 1.2.1) est refuse.
+RECALL = ("memoire_recall", {"query": "x"})
+MEMOIRE_KO = [(f"memoire_{tool}", {}) for tool in (
+    "retain sync_retain reflect list_mental_models get_mental_model create_mental_model update_mental_model "
+    "delete_mental_model refresh_mental_model clear_mental_model list_directives create_directive delete_directive "
+    "list_memories get_memory update_memory invalidate_memory list_documents get_document delete_document "
+    "list_operations get_operation cancel_operation list_tags get_bank update_bank delete_bank clear_memories "
+    "get_page_tree search_pages get_page create_page_folder create_page update_page_node delete_page_node").split()]
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
 light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
 CASES = {
@@ -1195,8 +1267,15 @@ CASES = {
         ("sf_sparky_get_daily_report", {}), ("sf_sparky_manage_food", {"action": "log_food"}),
         ("bookorbit_search_books", {"query": "x"}), ("bookorbit_get_book_shelf", {"type": "continue-reading"}), ("calendar_list_events", {}), ("romm_romm_stats", {}),
         ("immich_search_photos", {"query": "x"}),
+        *[(f"sure_{tool}", {}) for tool in ("get_transactions", "get_accounts", "get_balance_sheet")],
     ], [
+        # Sure : aucune ecriture, ni get_budget (il cree le budget du mois), ni recherche de fichiers.
+        *[(f"sure_{tool}", {}) for tool in (
+            "get_budget", "update_budget", "create_transaction", "update_transaction", "delete_transaction",
+            "create_tag", "update_tag", "create_category", "update_category", "create_goal",
+            "import_bank_statement", "search_family_files", "create_bill", "record_bill_payment")],
         ("mail_imap_update_message_flags", {}), ("mail_imap_move_message", {}), ("mail_imap_delete_message", {}),
+        ("mail_imap_get_message_raw", {}),
         # Services en lecture : ni ecriture, ni suppression, ni partage.
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
         ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
@@ -1216,10 +1295,11 @@ CASES = {
         ("linear_ListIssues", {}), (get, {"entities": entities}), (save, ticket), ("argo_list_applications", {"limit": 5}),
         ("github_get_file_contents", {}), ("optio_optio_list_runs", {}), ("rhdh_search.query", {}),
         ("graf_query_prometheus", {"datasourceUid": "p", "expr": "up", "endTime": "now"}), ("ghactions_get_job_logs", {}),
+        RECALL,
     ]),
     "plateforme-rakazo": ([
         (save, ticket), (save, {**ticket, "team": {"key": "PRD"}, "priority": 2}),
-        *LINEAR_OK, ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
+        *LINEAR_OK, RECALL, ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
         ("optio_optio_get_run_logs", {}), ("rhdh_search.query", {}),
         *[(save, {**ticket, "priority": n}) for n in (0, 4)],
         (save, {**ticket, "title": "t" * 255, "description": "d" * 10000}),
@@ -1253,7 +1333,7 @@ CASES = {
         (save, {**ticket, "labels": [{**HELD[0], "id": UID}, HELD[1]]}),
         *[(save, {**ticket, "team": team}) for team in ("Platform", {"id": UID}, {"key": "OPS"}, {"key": "PLT", "id": UID})],
         *[(save, {**ticket, field: {"id": UID}}) for field in ("assignee", "parent", "template", "project")],
-        *LINEAR_KO, (change, {**one, "priority": 1}),
+        *LINEAR_KO, *MEMOIRE_KO, (change, {**one, "priority": 1}),
         (save, {**ticket, "id": "PLT-1"}),
         (save, {"id": "PLT-1", "state": {"name": "Done"}}),
         # Champs du ticket : texte non vide et borne, priorite entiere de 0 a 4.
@@ -1328,11 +1408,12 @@ CASES = {
         *[(f"linearwrite_{tool}", {}) for tool in (
             "DeleteIssue", "DeleteComment", "BulkUpdateIssue", "EditComment", "MergeIssueLabels", "CreateAutomation",
             "UpdateTeam", "MergePullRequest", "PromptCodingSession", "save_issue", "save_comment")],
+        ("mail_imap_search_messages", {}), RECALL,
     ]),
-    "optio": (LINEAR_OK, [*LINEAR_KO, (save, ticket), (note, comment)]),
+    "optio": ([*LINEAR_OK, RECALL], [*LINEAR_KO, *MEMOIRE_KO, (save, ticket), (note, comment), ("mail_imap_search_messages", {})]),
 }
 if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
-    CASES["paul-agent"][0].append(("mail_imap_search_messages", {}))
+    CASES["paul-agent"][0].extend((f"mail_imap_{tool}", {}) for tool in ("list_mailboxes", "search_messages", "get_message"))
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
@@ -1370,13 +1451,23 @@ class Fake(BaseHTTPRequestHandler):
         if self.path == "/mute":  # accepte la requete et ne repond jamais
             time.sleep(75)
             return
+        if self.path == "/sure":
+            # McpController de Sure 0.7.5 : jeton exige, versions connues seulement, 204 pour une notification.
+            refused = 401 if self.headers.get("Authorization") != "Bearer fake" else \
+                400 if self.headers.get("MCP-Protocol-Version", "2025-06-18") not in ("2025-03-26", "2025-06-18") \
+                else 204 if "id" not in message else 0
+            if refused:
+                self.send_response(refused)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if "id" not in message:
             self.send_response(202)
             self.end_headers()
             return
         method, result = message["method"], {}
-        # Comme les adaptateurs en SDK MCP 1.x : 400 pour une version de protocole inconnue.
-        if self.path in ("/pl", "/bookorbit", "/romm") and self.headers.get("MCP-Protocol-Version", "2025-06-18") > "2025-11-25":
+        # Comme les adaptateurs : 400 pour une version de protocole inconnue.
+        if self.path in ("/pl", "/bookorbit", "/romm", "/mail", "/memoire") and self.headers.get("MCP-Protocol-Version", "2025-06-18") > "2025-11-25":
             self.send_response(400)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -1429,8 +1520,9 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None):
-    """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont."""
+def play(name, work, upstream, mute=None, sure_token="fake"):
+    """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
+    sure_token="" : secret absent, la passerelle demarre et seule la cible sure manque."""
     errors, (accepted, refused) = [], CASES[name]
     key = os.path.join(work, "fake-key")
     with open(key, "w") as f:
@@ -1442,7 +1534,8 @@ def play(name, work, upstream, mute=None):
     route["policies"].pop("localRateLimit", None)
     for target in route["backends"][0]["mcp"]["targets"]:
         target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
-        if "backendAuth" in target["policies"]:
+        # Sure lit une variable d'environnement : elle reste, pour prouver sa substitution.
+        if "backendAuth" in target["policies"] and target["name"] != "sure":
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target["mcp"]["host"] = f"http://127.0.0.1:{upstream}/mute"
@@ -1454,7 +1547,9 @@ def play(name, work, upstream, mute=None):
                    "frontendPolicies": config["frontendPolicies"],
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
     log = open(os.path.join(work, f"{name}.log"), "w+")
-    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT)
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
+                               env={**{k: v for k, v in os.environ.items() if k != "SURE_MCP_TOKEN"},
+                                    **({"SURE_MCP_TOKEN": sure_token} if sure_token else {})})
     try:
         listing = {}
         for _ in range(100):
@@ -1468,6 +1563,9 @@ def play(name, work, upstream, mute=None):
         if mute:
             expected = {tool for tool in allowed(name) if not tool.startswith(f"{mute}_")}
             return [] if names == expected else [f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600]]
+        if not sure_token:
+            expected = {tool for tool in allowed(name) if not tool.startswith("sure_")}
+            return [] if names == expected else [f"{name}: sans jeton Sure : {sorted(names ^ expected)}"]
         if names != allowed(name):
             errors.append(f"{name}: outils listes differents : {sorted(names ^ allowed(name))}")
         listing = rpc(port, "tools/list", {}, RAKAZO_VERSION)
@@ -1521,8 +1619,9 @@ fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
     errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
-    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo")):
+    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire")):
         errors += play(name, work, fake.server_address[1], mute=target)
+    errors += play("paul-agent", work, fake.server_address[1], sure_token="")
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)

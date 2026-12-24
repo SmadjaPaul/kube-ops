@@ -6,7 +6,7 @@
 # Le contrat refuse :
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
 #   - PLT-1057 : une cle `rakazo-famille` qui admet autre chose que `personal/famille`, un autre fournisseur que
-#     MiniMax, un autre plafond que 2 M de jetons par 24 h, ou un modele par defaut de Rakazo change ;
+#     MiniMax, un autre plafond que 2 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
 #   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
@@ -44,7 +44,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["calendar", "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp"],
        ["romm", "http://romm-mcp.romm.svc.cluster.local:8000/mcp"],
        ["immich", "http://immich-mcp.immich.svc.cluster.local:3000/mcp"],
-       ["mail", "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp"]]},
+       ["mail", "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp"],
+       ["sure", "https://sure.smadja.dev/mcp"]]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
@@ -52,6 +53,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["ghactions", "https://api.githubcopilot.com/mcp/x/actions/readonly"],
        ["optio", "http://optio-api.optio.svc.cluster.local:4000/api/mcp"],
        ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
+       ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
        ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"]]}} as $mine
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
@@ -116,11 +118,11 @@ if [[ -s "$work/errors.txt" ]]; then
   sed 's/^/  - /' "$work/errors.txt" >&2
   exit 1
 fi
-# Le modele par defaut reste celui de la cle `rakazo` ; la seule connexion privee ouverte est la passerelle.
-jq -e '.data | .PI_DEFAULT_MODEL == "personal/rakazo" and .RAKAZO_LOCAL_MODELS == "personal/rakazo"
+# Le modele par defaut est celui de la cle `rakazo-famille` ; la seule connexion privee ouverte est la passerelle.
+jq -e '.data | .PI_DEFAULT_MODEL == "personal/famille" and .RAKAZO_LOCAL_MODELS == "personal/famille"
     and .RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS == "agentgateway.agentgateway.svc.cluster.local"' \
   <(yq -o=json '.' k8s/applications/ai/rakazo/configmap.yaml) >/dev/null \
-  || { echo "agentgateway personal/rakazo contract: FAIL: Rakazo default model or private model host changed" >&2; exit 1; }
+  || { echo "agentgateway personal/famille default: FAIL: Rakazo default model must be personal/famille, private model host the gateway only" >&2; exit 1; }
 echo "agentgateway personal/rakazo contract: PASS (Claude then MiniMax, rakazo key only, quota and budget errors only)"
 
 # Les deux cles sur la vraie passerelle : configuration livree, fournisseurs factices, cles jetables.

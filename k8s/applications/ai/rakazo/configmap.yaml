@@ -1,5 +1,6 @@
 # PLT-985 : reglages non secrets (T10). Origine unique https://ai.smadja.dev pour l'API, le web et
-# l'ecran. Inscriptions fermees ; le premier compte est cree par le Job rakazo-bootstrap.
+# l'ecran. PLT-1057 : une connexion OIDC cree le compte, avec sa propre organisation ; Authentik decide qui entre
+# (apps-rakazo.yaml). Le compte proprietaire est cree par le Job rakazo-bootstrap.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -14,12 +15,13 @@ data:
   SECRET_STORE: encrypted
   WAKEUP_DRIVER: graphile
   AGENT_RUNTIME: pi
-  # Modele par defaut : alias personal/rakazo de la passerelle Agentgateway. La cle vient du Secret rakazo-llm
-  # (API et worker). `host` : la connexion est celle de l'instance, pas une cle saisie par un utilisateur.
+  # Modele par defaut : alias personal/famille de la passerelle Agentgateway, pour tout compte sans connexion propre.
+  # La cle vient du Secret rakazo-llm-famille (API et worker), avec son propre plafond. personal/rakazo passe par la
+  # connexion personnelle du proprietaire (docs/operations/rakazo-plt-985.md). `host` : connexion de l'instance.
   PI_DEFAULT_PROVIDER: local
-  PI_DEFAULT_MODEL: personal/rakazo
+  PI_DEFAULT_MODEL: personal/famille
   PI_DEFAULT_CREDENTIALS: host
-  RAKAZO_LOCAL_MODELS: personal/rakazo
+  RAKAZO_LOCAL_MODELS: personal/famille
   RAKAZO_LOCAL_MODELS_URL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
   # Fenetre utile et longueur de reponse, sous les limites de Claude et du repli MiniMax. Cout : runbook.
   RAKAZO_LOCAL_CONTEXT_WINDOW: "64000"
@@ -32,7 +34,10 @@ data:
   WEB_ORIGIN: https://ai.smadja.dev
   API_URL: https://ai.smadja.dev
   AUTH_PASSWORD_ENABLED: "true"
-  SIGNUPS_ENABLED: "false"
+  SIGNUPS_ENABLED: "true"
+  OIDC_ALLOW_SIGNUP_BYPASS: "true"
+  # Ne jamais vider : une liste vide ouvre l'inscription par mot de passe. Ne pas poser
+  # AUTH_ENROLLMENT_ORGANIZATION_ID : les comptes partageraient une organisation.
   SIGNUP_ALLOWLIST: paul@smadja.dev
   OWNER_EMAIL: paul@smadja.dev
   EMAIL_PROVIDER: none

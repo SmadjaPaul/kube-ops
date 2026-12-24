@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # PLT-988 : OIDC prive Rakazo (https://ai.smadja.dev, Gateway interne). Secret client genere dans le
-# cluster (rakazo-oidc-externalsecret.yaml). Acces : authentik-admins seulement.
+# cluster (rakazo-oidc-externalsecret.yaml). Acces : authentik-admins et family (PLT-1057).
 version: 1
 metadata:
   name: Apps - Rakazo
 entries:
   # Rakazo v0.39.0 exige cette valeur pour « Link Authentik », demande depuis une session ouverte (packages/auth/src/index.ts).
-  # La connexion seule ne rattache pas par adresse, et les inscriptions restent fermees (SIGNUPS_ENABLED=false). Acces :
-  # authentik-admins. Meme motif : apps-grist.yaml, apps-romm.yaml, apps-silverbullet.yaml.
+  # La connexion seule ne rattache pas un compte existant par adresse. PLT-1057 : une premiere connexion OIDC cree le
+  # compte ; les liaisons ci-dessous decident qui entre. Meme motif : apps-grist.yaml, apps-romm.yaml, apps-silverbullet.yaml.
   - id: rakazo_verified_email
     model: authentik_providers_oauth2.scopemapping
     identifiers: {name: "OAuth mapping: Rakazo verified email"}
@@ -42,7 +42,11 @@ entries:
       meta_launch_url: https://ai.smadja.dev
       provider: !KeyOf rakazo_provider
       policy_engine_mode: any
-  # Access: authentik-admins only.
+  # Access: authentik-admins and family only (tests/harness/rakazo-access-contract-test.sh). To close family,
+  # set `state: absent` on its binding: deleting the entry keeps the binding in Authentik.
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf rakazo_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf rakazo_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 20}

@@ -36,6 +36,8 @@ spec:
             HINDSIGHT_API_ENABLE_BANK_CONFIG_API: "false"
             # PLT-301 : exige un Bearer (cle HINDSIGHT_API_TENANT_API_KEY du Secret hindsight-runtime).
             HINDSIGHT_API_TENANT_EXTENSION: hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension
+            # D-2026-12-24-07 : la passerelle MCP transmet un appel sans ouvrir de session (protocole 2026-07-28).
+            HINDSIGHT_API_MCP_STATELESS: "true"
             HINDSIGHT_API_MENTAL_MODEL_MIN_REFRESH_INTERVAL_SECONDS: "86400"
             HINDSIGHT_API_REFLECT_DEFAULT_OPTIONS: '{"reflect_search_observations_max_tokens":3000}'
             HF_HUB_OFFLINE: "true"

@@ -6,7 +6,7 @@ metadata:
   name: atelier-video
   annotations:
     secret.reloader.stakater.com/reload: atelier-video-paul
-    # Apres le telechargement du modele (modele-job.yaml).
+    # Apres le telechargement des modeles (modele-job.yaml).
     argocd.argoproj.io/sync-wave: "1"
 spec:
   replicas: 1
@@ -39,7 +39,7 @@ spec:
       initContainers:
         - name: modele
           # Publiee par content-factory (publish-image.yml). L'ancre sert les trois conteneurs.
-          image: &image ghcr.io/smadjapaul/content-factory:58dd9a9a4ced224c661461dff2c257738b260e8e@sha256:6ecd23538cc1b759d3f73620014e2a07eda0ef49772d17418599944af2ec67a2
+          image: &image ghcr.io/smadjapaul/content-factory:7feb7251e6c6476ee2ab0b582b39bbeb035e0ac4@sha256:bc5042eb8c82a2b606f104c15538e2d943bf8674760977d64f14e1d38a868155
           command: [python3, /modele/modele.py, verifier]
           resources:
             requests: {cpu: 50m, memory: 64Mi}
@@ -91,6 +91,7 @@ spec:
             periodSeconds: 30
           resources:
             requests: {cpu: 100m, memory: 512Mi}
+            # La voix off tourne dans un processus a part (760 Mo mesures) ; un seul travail lourd a la fois.
             limits: {cpu: "2", memory: 3Gi}
           securityContext: *durci
           volumeMounts:
@@ -107,7 +108,7 @@ spec:
         - name: init
           configMap: {name: atelier-video-init}
         - name: modele
-          configMap: {name: atelier-video-modele}
+          configMap: {name: atelier-video-modele-v2}
         - name: config
           emptyDir: {sizeLimit: 1Mi}
         - name: tmp

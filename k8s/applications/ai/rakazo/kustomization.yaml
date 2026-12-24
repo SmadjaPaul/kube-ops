@@ -14,3 +14,9 @@ resources:
   - worker.yaml
   - web.yaml
   - service-route.yaml
+# PLT-1057 : script du Job rakazo-owner-model.
+configMapGenerator:
+  - name: rakazo-owner-model
+    namespace: rakazo
+    files:
+      - owner-model.mjs

@@ -192,7 +192,7 @@ readonly PUBLIC_REPOS=(terraform-provider-polyfin terraform-provider-aiostreams)
 # une part réservée à chacun, pour que les autres dépôts n'affament pas le dépôt principal.
 readonly MAX_MAIN_READS=2
 readonly MAX_OTHER_READS=1
-# D5 : checks indicatifs, jamais corrigés seuls (stateful-plan : continue-on-error, non requis).
+# D5 : checks indicatifs, jamais corrigés seuls (stateful-plan : non requis ; l'exception reste un choix humain).
 readonly ADVISORY_CHECKS='["stateful-plan"]'
 # PLT-659 : checks qui restent rouges tant que Paul n'a pas approuvé (approbation exigée par
 # policy-check, chemin réservé de pr-scope-check). Seuls, ils ne justifient aucune reprise.

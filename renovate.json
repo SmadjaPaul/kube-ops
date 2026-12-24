@@ -135,7 +135,7 @@
       ]
     },
     {
-      "description": "Image runner ARC : Node, tofu et les autres outils de images/arc-ci-runner/mise.toml dans un seul lot (meme calendrier que les depots), le workflow arc-ci-runner-drift rattrape le reste",
+      "description": "Image runner ARC : Node, tofu et les autres outils de images/arc-ci-runner/mise.toml dans un seul lot (meme calendrier que les depots), le workflow arc-ci-runner-drift rattrape le reste. PLT-1036 : les outils aussi epingles par le mise.toml racine en sortent (sauf node), pour que les deux fichiers et leurs locks montent dans la meme PR.",
       "matchManagers": [
         "mise",
         "npm"
@@ -144,6 +144,18 @@
         "images/arc-ci-runner/**"
       ],
       "matchPackageNames": [
+        "!gitleaks",
+        "!helm",
+        "!jq",
+        "!just",
+        "!kubeconform",
+        "!kubectl",
+        "!kustomize",
+        "!kyverno",
+        "!prek",
+        "!python",
+        "!ripgrep",
+        "!shellcheck",
         "!vale",
         "!yq"
       ],
@@ -186,6 +198,23 @@
         "pnpm"
       ],
       "enabled": false
+    },
+    {
+      "description": "PLT-1036 : Node du depot (mise.toml, .nvmrc, package.json) sur approbation du tableau de bord. Renovate ne monte que la premiere version de la liste node de l image runner ARC (la ligne 24), pas la 26, et un test fixe la version : la PR serait rouge. Monter a la main avec l image.",
+      "matchManagers": [
+        "mise",
+        "nvm",
+        "npm"
+      ],
+      "matchFileNames": [
+        "mise.toml",
+        ".nvmrc",
+        "package.json"
+      ],
+      "matchPackageNames": [
+        "node"
+      ],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "PLT-399 pin container images in Kubernetes manifests by digest (deterministic revert)",

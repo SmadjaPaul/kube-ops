@@ -413,6 +413,15 @@ binds:
                   - allow: >-
                       mcp.tool.target == "immich" && mcp.tool.name in ["search_photos", "search_photo_metadata",
                       "get_photo", "list_albums"]
+                  # Sure, read. get_budget is left out: it creates the month budget when missing.
+                  - allow: >-
+                      mcp.tool.target == "sure" && mcp.tool.name in ["get_transactions", "get_recurring_transactions",
+                      "get_accounts", "get_holdings", "get_balance_sheet", "get_income_statement", "get_tags",
+                      "get_categories", "get_merchants"]
+                  # Mail, read. The adapter holds its own mailbox credential.
+                  - allow: >-
+                      mcp.tool.target == "mail" && mcp.tool.name in ["imap_list_mailboxes", "imap_search_messages",
+                      "imap_get_message"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -457,6 +466,29 @@ binds:
                       policies:
                         http:
                           requestTimeout: 15s
+                    - name: mail
+                      mcp:
+                        host: http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
+                        http:
+                          requestTimeout: 15s
+                    # Sure built-in MCP server, through the internal Gateway: the KEDA interceptor wakes it.
+                    - name: sure
+                      mcp:
+                        host: https://sure.smadja.dev/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            # From the environment, not a file: an absent secret must not stop the gateway. The default is
+                            # required: agentgateway refuses to start on an empty value. Sure answers 401 to it.
+                            value: "${SURE_MCP_TOKEN:-absent}"
+                        # Sure answers 400 to a version it does not know, as for pl.
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]
+                        http:
+                          requestTimeout: 19s  # 3 x below the route: a cold Sure drops out of this call only
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
@@ -484,6 +516,10 @@ binds:
                       mcp.tool.target == "github" && mcp.tool.name in ["get_file_contents", "list_branches", "list_commits", "list_pull_requests", "pull_request_read", "list_issues", "issue_read", "search_repositories", "search_code"]
                   - allow: >-
                       mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
+                  # Shared platform memory (D-2026-12-24-07): recall only, no write and no deletion.
+                  - &memoire_read
+                    allow: >-
+                      mcp.tool.target == "memoire" && mcp.tool.name in ["recall"]
               mcpGuardrails:
                 processors:
                   # Linear reads (the upstream reads many kinds of objects): tickets, projects and milestones only.
@@ -584,6 +620,20 @@ binds:
                         backendAuth:
                           key:
                             value: {file: /secrets/rhdh/token}
+                        http:
+                          requestTimeout: 15s
+                    # Hindsight native MCP. The bank is fixed by the address (single-bank endpoint, trailing
+                    # slash included): the agent cannot choose one. Platform routes only, never a personal one.
+                    - &memoire_target
+                      name: memoire
+                      mcp:
+                        host: http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/memoire/api-key}
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 15s
           # Read-only route for the Claude cloud sessions, reached through the Cloudflare MCP portal
@@ -998,6 +1048,7 @@ binds:
                       "optio_context", "optio_list_agents", "optio_get_run_logs", "optio_get_task_activity",
                       "optio_get_pr_status", "optio_list_repos", "optio_list_triggers", "optio_get_models"]
                   - *rhdh_read
+                  - *memoire_read
                   # Grafana Cloud, read-only server: metrics, logs of the platform, alerts and dashboards.
                   - allow: >-
                       mcp.tool.target == "graf" && mcp.tool.name in [
@@ -1142,6 +1193,7 @@ binds:
                           requestTimeout: 15s
                     - *optio_target
                     - *rhdh_target
+                    - *memoire_target
                     # Read-only Grafana server; its log filter and its flags are in grafana-mcp/deployment.yaml.
                     - name: graf
                       mcp:

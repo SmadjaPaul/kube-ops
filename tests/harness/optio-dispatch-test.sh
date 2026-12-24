@@ -33,10 +33,10 @@ fixture_dir="$repo_root/tests/fixtures/optio-dispatch"
 bash_list="$repo_root/scripts/check-bash-tests.list"
 ci_list="$repo_root/scripts/check-bash-tests-ci.list"
 
-# Trois parties jouées en parallèle par la porte : 1 (défaut, ce fichier), 2 (optio-dispatch-quota-test.sh),
-# 3 (optio-dispatch-verify-test.sh). `all` joue tout. Chaque partie vérifie que le dépôt n'a pas changé.
+# Quatre parties jouées en parallèle par la porte : 1 (défaut, ce fichier), 2 (optio-dispatch-quota-test.sh),
+# 3 (optio-dispatch-verify-test.sh), 4 (optio-dispatch-pi-test.sh). `all` joue tout. Chaque partie vérifie que le dépôt n'a pas changé.
 part="${1:-1}"
-case "$part" in 1 | 2 | 3 | all) ;; *) echo "usage: $0 [1|2|3|all]" >&2; exit 2 ;; esac
+case "$part" in 1 | 2 | 3 | 4 | all) ;; *) echo "usage: $0 [1|2|3|4|all]" >&2; exit 2 ;; esac
 in_part() { [[ "$part" == all || "$part" == "$1" ]]; }
 intake="$repo_root/docs/operations/optio-intake.md"
 
@@ -68,8 +68,8 @@ fail() {
 [[ -f "$script" ]] || fail "reason=missing_script path=$script"
 [[ -r "$intake" ]] || fail "reason=missing_intake path=$intake"
 
-# Les trois parties doivent tourner dans la porte locale et dans la CI : une partie oubliée perdrait ses cas.
-for listed in optio-dispatch-test optio-dispatch-quota-test optio-dispatch-verify-test; do
+# Les quatre parties doivent tourner dans la porte locale et dans la CI : une partie oubliée perdrait ses cas.
+for listed in optio-dispatch-test optio-dispatch-quota-test optio-dispatch-verify-test optio-dispatch-pi-test; do
   for list in "$bash_list" "$ci_list"; do
     grep -qx "tests/harness/$listed.sh" "$list" || fail "reason=not_listed test=$listed file=$list"
   done
@@ -3139,11 +3139,7 @@ done
 cases=$((cases + 1))
 
 fi
-if in_part 3; then
-
-# --- 19 bis. vérification RUNTIME (PLT-580) ------------------------------------
-gate_case_begin "19 bis. vérification RUNTIME (PLT-580)"
-
+# Fixtures communes aux parties 3 et 4.
 PR2100="https://github.com/SmadjaPaul/kube-ops/pull/2100"
 RESTE="optio-triage [abc] (J3|2|started|) merge à vérifier $PR2100 : PR mergée (tête 1234abcd). Reste : preuve RUNTIME du critère de fin (la PR est « Part of »). Ticket remis en Todo pour jugement."
 
@@ -3170,6 +3166,11 @@ merged_pr() {
   printf '{"prState":"%s","checksStatus":"passing","mergeable":true,"headSha":"1234abcd5678"}\n' "$2" >"$1/status-2100.json"
   add_route "$1" "kube-ops%2Fpull%2F2100" "status-2100.json"
 }
+
+if in_part 3; then
+
+# --- 19 bis. vérification RUNTIME (PLT-580) ------------------------------------
+gate_case_begin "19 bis. vérification RUNTIME (PLT-580)"
 
 # Création : une tâche au nom distinct, la consigne et le ticket dans le prompt, pas de seconde tâche.
 dir="$(new_case verify-create)"
@@ -3881,6 +3882,9 @@ run_dispatch "$dir" --apply
 expect_rc "$dir" 0 d4b-draft
 expect_counter "$dir" resumed 0 d4b-draft
 cases=$((cases + 1))
+
+fi
+if in_part 4; then
 
 # --- 19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi ----------
 gate_case_begin "19 ter. coupe-circuit Pi, décision de merge en essai, vérification sur Pi"

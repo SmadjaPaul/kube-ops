@@ -51,6 +51,8 @@ spec:
     - fromEndpoints:
         - matchLabels: {app: rakazo-web}
         - matchLabels: {app: rakazo-worker}
+        # PLT-1057 : Job rakazo-owner-model.
+        - matchLabels: {app: rakazo-owner-model}
       toPorts:
         - ports:
             - {protocol: TCP, port: "3100"}
@@ -70,7 +72,7 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
-    # Modele Claude : passerelle Agentgateway, alias personal/rakazo seulement (cle verifiee par la passerelle).
+    # Modeles : passerelle Agentgateway seulement (alias et plafond fixes par la cle).
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
       toPorts:
@@ -123,7 +125,7 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
-    # Modele Claude : passerelle Agentgateway, alias personal/rakazo seulement (cle verifiee par la passerelle).
+    # Modeles : passerelle Agentgateway seulement (alias et plafond fixes par la cle).
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: agentgateway, app: agentgateway}
       toPorts:
@@ -171,3 +173,17 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
+---
+# PLT-1057 : le Job de connexion du modele du proprietaire joint l'API, et rien d'autre (DNS : rakazo-baseline).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-owner-model, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec:
+  endpointSelector:
+    matchLabels: {app: rakazo-owner-model}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app: rakazo-api}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}

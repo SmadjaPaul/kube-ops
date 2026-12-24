@@ -30,7 +30,7 @@ for (let i = 0; i < argv.length; i++) {
   if (a === "--jobs") jobs = Number(argv[++i]);
   else if (a === "--first") first = argv[++i].split(",").filter(Boolean);
   else if (a === "--bash-list") {
-    const lines = readFileSync(join(root, argv[++i]), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+    const lines = readFileSync(resolve(root, argv[++i]), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
     for (const l of lines) items.push({ name: l, kind: "bash", cmd: "bash", args: [l] });
   } else items.push({ name: a, kind: "npm", cmd: "npm", args: ["run", a] });
 }

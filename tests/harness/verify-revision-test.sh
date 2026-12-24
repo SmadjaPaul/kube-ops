@@ -11,6 +11,7 @@ cat >"$tmp/kro" <<'SH'
 #!/usr/bin/env bash
 case "${FX_MODE:-ok}" in
   notfound) echo 'Error from server (NotFound): applications.argoproj.io "x" not found' >&2; exit 1 ;;
+  flaky) echo x >>"$FX_DIR/reads"; if (( $(wc -l <"$FX_DIR/reads") <= ${FX_FAILS:-1} )); then echo 'dial tcp: i/o timeout' >&2; exit 1; fi; cat "$FX_FILE" ;;
   noaccess) echo 'KUBE_ACCESS=BLOCKED' >&2; exit 2 ;;
   seq) n=$(cat "$FX_DIR/n" 2>/dev/null || echo 0); echo $((n+1)) >"$FX_DIR/n"; cat "$FX_DIR/step.$((n % $(ls "$FX_DIR"/step.* | wc -l)))" ;;
   *) cat "$FX_FILE" ;;
@@ -102,4 +103,9 @@ run 2 apps-media "$SHA" --timeout 601
 run 2 'bad;name' "$SHA"
 run 2 apps-media 'not-a-sha'
 run 2 apps-media
+# A read that times out is tried again, three times at most.
+app_json Synced Healthy Succeeded "$SHA" >"$tmp/app.json"; export VERIFY_REVISION_RETRY_DELAY=0
+rm -f "$tmp/reads"; FX_MODE=flaky run 0 apps-media "$SHA" --timeout 0; expect "VERIFY_REVISION=PASS"
+rm -f "$tmp/reads"; export FX_FAILS=99; FX_MODE=flaky run 2 apps-media "$SHA" --timeout 0; expect "VERIFY_REVISION=BLOCKED"
+[[ $(wc -l <"$tmp/reads") -eq 3 ]] || { echo "FAIL: read not bounded to 3 tries"; exit 1; }
 echo "verify-revision contract test: PASS"
