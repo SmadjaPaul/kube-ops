@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PLT-1085 : l'atelier video tel que le depot le deploie (rendu kustomize : conteneurs d'init,
-# ConfigMap, chemins montes, utilisateur, systeme de fichiers en lecture seule), interroge en direct.
+# ConfigMap, chemins montes, utilisateur, systeme de fichiers en lecture seule), interroge en direct
+# puis derriere le vrai agentgateway et la route claude-cloud du depot.
 # Exige Docker (machine GitHub, jamais sur le Mac).
 # Aucun secret : jetons tires au hasard, jamais affiches, detruits a la sortie.
 # Sans image tirable (privee et illisible par la CI) : NOT_TESTED et code 2, jamais un succes.
@@ -24,7 +25,7 @@ not_tested() {
 }
 fail() {
   echo "ATELIER_E2E=FAIL $1" >&2
-  { docker logs "$net-atelier" 2>&1 | tail -30; } || true
+  for c in atelier passerelle; do { docker logs "$net-$c" 2>&1 | tail -30; } || true; done
   exit 1
 }
 
@@ -111,7 +112,6 @@ rpc() { # <methode> <params json> : corps JSON de la reponse du serveur
     -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$serveur/mcp" |
     sed -n -e 's/^data: //' -e '/^{/p'
 }
-outil() { rpc tools/call "{\"name\":\"$1\",\"arguments\":$2}"; }
 etat() { docker run --rm -v "$net-donnees:/d:ro" --entrypoint cat "$image" /d/acces-paul.json | jq -r ".$1"; }
 
 docker network create "$net" >/dev/null
@@ -137,6 +137,35 @@ for outil_attendu in creer_production lister_productions importer monter lire_mo
   grep -qx "$outil_attendu" <<<"$obtenus" || fail "outil absent : $outil_attendu"
 done
 echo "onze outils presents : PASS"
+
+# La passerelle du depot : liste fermee, `publier` absent et refuse. La suite passe par elle.
+gateway=$(grep -oE 'cr.agentgateway.dev/agentgateway:[^" ]+@sha256:[0-9a-f]{64}' k8s/applications/platform/mcp-gateway/deployment.yaml | head -1)
+mkdir -p "$work/amont/atelier"
+cp "$work/jeton" "$work/amont/atelier/jeton"
+cle=$(openssl rand -hex 24)
+python3 tests/e2e-postmill-mcp/render_gateway.py k8s/applications/platform/mcp-gateway/config.yaml "$work/passerelle.yaml" \
+  "$(printf '%s' "$cle" | sha256sum | cut -d' ' -f1)" --atelier
+chmod -R a+rX "$work/amont" "$work/passerelle.yaml"
+docker run -d --name "$net-passerelle" --network "$net" -p 127.0.0.1::3000 -v "$work/passerelle.yaml:/config/config.yaml:ro" \
+  -v "$work/amont:/secrets:ro" "$gateway" -f /config/config.yaml >/dev/null
+passerelle=http://$(docker port "$net-passerelle" 3000/tcp | head -1)/claude-cloud/mcp
+for _ in $(seq 30); do curl -s -o /dev/null -m 2 "$passerelle" && break; sleep 1; done
+(umask 077 && printf 'Authorization: Bearer %s\n' "$cle" >"$work/entete-passerelle")
+rpc() {
+  curl -sS -m 90 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -H 'MCP-Protocol-Version: 2025-06-18' -H @"$work/entete-passerelle" \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$passerelle" |
+    sed -n -e 's/^data: //' -e '/^{/p'
+}
+attendus=$(printf 'video_%s\n' creer_production lister_productions importer monter lire_montage corriger \
+  revenir_a previsualiser lister_versions exporter deposer_dans_postmill | sort)
+obtenus=$(rpc tools/list '{}' | jq -r '.result.tools[].name' | sort)
+[ "$obtenus" = "$attendus" ] || fail "outils par la passerelle : $obtenus"
+echo "passerelle, onze outils, publier absent : PASS"
+outil() { rpc tools/call "{\"name\":\"video_$1\",\"arguments\":$2}"; }
+outil publier '{"publication_id":"pub_banc"}' | jq -e '.error != null or .result.isError == true' >/dev/null ||
+  fail "publier non refuse"
+echo "passerelle, appel de publier refuse : PASS"
 
 production=$(outil creer_production '{"titre":"Banc"}' | jq -er '.result.structuredContent.production_id') ||
   fail "creer_production"
