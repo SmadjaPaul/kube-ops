@@ -7,7 +7,7 @@ for tool in yq jq kustomize; do
   command -v "$tool" >/dev/null || { echo "RAKAZO_SYNC_ORDER=BLOCKED missing $tool"; exit 2; }
 done
 
-# order_ok OBJECTS_JSON -> the five policies exist and each has a wave below the migration Job.
+# order_ok OBJECTS_JSON -> the six policies exist and each has a wave below the migration Job.
 order_ok() {
   jq -e '
     def wave: .metadata.annotations["argocd.argoproj.io/sync-wave"] // "0" | tonumber;
@@ -15,14 +15,14 @@ order_ok() {
     | map(select(.kind == "CiliumNetworkPolicy")) as $policies
     | ($jobs | length) == 1
     and ($policies | map(.metadata.name) | sort)
-      == ["rakazo-api", "rakazo-baseline", "rakazo-jobs", "rakazo-web", "rakazo-worker"]
+      == ["rakazo-api", "rakazo-baseline", "rakazo-jobs", "rakazo-owner-model", "rakazo-web", "rakazo-worker"]
     and all($policies[]; wave < ($jobs[0] | wave))
   ' <<<"$1" >/dev/null
 }
 
 objects=$(kustomize build "$root/k8s/applications/ai/rakazo" | yq -o=json -I=0 '.' | jq -sc .)
 order_ok "$objects" || { echo "RAKAZO_SYNC_ORDER=FAIL a network policy does not sync before rakazo-migrate"; exit 1; }
-for name in rakazo-api rakazo-baseline rakazo-jobs rakazo-web rakazo-worker; do
+for name in rakazo-api rakazo-baseline rakazo-jobs rakazo-owner-model rakazo-web rakazo-worker; do
   mutated=$(jq -c --arg name "$name" \
     'map(if .kind == "CiliumNetworkPolicy" and .metadata.name == $name then del(.metadata.annotations) else . end)' \
     <<<"$objects")
