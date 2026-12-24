@@ -208,7 +208,8 @@ for tool in sorted(POSTMILL):
         errors.append(f"postmill: outil interdit admis ({tool})")
 # PLT-1085 : atelier video, lecture et brouillon. Jamais publier ni preparer une publication.
 ATELIER = set(("lister_productions lire_montage lister_versions creer_production importer monter corriger "
-               "revenir_a previsualiser exporter deposer_dans_postmill").split())
+               "revenir_a previsualiser exporter deposer_dans_postmill creer_voix_off poser_voix_off "
+               "lister_medias_postmill importer_depuis_postmill").split())
 POSTMILL_GUARDS = [" ".join(g.split()) for g in (
     """mcp.params.name.endsWith("chedulePostTool") &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&

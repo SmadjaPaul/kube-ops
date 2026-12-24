@@ -830,7 +830,9 @@ binds:
                       mcp.tool.target == "video" && mcp.tool.name in [
                       "lister_productions", "lire_montage", "lister_versions",
                       "creer_production", "importer", "monter", "corriger", "revenir_a",
-                      "previsualiser", "exporter", "deposer_dans_postmill"]
+                      "previsualiser", "exporter", "deposer_dans_postmill",
+                      "creer_voix_off", "poser_voix_off",
+                      "lister_medias_postmill", "importer_depuis_postmill"]
               mcpGuardrails:
                 processors:
                   - &list_applications_guard
