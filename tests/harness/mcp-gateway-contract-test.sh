@@ -908,9 +908,14 @@ if [e for e in rm_box["env"] if "value" not in e] != [
 rm_net = rm_docs["CiliumNetworkPolicy"]["spec"]
 rm_from = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}
 if rm_net["ingress"] != [{"fromEndpoints": [rm_from], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]}] \
-        or len(rm_net["egress"]) != 2 or rm_net["egress"][1] != {
+        or len(rm_net["egress"]) != 3 or rm_net["egress"][1] != {
             "toCIDRSet": [{"cidr": "10.0.20.192/32"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]}:
-    errors.append("romm-mcp: entree de la seule passerelle, sortie DNS et Gateway interne")
+    errors.append("romm-mcp: entree de la seule passerelle, sortie DNS, Gateway interne et reveil KEDA")
+# La Gateway juge aussi la sortie du pod vers le service route (cilium/cilium#47617) : 403 sans cette regle.
+if rm_net["egress"][2:] != [{"toEndpoints": [{"matchLabels": {
+        "k8s:io.kubernetes.pod.namespace": "keda", "app.kubernetes.io/name": "http-add-on",
+        "app.kubernetes.io/component": "interceptor"}}], "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]:
+    errors.append("romm-mcp: sortie exacte vers l'intercepteur KEDA qui reveille RomM")
 rm_to = {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "romm", "app.kubernetes.io/name": "romm-mcp"}}
 if {"toEndpoints": [rm_to], "toPorts": [{"ports": [{"port": "8000", "protocol": "TCP"}]}]} not in gateway_egress:
     errors.append("romm-mcp: egress exact de la passerelle absent")
