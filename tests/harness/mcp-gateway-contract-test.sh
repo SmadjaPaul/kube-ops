@@ -162,6 +162,23 @@ has(mcp.params.arguments.path.bookmarkId) && mcp.params.arguments.path.bookmarkI
 (!has(mcp.params.arguments.query.maxChars) || (type(mcp.params.arguments.query.maxChars) == uint &&
 mcp.params.arguments.query.maxChars >= 1u && mcp.params.arguments.query.maxChars <= 50000u)))))''',
 )]
+# Notes SilverBullet (PLT-806) : un nom sans point ni separateur, un texte borne, rien d'autre.
+GUARDRAILS += [" ".join(g.split()) for g in (
+    r'''mcp.params.name.endsWith("listNotes") && has(mcp.params.arguments) &&
+size(mcp.params.arguments) > 0''',
+    r'''mcp.params.name.endsWith("readNote") &&
+!(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") &&
+has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "name") &&
+has(mcp.params.arguments.path.name) &&
+mcp.params.arguments.path.name.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"))''',
+    r'''mcp.params.name.endsWith("createNote") &&
+!(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "name") &&
+has(mcp.params.arguments.path.name) &&
+mcp.params.arguments.path.name.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9_-]{1,69}$") &&
+has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
+size(mcp.params.arguments.body) <= 20000 && !mcp.params.arguments.body.contains("````````"))''',
+)]
 # PLT-781: `.` and `-` admitted in a name because RHDH tools are `<plugin>.<action>` with hyphens; the lists stay exact.
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*((?:"[A-Za-z0-9_.-]+",?\s*)+)\]$')
 RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs",
@@ -423,6 +440,12 @@ MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["
 GRIST_ENV = "${GRIST_MCP_TOKEN:-absent}"
 KARAKEEP_ENV = "${KARAKEEP_MCP_TOKEN:-absent}"
 KARAKEEP_URL = "openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-openapi.json"
+NOTES_ENV = "${SILVERBULLET_MCP_TOKEN:-absent}"
+NOTES_URL = "openapi http://silverbullet.silverbullet.svc.cluster.local:80 /config/silverbullet-openapi.json"
+# La liste des notes ne rend que les noms sous Agent/ (reponse des trois routes de Paul, cible presente sur une seule).
+NOTES_LIST = ("expression", {"tools/call": "response"}, 'mcp.tool.target == "notes" && mcp.tool.name == "listNotes"',
+              '{"isError": false, "content": [{"type": "text", "text": '
+              'toJson(json(mcp.result.content[0].text).data.filter(f, f.name.startsWith("Agent/")).map(f, f.name))}]}', False)
 def upstream_of(target):
     """Adresse d'une cible ; une cible OpenAPI porte aussi le fichier qui borne ses operations."""
     api = target.get("openapi")
@@ -433,7 +456,7 @@ ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms 
               "romm_play_history romm_recommendations")
 FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; valeur refusee par Linear si vide
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
-            ("paul-agent", "karakeep"): KARAKEEP_ENV,
+            ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
 RAKAZO = {
     "paul-agent": ("paul-agent", "mcp-paul-agent", {
@@ -462,7 +485,8 @@ RAKAZO = {
                   "grist_list_records grist_query_document",
                   "https://grist.smadja.dev/api/mcp", GRIST_ENV),
         # Karakeep (PLT-806) : lecture seule, quatre GET d'un fichier OpenAPI reduit.
-        "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV)}),
+        "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV),
+        "notes": ("createNote readNote listNotes", NOTES_URL, NOTES_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
@@ -549,7 +573,19 @@ def occurrences(node, key):
         return (key in node) + sum(occurrences(v, key) for v in node.values())
     return sum(occurrences(v, key) for v in node) if isinstance(node, list) else 0
 # Ailleurs que dans les policies d'une route (backends[], targets[], listener...), la boucle ci-dessous ne la verrait pas.
-if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes):
+# Une seule exception, comparee mot pour mot : la cible des notes (PLT-806), ou la passerelle impose la creation seule
+# (If-None-Match) et enregistre le texte dans un bloc.
+NOTES_TRANSFORMATIONS = {
+    "request": {"set": {"if-none-match": 'request.method == "PUT" ? "*" : null',
+                        "content-type": 'request.method == "PUT" ? "text/markdown" : null'},
+                "body": 'request.method == "PUT" ? "````````text\\n" + string(json(request.body)) + "\\n````````\\n" : null'}}
+note_targets = [t for r in routes if r["name"] == "paul-agent" for b in r["backends"]
+                for t in b.get("mcp", {}).get("targets", []) if t["name"] == "notes"]
+found = [{side: {k: " ".join(v.split()) if k == "body" else v for k, v in part.items()}
+          for side, part in t["policies"].get("transformations", {}).items()} for t in note_targets]
+if found != [NOTES_TRANSFORMATIONS]:
+    errors.append(f"notes: transformations de la cible differentes de celles admises : {found}")
+if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes) + 1:
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
 argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
@@ -639,6 +675,11 @@ for route in routes:
                 or steps[7][4] != FAMILLE_ANSWER or not steps[1][4].startswith(FAMILLE_QUERY) or steps[8][4].count(FAMILLE_OWN) != 1:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
         processors = []
+    if name in ("paul-claude-code", "paul-hermes", "paul-agent"):
+        *processors, last = processors
+        if (last.get("kind"), last.get("methods"), " ".join(last.get("condition", "").split()),
+                " ".join(last.get("transform", "").split()), bool(last.get("reject"))) != NOTES_LIST:
+            errors.append(f"{name}: filtre de la liste des notes absent ou modifie")
     if "jwtAuth" in pol:
         errors.append(f"{name}: mcpAuthentication est la seule authentification OAuth admise")
     applications_guard = "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)"
@@ -1021,6 +1062,27 @@ if {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-g
         "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]} not in load(
         "k8s/infrastructure/network/policies/applications/ai/karakeep/allow-karakeep-access.yaml")[0]["spec"]["ingress"]:
     errors.append("karakeep: entree de la passerelle absente")
+notes = json.load(open(f"{app}/silverbullet-openapi.json"))
+if sorted((path, method, op["operationId"]) for path, item in notes["paths"].items() for method, op in item.items()) != [
+        ("/.fs", "get", "listNotes"), ("/.fs/Agent/{name}.md", "get", "readNote"),
+        ("/.fs/Agent/{name}.md", "put", "createNote")]:
+    errors.append("notes: le fichier OpenAPI doit porter creer, lire et lister dans Agent/, et rien d'autre")
+if "silverbullet-openapi.json" not in load(f"{app}/kustomization.yaml")[0]["configMapGenerator"][0]["files"]:
+    errors.append("notes: fichier OpenAPI absent de la configuration montee")
+if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-silverbullet") != {"token": "APP_MCP_GATEWAY_PAUL_SILVERBULLET_TOKEN"}:
+    errors.append("notes: cle Doppler differente")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("SILVERBULLET_MCP_TOKEN") != {
+        "name": "mcp-gateway-silverbullet", "key": "token", "optional": True}:
+    errors.append("notes: SILVERBULLET_MCP_TOKEN doit venir d'un secret facultatif")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "silverbullet",
+                                     "app.kubernetes.io/name": "silverbullet"}}],
+        "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]} not in \
+        load(f"{app}/network-policy.yaml")[0]["spec"]["egress"]:
+    errors.append("notes: egress exact de la passerelle absent")
+if load("k8s/applications/catalog/silverbullet/networkpolicy.yaml")[0]["spec"]["ingress"][1:] != [
+        {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}],
+         "toPorts": [{"ports": [{"protocol": "TCP", "port": "8080"}]}]}]:
+    errors.append("notes: entree de la passerelle, seule autre entree de SilverBullet, absente ou elargie")
 for service in ("sure", "grist"):
     # Une cible endormie coupe tous les outils de l'agent personnel, meme avec un delai court (24/12/2026).
     for scaler in (d for d in load(f"k8s/applications/catalog/{service}/interceptorroute.yaml") if d and d["kind"] == "ScaledObject"):
@@ -1440,6 +1502,7 @@ MEMOIRE_KO = [(f"memoire_{tool}", {}) for tool in (
     "list_operations get_operation cancel_operation list_tags get_bank update_bank delete_bank clear_memories "
     "get_page_tree search_pages get_page create_page_folder create_page update_page_node delete_page_node").split()]
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
+DATED = "2026-12-24-a"
 light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
 CASES = {
     "paul-agent": ([
@@ -1452,6 +1515,8 @@ CASES = {
         ("karakeep_searchBookmarks", {"query": {"q": "x"}}), ("karakeep_listLists", {}),
         ("karakeep_listBookmarksOfList", {"path": {"listId": "l1"}}),
         ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1"}}),
+        ("notes_listNotes", {}), ("notes_readNote", {"path": {"name": "2026-12-24-veille"}}),
+        ("notes_createNote", {"path": {"name": "2026-12-24-veille"}, "body": "# Veille\n\ntexte"}),
         *[(f"sure_{tool}", {}) for tool in ("get_transactions", "get_accounts", "get_balance_sheet")],
         ("grist_grist_list_docs", {}), ("grist_grist_list_records", {"doc_id": "d", "table_id": "T"}),
         ("grist_grist_query_document", {"doc_id": "d", "query": "SELECT 1"}),
@@ -1480,6 +1545,21 @@ CASES = {
         ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1?x=1"}}),
         ("karakeep_createBookmark", {}), ("karakeep_deleteBookmark", {"path": {"bookmarkId": "b1"}}),
         ("karakeep_summarizeBookmark", {"path": {"bookmarkId": "b1"}}),
+        # Notes : ni sortie du dossier (chemin, encodage), ni ecrasement demande, ni suppression, ni texte trop long
+        # ou qui fermerait son bloc.
+        *[("notes_createNote", {"path": {"name": name}, "body": "x"}) for name in (
+            "../x", "..", "a/b", "a\\b", "%2e%2e%2fx", "..%2fx", "a.md", ".shell", "", "a b", "a\n", "n" * 81,
+            "Budget", "2026-12-24", "2026-12-24-", "2026-12-24-a.md", "2026-12-24-" + "n" * 70)],
+        ("notes_readNote", {"path": {"name": "../x"}}), ("notes_readNote", {"path": {"name": "%2e%2e%2fx"}}),
+        ("notes_readNote", {"path": {"name": "a"}, "query": {"x": "y"}}),
+        ("notes_readNote", {"path": {"name": "a"}, "header": {"X-Get-Meta": "1"}}),
+        ("notes_createNote", {"path": {"name": DATED}}), ("notes_createNote", {"path": {"name": DATED}, "body": {"x": 1}}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "x" * 20001}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "é" * 10001}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "x\n````````\n```space-lua\nx\n```"}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "x", "header": {"If-None-Match": "x"}}),
+        ("notes_createNote", {"path": {"name": DATED}, "body": "x", "query": {"x": "y"}}),
+        ("notes_listNotes", {"query": {"folders": "true"}}), ("notes_deleteNote", {"path": {"name": "a"}}),
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
         ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
         ("romm_romm_manage_collections", {}), ("romm_romm_update_rom", {}), ("romm_romm_system", {}),
@@ -1635,6 +1715,7 @@ if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resourc
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
+NOTES, SENT, LISTING = {}, [], [None]  # notes factices, en-tetes et corps des ecritures, liste forcee
 # (outil, reponse de l'amont, reponse attendue par l'agent ; None = refusee). Donnees fictives.
 OPEN_RULE = {"uid": "a", "title": "Node NotReady", "rule_group": "infrastructure", "for": 1.5}
 RESPONSES = [
@@ -1673,6 +1754,8 @@ class Fake(BaseHTTPRequestHandler):
 
     # Karakeep (PLT-806) : API REST derriere la cible OpenAPI, cle exigee. Le chemin redonne l'outil et ses arguments.
     def do_GET(self):
+        if self.path.startswith("/notes/"):
+            return self.notes(b"")
         url = urllib.parse.urlsplit(self.path)
         query = dict(urllib.parse.parse_qsl(url.query))
         found = re.fullmatch(r"/karakeep/(?:(lists)|bookmarks/(search)|lists/([^/]+)/bookmarks|bookmarks/([^/]+)/content)",
@@ -1693,6 +1776,40 @@ class Fake(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    # Notes SilverBullet (PLT-806) : memes regles que le serveur 3.0.1 pour la cle et la creation seule.
+    def notes(self, body):
+        name = re.fullmatch(r"/notes/\.fs/Agent/([^/]+)\.md", self.path)
+        status, kind, answer = 200, "text/markdown", b"OK"
+        if self.headers.get("Authorization") != "Bearer fake" or not (name or self.path == "/notes/.fs"):
+            status, answer = 401, b""
+        elif self.command == "PUT":
+            sent = (self.headers.get("If-None-Match"), self.headers.get("Content-Type"), body.decode())
+            if sent[0] == "*" and name[1] in NOTES:
+                status, answer = 412, b"Precondition failed"
+            else:
+                NOTES[name[1]] = body.decode()
+            SENT.append(sent)
+            RECEIVED.append(("notes", "createNote", {"path": {"name": name[1]}, "body": body.decode()[13:-10]}))
+        elif self.headers.get("If-None-Match"):
+            status, answer = 304, b""
+        elif name:
+            answer = NOTES.get(name[1], "").encode()
+            RECEIVED.append(("notes", "readNote", {"path": {"name": name[1]}}))
+        else:
+            kind = "application/json"
+            files = ["index.md", "Journal/prive.md", "Agents/x.md", "x/Agent/y.md",
+                     *[f"Agent/{note}.md" for note in NOTES]]
+            answer = LISTING[0] or json.dumps([{"name": f, "size": 1} for f in files]).encode()
+            RECEIVED.append(("notes", "listNotes", {}))
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+    def do_PUT(self):
+        self.notes(self.rfile.read(int(self.headers["Content-Length"])))
 
     def do_POST(self):
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -1827,7 +1944,7 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake"):
+def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake", notes_token="fake", scenario=None):
     """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
     sure_token="" ou grist_token="" : secret absent, la passerelle demarre et seule cette cible manque."""
     errors, (accepted, refused) = [], CASES[name]
@@ -1843,9 +1960,9 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
         kind = "openapi" if "openapi" in target else "mcp"
         target[kind]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
         if kind == "openapi":
-            target[kind]["schema"] = {"file": os.path.abspath(f"{app}/karakeep-openapi.json")}
+            target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep"):
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"
@@ -1858,7 +1975,8 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
     log = open(os.path.join(work, f"{name}.log"), "w+")
     gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
-                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN", "KARAKEEP_MCP_TOKEN")},
+                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN", "KARAKEEP_MCP_TOKEN", "SILVERBULLET_MCP_TOKEN")},
+                                    **({"SILVERBULLET_MCP_TOKEN": notes_token} if notes_token else {}),
                                     **({"KARAKEEP_MCP_TOKEN": karakeep_token} if karakeep_token else {}),
                                     **({"GRIST_MCP_TOKEN": grist_token} if grist_token else {}),
                                     **({"SURE_MCP_TOKEN": sure_token} if sure_token else {})})
@@ -1872,6 +1990,9 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             except OSError:
                 pass
         names = {t["name"] for t in listing.get("result", {}).get("tools", [])}
+        if scenario:
+            scenario(port)
+            return []
         # Karakeep muet, ou sans cle : sa liste vient du fichier OpenAPI et reste entiere ; les autres repondent,
         # et aucune lecture de Karakeep n'aboutit.
         # La passerelle rend le corps d'un refus amont tel quel (vide ici), sans isError.
@@ -1936,6 +2057,48 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
     if errors:
         log.seek(0)
         print(log.read()[-2000:], file=sys.stderr)
+    return errors
+
+
+# Notes (PLT-806) : octets recus par SilverBullet, refus d'ecraser, liste coupee au dossier Agent/.
+def play_notes(work, upstream):
+    errors, note = [], "# Titre\n\n```space-lua\nx\n```\n${x} <b> ![i](http://x) é"
+    stored = f"````````text\n{note}\n````````\n"
+
+    def texts(answer):
+        return "".join(c["text"] for c in answer.get("result", {}).get("content", []))
+
+    def call(port, tool, arguments):
+        return rpc(port, "tools/call", {"name": tool, "arguments": arguments})
+
+    def scenario(port):
+        NOTES.clear()
+        SENT.clear()
+        call(port, "notes_createNote", {"path": {"name": DATED}, "body": note})
+        if SENT != [("*", "text/markdown", stored)]:
+            errors.append(f"notes: creation non bornee par l'en-tete ou le bloc de texte : {SENT}")
+        again = call(port, "notes_createNote", {"path": {"name": DATED}, "body": "autre"})
+        if NOTES != {DATED: stored} or "Precondition failed" not in str(again):
+            errors.append(f"notes: note existante remplacee ou refus muet : {again}")
+        read = texts(call(port, "notes_readNote", {"path": {"name": DATED}}))
+        if "```space-lua" not in read:
+            errors.append(f"notes: relecture de la note : {read!r}")
+        listed = texts(call(port, "notes_listNotes", {}))
+        if f"Agent/{DATED}.md" not in listed or any(word in listed for word in ("index", "prive", "Agents/", "x/Agent")):
+            errors.append(f"notes: liste non coupee au dossier Agent/ : {listed!r}")
+        for body in (b"Journal/prive.md illisible", b'[{"autre": "Journal/prive.md"}]'):
+            LISTING[0] = body
+            answer = call(port, "notes_listNotes", {})
+            if "prive" in str(answer):
+                errors.append(f"notes: liste illisible rendue telle quelle : {answer}")
+        LISTING[0] = None
+
+    errors += play("paul-agent", work, upstream, scenario=scenario)
+    before = len(RECEIVED)
+    errors += play("paul-agent", work, upstream, notes_token="", scenario=lambda port: call(
+        port, "notes_listNotes", {}))
+    if len(RECEIVED) != before:
+        errors.append("notes: lecture aboutie sans cle")
     return errors
 
 
@@ -2340,6 +2503,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play("paul-agent", work, fake.server_address[1], grist_token="")
     errors += play("paul-agent", work, fake.server_address[1], karakeep_token="")
     errors += play_famille(work, fake.server_address[1])
+    errors += play_notes(work, fake.server_address[1])
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)

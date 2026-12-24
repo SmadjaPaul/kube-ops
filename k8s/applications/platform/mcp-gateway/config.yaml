@@ -326,6 +326,41 @@ binds:
                       (!has(mcp.params.arguments.query.maxChars) || (type(mcp.params.arguments.query.maxChars) == uint &&
                       mcp.params.arguments.query.maxChars >= 1u && mcp.params.arguments.query.maxChars <= 50000u)))))
                     reject: only a bookmark id and the declared arguments
+                  # SilverBullet (PLT-806): the folder Agent/ only. A name is one segment without a dot.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("listNotes") && has(mcp.params.arguments) &&
+                      size(mcp.params.arguments) > 0
+                    reject: listNotes takes no argument
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("readNote") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") &&
+                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "name") &&
+                      has(mcp.params.arguments.path.name) &&
+                      mcp.params.arguments.path.name.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"))
+                    reject: only a note name
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("createNote") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "name") &&
+                      has(mcp.params.arguments.path.name) &&
+                      mcp.params.arguments.path.name.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9_-]{1,69}$") &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
+                      size(mcp.params.arguments.body) <= 20000 && !mcp.params.arguments.body.contains("````````"))
+                    reject: only a new note name as YYYY-MM-DD-subject and a text of 20000 bytes at most
+                  # The file API lists the whole space: only the names under Agent/ leave the gateway.
+                  # An evaluation error rejects the answer.
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.target == "notes" && mcp.tool.name == "listNotes"'
+                    transform: >-
+                      {"isError": false, "content": [{"type": "text", "text":
+                      toJson(json(mcp.result.content[0].text).data.filter(f, f.name.startsWith("Agent/")).map(f, f.name))}]}
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers
@@ -540,6 +575,9 @@ binds:
                   - allow: >-
                       mcp.tool.target == "karakeep" && mcp.tool.name in ["searchBookmarks", "listLists",
                       "listBookmarksOfList", "readBookmarkContent"]
+                  # SilverBullet (PLT-806): create and read in the folder Agent/. No replace, edit or delete.
+                  - allow: >-
+                      mcp.tool.target == "notes" && mcp.tool.name in ["createNote", "readNote", "listNotes"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -629,6 +667,28 @@ binds:
                             value: "${KARAKEEP_MCP_TOKEN:-absent}"
                         http:
                           requestTimeout: 15s
+                    # SilverBullet (PLT-806): file API, turned into tools by the gateway itself. No adapter.
+                    - name: notes
+                      openapi:
+                        host: http://silverbullet.silverbullet.svc.cluster.local:80
+                        schema: {file: /config/silverbullet-openapi.json}
+                      policies:
+                        backendAuth:
+                          key:
+                            value: "${SILVERBULLET_MCP_TOKEN:-absent}"
+                        http:
+                          requestTimeout: 15s
+                        # "If-None-Match: *" makes every write a creation: the server answers 412 for an existing
+                        # note. The text is stored inside a text block, so that no line of it runs as
+                        # code in the browser of the reader.
+                        transformations:
+                          request:
+                            set:
+                              if-none-match: 'request.method == "PUT" ? "*" : null'
+                              content-type: 'request.method == "PUT" ? "text/markdown" : null'
+                            body: >-
+                              request.method == "PUT" ?
+                              "````````text\n" + string(json(request.body)) + "\n````````\n" : null
           # Requests of the family to Paul: one tool creates one Linear ticket held for him, one lists the state of
           # the requests of the person. The person is the subject of the token. The caller gives a title and a text; the gateway writes the rest.
           # docs/operations/rakazo-plt-985.md, « Demandes de la famille ».

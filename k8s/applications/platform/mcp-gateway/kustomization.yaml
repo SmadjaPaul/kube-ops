@@ -17,3 +17,4 @@ configMapGenerator:
     files:
       - config.yaml
       - karakeep-openapi.json
+      - silverbullet-openapi.json

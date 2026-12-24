@@ -78,6 +78,13 @@ spec:
             app: karakeep-web
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # SilverBullet file API, notes of the personal agent (PLT-806).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: silverbullet
+            app.kubernetes.io/name: silverbullet
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
     # BookOrbit MCP adapter, read only (D-2026-12-22-09).
     - toEndpoints:
         - matchLabels:
