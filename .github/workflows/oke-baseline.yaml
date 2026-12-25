@@ -8,12 +8,16 @@ on:
     paths:
       - 'k8s/clusters/oracle-a1/**'
       - 'tests/oke-baseline/**'
+      - 'scripts/check-kube-schemas.sh'
+      - 'policy/kube-schemas-*.json'
       - '.github/workflows/oke-baseline.yaml'
   push:
     branches: [main]
     paths:
       - 'k8s/clusters/oracle-a1/**'
       - 'tests/oke-baseline/**'
+      - 'scripts/check-kube-schemas.sh'
+      - 'policy/kube-schemas-*.json'
       - '.github/workflows/oke-baseline.yaml'
 
 permissions:

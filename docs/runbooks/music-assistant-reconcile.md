@@ -133,7 +133,7 @@ python3 "$HA" flow step <flow_id> --confirmed
 unset MA_TOKEN
 ```
 
-Ce que le code de l'intégration impose (HA 2026.11.2, `homeassistant/components/music_assistant/config_flow.py`) :
+Ce que le code de l'intégration impose (`homeassistant/components/music_assistant/config_flow.py`, lu en HA 2026.11.2 ; version en service : image dans `k8s/applications/automation/hassio/statefulset.yaml`, code non relu depuis) :
 
 - `manual` : `{url}` ; le flux interroge `server_info` de MA, fixe l'identifiant unique sur le `server_id` de MA et avorte avec `already_configured` si l'entrée existe encore (il met alors son URL à jour : c'est le signe que l'entrée n'est pas supprimée). `schema_version >= AUTH_SCHEMA_VERSION` mène à l'étape `auth`.
 - `auth` : si le composant `my` est chargé, ou si la requête porte l'en-tête `HA-Frontend-Base`, le flux répond `external` avec une URL de connexion MA ; on n'ouvre pas cette URL, on envoie `{"code": <jeton>}`, ce qui termine l'étape externe et passe à `finish_auth`. Sans `my` ni en-tête, le flux retombe sur l'étape de formulaire `auth_manual` : y envoyer `{"token": <jeton>}`, qui crée l'entrée directement (sans `finish_auth`, mais alors HA garde CE jeton et non un jeton « Home Assistant » dédié). Lire le `step_id` de la réponse avant d'envoyer.
