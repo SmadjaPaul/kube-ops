@@ -65,7 +65,7 @@ class Fake:
             "csi": {"driver": "driver.longhorn.io", "volumeHandle": purge.PV},
             "storageClassName": "longhorn-drill", "persistentVolumeReclaimPolicy": "Retain"}}
         self.objects[purge.VOLUME_PATH] = {"status": {"kubernetesStatus": {
-            "namespace": purge.NS, "pvcName": purge.DATA_PVC}}}
+            "namespace": purge.NS, "pvcName": purge.DATA_PVC, "pvName": purge.PV}}}
 
     def call(self, method, url, body=None):
         assert granted(method, url), f"hors RBAC : {method} {url}"
@@ -154,6 +154,42 @@ class PurgeTest(unittest.TestCase):
         fake.fail.clear()
         self.assertEqual(run(fake)[0], 0)
         self.assertEqual(fake.objects, {})
+
+    def test_ambiguous_data_delete_keeps_delete(self):
+        # L'appel expire alors que l'API a pris la suppression : remettre Retain laisserait un PV orphelin.
+        fake = Fake()
+        original = fake.call
+
+        def call(method, url, body=None):
+            if method == "DELETE" and url == PVC_DATA:
+                fake.objects[url]["metadata"]["deletionTimestamp"] = "2026-12-25T00:00:00Z"
+                raise purge.Stop("DELETE: TimeoutError")
+            return original(method, url, body)
+
+        fake.call = call
+        self.assertEqual(run(fake)[0], 1)
+        self.assertEqual(fake.objects[purge.PV_PATH]["spec"]["persistentVolumeReclaimPolicy"], "Delete")
+
+    def test_unexpected_error_restores_retain_and_gives_a_verdict(self):
+        fake = Fake()
+        original = fake.call
+
+        def call(method, url, body=None):
+            if method == "DELETE" and url == POD_PATH:
+                raise ValueError("contenu-a-ne-pas-recopier")
+            return original(method, url, body)
+
+        fake.call = call
+        code, verdict = run(fake)
+        self.assertEqual((code, verdict), (1, "PURGE=NOT_PASS reason=erreur inattendue: ValueError"))
+        self.assertEqual(fake.objects[purge.PV_PATH]["spec"]["persistentVolumeReclaimPolicy"], "Retain")
+
+    def test_volume_naming_another_pv_writes_nothing(self):
+        fake = Fake()
+        fake.objects[purge.VOLUME_PATH]["status"]["kubernetesStatus"]["pvName"] = "pvc-x"
+        code, verdict = run(fake)
+        self.assertEqual((code, fake.writes), (1, []))
+        self.assertTrue(verdict.startswith("PURGE=NOT_PASS reason="), verdict)
 
     def test_volume_left_behind_is_not_a_pass(self):
         fake = Fake()

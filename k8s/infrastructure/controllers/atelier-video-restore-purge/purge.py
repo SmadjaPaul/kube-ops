@@ -118,6 +118,8 @@ def check(kube):
         status = volume.get("status", {}).get("kubernetesStatus") or {}
         if (status.get("namespace"), status.get("pvcName")) != (NS, DATA_PVC):
             raise Stop("Longhorn attribue ce volume à un autre PVC")
+        if status.get("pvName") != PV and (pv is not None or status.get("pvName")):
+            raise Stop("Longhorn nomme un autre PV pour ce volume")
     return present, pv
 
 
@@ -147,26 +149,32 @@ def purge(kube):
     present, pv = check(kube)
     log("vérifications passées: " + (", ".join(f"{r}/{n}" for r, n in present) or "aucun objet restant"))
     previous = pv["spec"].get("persistentVolumeReclaimPolicy") if pv is not None else None
-    patched = previous not in (None, "Delete")
-    if patched:
-        set_policy(kube, "Delete")
-        log("PV passé en Delete")
-    data_deleted = False
+    patched = False
+    # Vrai dès que la suppression du PVC de données est tentée : un appel qui expire peut avoir été pris.
+    data_attempted = False
     try:
+        if previous not in (None, "Delete"):
+            patched = True
+            set_policy(kube, "Delete")
+            log("PV passé en Delete")
         for resource, name, uid in OBJECTS:
             if (resource, name) not in present:
                 continue
+            data_attempted = data_attempted or name == DATA_PVC
             kube.call("DELETE", path(resource, name),
                       {"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": {"uid": uid}})
-            data_deleted = data_deleted or name == DATA_PVC
             log(f"suppression demandée: {resource}/{name}")
             # Le PVC n'est libéré qu'une fois le pod parti.
             if resource == "pods":
                 wait(kube, "pod", [path(resource, name)])
-    except Stop:
-        if patched and not data_deleted:
-            set_policy(kube, previous)
-            log(f"PV remis en {previous}")
+    except Exception:
+        # Retain seulement si le PVC de données était là et n'a fait l'objet d'aucune suppression.
+        if patched and not data_attempted and ("persistentvolumeclaims", DATA_PVC) in present:
+            try:
+                set_policy(kube, previous)
+                log(f"PV remis en {previous}")
+            except Exception as e:
+                log(f"PV non remis en {previous}: {type(e).__name__}")
         raise
     wait(kube, "preuve", [path(r, n) for r, n, _ in OBJECTS] + [PV_PATH, VOLUME_PATH])
 
@@ -177,6 +185,9 @@ def main(kube=None):
         verdict, code = "PURGE=PASS objets=absents pv=absent volume=absent", 0
     except Stop as e:
         verdict, code = f"PURGE=NOT_PASS reason={e}", 1
+    except Exception as e:
+        # Le type seulement : le message pourrait recopier un contenu reçu.
+        verdict, code = f"PURGE=NOT_PASS reason=erreur inattendue: {type(e).__name__}", 1
     log(verdict)
     try:
         with open(os.environ.get("TERMINATION_LOG", "/dev/termination-log"), "w", encoding="utf-8") as f:
