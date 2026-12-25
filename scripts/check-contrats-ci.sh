@@ -11,6 +11,7 @@ trap 'rm -f "$list"' EXIT
 sed 's/^bash //' >"$list" <<'LIST'
 bash tests/harness/argo-app-descriptors-contract-test.sh
 bash tests/harness/ci-writes-promtool-test.sh
+bash tests/harness/guide-apps-state-promtool-test.sh
 bash tests/harness/plt-995-alert-noise-promtool-test.sh
 # Watchdog, puis Velero, Kyverno, jeton Home Assistant, Orilue et Authentik (enchaînés par ce test).
 bash tests/harness/alertmanager-watchdog-promtool-test.sh
