@@ -1,4 +1,4 @@
-# PLT-805 : second cerveau Markdown. Un seul espace, un seul volume.
+# PLT-805 : second cerveau Markdown. Un seul volume ; un espace par nom d'hôte (PLT-1107).
 # Les agents écrivent par le MCP natif. Le code des notes s'exécute dans le navigateur du lecteur.
 apiVersion: apps/v1
 kind: Deployment
