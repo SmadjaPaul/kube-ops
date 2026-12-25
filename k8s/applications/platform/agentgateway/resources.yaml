@@ -482,6 +482,8 @@ data:
         # PLT-1084: images of Postmill, admitted by the postmill key only. Postmill 2.0.0 asks for this name and
         # has no setting for it; the gateway sends MiniMax-H3-Image. Same subscription credential: the images
         # consume the weekly MiniMax window shared with the agents.
+        # Admission, alias, response rewrite and request limit are played on the pinned gateway image by
+        # tests/harness/agentgateway-image-route-test.sh (CI job `contrats`).
         - name: chatgpt-image-latest
           id: postmill-image
           provider:
@@ -545,7 +547,8 @@ data:
       # PLT-1084: Postmill 2.0.0 reads data[].b64_json as a URL and refuses bare base64. Attached to the backend
       # of the image model (`id: postmill-image`) only: on the shared route, reading the response body buffers
       # every text stream, even behind a condition. The type comes from the first base64 characters (JPEG, PNG,
-      # WebP). Errors, unknown formats and unknown shapes pass as is.
+      # WebP). Errors, unknown formats and unknown shapes pass as is. Proof on the pinned image:
+      # tests/harness/agentgateway-image-route-test.sh.
       - name: {name: postmill-image-data-uri, namespace: internal}
         target: {backend: {backend: {name: "llm:model:postmill-image", namespace: ""}}}
         policy:
