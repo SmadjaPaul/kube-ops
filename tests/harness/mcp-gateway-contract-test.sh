@@ -99,7 +99,7 @@ GUARDRAILS = [" ".join(g.split()) for g in (
     """(mcp.params.name.endsWith("intent__HassTurnOn") ||
       mcp.params.name.endsWith("intent__HassTurnOff")) &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.domain) &&
-      size(mcp.params.arguments.domain) > 0 &&
+      type(mcp.params.arguments.domain) == list && size(mcp.params.arguments.domain) > 0 &&
       mcp.params.arguments.domain.all(d, d in ["light", "fan", "media_player"]))""",
     """mcp.params.name.endsWith("script__maison_musique_jouer") &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.recherche) &&
@@ -142,7 +142,7 @@ GUARDRAILS = [g.replace("PLAIN", PLAIN) for g in GUARDRAILS]
 GUARDRAILS += [" ".join(g.split()) for g in (
     r'''mcp.params.name.endsWith("searchBookmarks") && has(mcp.params.arguments) &&
 !(mcp.params.arguments.all(k, k == "query") &&
-(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["q", "sortOrder", "limit", "cursor"]) &&
+(!has(mcp.params.arguments.query) || (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["q", "sortOrder", "limit", "cursor"]) &&
 (!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
 mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))''',
     r'''mcp.params.name.endsWith("listLists") && has(mcp.params.arguments) &&
@@ -151,14 +151,14 @@ size(mcp.params.arguments) > 0''',
 !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
 has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "listId") &&
 has(mcp.params.arguments.path.listId) && mcp.params.arguments.path.listId.matches(r"^[A-Za-z0-9_-]+$") &&
-(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["limit", "cursor"]) &&
+(!has(mcp.params.arguments.query) || (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["limit", "cursor"]) &&
 (!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
 mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))''',
     r'''mcp.params.name.endsWith("readBookmarkContent") &&
 !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
 has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "bookmarkId") &&
 has(mcp.params.arguments.path.bookmarkId) && mcp.params.arguments.path.bookmarkId.matches(r"^[A-Za-z0-9_-]+$") &&
-(!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["maxChars", "cursor"]) &&
+(!has(mcp.params.arguments.query) || (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["maxChars", "cursor"]) &&
 (!has(mcp.params.arguments.query.maxChars) || (type(mcp.params.arguments.query.maxChars) == uint &&
 mcp.params.arguments.query.maxChars >= 1u && mcp.params.arguments.query.maxChars <= 50000u)))))''',
 )]
@@ -1583,6 +1583,11 @@ CASES = {
         ("immich_delete_asset", {}), ("immich_upload_asset", {}), ("immich_create_shared_link", {}),
         # Serrures, volets, scripts et alarme : jamais, meme par une action generique.
         ("ha_intent__HassTurnOn", {"name": "Porte"}), ("ha_intent__HassTurnOff", {"domain": ["lock"]}),
+        # Chaque argument doit avoir son type : un objet ou une liste a la place d'un autre est refuse.
+        ("ha_intent__HassTurnOn", {"domain": {"light": "x"}}), ("ha_intent__HassTurnOff", {"domain": "light"}),
+        ("karakeep_searchBookmarks", {"query": []}), ("karakeep_searchBookmarks", {"query": ["q"]}),
+        ("karakeep_listBookmarksOfList", {"path": {"listId": "l1"}, "query": []}),
+        ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1"}, "query": ["maxChars"]}),
         ("ha_lock__HassUnlock", {}), ("ha_alarm_control_panel__HassAlarmDisarm", {}),
         # Paperless : ni suppression, ni partage, ni envoi, ni changement de proprietaire ou de regle.
         ("pl_delete_document", {"id": 1}), ("pl_bulk_edit_documents", {}), ("pl_create_share_link", {}),

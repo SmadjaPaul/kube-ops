@@ -140,7 +140,7 @@ binds:
                       (mcp.params.name.endsWith("intent__HassTurnOn") ||
                       mcp.params.name.endsWith("intent__HassTurnOff")) &&
                       !(has(mcp.params.arguments) && has(mcp.params.arguments.domain) &&
-                      size(mcp.params.arguments.domain) > 0 &&
+                      type(mcp.params.arguments.domain) == list && size(mcp.params.arguments.domain) > 0 &&
                       mcp.params.arguments.domain.all(d, d in ["light", "fan", "media_player"]))
                     reject: set domain to light, fan or media_player
                   # Free text must stay plain text: Home Assistant re-reads a rendered value as a list
@@ -294,7 +294,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("searchBookmarks") && has(mcp.params.arguments) &&
                       !(mcp.params.arguments.all(k, k == "query") &&
-                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["q", "sortOrder", "limit", "cursor"]) &&
+                      (!has(mcp.params.arguments.query) || (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["q", "sortOrder", "limit", "cursor"]) &&
                       (!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
                       mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))
                     reject: only the declared search arguments
@@ -311,7 +311,7 @@ binds:
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
                       has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "listId") &&
                       has(mcp.params.arguments.path.listId) && mcp.params.arguments.path.listId.matches(r"^[A-Za-z0-9_-]+$") &&
-                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["limit", "cursor"]) &&
+                      (!has(mcp.params.arguments.query) || (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["limit", "cursor"]) &&
                       (!has(mcp.params.arguments.query.limit) || (type(mcp.params.arguments.query.limit) == uint &&
                       mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)))))
                     reject: only a list id and the declared arguments
@@ -322,7 +322,7 @@ binds:
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "query"]) &&
                       has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "bookmarkId") &&
                       has(mcp.params.arguments.path.bookmarkId) && mcp.params.arguments.path.bookmarkId.matches(r"^[A-Za-z0-9_-]+$") &&
-                      (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["maxChars", "cursor"]) &&
+                      (!has(mcp.params.arguments.query) || (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["maxChars", "cursor"]) &&
                       (!has(mcp.params.arguments.query.maxChars) || (type(mcp.params.arguments.query.maxChars) == uint &&
                       mcp.params.arguments.query.maxChars >= 1u && mcp.params.arguments.query.maxChars <= 50000u)))))
                     reject: only a bookmark id and the declared arguments
