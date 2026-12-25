@@ -39,7 +39,7 @@ cluster: oracle-a1
 
 Regles controlees par `scripts/check-argo-app-descriptors.sh` :
 
-- pas de donnees durables sur OKE (PLT-407) : un rendu avec PVC, `Cluster` CNPG ou StatefulSet a `volumeClaimTemplates` est refuse (rien tant qu'une restauration hors Oracle n'est pas prouvee, PLT-190). Exception : `disposableData: "<pourquoi la donnee est jetable et recreable>"` dans le descripteur OKE (raison non vide ; refusee si le rendu n'a aucun objet durable). Exemple : un SQLite de cache recree au demarrage ;
+- pas de donnees durables sur OKE (PLT-407) : un rendu avec PVC, `Cluster` CNPG ou StatefulSet a `volumeClaimTemplates` est refuse (rien tant qu'une restauration hors Oracle n'est pas prouvee, PLT-190). Exception : `disposableData: "<pourquoi la donnee est jetable et recreable>"` dans le descripteur OKE (raison non vide ; refusee si le rendu n'a aucun objet durable). Exemple : un SQLite de cache recree au demarrage. Seconde voie, pour une base nommee : `replicated-offsite` (plus bas) ;
 - sur OKE (noeud unique), un `PodDisruptionBudget` qui interdit toute eviction (`minAvailable` >= 1 ou 100 %, `maxUnavailable` 0) est refuse : il bloquerait le drain d'une mise a jour du noeud ; utiliser `maxUnavailable: 1` ou pas de PDB (PLT-405) ;
 - une app n'a qu'un cluster a la fois : les deux fichiers dans un meme dossier sont refuses. Basculer = supprimer l'un et ajouter l'autre dans la meme PR (le retrait du descripteur homelab ne supprime pas les ressources : `preserveResourcesOnDeletion`) ;
 - le dossier de l'app est le meme pour les deux clusters : il doit donc etre valide sur OKE (arm64, pas de LoadBalancer, pas de `Gateway/external` du homelab) ;
@@ -199,7 +199,8 @@ placement:
   arch: arm64                 # amd64 | arm64 | multi
   requests: {cpu: 20m, memory: 32Mi, pods: 1}
   dependsOn: []
-  # restoreProof: docs/...    # obligatoire avec replicated-offsite sur OKE
+  # restoreProof: docs/...    # replicated-offsite : restauration hors Oracle prouvee
+  # restoreTrial: docs/...    # replicated-offsite, avant la preuve : procedure de l'essai
 ```
 
 `requests` doit etre egal aux requests du rendu (somme des pods, CronJob compris) ; chaque conteneur doit en declarer.
@@ -215,4 +216,16 @@ Capacite des apps OKE : `allocatable - socle - reserve`, calculee depuis `k8s/cl
 - Depassement mesure : memoire utilisee au-dessus des requests du socle.
 - `socle.okeManaged.cpu` n'est pas mesure : relever les requests des pods kube-system et corriger la valeur.
 
-`replicated-offsite` ne leve pas encore le refus des objets durables du rendu (`disposableData` reste la seule exception).
+### Base d'application sur OKE : `replicated-offsite` (PRD-231)
+
+`replicated-offsite` leve le refus des objets durables pour une base CNPG **nommee** dans `oke_offsite_databases`
+(`scripts/check-argo-app-descriptors.sh`), et pour elle seule. Ajouter un nom est une decision de Paul. Le rendu doit porter,
+pour cette base : l'archivage WAL actif, un `ObjectStore` S3 avec retention, un `ScheduledBackup` actif, et aucun autre volume.
+
+1. Essai : `restoreTrial: <procedure>`, avec `exposure: none`. Le rendu ne porte aucune route, et sa politique reseau n'admet que
+   son namespace, `cnpg-system` et `monitoring`. Donnees d'essai seulement : l'archive a besoin d'une base en marche.
+2. Preuve : la restauration hors Oracle reussit ; la procedure recoit la ligne
+   `RESTORE_PROOF=PASS cluster=<namespace>/<cluster> date=<AAAA-MM-JJ>`.
+3. Service : `restoreTrial` devient `restoreProof`, dans une PR relue. L'ouverture reseau et la route viennent apres.
+
+Mutations : `tests/harness/oke-offsite-database-contract-test.sh`.

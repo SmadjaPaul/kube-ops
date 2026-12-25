@@ -12,6 +12,9 @@
 #      restauration hors Oracle n'est pas prouvee, PLT-190) : un rendu avec PersistentVolumeClaim, CNPG
 #      `Cluster` ou StatefulSet a volumeClaimTemplates est refuse, sauf `disposableData: "<raison>"` dans le
 #      descripteur (donnee jetable et recreable, raison non vide) ; une exception sans objet durable est refusee ;
+#      PRD-231 : une base CNPG nommee dans `oke_offsite_databases` est admise en `state: replicated-offsite`, archive
+#      et sauvegarde rendues, avec sa restauration hors Oracle prouvee (`restoreProof`) ou, avant la preuve, un essai
+#      que personne ne peut atteindre (`restoreTrial`) ; conditions : scripts/lib/oke-offsite-database.jq ;
 #      descripteur OKE, noeud unique : un PodDisruptionBudget qui interdit toute eviction est refuse (PLT-405) ;
 #      une app n'a qu'un cluster : jamais les deux fichiers dans le meme dossier ;
 #   b. chaque `extraPaths` existe (chemin depuis la racine du depot, sans `..` ni joker) ;
@@ -24,7 +27,7 @@
 #   e. le projet `apps` refuse (`!ns`) chaque namespace d'infrastructure du projet infrastructure
 #      qui n'est pas un namespace d'application ; sur OKE, il refuse au moins argocd et kube-*.
 #   f. bloc `placement:` (PLT-760) : propre a OKE (obligatoire dans un descripteur OKE, refuse sur le homelab) ;
-#      champs et valeurs fermes, arm64, pas de `state: persistent`, `replicated-offsite` avec `restoreProof`,
+#      champs et valeurs fermes, arm64, pas de `state: persistent`, `replicated-offsite` avec `restoreProof` ou `restoreTrial`,
 #      requests declarees = requests rendues, somme sous la capacite disponible
 #      (allocatable - socle - reserve, k8s/clusters/oracle-a1/capacity.yaml).
 #   Le controle c s'applique aux domaines du homelab (agregats de kustomization conserves pour ce seul controle :
@@ -57,6 +60,8 @@ oke_cpu_m=0 oke_mem_mi=0 oke_pods=0 oke_big_cpu=0 oke_big_mem=0 # requests rendu
 oke_cluster='oracle-a1'
 oke_root_dir="$repo/k8s/clusters/$oke_cluster/argocd-root"
 oke_allowed_keys="$allowed_keys cluster disposableData"
+# Bases d'application admises sur OKE, "namespace/cluster". Chaque ajout est une decision de Paul (PRD-231).
+oke_offsite_databases='["vaultwarden/vaultwarden-db"]'
 
 render() { # <dir relatif> -> YAML rendu sur stdout
   local rel="$1"
@@ -139,8 +144,8 @@ one_of() { # <descripteur> <champ> <valeur> <valeurs admises>
   [[ -n $3 && $3 != *' '* && " $4 " == *" $3 "* ]] || fail "$1: placement.$2 '$3' must be one of: $4"
 }
 check_placement() { # <descripteur affiche> <fichier OKE>
-  local d="$1" f="$2" key class state survives deps proof cpu mem pods
-  local keys='class state exposure survivesHomelabOff arch requests dependsOn restoreProof'
+  local d="$1" f="$2" key class state survives deps proof trial cpu mem pods
+  local keys='class state exposure survivesHomelabOff arch requests dependsOn restoreProof restoreTrial'
   [[ "$(yq eval '.placement | tag' "$f")" == '!!map' ]] || { fail "$d: placement must be a mapping"; return; }
   while IFS= read -r key; do
     grep -qwF -- "$key" <<<"$keys" || fail "$d: unknown field 'placement.$key' (allowed: $keys)"
@@ -169,10 +174,37 @@ check_placement() { # <descripteur affiche> <fichier OKE>
   [[ "$(yq eval '.placement.arch' "$f")" != amd64 ]] || fail "$d: placement.arch must include arm64 on $oke_cluster"
   [[ $state != persistent ]] || fail "$d: state persistent is refused on $oke_cluster (use replicated-offsite with a proven restore off Oracle)"
   if [[ $state == replicated-offsite ]]; then
+    [[ "$(yq eval 'has("disposableData")' "$f")" == false ]] || fail "$d: disposableData contradicts state replicated-offsite: declare one of them"
     proof="$(yq eval '.placement.restoreProof // ""' "$f")"
-    [[ -n $proof && $proof != /* && $proof != *..* && -f $repo/$proof ]] \
-      || fail "$d: state replicated-offsite requires placement.restoreProof: <file of this repository recording the restore off Oracle>"
+    trial="$(yq eval '.placement.restoreTrial // ""' "$f")"
+    if [[ -n $trial ]]; then
+      [[ -z $proof ]] || fail "$d: placement.restoreTrial and placement.restoreProof are exclusive: drop the trial once the restore is proven"
+      repo_file "$trial" || fail "$d: placement.restoreTrial must be the runbook file of the restore trial"
+      [[ "$(yq eval '.placement.exposure // ""' "$f")" == none ]] || fail "$d: placement.restoreTrial requires exposure: none"
+    else
+      repo_file "$proof" \
+        || fail "$d: state replicated-offsite requires placement.restoreProof: <file of this repository recording the restore off Oracle>"
+    fi
+  elif [[ "$(yq eval '.placement | has("restoreTrial")' "$f")" == true ]]; then
+    fail "$d: placement.restoreTrial requires state: replicated-offsite"
   fi
+}
+repo_file() { [[ -n $1 && $1 != /* && $1 != *..* && -f $repo/$1 ]]; } # <chemin relatif d'un fichier du depot>
+
+# Refus d'une base durable en `replicated-offsite` (une raison par ligne, vide = admise). PRD-231.
+offsite_refusals() { # <fichier OKE> <rendu>
+  local proof trial ref
+  proof="$(yq eval '.placement.restoreProof // ""' "$1")"
+  trial="$(yq eval '(.placement.restoreTrial // "") != ""' "$1")"
+  yq eval-all -o=json '[.]' "$2" \
+    | jq -r --argjson allowed "$oke_offsite_databases" --argjson trial "$trial" -f "$here/lib/oke-offsite-database.jq" | jq -r '.[]'
+  [[ $trial == false ]] || return 0
+  while IFS= read -r ref; do
+    [[ -n $ref ]] || continue
+    if ! repo_file "$proof" || ! grep -qE "^RESTORE_PROOF=PASS cluster=$ref date=20[0-9]{2}-[01][0-9]-[0-3][0-9]\$" "$repo/$proof"; then
+      echo "restoreProof '$proof' has no line 'RESTORE_PROOF=PASS cluster=$ref date=YYYY-MM-DD'"
+    fi
+  done < <(yq eval --no-doc 'select(.kind == "Cluster" and (.apiVersion | test("^postgresql\.cnpg\.io/"))) | .metadata.namespace + "/" + .metadata.name' "$2")
 }
 
 # --- descripteurs -------------------------------------------------------------------------------
@@ -305,9 +337,13 @@ while IFS=$'\t' read -r cluster f; do
           dd="$(yq eval '.disposableData | select(tag == "!!str") // ""' "$f")"
           [[ -n ${dd//[[:space:]]/} ]] || fail "$d: disposableData must be a non-empty string stating why the data is disposable and rebuildable"
           [[ -n $durable ]] || fail "$d: disposableData is declared but $rel renders no PersistentVolumeClaim, CNPG Cluster or StatefulSet volumeClaimTemplates: remove the exception"
+        elif [[ -n $durable && "$(yq eval '.placement.state // ""' "$f")" == replicated-offsite ]]; then
+          refusals="$(offsite_refusals "$f" "$tmp/app.rendered")" || refusals="the offsite database check could not run"
+          [[ -z $refusals ]] || while IFS= read -r why; do fail "$d: $rel renders durable data on $cluster ($durable): $why"; done <<<"$refusals"
         elif [[ -n $durable ]]; then
           fail "$d: $rel renders durable data on $cluster ($durable): no application data on OKE until a restore off Oracle is proven (PLT-190); keep the app on the homelab, or declare disposableData: \"<why the data is disposable>\" in the descriptor"
         fi
+        [[ -n $durable || "$(yq eval '.placement | has("restoreTrial")' "$f")" == false ]] || fail "$d: placement.restoreTrial is declared but $rel renders no database"
         # PLT-760 : l'etat declare et les pods declares ne sous-estiment pas le rendu
         [[ -z $durable || "$(yq eval '.placement.state // ""' "$f")" != none ]] || fail "$d: placement.state is none but $rel renders durable data ($durable)"
         # PLT-760 : requests declarees = requests rendues, et ce sont les rendues qui comptent dans le budget
