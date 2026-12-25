@@ -603,7 +603,7 @@ binds:
                     condition: >-
                       mcp.params.name in ["list_mes_applications", "get_etat_applications"] &&
                       !(has(jwt.apps) && type(jwt.apps) == list && jwt.apps.all(s, type(s) == string))
-                    reject: application list unavailable, reconnect the connector
+                    reject: 'liste indisponible : reconnecter le connecteur'
                   - &accueil_fiches
                     kind: expression
                     methods: {"tools/call": response}

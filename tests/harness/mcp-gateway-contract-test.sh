@@ -2852,7 +2852,8 @@ def play_accueil(work):
                     check(said(answer) is None and "takes no argument" in json.dumps(answer[1]), f"{name} : {tool} {forged} {answer}")
                 for case, bad in (("sans information", None), ("chaine", "immich"), ("objet", {"immich": 1}), ("nombre", ["immich", 1])):
                     answer = post(name, token(name, "n", bad), tool)
-                    check(said(answer) is None and "immich" not in json.dumps(answer[1]), f"{name} : {tool} {case} {answer}")
+                    check(said(answer) is None and "immich" not in json.dumps(answer[1])
+                          and "liste indisponible" in json.dumps(answer[1]), f"{name} : {tool} {case} {answer}")
                 check(post(name, None, tool)[0] == 401, f"{name} : sans jeton")
             check(not seen, f"{name} : appel refuse parti en amont {seen}")
             for tool in (LIST, STATE):
