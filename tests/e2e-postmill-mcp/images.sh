@@ -39,7 +39,7 @@ patch() { # <source dans le conteneur> <sortie>
 }
 docker pull -q "$postmill" >/dev/null
 [ "$(patch "SRC=$meta" openai-compatible-metadata.js)" = "PATCH_IMAGES=applique" ] || ko "correctif non applique"
-patch "SRC=/patched/openai-compatible-metadata.js" deux.js | grep -q '^PATCH_IMAGES=ECHEC' || ko "code change non signale"
+grep -q '^PATCH_IMAGES=ECHEC' <<<"$(patch "SRC=/patched/openai-compatible-metadata.js" deux.js)" || ko "code change non signale"
 echo "OK correctif applique sur l'image, code change signale"
 
 # Autorite jetable : Postmill croit parler en HTTPS a llm.smadja.dev.
@@ -119,14 +119,14 @@ client fetch "$(jq -r .path <<<"$out")" || ko "fichier illisible"
 echo "OK generateImageTool par MCP : image rangee dans la mediatheque"
 client editor || ko "generation par l'interface"
 echo "OK generation par la route de l'interface (/media/generate-image)"
-client text | grep -q texte-simule || ko "texte"
+grep -q texte-simule <<<"$(client text)" || ko "texte"
 echo "OK texte inchange"
 
 # Destinations : la cle n'est partie que vers llm.smadja.dev, et le releve voit bien une autre destination.
 hosts() { docker logs "$net-front" 2>&1 | sed -n 's/^CLE //p' | sort -u | tr '\n' ' '; }
 [ "$(hosts)" = "llm.smadja.dev " ] || ko "la cle est partie vers : $(hosts)"
-docker logs "$net-front" 2>&1 | grep -qE '^HOTE api\.(openai|minimax)' && ko "Postmill a appele un fournisseur direct"
-docker logs "$net-front" 2>&1 | grep -q '^IMAGE MiniMax-H3-Image b64_json' || ko "amont image absent"
+grep -qE '^HOTE api\.(openai|minimax)' <<<"$(docker logs "$net-front" 2>&1)" && ko "Postmill a appele un fournisseur direct"
+grep -q '^IMAGE MiniMax-H3-Image b64_json' <<<"$(docker logs "$net-front" 2>&1)" || ko "amont image absent"
 client leak "$(cat "$work/llm-key")"
 [ "$(hosts)" = "api.openai.com llm.smadja.dev " ] || ko "temoin : une cle envoyee a api.openai.com n'est pas vue"
 echo "OK cle vers llm.smadja.dev seulement ; temoin api.openai.com detecte"
@@ -155,6 +155,6 @@ echo "OK choix manuels gardes"
 start_postmill
 out=$(client mcp generateImageTool '{"prompt":"un phare"}') && ko "image sans correctif : ${out:0:200}"
 grep -q 'No default configured for category: text-to-image' <<<"$out" || ko "erreur attendue, obtenu : ${out:0:300}"
-client text | grep -q texte-simule || ko "texte apres retour arriere"
+grep -q texte-simule <<<"$(client text)" || ko "texte apres retour arriere"
 echo "OK retour arriere : erreur claire pour l'image, texte servi"
 echo "POSTMILL_IMAGES=PASS"
