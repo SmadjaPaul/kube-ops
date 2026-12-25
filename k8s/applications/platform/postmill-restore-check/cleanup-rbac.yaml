@@ -1,0 +1,42 @@
+# Droits du seul nettoyage, dans ce namespace : des objets nommés, aucune liste, aucune écriture
+# hors la suppression du Cluster de la copie.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postmill-restore-cleanup
+  namespace: postmill-restore-drill
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: postmill-restore-cleanup
+  namespace: postmill-restore-drill
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    resourceNames: [postmill-restore]
+    verbs: [get, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    resourceNames: [postmill-restore-verify]
+    verbs: [get]
+  # Preuve que la copie est partie : le PVC ne disparaît qu'après le pod.
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    resourceNames: [postmill-restore-1]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: postmill-restore-cleanup
+  namespace: postmill-restore-drill
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: postmill-restore-cleanup
+subjects:
+  - kind: ServiceAccount
+    name: postmill-restore-cleanup
+    namespace: postmill-restore-drill
