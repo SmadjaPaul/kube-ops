@@ -452,7 +452,7 @@ done
 # and its contract test carry the detail.
 jq -e '
   [.panels[] | select(.title == "Estimated cost per model (estimation, not an invoice)") | .targets[].expr] as $exprs |
-  ($exprs | length == 18) and
+  ($exprs | length == 21) and
   ($exprs | any(test("\\* 4 / 1000000"))) and
   ($exprs | any(test("\\* 20 / 1000000"))) and
   ($exprs | any(test("\\* 0.20 / 1000000"))) and
@@ -471,7 +471,10 @@ jq -e '
   ($exprs | any(test("\\* 3.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.05 / 1000000"))) and
   ($exprs | any(test("code/standard\\|DeepSeek-Flash"))) and
-  ($exprs | any(test("\\* 0.006 / 1000000")))
+  ($exprs | any(test("\\* 0.006 / 1000000"))) and
+  ($exprs | any(test("chatgpt-image-latest\\|MiniMax-H3-Image"))) and
+  ($exprs | any(test("\\* 2.30 / 1000000"))) and
+  ($exprs | any(test("\\* 3.80 / 1000000")))
 ' "$agentgateway_dashboard_json" >/dev/null || {
   echo "the estimated cost of the Agentgateway dashboard must apply the tariff written in the dashboard" >&2
   exit 1
