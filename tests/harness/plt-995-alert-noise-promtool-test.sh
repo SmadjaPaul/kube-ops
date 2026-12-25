@@ -15,6 +15,13 @@ for tool in "$promtool" yq; do
   }
 done
 
+# La regle du chart doit rester coupee, sinon les deux sonnent sous le meme nom.
+disabled="$(yq '.defaultRules.disabled.KubeCPUQuotaOvercommit' "$repo_root/k8s/infrastructure/monitoring/prometheus-stack/values.yaml")"
+[ "$disabled" = true ] || {
+  echo "PLT995_ALERT_NOISE_PROMTOOL=FAIL KubeCPUQuotaOvercommit du chart non coupee ($disabled)" >&2
+  exit 1
+}
+
 work="$(mktemp -d "${TMPDIR:-/tmp}/plt995-promtool.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
@@ -31,6 +38,8 @@ rule_files:
   - quota.rules.yaml
 evaluation_interval: 5m
 tests:
+  # Retour au maximum deja vu : pas d'alerte.
+  - {name: retour-au-maximum, interval: 5m, input_series: [{series: 'argocd_app_orphaned_resources_count{project="apps",name="a"}', values: '59x11 57x11 59x11'}], alert_rule_test: [{eval_time: 2h30m, alertname: ArgoCDOrphanedResourcesGrowing, exp_alerts: []}]}
   - name: orphelins
     interval: 5m
     input_series:
