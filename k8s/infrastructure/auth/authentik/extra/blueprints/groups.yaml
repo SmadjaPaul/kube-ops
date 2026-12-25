@@ -46,6 +46,11 @@ entries:
     identifiers: {name: friends}
     attrs: {name: friends, is_superuser: false}
   # PLT-176: Studio Lechaplais business data (Invoice Ninja). Not a family app.
+  # PRD-231 : personnes admises dans le coffre de mots de passe, une par une. Aucun membre pose ici ; jamais un compte d'agent.
+  - id: coffre
+    model: authentik_core.group
+    identifiers: {name: coffre}
+    attrs: {name: coffre, is_superuser: false}
   - id: lechaplais
     model: authentik_core.group
     identifiers: {name: lechaplais}
