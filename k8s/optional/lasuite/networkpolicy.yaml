@@ -15,7 +15,7 @@ spec:
     - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
       toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]}]
 ---
-# Docs : backend 8000, frontend 8080, yhub 3002 (collaboration), docspec 3000.
+# Docs : backend 8000, frontend 8080, yhub 3002 (collaboration), docspec 3000, y-provider 4444.
 # Le chart pose app.kubernetes.io/name=docs (releve sur la recette), jamais `impress`.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -30,10 +30,10 @@ spec:
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: gateway}
       toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "8080", protocol: TCP}, {port: "3002", protocol: TCP}]}]
-    # Entre composants Docs : yhub -> backend (droits d'acces), backend -> yhub et docspec.
+    # Entre composants Docs : yhub -> backend (droits d'acces), backend -> yhub, docspec et y-provider.
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-docs}
-      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "3002", protocol: TCP}, {port: "3000", protocol: TCP}]}]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "3002", protocol: TCP}, {port: "3000", protocol: TCP}, {port: "4444", protocol: TCP}]}]
   egress:
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
@@ -44,7 +44,7 @@ spec:
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/instance: personal-docs}
-      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "3002", protocol: TCP}, {port: "3000", protocol: TCP}]}]
+      toPorts: [{ports: [{port: "8000", protocol: TCP}, {port: "3002", protocol: TCP}, {port: "3000", protocol: TCP}, {port: "4444", protocol: TCP}]}]
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik}
       toPorts: [{ports: [{port: "9000", protocol: TCP}]}]

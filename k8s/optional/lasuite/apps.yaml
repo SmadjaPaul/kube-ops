@@ -86,6 +86,11 @@ spec:
                 name: lasuite-docs-runtime
                 key: AWS_S3_SECRET_ACCESS_KEY
             YHUB_API_BASE_URL: http://personal-docs-yhub:443
+            # Conversion : y-provider lit le Markdown (import .md, rendu formatted-content), docspec
+            # lit le .docx avant lui. Django signe ses appels avec la cle JWT de jwtKeys : aucun secret.
+            Y_PROVIDER_API_BASE_URL: http://personal-docs-y-provider:443/api/
+            DOCSPEC_API_URL: http://personal-docs-docspec:4000/conversion
+            CONVERSION_UPLOAD_ENABLED: "True"
             STORAGES_STATICFILES_BACKEND: servestatic.storage.CompressedManifestStaticFilesStorage
             # Refus inter-user : l'API externe ne lit ni ne partage les documents
             # d'un tiers, elle ne rend que l'identite de l'appelant.
@@ -116,7 +121,14 @@ spec:
             # Nom public (comme l amont) : Django refuse un autre Host et redirige le HTTP vers HTTPS.
             COLLABORATION_BACKEND_BASE_URL: https://docs.smadja.dev
             COLLABORATION_SERVER_ORIGIN: https://docs.smadja.dev
-        yProvider: {replicas: 0}
+        # Le chart pose `latest` et 3 repliques : version et taille fixees ici.
+        yProvider:
+          replicas: 1
+          image: {repository: lasuite/impress-y-provider, tag: v6.0.4}
+          resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+          envVars:
+            # Cles publiques de Django ({URL}/api/v1.0/jwks), par le nom public comme yhub.
+            COLLABORATION_BACKEND_BASE_URL: https://docs.smadja.dev
         jwtKeys: {enabled: true, job: {annotations: {argocd.argoproj.io/hook: Sync}, resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}}}
         docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
         ingress: {enabled: false}
