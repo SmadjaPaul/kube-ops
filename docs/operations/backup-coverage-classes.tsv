@@ -96,6 +96,7 @@ e2e-lasuite	e2e-lasuite-drive-db-1	DRILL	End-to-end test database
 e2e-lasuite	e2e-lasuite-drive-db-restore-1	DRILL	Restore proof copy
 e2e-lasuite	e2e-lasuite-yhub-db-1	DRILL	End-to-end test database
 e2e-lasuite	e2e-lasuite-yhub-db-restore-1	DRILL	Restore proof copy
+opencloud-essai	opencloud-data	DRILL	Disposable trial data
 lasuite	lasuite-docs-db-1	PLANNED	Not deployed: classify and select before go-live
 lasuite	lasuite-drive-db-1	PLANNED	Not deployed: classify and select before go-live
 lasuite	lasuite-yhub-db-1	PLANNED	Not deployed: classify and select before go-live

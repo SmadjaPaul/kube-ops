@@ -29,5 +29,6 @@ resources:
   - personal-sparkyfitness-application.yaml
   # PRD-52 : environnement jetable La Suite (routes internes, synchro auto, sans prune).
   - lasuite-e2e-application.yaml
+  - opencloud-essai-application.yaml
   # PRD-52 : production, synchro manuelle.
   - lasuite-application.yaml

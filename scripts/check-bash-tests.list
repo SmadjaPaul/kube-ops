@@ -225,6 +225,8 @@ tests/harness/lasuite-isolation-contract-test.sh
 # PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
 # la porte locale le joue comme la CI.
 tests/harness/lasuite-wopi-contract-test.sh
+# Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
+tests/harness/opencloud-essai-contract-test.sh
 
 # PLT-714 : contrat de qualification QM (revision et images epinglees, backends sandbox
 # supportes en amont, piste cluster bloquee) et garde-fous du ticket sur tout futur

@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opencloud-essai
+  labels:
+    kube-ops.dev/environment: e2e
+    homelab/expires-at: "2027-01-15"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# Un seul pod (serveur et MCP), un seul volume.
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: opencloud-essai, namespace: opencloud-essai}
+spec:
+  hard:
+    pods: "1"
+    persistentvolumeclaims: "1"
+    requests.storage: 5Gi
+    requests.cpu: 200m
+    requests.memory: 640Mi
+    limits.cpu: "3"
+    limits.memory: 2Gi
+---
+# Classe jetable (Delete) : le volume disparaît avec le PVC, sans copie Longhorn.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencloud-data
+  namespace: opencloud-essai
+  labels: {homelab/expires-at: "2027-01-15"}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-bulk-scratch
+  resources: {requests: {storage: 5Gi}}

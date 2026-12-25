@@ -5,7 +5,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 83
+- PVC déclarés : 85
 - PVC couverts vers R2 : 61
 - PVC irremplaçables non couverts : 2
 
@@ -65,6 +65,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | music-assistant | music-assistant-data | longhorn-fast | 5Gi | music-assistant | Velero(velero-daily-music-assistant) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Music Assistant configuration |
 | ntfy | ntfy-data | longhorn-fast | 1Gi | ntfy | Velero(velero-daily-ntfy) | Longhorn: no default-group backup job | REBUILDABLE — Notification cache and users |
 | open-connector | open-connector-data | longhorn-bulk | 2Gi | open-connector | Velero(velero-daily-open-connector) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Connector state |
+| opencloud-essai | opencloud-data | longhorn-bulk-scratch | 5Gi | opencloud-essai | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | DRILL — Disposable trial data |
 | opencode | opencode-data-pvc | longhorn-fast | 5Gi | opencode | Velero(velero-daily-opencode) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Agent sessions |
 | opencode | opencode-workspace-pvc | longhorn-fast | 10Gi | opencode | Velero(velero-daily-opencode) | Longhorn: no default-group backup job | REBUILDABLE — Git working copies |
 | paperless | paperless-data | longhorn-fast | 5Gi | paperless | Velero(velero-daily-paperless) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Document index and classifier |
@@ -76,6 +77,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | pinepods | pinepods-downloads | longhorn-fast | 30Gi | pinepods | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Re-downloadable episodes |
 | postmill | postmill-uploads | longhorn-fast | 10Gi | postmill | Velero(velero-daily-postmill) + Longhorn(persistent-offsite-backup) | - | USEFUL — Media uploaded to Postmill before the move to R2; this volume keeps its backup |
 | postmill | postmill-valkey | longhorn-fast | 2Gi | postmill | Velero(velero-daily-postmill) + Longhorn(persistent-offsite-backup) | - | USEFUL — Inngest queue with scheduled posts |
+| postmill-restore-drill | postmill-restore-1 | longhorn-drill | 20Gi | postmill-restore-drill | **aucune** | CNPG WAL=- base=none | DRILL — Restore proof copy |
 | rakazo | rakazo-data | longhorn-fast | 30Gi | rakazo | Velero(velero-daily-rakazo) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Memoire et fichiers de l agent Rakazo (PLT-985) |
 | romm | romm-assets | longhorn-fast | 20Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Saves, states and screenshots |
 | romm | romm-library | longhorn-bulk | 100Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — ROM library, hard to rebuild |
