@@ -286,3 +286,33 @@ test('Matrix : toute montee du chart, minor ou major, rappelle d aligner images:
     assert.match(notes.join('\n'), /Tags du bloc `images:`.*digests/, type);
   }
 });
+
+// PLT-1110 : l'amont de La Suite interdit de sauter une version mineure ou majeure.
+test('La Suite : chart et images ensemble, une mineure a la fois, sans automerge', async () => {
+  const apps = await readFile(new URL('../k8s/optional/lasuite/apps.yaml', import.meta.url), 'utf8');
+  const majeures = cfg.packageRules.findIndex((r) => r.description?.startsWith('Majeures : PR individuelles'));
+  for (const name of ['docs', 'drive']) {
+    const rule = cfg.packageRules.find((r) => r.groupName === `lasuite-${name}`);
+    assert.ok(cfg.packageRules.indexOf(rule) > majeures, 'une majeure reste groupee');
+    assert.equal(rule.automerge, false);
+    assert.equal(rule.minimumReleaseAge, undefined, 'delai general de 3 jours');
+    assert.equal(rule.minimumReleaseAgeBehaviour, undefined, 'delai general de 3 jours');
+    const images = name === 'docs' ? 'lasuite/impress-' : 'lasuite/drive-';
+    assert.ok(rule.matchPackageNames.includes(`suitenumerique/${name}`));
+    // Chart et images de l'Application : une seule version.
+    const chart = new RegExp(`suitenumerique/${name}\\.git\\s+targetRevision: (\\S+)`).exec(apps)[1];
+    const tags = [...apps.matchAll(new RegExp(`repository: (${images}[\\w-]+), tag: ([\\w.-]+)`, 'g'))];
+    assert.deepEqual(tags.map((t) => t[1]).sort(), rule.matchPackageNames.slice(1).sort());
+    for (const t of tags) assert.equal(t[2], chart, t[1]);
+    const approval = cfg.packageRules.find((r) => r.matchUpdateTypes?.includes('major') && r.dependencyDashboardApproval
+      && r.matchPackageNames?.includes(`suitenumerique/${name}`));
+    assert.deepEqual(approval?.matchPackageNames, rule.matchPackageNames);
+    // La borne est un gabarit Renovate : on le joue pour une version en place 6.0.4.
+    const source = rule.allowedVersions.slice(1, -1)
+      .replaceAll('{{major}}', '6').replaceAll('{{minor}}', '0')
+      .replaceAll('{{add minor 1}}', '1').replaceAll('{{add major 1}}', '7');
+    const allowed = new RegExp(source);
+    for (const v of ['v6.0.5', 'v6.1.1', 'v7.0.2']) assert.match(v, allowed);
+    for (const v of ['v6.2.0', 'v6.10.0', 'v7.1.0', 'v8.0.0']) assert.doesNotMatch(v, allowed);
+  }
+});

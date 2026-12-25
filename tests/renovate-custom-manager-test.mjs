@@ -128,3 +128,49 @@ test('the Authentik pin of the V1 contract follows the chart bump', async () => 
   );
   assert.ok(chart.includes(`version: ${groups.currentValue}`));
 });
+
+// PLT-1110 : La Suite et Collabora. Chaque motif est joué sur les fichiers en place.
+const lasuiteManagers = config.customManagers.filter((m) => m.description?.startsWith('La Suite'));
+const readRepo = (file) => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+const captures = (text, file) => lasuiteManagers
+  .filter((m) => m.managerFilePatterns.some((p) => new RegExp(p.slice(1, -1)).test(file)))
+  .flatMap((m) => m.matchStrings.flatMap((source) => [...text.matchAll(new RegExp(source, 'g'))]
+    .map((match) => `${m.datasourceTemplate} ${match.groups.depName} ${match.groups.currentValue}`)));
+
+test('La Suite : les charts et les images en place sont tous captures', async () => {
+  const apps = 'k8s/optional/lasuite/apps.yaml';
+  const office = 'k8s/optional/lasuite/office-app.yaml';
+  const text = await readRepo(apps);
+  const officeText = await readRepo(office);
+  const found = [...captures(text, apps), ...captures(officeText, office)];
+  // Autant de captures que de cartes {repository, tag} et de charts Git : aucune image oubliee.
+  const maps = [...`${text}\n${officeText}`.matchAll(/\brepository:/g)].length;
+  const charts = [...text.matchAll(/^\s+targetRevision:/gm)].length;
+  assert.equal(found.length, maps + charts, found.join('\n'));
+  assert.deepEqual(found.map((f) => f.split(' ').slice(0, 2).join(' ')).sort(), [
+    'docker docker.io/collabora/code',
+    'docker ghcr.io/docspec/api',
+    'docker lasuite/drive-backend',
+    'docker lasuite/drive-frontend',
+    'docker lasuite/impress-backend',
+    'docker lasuite/impress-frontend',
+    'docker lasuite/impress-y-provider',
+    'docker lasuite/impress-yhub',
+    'github-releases suitenumerique/docs',
+    'github-releases suitenumerique/drive',
+  ]);
+  // Collabora : chart Helm lu par le gestionnaire argocd, limite a ce fichier.
+  assert.deepEqual(config.argocd.managerFilePatterns, ['/^k8s/optional/lasuite/office-app\\.yaml$/']);
+});
+
+test('La Suite : les motifs ignorent les autres depots, les autres fichiers et les autres cartes', () => {
+  const apps = 'k8s/optional/lasuite/apps.yaml';
+  const chart = 'repoURL: https://github.com/suitenumerique/docs.git\n    targetRevision: v6.0.4\n';
+  const image = 'image: {repository: lasuite/impress-backend, tag: v6.0.4}';
+  assert.equal(captures(chart, apps).length, 1);
+  assert.equal(captures(image, apps).length, 1);
+  assert.deepEqual(captures(chart.replace('suitenumerique/docs', 'example/docs'), apps), []);
+  assert.deepEqual(captures(chart.replace('v6.0.4', 'main'), apps), []);
+  assert.deepEqual(captures('resources: {requests: {cpu: 10m, memory: 128Mi}}', apps), []);
+  assert.deepEqual(captures(`${chart}${image}`, 'k8s/applications/platform/x/values.yaml'), []);
+});
