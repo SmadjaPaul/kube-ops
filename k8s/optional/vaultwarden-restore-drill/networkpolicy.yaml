@@ -1,0 +1,36 @@
+# S'ajoute au refus par defaut de `base`. Le namespace est exclu de clusterwide-dns-kubeapi : rien vers le reseau local.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: vaultwarden-restore, namespace: vaultwarden-restore-drill}
+spec:
+  endpointSelector:
+    matchLabels: {cnpg.io/cluster: vaultwarden-restore}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/name: vaultwarden}
+        - matchLabels: {app.kubernetes.io/name: fingerprint}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": cnpg-system, app.kubernetes.io/name: cloudnative-pg}
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+  egress:
+    - toEntities: [kube-apiserver]
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-coffre.*.eu.r2.cloudflarestorage.com"
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: fingerprint, namespace: vaultwarden-restore-drill}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: fingerprint}
+  egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: vaultwarden-restore}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]

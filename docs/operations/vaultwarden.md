@@ -37,6 +37,38 @@ Chaque ligne est notée ici avec sa date ; une seule absente = pas de vraie donn
   client se connecte encore (la limite suit la vraie adresse du client, pas celle du tunnel).
 - [ ] Les lignes d'essai de la base sont retirées (schéma `essai`).
 
+## Prouver la restauration
+
+Rejouable. Racine `k8s/optional/vaultwarden-restore-drill`, hors Argo CD, namespace jetable du homelab. Elle demande une
+identité d'écriture (Paul, ou un agent mandaté). `oke` = `bash scripts/oke-admin.sh kubectl -n vaultwarden`.
+
+```bash
+D=k8s/optional/vaultwarden-restore-drill
+base() { oke exec -i vaultwarden-db-1 -c postgres -- psql -X -q -d vaultwarden "$@"; }
+oke get cluster vaultwarden-db -o jsonpath='{.status.conditions}'     # ContinuousArchiving=True
+base -v lot=A -f - < $D/seed.sql
+oke create -f - <<'YAML'                                             # attendre `completed`
+{apiVersion: postgresql.cnpg.io/v1, kind: Backup, metadata: {generateName: essai-, namespace: vaultwarden},
+ spec: {cluster: {name: vaultwarden-db}, method: plugin, pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}}}
+YAML
+base -v lot=B -f - < $D/seed.sql
+base -f - < $D/fingerprint.sql > service.txt                         # attendre 6 min : archive_timeout + 1 min
+bash scripts/restore-drill-readonly-contract.sh $D
+just kubectl apply -k $D
+just kubectl -n vaultwarden-restore-drill wait --for=condition=complete job/fingerprint --timeout=60m
+just kubectl -n vaultwarden-restore-drill logs job/fingerprint > copie.txt
+diff service.txt copie.txt && grep '^essai.lot|1000|' copie.txt
+just kubectl -n vaultwarden-restore-drill scale deployment/vaultwarden --replicas=1
+just kubectl -n vaultwarden-restore-drill rollout status deployment/vaultwarden   # prêt = /alive répond sur la copie
+```
+
+`PASS` : empreintes égales, 1000 lignes d'essai (B vient des WAL seuls), application prête. Rejouer `seed.sql` ajoute un lot :
+prendre un autre nom et adapter le compte. Relever le RTO (`apply` jusqu'à prêt). Second passage, après la route : deux comptes de test, un
+élément privé chacun et un élément partagé, lus sur la copie par `just kubectl port-forward` et le mot de passe maître.
+
+Noter le résultat ici, avec la ligne `RESTORE_PROOF=` du contrat `docs/operations/argo-app-descriptor.md`. Puis supprimer le
+namespace d'essai (accord de Paul) : `longhorn-drill` supprime le volume avec lui.
+
 ## Retour arrière
 
 Un revert seul laisse l'application et la base en marche : Argo CD n'efface rien (`preserveResourcesOnDeletion`), les deux

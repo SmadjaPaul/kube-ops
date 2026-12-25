@@ -34,6 +34,7 @@ La consolidation se fait au fil de l'eau, une base à la fois, avec restauration
 | `postmill-restore` | `pg-shared-homelab` (essai de restauration de `postmill` et `postmillinngest`, PLT-1088) | drill temporaire | retrait après le drill |
 | `authentik-restore` | Authentik (restauration isolée, drill) | drill temporaire | retrait après le drill |
 | `bookorbit-restore` | BookOrbit (restauration isolée, drill) | drill temporaire | retrait après le drill |
+| `vaultwarden-restore` | Vaultwarden (restauration isolée, drill, PRD-231) | drill temporaire | retrait après le drill |
 | `synapse-restore` | Matrix Synapse (restauration isolée, drill) | drill temporaire | retrait après le drill |
 | `mas-restore` | Matrix MAS (restauration isolée, drill) | drill temporaire | retrait après le drill |
 | `sparkyfitness-db` | SparkyFitness | à consolider | `pg-shared` |
