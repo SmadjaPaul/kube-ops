@@ -92,6 +92,13 @@ FAKE
 cat >"$work/bin/kubectl" <<'FAKE'
 #!/usr/bin/env bash
 args="$*"
+# Comme le vrai kubectl sans kubeconfig : une option de connexion écarte l'accès du pod, et l'appel
+# part vers localhost:8080 (kubernetes/kubernetes#93474).
+case " $args " in
+  *" --request-timeout"* | *" --server"* | *" --token"* | *" --as"*)
+    echo 'The connection to the server localhost:8080 was refused' >&2
+    exit 1 ;;
+esac
 if [ "$NOW" -ge "${API_DOWN_FROM:-999999}" ] && [ "$NOW" -lt "${API_DOWN_UNTIL:-0}" ]; then exit 1; fi
 # Une copie née à l'instant $1 existe tant qu'aucune suppression n'est postérieure.
 alive() { [ -n "$1" ] && [ "$NOW" -ge "$1" ] && ! awk -v b="$1" '$1 >= b { found = 1 } END { exit !found }' "$STATE/deletes"; }
@@ -126,12 +133,16 @@ run_ticks() {
   : >"$work/$name/reasons"
   for ((now = 0; now <= end; now += 600)); do
     rc=0
-    out=$(env "$@" NOW="$now" STATE="$work/$name" PATH="$work/bin:$PATH" bash -c "$(cat "$work/cleanup.sh")" 2>&1) || rc=$?
+    rm -f "$work/$name/termination"
+    out=$(env "$@" NOW="$now" STATE="$work/$name" TERMINATION_LOG="$work/$name/termination" PATH="$work/bin:$PATH" bash -c "$(cat "$work/cleanup.sh")" 2>&1) || rc=$?
     case "$rc ${out##*$'\n'}" in
       '0 CLEANUP=PASS cluster=absent pvc=absent') echo "$now" >>"$work/$name/passes" ;;
       '1 CLEANUP=NOT_PASS reason='*) echo "$now ${out##*reason=}" >>"$work/$name/reasons" ;;
       *) fail "reason=${name}_output now=$now rc=$rc $out" ;;
     esac
+    # Le message de fin du conteneur porte le même verdict, et rien d'autre.
+    [ "$(cat "$work/$name/termination" 2>/dev/null)" = "${out##*$'\n'}" ] ||
+      fail "reason=${name}_termination_message now=$now"
   done
   [ ! -e "$work/$name/unexpected" ] || fail "reason=${name}_unexpected_call $(cat "$work/$name/unexpected")"
 }

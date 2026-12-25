@@ -296,7 +296,8 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 
 ## Essai Postmill (PLT-1088)
 
-Statut : **`NOT_TESTED`.** La fusion lance l'essai. La PR réseau (namespace exclu de
+Statut au 25/12/2026 : **`FAIL`, données non contrôlées.** La copie est restaurée, le contrôle n'a pas pu
+s'y connecter et le nettoyage n'a rien supprimé (section « Essai du 25/12/2026 »). La PR réseau (namespace exclu de
 `clusterwide-dns-kubeapi` et de la collecte CNPG) est dans `main`. Lu le 24/12/2026 à 11 h 22
 (Grafana Cloud) : `infra-network` `Synced` et `Healthy`, et l'exclusion `postmill-restore-drill` est
 dans le rendu de `k8s/infrastructure/network/policies`.
@@ -369,6 +370,19 @@ dossier sans retirer `cluster.yaml` de `kustomization.yaml` dans le même commit
 **Pourquoi deux Applications.** Les objets du contrôle sont dans une Application sans vague ni hook :
 Argo n'attend pas la fin du Job, donc un contrôle en échec ne relance pas la restauration.
 
+### Essai du 25/12/2026
+
+- **Nettoyage** : `kubectl --request-timeout` sans kubeconfig ignore l'accès du pod et vise
+  `localhost:8080` ([kubernetes#93474](https://github.com/kubernetes/kubernetes/issues/93474)). Chaque
+  passage échouait donc à sa première lecture. Option retirée ; `activeDeadlineSeconds` (5 min) borne
+  l'exécution. Cause établie par le code de kubectl, pas par le journal du pod.
+- **Contrôle** (`reason=connect`) : Argo a rejoué la synchronisation (`retryCount: 2`) et le hook
+  `BeforeHookCreation` a recréé le Cluster à 07:45:56 UTC, avec un nouveau Secret superutilisateur. Cause
+  très probable, non prouvée : le Job, démarré vers 07:44:50, a gardé le mot de passe de la première
+  copie dans son environnement. À corriger avant tout nouvel essai.
+- Le Job de contrôle est `Failed` : après la suppression, le CronJob finit donc toujours par
+  `copy_never_proven_seen`. Ce code n'est atteint que si le Cluster et le PVC sont absents.
+
 ### Capacité, avant de fusionner
 
 La copie demande un volume de 20 Gi en `longhorn-drill`, sur le disque `fast` de la base vivante.
@@ -413,8 +427,8 @@ Le Job `postmill-restore-verify` : `Healthy` = `POSTMILL_RESTORE=PASS` ; `Degrad
 gardés).
 
 La preuve complète est : contrôle `Healthy` et message « completed its last execution successfully ».
-C'est un état à l'instant du dernier passage, relu à chaque lecture. Le portail ne donne ni les comptes
-ni la raison d'un échec : ils restent dans les journaux (`CLEANUP=NOT_PASS reason=…`). PV et volume
+C'est un état à l'instant du dernier passage, relu à chaque lecture. La raison d'un échec est dans le
+message de santé du **pod** (message de fin du conteneur, `CLEANUP=NOT_PASS reason=…`). PV et volume
 Longhorn ne sont pas lisibles par le portail : voir Grafana Cloud ci-dessous.
 
 **Grafana Cloud** (lecture), pour l'absence quand le contrôle n'est pas `Complete`, ou en confirmation.
