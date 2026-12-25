@@ -51,7 +51,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["notes", "http://silverbullet.silverbullet.svc.cluster.local:80"],
        ["mealie", "https://mealie.smadja.dev"],
        ["miniflux", "http://miniflux.miniflux.svc.cluster.local:80"],
-       ["web", "https://api.tavily.com"]]},
+       ["web", "https://api.tavily.com"],
+       ["accueil", "http://127.0.0.1:3001"], ["etat", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"]]},
      # Agents of the relatives (D-2026-12-25-02): Home Assistant only.
      "maureen-agent": {client: "mcp-maureen-agent", targets: [$ha]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
@@ -66,7 +67,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
      # PLT-1075 (D-2026-12-22-09): Postmill drafts for the personal agent, its own client.
      "paul-agent-postmill": {client: "mcp-paul-agent-postmill", targets: [
        ["postmill", "http://postmill.postmill.svc.cluster.local/api/mcp"]]},
-     "famille-demandes": {client: "mcp-famille-demandes", targets: [["demandes", "https://mcp.linear.app/mcp"]]}} as $mine
+     "famille-demandes": {client: "mcp-famille-demandes", targets: [["demandes", "https://mcp.linear.app/mcp"],
+       ["accueil", "http://127.0.0.1:3001"], ["etat", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"]]}} as $mine
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
