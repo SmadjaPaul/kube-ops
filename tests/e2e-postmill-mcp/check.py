@@ -5,6 +5,7 @@ import os
 import struct
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 from pathlib import Path
@@ -181,6 +182,36 @@ def compose(url, key):
         if not got or got[:2] != (1080, 1350) or got[2] < 8:
             failures.append(f"PNG illisible ou vide: {got}")
         Path(os.environ.get("PNG_OUT") or os.devnull).write_bytes(raw)
+
+    # Image vectorielle qui cite une adresse du temoin du banc ; run.sh compte les requetes recues. Postmill
+    # l'admet et la dessine : son rectangle couvre la page, le PNG egale donc celui d'une page rouge.
+    def rendered(background, *children):
+        doc = json.loads(json.dumps(DOC))
+        doc["outputs"][0].update(background=background, children=list(children))
+        made, text = tool("designerDesign", {"doc": doc})
+        url_png = made.get("previewUrl")
+        if not url_png:
+            failures.append(f"image vectorielle: aucun rendu: {text[:300]}")
+            return None
+        with urllib.request.urlopen(os.environ["PM_URL"] + url_png[url_png.index("/uploads/") :], timeout=30) as r:
+            return r.read()
+
+    body = (
+        '<rect width="1080" height="1350" fill="#FF0000"/>'
+        '<image href="http://temoin:8000/image.png" width="10" height="10"/>'
+    )
+    whole = f'<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350">{body}</svg>'
+    box = {"x": 0, "y": 0, "width": 1080, "height": 1350, "rotation": 0, "opacity": 1, "locked": False, "hidden": False}
+    red = rendered("#FF0000")
+    for element in (
+        dict(box, id="icone", type="icon", src=body, viewBox="0 0 1080 1350"),
+        dict(box, id="image", type="image", src="data:image/svg+xml," + urllib.parse.quote(whole)),
+    ):
+        got = rendered("#000000", element)
+        same = red is not None and got == red
+        print(f"image vectorielle {element['type']}: dessinee={same}")
+        if not same:
+            failures.append(f"image vectorielle {element['type']}: non dessinee comme attendu")
 
     # La liste vue par l'agent : avertissement de relance, et un brouillon ne prend aucune campagne.
     _, data, text, _ = call(url, key, "tools/list", {})

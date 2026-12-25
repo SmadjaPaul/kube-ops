@@ -95,7 +95,29 @@ echo "== Postmill direct"; BENCH_KEY=$pmkey python3 $here/check.py direct "$pm/a
 start_gateway strict "$work/secrets" --strict
 echo "== Passerelle, Postmill seul, pannes visibles"; BENCH_KEY=$entry python3 $here/check.py gateway "$gw" || rc=1
 echo "== Gardes"; BENCH_KEY=$entry python3 $here/check.py guards "$gw" || rc=1
+# Temoin des images vectorielles (PLT-1075) : il note chaque requete. Il doit repondre a Postmill avant et apres
+# les rendus, et ne rien recevoir d'autre que ces deux essais.
+start temoin --entrypoint node "$postmill" -e \
+  'require("http").createServer((q, r) => { console.log("REQ " + q.url); r.end() }).listen(8000)'
+joindre() {
+  for _ in $(seq 30); do
+    docker exec "$net-postmill" node -e \
+      'fetch("http://temoin:8000/joignable").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' && return
+    sleep 1
+  done
+  return 1
+}
+joindre || { echo "temoin injoignable"; rc=1; }
 echo "== Visuel, campagne et refus (PLT-1075)"; BENCH_KEY=$entry PM_URL=$pm python3 $here/check.py compose "$gw" || rc=1
+joindre || { echo "temoin injoignable apres les rendus"; rc=1; }
+seen=$(docker logs "$net-temoin" 2>&1)
+probes=$(grep -c '^REQ /joignable$' <<<"$seen" || true)
+others=$(grep '^REQ ' <<<"$seen" | grep -vc '^REQ /joignable$' || true)
+if [ "$probes" -ge 2 ] && [ "$others" -eq 0 ]; then
+  echo "BANC_TEMOIN=PASS essais=$probes autres_requetes=$others"
+else
+  echo "BANC_TEMOIN=FAIL essais=$probes autres_requetes=$others"; rc=1
+fi
 start_gateway depot "$work/secrets"
 echo "== Passerelle, configuration du depot"; BENCH_KEY=$entry python3 $here/check.py gateway "$gw" || rc=1
 start_gateway faux "$work/faux" --strict

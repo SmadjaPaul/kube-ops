@@ -85,9 +85,9 @@ En production (23/12/2026, 22:45 UTC, par le portail) : `argocdBaseUrl` refusé 
 | Sujet | Valeur |
 |---|---|
 | Authentification | clé statique du portail, `keyHash` SHA-256 seul dans Git, mode `strict` ; l'identité de Paul est vérifiée avant, par Access |
-| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (19) : lecture, génération, visuel du Designer, marque, campagne, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation. Atelier vidéo (15) : lecture, montage, rendu, voix off, import depuis Postmill, dépôt dans la médiathèque Postmill |
+| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (19) : lecture, génération, visuel du Designer, marque, campagne, brouillon seulement ; ni publication, ni suppression, ni approbation. Atelier vidéo (15) : lecture, montage, rendu, voix off, import depuis Postmill, dépôt dans la médiathèque Postmill |
 | Réseau | entrée depuis les pods `cloudflared` du homelab, port 3000 ; aucun hostname public ; Service port 80 vers le même port |
-| Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH, la clé API de Postmill (`APP_POSTMILL_MCP_KEY`, compte admin) et le jeton de l'atelier (`APP_CONTENT_FACTORY_PAUL_TOKEN`) |
+| Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH, la clé API de Postmill (`APP_POSTMILL_MCP_KEY`) et le jeton de l'atelier (`APP_CONTENT_FACTORY_PAUL_TOKEN`) |
 | Listes vides | `prompts/list`, `resources/list` et `resources/templates/list` répondent une liste vide (voir ci-dessous) |
 
 agentgateway 1.8.1 annonce toujours `prompts` et `resources`, même si aucun amont n'en a. La synchronisation du
