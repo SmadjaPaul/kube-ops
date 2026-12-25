@@ -91,7 +91,10 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
     check(($retry.codes | sort) == [400, 402, 429] and ($retry | has("condition") | not)
         and $retry.precondition == "apiKey.name == \"rakazo\"";
       "the retry must use the codes 429, 402 and 400 only, for the rakazo key only"),
-    check([$c.policies[]? | tostring | select(contains("response.body"))] == [];
+    # A policy on the backend of one model is not shared: only the image backend of Postmill (PLT-1084), which
+    # never streams, may read the body. llm.policies applies to every route.
+    check([[$c.policies[]? | select(.target != {backend: {backend: {name: "llm:model:postmill-image", namespace: ""}}})],
+        $llm.policies | tostring | select(contains("response.body"))] == [];
       "a shared policy must not read the response body: it would hold back the streams of every key"),
     check([$keys[] | select(.metadata.name == "rakazo-famille") | [.key, .allowedModels]]
         == [["$RAKAZO_FAMILLE_AGENTGATEWAY_KEY", ["personal/famille"]]];
