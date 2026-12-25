@@ -997,6 +997,38 @@ binds:
                             value: "${TAVILY_MCP_KEY:-absent}"
                         http:
                           requestTimeout: 15s
+          # Agent of a relative (D-2026-12-25-02, PLT-1107): Home Assistant only, the shared household account. Same
+          # rules and guards as the owner's agent, its own identity. No calendar. Another person: copy this block.
+          - name: maureen-agent
+            matches:
+              - path: {exact: /maureen-agent/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/maureen-agent/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/maureen-agent/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-maureen-agent/
+                audiences: [mcp-maureen-agent]
+                clientId: mcp-maureen-agent
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/maureen-agent/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules: [*ha_read, *ha_write]
+              mcpGuardrails: *paul_guardrails
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets: [*ha_target]
           # Requests of the family to Paul: one tool creates one Linear ticket held for him, one lists the state of
           # the requests of the person. The person is the subject of the token. The caller gives a title and a text; the gateway writes the rest.
           # docs/operations/rakazo-plt-985.md, « Demandes de la famille ».

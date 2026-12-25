@@ -623,6 +623,10 @@ FAMILLE_ANSWER = (
     'has(mcp.result.content) && size(mcp.result.content) > 0 && !(has(mcp.result.isError) && mcp.result.isError) ? '
     '{"isError": false, "content": [{"type": "text", "text": "Demande transmise à Paul."}]} : '
     '{"isError": true, "content": [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}')
+for person in PROCHES:  # Home Assistant seul ; ni agenda, ni service d'une autre personne.
+    RAKAZO[f"{person}-agent"] = (f"{person}-agent", f"mcp-{person}-agent", {
+        "ha": (" ".join(sorted(PAUL_AGENT_HA - {"calendar__get_events"})), "http://10.0.20.60:8123/api/mcp/assist",
+               "/secrets/ha/token")})
 if MAIL_ON:
     RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
                                     "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
@@ -747,7 +751,7 @@ for route in routes:
                 or steps[7][4] != FAMILLE_ANSWER or not steps[1][4].startswith(FAMILLE_QUERY) or steps[8][4].count(FAMILLE_OWN) != 1:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
         processors = []
-    if name in ("paul-claude-code", "paul-hermes", "paul-agent"):
+    if name in ("paul-claude-code", "paul-hermes", "paul-agent", *(f"{p}-agent" for p in PROCHES)):
         *processors, recipe = processors
         if (recipe.get("kind"), recipe.get("methods"), " ".join(recipe.get("condition", "").split()),
                 " ".join(recipe.get("transform", "").split()), bool(recipe.get("reject"))) != MEALIE_RECIPE:
@@ -2008,6 +2012,12 @@ if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resourc
     CASES["paul-agent"][0].extend((f"mail_imap_{tool}", {}) for tool in ("list_mailboxes", "search_messages", "get_message"))
 CASES["paul-agent"][0].extend(REST_OK)
 CASES["paul-agent"][1].extend(REST_KO)
+# Proches : les appels de Paul que la route admet ; tous ses autres cas sont refuses (serrures, envoi, suppression,
+# agenda, services personnels).
+PERSONS = [n for n in routes if n.endswith("-agent") and n != "paul-agent"]
+for name in PERSONS:
+    CASES[name] = ([c for c in CASES["paul-agent"][0] if c[0] in allowed(name)],
+                   [c for c in CASES["paul-agent"][0] if c[0] not in allowed(name)] + CASES["paul-agent"][1])
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
@@ -2498,7 +2508,7 @@ def play_isolation(work, upstream):
     oauth = {n: json.loads(json.dumps(r)) for n, r in routes.items() if "mcpAuthentication" in r["policies"]}
     for name, route in oauth.items():
         route["policies"]["mcpAuthentication"]["jwks"] = jwks
-        if name not in ("paul-agent", "maureen-agent"):  # la limite de ces deux routes est jouee plus bas
+        if name != "paul-agent" and name not in PERSONS:  # la limite des agents personnels est jouee plus bas
             route["policies"].pop("localRateLimit", None)
         for target in route["backends"][0]["mcp"]["targets"]:
             kind = "openapi" if "openapi" in target else "mcp"
@@ -2529,7 +2539,9 @@ def play_isolation(work, upstream):
                      "MCP-Protocol-Version": "2025-06-18", **(extra or {}),
                      **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
         try:
-            return urllib.request.urlopen(request, timeout=30).status
+            answer = urllib.request.urlopen(request, timeout=30)
+            # La limite de debit repond 200 avec une erreur JSON-RPC.
+            return 429 if b"rate limit exceeded" in answer.read() else answer.status
         except urllib.error.HTTPError as error:
             return error.code
 
@@ -2551,7 +2563,7 @@ def play_isolation(work, upstream):
                 pass
         tokens = {name: sign(claims(name)) for name in oauth}
         # Temoin positif : chaque agent personnel lit sa maison avec son jeton.
-        persons = [name for name in ("paul-agent", "maureen-agent") if name in oauth]
+        persons = ["paul-agent", *PERSONS]
         read = {"name": "ha_homeassistant__GetLiveContext", "arguments": {}}
         for name in persons:
             before = len(hits)
@@ -2577,8 +2589,8 @@ def play_isolation(work, upstream):
             refused(name, sign(claims(name, sub=None)), "jeton sans sujet") if "sub" in \
                 oauth[name]["policies"]["mcpAuthentication"].get("jwtValidationOptions", {}).get("requiredClaims", []) else None
             refused(name, forge(claims(name)), "jeton d'une autre cle")
-        if len(persons) == 2:
-            mine, other = persons
+        for other in PERSONS:
+            mine = "paul-agent"
             # Un jeton a deux audiences ne passe que sur la route de son emetteur.
             both = sign(claims(mine, aud=[claims(mine)["aud"], claims(other)["aud"]]))
             refused(other, both, "jeton a deux audiences")
