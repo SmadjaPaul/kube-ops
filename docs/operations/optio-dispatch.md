@@ -280,7 +280,7 @@ Admis (PLT-960, décision de Paul du 19/12 : tous les dépôts du catalogue, dur
 Risque connu : le durcissement (kube-ops#2781, #2779) n'est pas fait, et yamllint est absent du profil `home-assistant` (NOT_PROVEN). La liste du
 sélecteur de `pi-image.yaml` est exactement `pi.admit` (mutation et garde), vérifiée par `optio-pi-image-test.sh`.
 Aucun dépôt rattachable du catalogue n'est hors admission. Un dépôt du catalogue sans `factory_profile` (Orilue, mes-mots, dev-toolchain) n'est pas rattachable.
-Une admission absente du manifeste reste sur Claude Code. Retour arrière : vider `pi.admit` dans ce fichier
+Une admission absente du manifeste reste sur Claude Code, sauf pour kube-ops, dont les tickets attendent. Retour arrière : vider `pi.admit` dans ce fichier
 (effet au passage suivant) ;
 retour complet : retirer `--pi-release` de la commande du travail planifié.
 
@@ -482,7 +482,9 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    qu'avec `code/standard`, `sonnet` ou `opus` (liste fermée `AUTHOR_MODELS_MAIN`, aucun servi par le modèle du
    relecteur). Sinon (`agent:strong`, Pi non admis, `code/standard` absent de `pi.models`), aucune tâche : le
    ticket attend, sans commentaire ni erreur, avec la cause `author_model_not_admitted` au compte rendu, et ne
-   prend aucune place. Les autres dépôts et la vérification après merge ne changent pas. PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
+   prend aucune place. Les autres dépôts et la vérification après merge ne changent pas. Avant de basculer
+   `text/strong` vers le modèle du relecteur, vérifier qu'aucune ancienne tâche Optio kube-ops en échec ne garde
+   `text/strong` : `/retry` rejoue le modèle enregistré. PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
    l'**abonnement Claude** : tâche de l'organisation (`owner: workspace`), `claudeModel` `sonnet` ou `opus`,
    fenêtre `200k`, sans credential. Une tâche de l'organisation ne reçoit ni la connexion privée de la
    passerelle ni les secrets de Paul ; Optio y injecte `CLAUDE_CODE_OAUTH_TOKEN` (`CLAUDE_AUTH_MODE` global

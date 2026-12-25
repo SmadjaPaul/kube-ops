@@ -413,7 +413,10 @@ snapshot_before="$(repo_snapshot)"
 cp -R "$repo_root/scripts/optio" "$tmp/legacy-optio"
 legacy_script="$tmp/legacy-optio/dispatch.sh"
 sed "s|^AUTHOR_MODELS_MAIN='\[|AUTHOR_MODELS_MAIN='[\"text/strong\",|" "$script" >"$legacy_script"
-grep -q "^AUTHOR_MODELS_MAIN='\[\"text/strong\",\"code/standard\"" "$legacy_script" || fail "reason=author_list_not_found"
+# La copie ne diffère du script réel que par cette ligne.
+author_line="$(grep '^AUTHOR_MODELS_MAIN=' "$script")" || fail "reason=author_list_not_found"
+changed="$(diff "$script" "$legacy_script" | grep '^[<>]' || true)"
+[[ "$changed" == "< $author_line"$'\n'"> ${author_line/\[/[\"text/strong\",}" ]] || fail "reason=legacy_copy_drift diff=$changed"
 dispatch_bin=$legacy_script
 
 RC=0

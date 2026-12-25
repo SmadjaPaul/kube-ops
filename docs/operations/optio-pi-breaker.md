@@ -95,7 +95,8 @@ que le script sait recalculer (`evaluate` part d'un état vide : la suspension v
    échec dont la date manque est ignoré. La cause `rate_limited: gateway 429` est lue dans le stderr du worker,
    non fiable : un worker peut classer son échec en `quota` neutre (limite connue, partagée avec la garde de quota).
 2. `pi-breaker.sh evaluate` (état vide, politique et levées du dépôt) puis `filter` : les dépôts suspendus
-   quittent `pi_admissions` pour ce passage ; leurs nouvelles tâches restent sur Claude Code. L'admission de
+   quittent `pi_admissions` pour ce passage ; leurs nouvelles tâches restent sur Claude Code, sauf les tickets kube-ops, qui attendent
+   ([optio-dispatch.md](optio-dispatch.md), modèle auteur). L'admission de
    `pi-release.json` n'est jamais modifiée, et la réservation de merge (`pi_admit_json`) reste appliquée.
 3. Échec fermé : script, politique ou levées illisibles, événements invalides, code 2 : `disable_pi` (Pi
    désactivé pour le passage, erreur comptée, code de retour 1).
