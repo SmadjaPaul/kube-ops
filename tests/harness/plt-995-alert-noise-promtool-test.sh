@@ -44,6 +44,8 @@ evaluation_interval: 5m
 tests:
   # Retour au maximum deja vu : pas d'alerte.
   - {name: retour-au-maximum, interval: 5m, input_series: [{series: 'argocd_app_orphaned_resources_count{project="apps",name="a"}', values: '59x11 57x11 59x11'}], alert_rule_test: [{eval_time: 2h30m, alertname: ArgoCDOrphanedResourcesGrowing, exp_alerts: []}]}
+  # Au-dessus du maximum des 24 h, sous celui des 7 jours : pas d'alerte.
+  - {name: sous-le-maximum-de-7-jours, interval: 5m, input_series: [{series: 'argocd_app_orphaned_resources_count{project="apps",name="a"}', values: '65x11 57x348 63x24'}], alert_rule_test: [{eval_time: 30h45m, alertname: ArgoCDOrphanedResourcesGrowing, exp_alerts: []}]}
   - name: orphelins
     interval: 5m
     input_series:

@@ -570,7 +570,7 @@ data:
           "id": 15,
           "type": "stat",
           "title": "Recovery time (median)",
-          "description": "Detection to recovery.",
+          "description": "Detection to recovery. Recovered and open outages at 0 (none): no incident seen, so no median. Only reverts and post-merge verdicts are seen.",
           "gridPos": {
             "x": 18,
             "y": 33,
@@ -587,6 +587,18 @@ data:
               "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_recovery_time_median_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
               "legendFormat": "Recovery time (median)"
+            },
+            {
+              "refId": "B",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_recovered_outages[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "Recovered outages"
+            },
+            {
+              "refId": "C",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_open_outages[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
+              "queryType": "instant",
+              "legendFormat": "Open outages"
             }
           ],
           "fieldConfig": {
@@ -594,7 +606,10 @@ data:
               "unit": "s",
               "noValue": "No data"
             },
-            "overrides": []
+            "overrides": [
+              {"matcher": {"id": "byFrameRefID", "options": "B"}, "properties": [{"id": "unit", "value": "short"}, {"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "none"}}}]}]},
+              {"matcher": {"id": "byFrameRefID", "options": "C"}, "properties": [{"id": "unit", "value": "short"}, {"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "none"}}}]}]}
+            ]
           },
           "options": {
             "reduceOptions": {
@@ -630,7 +645,7 @@ data:
           "fieldConfig": {
             "defaults": {
               "unit": "percentunit",
-              "noValue": "No data"
+              "noValue": "Under 20 cases, no revert seen, or no fresh data"
             },
             "overrides": []
           },
@@ -683,8 +698,8 @@ data:
         {
           "id": 18,
           "type": "stat",
-          "title": "Cost per delivered ticket",
-          "description": "No data: no cost source is collected yet. Per cost basis; a list price is an equivalent, not money spent.",
+          "title": "Cost per Factory ticket (estimate)",
+          "description": "Estimate, not money spent (MiniMax is a subscription): tokens of the keys optio and optio-pi at the public tariff, divided by the tickets of a merged optio/ pull request. Failed work included.",
           "gridPos": {
             "x": 12,
             "y": 38,
@@ -698,9 +713,9 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_cost_per_delivered_ticket_usd[{ ]\" | regexp `label=\"(?P<label>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (label)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_estimated_cost_per_factory_ticket_usd[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
-              "legendFormat": "{{label}}"
+              "legendFormat": "estimate, public tariff"
             }
           ],
           "fieldConfig": {
@@ -816,7 +831,7 @@ data:
           "fieldConfig": {
             "defaults": {
               "unit": "short",
-              "noValue": "No data"
+              "noValue": "No rate under 20 cases, or no fresh data"
             },
             "overrides": []
           },

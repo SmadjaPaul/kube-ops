@@ -48,7 +48,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : corriger l'erreur de manifeste ou de hook. Pour un sync bloqué, voir `scripts/argo-terminate-stuck-sync.sh`.
 
 ### ArgoCDOrphanedResourcesGrowing
-- **Signal** : le nombre d'orphelins dépasse son maximum des 24 dernières heures (PLT-995). Les Jobs, pods et volumes créés à l'exécution font osciller le compte : une hausse qui reste sous ce maximum n'est pas signalée. L'alerte reste active 6 h.
+- **Signal** : le nombre d'orphelins dépasse son maximum des 7 derniers jours (PLT-995). Les Jobs, pods et volumes créés à l'exécution font osciller le compte : une hausse qui reste sous ce maximum n'est pas signalée. L'alerte reste active 6 h.
 - **Première vérification** : la liste des orphelins dans l'UI Argo ou `status.resources` de l'Application (`scripts/argo-orphan-inventory.sh`).
 - **Action** : traiter la cause de la croissance (souvent un chart qui change de nom de ressource) avant de nettoyer. Voir `docs/operations/argo-orphan-cleanup.md`.
 
