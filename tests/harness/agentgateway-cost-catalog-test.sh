@@ -16,9 +16,8 @@
 #   - un tarif applique par le tableau different du catalogue, dans un sens ou dans l'autre ;
 #   - une entree de catalogue pour un modele qui n'est plus route.
 #
-# Perimetre : les modeles de texte de `config.llm.models`. Les routes de capacite (audio, image,
-# video) ne sont pas facturees au jeton : elles ne produisent pas la metrique de jetons du
-# tableau, donc elles n'ont pas de tarif par million de jetons.
+# Perimetre : tous les modeles de `config.llm.models`, image comprise (MiniMax-H3-Image rend un usage en
+# jetons). Une route de capacite qui n'en rend pas (audio, video) n'a pas sa place dans cette liste.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

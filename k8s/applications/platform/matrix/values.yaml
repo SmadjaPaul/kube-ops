@@ -97,6 +97,17 @@ matrixAuthenticationService:
             - version: 2
               algorithm: argon2id
 
+# PLT-392 : limits.cpu aussi sur les conteneurs d init du chart (render-config, db-wait).
+# Valeur entiere ; les requests restent celles du chart.
+matrixTools:
+  resources:
+    renderConfig:
+      limits:
+        cpu: "1"
+    tcpWait:
+      limits:
+        cpu: "1"
+
 # PLT-392 : limits.cpu aussi sur les Jobs du chart (app-test selfheal).
 deploymentMarkers:
   resources:

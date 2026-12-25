@@ -31,8 +31,8 @@ entries:
     identifiers: {slug: lasuite-docs-e2e}
     attrs:
       name: La Suite Docs E2E
-      group: Personal
-      meta_launch_url: https://docs-e2e.smadja.dev
+      group: Plateforme
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf lasuite_docs_e2e_provider
       policy_engine_mode: any
   - model: authentik_policies.policybinding
@@ -65,8 +65,8 @@ entries:
     identifiers: {slug: lasuite-drive-e2e}
     attrs:
       name: La Suite Drive E2E
-      group: Personal
-      meta_launch_url: https://drive-e2e.smadja.dev
+      group: Plateforme
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf lasuite_drive_e2e_provider
       policy_engine_mode: any
   - model: authentik_policies.policybinding

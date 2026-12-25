@@ -12,8 +12,9 @@ spec:
       recurring-job.longhorn.io/source: enabled
       recurring-job-group.longhorn.io/default: enabled
       recurring-job-group.longhorn.io/offsite: enabled
-  # PLT-1074 lot 2 : la 2e instance naît sur le NVMe ; le volume de la 1re ne change pas.
-  instances: 2
+  # PLT-1074 lot 4 : une seule instance, sparkyfitness-db-2 (NVMe). Le numéro du volume
+  # survivant est aussi déclaré dans scripts/backup-offsite-contract.py.
+  instances: 1
   bootstrap:
     initdb:
       database: sparkyfitness
@@ -35,11 +36,6 @@ spec:
       archive_timeout: "15min"
       # Borne le WAL gardé pour une réplique tombée, sinon le disque du primaire se remplit.
       max_slot_wal_keep_size: "1GB"
-    # Commit attendu sur la réplique tant qu'elle est saine : une bascule ne perd rien.
-    synchronous:
-      method: any
-      number: 1
-      dataDurability: preferred
   # Barman plugin activation is required: ObjectStore + ScheduledBackup alone
   # do not enable WAL archiving or base backups on this Cluster.
   # PLT-221: CNPG accepts a single WAL archiver per Cluster, so this R2 pilot

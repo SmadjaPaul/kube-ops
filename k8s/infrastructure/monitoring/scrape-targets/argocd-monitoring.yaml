@@ -64,10 +64,12 @@ spec:
         # echantillons en 24 h le 30/11). La regle de croissance reste : un
         # orphelin nouveau est, lui, actionnable.
         - alert: ArgoCDOrphanedResourcesGrowing
-          expr: delta(kube_ops:argocd_orphaned_resources_unique[30m]) > 0
+          # PLT-995 : les Jobs, pods et volumes crees a l'execution font monter et
+          # descendre le compte. Seul un nouveau maximum sur 24 h est signale.
+          expr: kube_ops:argocd_orphaned_resources_unique > max_over_time(kube_ops:argocd_orphaned_resources_unique[24h] offset 30m)
           for: 15m
-          # PLT-995 : le compte oscille (objets de CronJob) ; une seule alerte
-          # pour des hausses a moins de six heures d'intervalle.
+          # PLT-995 : une seule alerte pour des hausses a moins de six heures
+          # d'intervalle.
           keep_firing_for: 6h
           labels:
             severity: warning
@@ -76,7 +78,7 @@ spec:
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#argocdorphanedresourcesgrowing
             summary: "Argo CD orphaned-resource count is growing"
-            description: "Project {{ $labels.project }} has a higher de-duplicated orphan count than 30 minutes ago. Investigate sync, ownership and controller-created children before cleanup."
+            description: "Project {{ $labels.project }} has a higher de-duplicated orphan count than at any time in the previous 24 hours. Investigate sync, ownership and controller-created children before cleanup."
 ---
 # PLT-396: application health, drift and sync failures. The previews project is
 # excluded (per-PR environments are short-lived). severity warning: Argo CD

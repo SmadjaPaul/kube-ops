@@ -16,6 +16,7 @@ completed backups) must be confirmed separately.
 """
 import argparse
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -44,6 +45,15 @@ VELERO_CRASH_ANN = 'backup.smadja.dev/velero-crash-consistent'
 GIT_DIRS_EXPR = ('[.spec.generators[] | (.git.directories[]?, .list.elements[]?)'
                  ' | select((.exclude // false) != true) | .path]')
 APP_SOURCE_EXPR = 'select(.kind == "Application") | .spec.source.path // ""'
+
+
+def cnpg_serials(namespace, name, n):
+    """Same instance numbering as backup-offsite-contract.py (one table)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backup-offsite-contract.py')
+    spec = importlib.util.spec_from_file_location('backup_offsite_contract', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.cnpg_serials(namespace, name, n)
 
 
 def yaml_module():
@@ -264,7 +274,7 @@ def collect(docs_by_root, errors_out):
                         wal_store = (p.get('parameters') or {}).get('barmanObjectName')
                 clusters[(ns, name)] = dict(wal_store=wal_store, instances=inst,
                                             velero_crash=(md.get('annotations') or {}).get(VELERO_CRASH_ANN))
-                for i in range(1, inst + 1):
+                for i in cnpg_serials(ns, name, inst):
                     pvcs[(ns, '%s-%d' % (name, i))] = dict(
                         ns=ns, name='%s-%d' % (name, i), sc=st.get('storageClass'), size=st.get('size', '?'),
                         labels={'cnpg.io/cluster': name}, source=root, owner='CNPG/' + name)

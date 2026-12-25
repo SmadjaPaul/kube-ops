@@ -32,7 +32,8 @@ entries:
     identifiers: {slug: lasuite-docs}
     attrs:
       name: La Suite Docs
-      group: Personal
+      group: Professionnel
+      meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4dd.png
       meta_launch_url: https://docs.smadja.dev
       provider: !KeyOf lasuite_docs_provider
       policy_engine_mode: any
