@@ -57,7 +57,8 @@ yq 'select(.kind == "ConfigMap" and .metadata.name == "agentgateway-config") | .
 grep -oE '\$\{?[A-Z][A-Z0-9_]+' "$work/llm/config.yaml" | tr -d '${' | sort -u |
   while read -r name; do echo "$name=$(openssl rand -hex 24)"; done | grep -v '^POSTMILL_AGENTGATEWAY_KEY=' >"$work/llm.env"
 echo "POSTMILL_AGENTGATEWAY_KEY=$(cat "$work/llm-key")" >>"$work/llm.env"
-chmod -R a+rX "$work"
+chmod a+rx "$work" # pas -R : patched/ porte des fichiers de l'utilisateur 1000
+chmod -R a+rX "$work/llm"
 
 # Meme adresse que la VIP de Gateway/internal, seule adresse privee admise par le filtre SSRF de Postmill.
 docker network create --internal --subnet 10.0.20.0/24 "$net" >/dev/null
