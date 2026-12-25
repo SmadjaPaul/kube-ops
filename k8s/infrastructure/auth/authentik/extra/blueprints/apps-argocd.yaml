@@ -37,7 +37,7 @@ entries:
       slug: argocd
     attrs:
       name: ArgoCD
-      group: Infrastructure
+      group: Plateforme
       meta_description: GitOps CD
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/argo-cd.png
       provider: !KeyOf argocd_provider

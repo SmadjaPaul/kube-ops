@@ -36,8 +36,8 @@ entries:
     identifiers: {slug: hermes-engineering}
     attrs:
       name: Hermes Engineering
-      group: Engineering Agents
-      meta_launch_url: https://hermes-engineering.smadja.dev
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf hermes_engineering_provider
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/hermes-agent.png
       policy_engine_mode: any
