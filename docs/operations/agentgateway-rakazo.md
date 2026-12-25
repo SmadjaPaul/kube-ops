@@ -18,7 +18,10 @@ observation of the platform and no personal service. The same test refuses an up
 ## Family share: personal/famille
 
 The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: MiniMax (`MiniMax-M4`), no
-fallback, 2,000,000 tokens per rolling 24 h. The namespace `rakazo` holds its copy (Secret `rakazo-llm-famille`).
+fallback, 10,000,000 tokens per 24 h. The `rolling` window of Agentgateway is fixed and restarts at 00:00 UTC; it does
+not slide (this applies to every key). Cached tokens count in the cap. Reason (measured 25/12/2026): a call takes
+17,400 input tokens on average, so 2,000,000 tokens allowed only about 110 calls a day for the whole family. Known
+limit: the Factory shares the MiniMax plan. The namespace `rakazo` holds its copy (Secret `rakazo-llm-famille`).
 The API and the worker mount it: `personal/famille` is the default model of the instance, for every account
 without a connection of its own. Only the PostSync Job `rakazo-owner-model` mounts the key `rakazo`, to copy it into
 the personal connection of the owner.
