@@ -182,7 +182,7 @@ spec:
         # directement les octets non attribués, pour chaque couche (label `layer`) :
         # plus de 1 Go en 24 h dans le namespace d'un workload, hors des cinq scale
         # sets mesurés, des scale sets connus non mesurés (`homelab-iac-pilot-arc`,
-        # `agent-harness-agents-arc`, `agent-harness-sentinel-arc`) et du cache
+        # `agent-harness-agents-arc`) et du cache
         # OpenTofu partagé. Un renommage partiel se voit donc aussi, même quand
         # d'autres runners du workload restent attribués.
         - alert: CIRunnerWritesUnattributed

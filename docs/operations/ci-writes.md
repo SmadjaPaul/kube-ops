@@ -20,8 +20,8 @@ et son namespace est celui des pods runner.
 | `kube-ops` | `kube-ops-ci-arc` | `arc-runners-kube-ops` |
 
 Le namespace `arc-runners` héberge aussi le scale set `homelab-iac-pilot-arc`
-et le namespace `arc-runners-agent-harness` les scale sets
-`agent-harness-agents-arc` et `agent-harness-sentinel-arc` : aucun n'est l'un des cinq workloads
+et le namespace `arc-runners-agent-harness` le scale set
+`agent-harness-agents-arc` : aucun des deux n'est l'un des cinq workloads
 mesurés. Le rapport les montre par namespace, il ne les attribue pas à un
 workload : le total par namespace dépasse donc le total par workload, c'est
 attendu.

@@ -41,10 +41,9 @@ runner_ns = set(sets.values())
 CIDR = {("homelab-infra-ci-arc", "10.0.20.51/32", "8006"), ("homelab-infra-ci-arc", "10.0.20.1/32", "443")}
 ENTITY = {("homelab-infra-ci-arc", "host", "8123"), ("homelab-infra-ci-arc", "remote-node", "8123"),
           ("homelab-iac-pilot-arc", "host", "8123"), ("homelab-iac-pilot-arc", "remote-node", "8123"),
-          ("kube-ops-ci-arc", "kube-apiserver", "6443"), ("agent-harness-sentinel-arc", "kube-apiserver", "6443")}
+          ("kube-ops-ci-arc", "kube-apiserver", "6443")}
 APP = {("homelab-infra-ci-arc", "media/polyfin", "80"), ("homelab-iac-pilot-arc", "media/polyfin", "80"),
-       ("homelab-iac-pilot-arc", "media/polyfin", "8096"), ("homelab-iac-pilot-arc", "media/aiostreams", "3000"),
-       ("agent-harness-sentinel-arc", "ntfy/ntfy", "8080")}
+       ("homelab-iac-pilot-arc", "media/polyfin", "8096"), ("homelab-iac-pilot-arc", "media/aiostreams", "3000")}
 APP |= {(s, "agentgateway/agentgateway", "4000") for s, ns in sets.items() if ns == "arc-runners-agent-harness"}
 DNS = "kube-system/kube-dns"
 INHERITED = [  # sorties de clusterwide-dns-kubeapi, communes a tous les scale sets : aucune autre, aucune plus large
@@ -179,9 +178,9 @@ def no_dns(b, p, c):
     for x in p: x["spec"]["egress"] = [e for e in x["spec"]["egress"] if "53" not in str(e.get("toPorts"))]
 def without(name, port):
     return on(f"without {name} {port}", name, lambda spec: spec.update(egress=[e for e in spec["egress"] if f"'{port}'" not in str(e.get("toPorts"))]))
-LOST = [without(n if n.startswith("incident") else f"arc-runners-{n}", p) for n, p in (
+LOST = [without(f"arc-runners-{n}", p) for n, p in (
     ("homelab-iac-pilot-home-assistant", 8123), ("homelab-infra-home-assistant", 8123), ("homelab-infra-proxmox-api", 8006), ("homelab-infra-unifi-api", 443),
-    ("homelab-infra-polyfin-api", 80), ("homelab-iac-pilot-egress", 8096), ("homelab-iac-pilot-egress", 3000), ("incident-sentinel-egress", 6443))]
+    ("homelab-infra-polyfin-api", 80), ("homelab-iac-pilot-egress", 8096), ("homelab-iac-pilot-egress", 3000))]
 def any_port(b, p, c):
     for e in (e for x in p for e in x["spec"]["egress"] if "kube-apiserver" in (e.get("toEntities") or [])): e.pop("toPorts", None)
 def opened(what, selector):  # politique globale qui ouvre tout
