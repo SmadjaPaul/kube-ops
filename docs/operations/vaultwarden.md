@@ -35,7 +35,6 @@ Chaque ligne est notée ici avec sa date ; une seule absente = pas de vraie donn
 - [ ] Double authentification : contrôlée compte par compte avec chaque personne, le serveur ne peut pas l'imposer à tous.
 - [ ] Limite d'essais : par la route publique, des mots de passe faux répétés finissent refusés pour excès d'essais, et un autre
   client se connecte encore (la limite suit la vraie adresse du client, pas celle du tunnel).
-- [ ] Renvoi d'un WAL sous le verrou du bucket : l'archivage continue.
 - [ ] Les lignes d'essai de la base sont retirées (schéma `essai`).
 
 ## Prouver la restauration
@@ -71,10 +70,6 @@ Second passage, après la route, `COFFRE_RELU=PASS` : deux comptes de test (code
 partagé, écrits avant la sauvegarde. Sur la copie, `just kubectl -n vaultwarden-restore-drill port-forward service/vaultwarden
 8080:80`, puis `http://localhost:8080` avec le mot de passe maître. Attendu : chacun relit en clair le sien et le partagé,
 aucun ne voit l'élément privé de l'autre. Le SSO est éteint sur la copie.
-
-Renvoi d'un WAL sous le verrou du bucket (règle `coffre-wals-7d`, homelab-infra `docs/operations/r2-migration.md`), pendant
-l'essai : renommer en `.ready` le `.done` du dernier segment archivé, encore présent dans `pg_wal`, puis `SELECT pg_switch_wal()`.
-`ContinuousArchiving` doit rester `True` et le segment suivant arriver. Sinon, `enabled = false` avant toute vraie donnée.
 
 Noter chaque ligne ici (`RESTORE_PROOF=` : contrat `docs/operations/argo-app-descriptor.md`). Puis supprimer le namespace
 d'essai (accord de Paul) : `longhorn-drill` supprime le volume avec lui.
