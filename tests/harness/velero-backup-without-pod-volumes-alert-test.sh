@@ -132,6 +132,13 @@ def auth_copied_volumes(docs, template):
     return copied if workloads else ["aucun workload dans le rendu d'Authentik : preuve impossible"]
 
 
+def librechat_stopped():
+    """Vrai tant que Git tient LibreChat et sa base a zero replica (D-2026-12-24-03)."""
+    app = ROOT / "k8s/bootstrap/argocd-root/personal-librechat-application.yaml"
+    values = next(documents(app))["spec"]["source"]["helm"]["valuesObject"]
+    return values.get("replicaCount") == 0 and values["mongodb"].get("replicaCount") == 0
+
+
 def schedules():
     """Schedule de Git : nom, application (backup-app) et volumes attendus."""
     optin = volume_optin_apps()
@@ -151,6 +158,8 @@ def schedules():
                 if copied:
                     print("%s attend des volumes : %s" % (AUTH_SCHEDULE, ", ".join(copied)), file=sys.stderr)
                 expects = bool(copied)
+            if meta.get("name") == "velero-daily-librechat" and librechat_stopped():
+                expects = False
             found[meta.get("name")] = {"app": app, "expects": expects}
     return found
 

@@ -2,6 +2,7 @@
 # PLT-995 : deux regles bruyantes. Chacune doit encore sonner sur un vrai cas :
 # un nouveau maximum d'orphelins Argo CD, et des quotas CPU hors runners CI
 # au-dessus de 1,5 fois le CPU du cluster.
+# KubeJobNotCompleted : les Jobs permanents optio/optio-wf-* sont muets, leurs voisins sonnent.
 # Outils : yq, promtool (PROMTOOL=<chemin> pour surcharger).
 # Sans promtool : BLOCKED (code 2), jamais un succes silencieux.
 set -euo pipefail
@@ -30,12 +31,15 @@ yq 'select(.metadata.name == "argocd-orphan-monitoring" and .kind == "Prometheus
   "$monitoring/scrape-targets/argocd-monitoring.yaml" >"$work/argocd.rules.yaml"
 yq '.spec | .groups[].rules |= map(select(.alert == "KubeCPUQuotaOvercommit")) | del(.groups[].rules[].annotations)' \
   "$monitoring/prometheus-stack/quota-rules.yaml" >"$work/quota.rules.yaml"
+yq '.spec | .groups[].rules |= map(select(.alert == "KubeJobNotCompleted")) | del(.groups[].rules[].annotations)' \
+  "$monitoring/prometheus-stack/batch-pdb-rules.yaml" >"$work/job.rules.yaml"
 
 # Orphelins : une journee d'oscillation 57-59, puis un nouveau maximum a 30 h.
 cat >"$work/test.yaml" <<'YAML'
 rule_files:
   - argocd.rules.yaml
   - quota.rules.yaml
+  - job.rules.yaml
 evaluation_interval: 5m
 tests:
   # Retour au maximum deja vu : pas d'alerte.
@@ -75,6 +79,33 @@ tests:
         alertname: KubeCPUQuotaOvercommit
         exp_alerts:
           - exp_labels: {severity: warning, automation: investigate}
+  # Job actif depuis 13 h : seul le motif optio-wf-<24 hex>-<n> du namespace optio est muet.
+  - name: jobs-bloques
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="optio",job_name="optio-wf-fe2b2f0443abf399da324e56-0"}'
+        values: '0x800'
+      - series: 'kube_job_status_active{job="kube-state-metrics",namespace="optio",job_name="optio-wf-fe2b2f0443abf399da324e56-0"}'
+        values: '1x800'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="optio",job_name="optio-wf-fe2b2f0443abf399da324e56-bloque"}'
+        values: '0x800'
+      - series: 'kube_job_status_active{job="kube-state-metrics",namespace="optio",job_name="optio-wf-fe2b2f0443abf399da324e56-bloque"}'
+        values: '1x800'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="optio",job_name="optio-secret-sync-29969655"}'
+        values: '0x800'
+      - series: 'kube_job_status_active{job="kube-state-metrics",namespace="optio",job_name="optio-secret-sync-29969655"}'
+        values: '1x800'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="apps",job_name="optio-wf-fe2b2f0443abf399da324e56-0"}'
+        values: '0x800'
+      - series: 'kube_job_status_active{job="kube-state-metrics",namespace="apps",job_name="optio-wf-fe2b2f0443abf399da324e56-0"}'
+        values: '1x800'
+    alert_rule_test:
+      - eval_time: 13h
+        alertname: KubeJobNotCompleted
+        exp_alerts:
+          - exp_labels: {namespace: optio, job_name: optio-wf-fe2b2f0443abf399da324e56-bloque, severity: warning, automation: investigate}
+          - exp_labels: {namespace: optio, job_name: optio-secret-sync-29969655, severity: warning, automation: investigate}
+          - exp_labels: {namespace: apps, job_name: optio-wf-fe2b2f0443abf399da324e56-0, severity: warning, automation: investigate}
 YAML
 
 "$promtool" test rules "$work/test.yaml"
