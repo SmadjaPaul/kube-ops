@@ -34,28 +34,23 @@ spec:
               runAsGroup: 1001
               fsGroup: 1001
               fsGroupChangePolicy: OnRootMismatch
-            # PLT-417: job workspace and /tmp go to a per-pod Longhorn bulk (HDD)
-            # volume deleted with the pod, not to the Talos system disk that also
-            # holds etcd (single QLC NVMe: CI was ~40 % of the node's disk writes).
-            # longhorn-ci-scratch is Delete/WaitForFirstConsumer; longhorn-bulk is
-            # Retain and would leak one volume per job. Rollback: revert the PR.
+            # Job workspace and /tmp are bounded tmpfs, as for homelab-infra-ci-arc:
+            # no write on the Talos system disk that also holds etcd (PLT-417) and no
+            # volume to attach before the job starts. tmpfs is charged to the
+            # container: the caps (1.5Gi) plus the processes (0.40 GB measured) must
+            # stay under the 3Gi memory limit.
+            #   _work   checkout, engine and the providers of one root (0.29 GB
+            #           measured over 14 days; 0.37 GB for the largest root)
+            #   /tmp    provider archives during init (0.09 GB for the largest root)
+            # A full volume fails the write with "No space left on device". `init`
+            # writes the providers before the state lock is taken. Raise the sizeLimit
+            # and the memory limit together. Rollback: revert the PR
+            # (longhorn-ci-scratch volumes).
             volumes:
               - name: work
-                ephemeral:
-                  volumeClaimTemplate:
-                    spec:
-                      accessModes: [ReadWriteOnce]
-                      storageClassName: longhorn-ci-scratch
-                      resources:
-                        requests: {storage: 10Gi}
+                emptyDir: {medium: Memory, sizeLimit: 1Gi}
               - name: tmp
-                ephemeral:
-                  volumeClaimTemplate:
-                    spec:
-                      accessModes: [ReadWriteOnce]
-                      storageClassName: longhorn-ci-scratch
-                      resources:
-                        requests: {storage: 5Gi}
+                emptyDir: {medium: Memory, sizeLimit: 512Mi}
             containers:
               - name: runner
                 image: ghcr.io/smadjapaul/arc-ci-runner:tools1-b929a0c@sha256:c33583e43bdcb9e49049efbf4ab675a11a8a56aae96e9ce04f1853515f461878
@@ -64,8 +59,8 @@ spec:
                   - {name: work, mountPath: /home/runner/_work}
                   - {name: tmp, mountPath: /tmp}
                 resources:
-                  requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 512Mi}
-                  limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 4Gi}
+                  requests: {cpu: 250m, memory: 1Gi, ephemeral-storage: 512Mi}
+                  limits: {cpu: "2", memory: 3Gi, ephemeral-storage: 4Gi}
                 securityContext:
                   allowPrivilegeEscalation: false
                   capabilities: {drop: ["ALL"]}

@@ -60,8 +60,8 @@ scratch_contract() {
     exit 1
   }
 }
-# Every scale set uses scratch volumes (PLT-417), except website (PLT-876) and
-# homelab-infra: bounded tmpfs, asserted with their own checks below. Lot 1 moved the ones that do not run
+# Every scale set uses scratch volumes (PLT-417), except website (PLT-876), homelab-infra and
+# homelab-iac-pilot: bounded tmpfs, asserted with their own checks below. Lot 1 moved the ones that do not run
 # this repository's CI; lot 2 the rest, once a real run had passed on lot 1.
 scratch_scale_sets=(
   github-actions-arc-ha-config/runner-application.yaml
@@ -69,7 +69,6 @@ scratch_scale_sets=(
   github-actions-arc-agent-harness/runner-application-agents.yaml
   github-actions-arc-agent-harness/runner-application-sentinel.yaml
   github-actions-arc-atlas/runner-application.yaml
-  github-actions-arc-homelab-iac-pilot/runner-application.yaml
   github-actions-arc-kube-ops/runner-application.yaml
   github-actions-arc-kube-ops-pr/runner-application.yaml
 )
@@ -171,6 +170,10 @@ assert_yq "$pilot_runner_values | .maxRunners" '2'
 assert_yq "$pilot_runner_values | .template.spec.automountServiceAccountToken" 'false'
 assert_yq "$pilot_runner_values | .template.spec.securityContext.runAsNonRoot" 'true'
 assert_yq "$pilot_runner_values | .template.spec.containers | length" '1'
+# Same rule as homelab-infra above: bounded tmpfs only, caps (1.5Gi) under the memory limit.
+assert_yq "$pilot_runner_values | [.template.spec.volumes[] | .name + \"=\" + .emptyDir.medium + \":\" + .emptyDir.sizeLimit] | join(\",\")" 'work=Memory:1Gi,tmp=Memory:512Mi'
+assert_yq "$pilot_runner_values | [.template.spec.containers[0].volumeMounts[] | .name + \"=\" + .mountPath] | join(\",\")" 'work=/home/runner/_work,tmp=/tmp'
+assert_yq "$pilot_runner_values | .template.spec.containers[0].resources | [.requests.memory, .limits.memory] | join(\",\")" '1Gi,3Gi'
 
 homelab_download_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-homelab-infra-downloads")'
 assert_yq "$homelab_download_policy | .metadata.namespace" 'arc-runners'
