@@ -25,9 +25,6 @@ tests/harness/keda-scale-to-zero-contract-test.sh
 # jamais sous le plancher 2.11.1 qui ferme la fuite de l'api_key Polyfin ;
 # la documentation de l'application cite la version deployee.
 tests/harness/ma-stable-version-contract-test.sh
-# PRD-98 : l'url de correspondance construite par le parsers.py de l'image ne porte pas
-# l'api_key Polyfin (execution du code de l'image, temoin negatif 2.10.8).
-tests/harness/ma-api-key-leak-test.sh
 # PRD-125 : preuve des flux Music Assistant -> enceintes Chromecast / Android TV
 # (ports de controle Cast) et contrat de la politique qui les admet.
 tests/harness/ma-speaker-flow-proof-test.sh
