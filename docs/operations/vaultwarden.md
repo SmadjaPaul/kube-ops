@@ -40,26 +40,30 @@ Chaque ligne est notée ici avec sa date ; une seule absente = pas de vraie donn
 ## Prouver la restauration
 
 Rejouable. Racine `k8s/optional/vaultwarden-restore-drill`, hors Argo CD, namespace jetable du homelab. Elle demande une
-identité d'écriture (Paul, ou un agent mandaté). `oke` = `bash scripts/oke-admin.sh kubectl -n vaultwarden`.
+identité d'écriture (Paul, ou un agent mandaté). À jouer en bash depuis la racine de kube-ops ; `hl` passe par la recette
+`just kubectl` de homelab-infra, d'où le chemin absolu dans `D`.
 
 ```bash
-D=k8s/optional/vaultwarden-restore-drill
+HOMELAB_INFRA=../homelab-infra                                       # clone de homelab-infra, à adapter
+D=$PWD/k8s/optional/vaultwarden-restore-drill
+oke() { bash scripts/oke-admin.sh kubectl -n vaultwarden "$@"; }
+hl() { (cd "$HOMELAB_INFRA" && just kubectl "$@"); }
 base() { oke exec -i vaultwarden-db-1 -c postgres -- psql -X -q -d vaultwarden "$@"; }
 oke get cluster vaultwarden-db -o jsonpath='{.status.conditions}'     # ContinuousArchiving=True
-base -v lot=A -f - < $D/seed.sql
+base -v lot=A -f - < "$D"/seed.sql
 oke create -f - <<'YAML'                                             # attendre `completed`
 {apiVersion: postgresql.cnpg.io/v1, kind: Backup, metadata: {generateName: essai-, namespace: vaultwarden},
  spec: {cluster: {name: vaultwarden-db}, method: plugin, pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}}}
 YAML
-base -v lot=B -f - < $D/seed.sql
-base -f - < $D/fingerprint.sql > service.txt                         # attendre 6 min : archive_timeout + 1 min
-bash scripts/restore-drill-readonly-contract.sh $D
-just kubectl apply -k $D
-just kubectl -n vaultwarden-restore-drill wait --for=condition=complete job/fingerprint --timeout=60m
-just kubectl -n vaultwarden-restore-drill logs job/fingerprint > copie.txt
+base -v lot=B -f - < "$D"/seed.sql
+base -f - < "$D"/fingerprint.sql > service.txt                         # attendre 6 min : archive_timeout + 1 min
+bash scripts/restore-drill-readonly-contract.sh k8s/optional/vaultwarden-restore-drill
+hl apply -k "$D"
+hl -n vaultwarden-restore-drill wait --for=condition=complete job/fingerprint --timeout=60m
+hl -n vaultwarden-restore-drill logs job/fingerprint > copie.txt
 diff service.txt copie.txt && grep '^essai.lot|1000|' copie.txt
-just kubectl -n vaultwarden-restore-drill scale deployment/vaultwarden --replicas=1
-just kubectl -n vaultwarden-restore-drill rollout status deployment/vaultwarden   # prêt = /alive répond sur la copie
+hl -n vaultwarden-restore-drill scale deployment/vaultwarden --replicas=1
+hl -n vaultwarden-restore-drill rollout status deployment/vaultwarden   # prêt = /alive répond sur la copie
 ```
 
 Premier passage, `RESTORE_PROOF=PASS` : empreintes égales, 1000 lignes d'essai (B vient des WAL seuls), application prête.
@@ -67,9 +71,9 @@ Il prouve la base, pas l'ouverture d'un coffre. Relever le RTO (`apply` jusqu'à
 prendre un autre nom et adapter le compte.
 
 Second passage, après la route, `COFFRE_RELU=PASS` : deux comptes de test (code TOTP), un élément privé chacun et un élément
-partagé, écrits avant la sauvegarde. Sur la copie, `just kubectl -n vaultwarden-restore-drill port-forward service/vaultwarden
-8080:80`, puis `http://localhost:8080` avec le mot de passe maître. Attendu : chacun relit en clair le sien et le partagé,
-aucun ne voit l'élément privé de l'autre. Le SSO est éteint sur la copie.
+partagé, écrits avant la sauvegarde. Sur la copie, avec la même fonction `hl` :
+`hl -n vaultwarden-restore-drill port-forward service/vaultwarden 8080:80`, puis `http://localhost:8080` avec le mot de
+passe maître. Attendu : chacun relit en clair le sien et le partagé, aucun ne voit l'élément privé de l'autre. Le SSO est éteint sur la copie.
 
 Noter chaque ligne ici (`RESTORE_PROOF=` : contrat `docs/operations/argo-app-descriptor.md`). Puis supprimer le namespace
 d'essai (accord de Paul) : `longhorn-drill` supprime le volume avec lui.
