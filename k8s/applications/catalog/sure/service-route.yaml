@@ -13,6 +13,31 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
+  name: sure-budget
+  namespace: sure
+spec:
+  parentRefs:
+    # PLT-176 (MANDAT 51) : Internet derriere Cloudflare Access family-sure (homelab-infra),
+    # applique avant cette route. Retour arriere : retirer external ici d'abord.
+    - name: external
+      namespace: gateway
+    - name: internal
+      namespace: gateway
+  hostnames:
+    - budget.smadja.dev
+  rules:
+    - backendRefs:
+        # PLT-566 : le proxy KEDA (namespace keda) reveille l'application a froid ; le
+        # ReferenceGrant qui autorise cette reference cross-namespace est dans keda/.
+        - name: keda-add-ons-http-interceptor-proxy
+          namespace: keda
+          port: 8080
+---
+# Ancien nom, memes Gateways et meme protection : l'API (mobile, passerelle MCP) y reste servie ; les pages
+# renvoient vers budget, adresse publique de l'application (APP_DOMAIN, OIDC_REDIRECT_URI).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
   name: sure
   namespace: sure
 spec:
@@ -26,9 +51,17 @@ spec:
   hostnames:
     - sure.smadja.dev
   rules:
-    - backendRefs:
-        # PLT-566 : le proxy KEDA (namespace keda) reveille l'application a froid ; le
-        # ReferenceGrant qui autorise cette reference cross-namespace est dans keda/.
-        - name: keda-add-ons-http-interceptor-proxy
-          namespace: keda
-          port: 8080
+    - matches:
+        - path: { type: PathPrefix, value: /api }
+        - path: { type: PathPrefix, value: /mcp }
+        - path: { type: PathPrefix, value: /.well-known }
+        - path: { type: PathPrefix, value: /oauth/token }
+        - path: { type: PathPrefix, value: /oauth/revoke }
+        - path: { type: PathPrefix, value: /oauth/register }
+        - path: { type: PathPrefix, value: /rails/active_storage }
+        - path: { type: PathPrefix, value: /up }
+      backendRefs:
+        - { name: keda-add-ons-http-interceptor-proxy, namespace: keda, port: 8080 }
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: { hostname: budget.smadja.dev, statusCode: 302 }
