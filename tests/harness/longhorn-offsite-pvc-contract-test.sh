@@ -91,6 +91,37 @@ fi
 # PLT-264: opt-in selection must match docs/operations/backup-coverage-classes.tsv.
 python3 "$repo_root/scripts/backup-offsite-contract.py"
 
+# PRD-231 : application d'OKE seul : pas de Longhorn, mais une classe gardée exige l'archive WAL de CNPG.
+fixture="$(mktemp -d)"
+trap 'rm -rf "$fixture"' EXIT
+oke_case() { # <attendu> <classe> <mutation yq> [descripteur homelab]
+  local want="$1" class="$2" mutation="$3" got=PASS app="$fixture/k8s/applications/tools/coffre"
+  rm -rf "${fixture:?}/"*
+  mkdir -p "$fixture/scripts" "$fixture/docs/operations" "$app/database"
+  cp "$repo_root/scripts/backup-offsite-contract.py" "$fixture/scripts/"
+  touch "$app/argocd-app.oracle-a1.yaml"
+  [[ -z "${4:-}" ]] || touch "$app/$4"
+  [[ -z "$class" ]] || printf 'coffre\tcoffre-db-1\t%s\tfixture\n' "$class" >"$fixture/docs/operations/backup-coverage-classes.tsv"
+  touch "$fixture/docs/operations/backup-coverage-classes.tsv"
+  yq "$mutation" >"$app/database/cluster.yaml" <<'YAML'
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: coffre-db, namespace: coffre}
+spec: {instances: 1, storage: {size: 50Gi}, plugins: [{name: barman-cloud.cloudnative-pg.io, isWALArchiver: true}]}
+YAML
+  python3 "$fixture/scripts/backup-offsite-contract.py" >/dev/null 2>&1 || got=FAIL
+  if [[ "$got" != "$want" ]]; then
+    echo "LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: OKE case '$class' '$mutation' '${4:-}': $got, expected $want" >&2
+    exit 1
+  fi
+}
+oke_case PASS IRREPLACEABLE .
+oke_case FAIL '' .
+oke_case FAIL IRREPLACEABLE '.spec.plugins[0].isWALArchiver = false'
+oke_case FAIL IRREPLACEABLE 'del(.spec.plugins)'
+oke_case FAIL IRREPLACEABLE . argocd-app.yaml
+oke_case FAIL IRREPLACEABLE '.spec.inheritedMetadata.labels = {"recurring-job.longhorn.io/source": "enabled", "recurring-job-group.longhorn.io/offsite": "enabled"}'
+
 # PLT-1074 : à deux instances -1 et -2 (CNPG réutilise le premier numéro libre), à une seule -2.
 python3 - "$repo_root/scripts/backup-offsite-contract.py" <<'PY'
 import runpy, sys
