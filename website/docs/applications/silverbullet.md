@@ -13,7 +13,7 @@ People and agents read and write the same files, without any sync step.
 | Shared, shown as `sweatHome` (`spaces/knowledge`) | `https://notes.smadja.dev` | Owner, Maureen, agent accounts |
 | Personal (`spaces/perso`) | `https://notes-perso.smadja.dev` | Owner and the owner's personal agent account only |
 
-Before the personal space exists, `notes-perso.smadja.dev` serves the shared space, with the same sign-in.
+Before the personal space exists, `notes-perso.smadja.dev` serves the shared space, and SSO sign-in is refused there.
 
 ## Code in notes
 
@@ -42,22 +42,24 @@ the private `10/8` range, which the cluster-wide policy would add. DNS stays ope
 3. **Settings → Server**: set the primary URL to `https://notes.smadja.dev`.
 4. **Settings → Authentication**: OpenID Connect, issuer `https://auth.smadja.dev/application/o/silverbullet/`, client
    ID `silverbullet`, client secret copied from the Authentik provider. Test, then enable.
-5. **Users**: add your SSO account (email) and make it a `write` member of `knowledge`.
-6. **Users**: add a local account `agent`, not an administrator, `write` member of `knowledge`, Runtime API off. Its
+5. **Users**: add your SSO account (email) and make it a `write` member of `sweatHome`.
+6. **Users**: add a local account `agent`, not an administrator, `write` member of `sweatHome`, Runtime API off. Its
    password is used only to approve the MCP connection. Agents never receive it.
 
 ## Personal space (owner, once)
 
-Prerequisite: the route and the DNS name `notes-perso.smadja.dev` are deployed. Sign in to the Dashboard of the
-primary URL as an administrator.
+Do these steps in this order.
 
-1. **New space**, **Blank space**. Name `perso`. **Hostname**: **New hostname**, `notes-perso.smadja.dev`. **Path**: `/`.
-   **Folder**: `spaces/perso`.
-2. **Who has access**: **Public (not signed in)** is **No access**. Make the owner's account and the owner's personal
-   agent account `write` members, Runtime API off. Add no other account.
+1. Merge the `kube-ops` change and wait for the sync. `externaldns-private` then publishes the `A` record of
+   `notes-perso.smadja.dev`.
+2. In the Dashboard, as administrator, **Settings → Server**: set the primary URL to `https://notes.smadja.dev`. It is
+   empty in production before this step. Don't change the Authentik redirect URI.
+3. **New space**, **Blank space**. Name `perso`. **Hostname**: **New hostname**, `notes-perso.smadja.dev`. **Path**: `/`.
+   **Folder**: `spaces/perso`. **Who has access**: **Public (not signed in)** is **No access**. Make the owner's account
+   and the owner's personal agent account `write` members, Runtime API off. Add no other account.
+4. Apply the homelab-infra change that delegates the name to the exact-name resolver.
 
-Keep the primary URL `https://notes.smadja.dev` and the Authentik redirect URI unchanged: in the current version, every
-space signs in through the primary URL, then returns to its own hostname.
+In the current version, every space signs in through the primary URL, then returns to its own hostname.
 
 ## Add a person
 
@@ -65,13 +67,13 @@ SilverBullet access doesn't need any Authentik administration role.
 
 **Prerequisite:** a decision in the homelab-infra journal that names the person, merged by the owner.
 `D-2026-12-08-07` requires one for each added person; `D-2026-12-08-09` (homelab-infra pull request 951) covers Maureen
-only. A member of `knowledge` reads the whole space, notes written by agents included, and a `write` member can change it.
+only. A member of `sweatHome` reads the whole space, notes written by agents included, and a `write` member can change it.
 
 1. In Git, add the person's existing Authentik username to `users` of the group `silverbullet-users`, in
    `k8s/infrastructure/auth/authentik/extra/blueprints/apps-silverbullet.yaml`, by pull request. Don't add the member in
    the Authentik interface: the next blueprint apply removes it. `maureen` is already declared.
 2. In the SilverBullet Dashboard, **Users**: add the SSO account (same email), not an administrator.
-3. Make the account a `write` or `read` member of `knowledge`. Never add another person to `perso`.
+3. Make the account a `write` or `read` member of `sweatHome`. Never add another person to `perso`.
 
 To remove access, disable the SilverBullet account, then remove the username from `users` by pull request. Keep
 `users: []` when no member is left: without the attribute, the apply keeps the current members.
