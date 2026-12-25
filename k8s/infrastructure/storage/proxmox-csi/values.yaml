@@ -27,3 +27,24 @@ storageClass:
             values: [homeops]
           - key: topology.kubernetes.io/zone
             values: [tatouine]
+
+# PLT-1074 : etcd lent fait perdre le bail des sidecars (15 s / 10 s par défaut).
+# Une liste `args` remplace celle du chart : garder --default-fstype.
+controller:
+  attacher:
+    args:
+      - --default-fstype=ext4
+      - --leader-election-lease-duration=60s
+      - --leader-election-renew-deadline=50s
+      - --leader-election-retry-period=10s
+  provisioner:
+    args:
+      - --default-fstype=ext4
+      - --leader-election-lease-duration=60s
+      - --leader-election-renew-deadline=50s
+      - --leader-election-retry-period=10s
+  resizer:
+    args:
+      - --leader-election-lease-duration=60s
+      - --leader-election-renew-deadline=50s
+      - --leader-election-retry-period=10s
