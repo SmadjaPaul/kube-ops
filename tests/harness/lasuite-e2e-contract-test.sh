@@ -100,18 +100,25 @@ esac
 case "$url" in https://*) ;; *) echo "yhub backend URL must be https: $url" >&2; exit 1 ;; esac
 
 # Montee de version : chart et images montent ensemble (un vieux yhub ou worker echoue avec le chart suivant).
-for app in docs drive; do
-  versions="$(yq ea -r "select(.kind == \"Application\" and .metadata.name == \"e2e-personal-$app\") | .spec.source | (.targetRevision, (.helm.valuesObject | .. | select(tag == \"!!map\" and has(\"repository\")) | select(.repository | test(\"^lasuite/\")) | .tag))" "$rendered" | sort -u)"
-  if [ -z "$versions" ] || [ "$(wc -l <<<"$versions")" -ne 1 ]; then
-    echo "E2E $app: chart and images differ: $versions" >&2
+# La recette et la production portent chacune leur pas.
+kustomize build "$repo/k8s/optional/lasuite" >"$tmp/prod.yaml"
+for target in "$rendered:e2e-" "$tmp/prod.yaml:"; do
+  file="${target%:*}" prefix="${target##*:}"
+  for app in docs drive; do
+    versions="$(yq ea -r "select(.kind == \"Application\" and .metadata.name == \"${prefix}personal-$app\") | .spec.source | (.targetRevision, (.helm.valuesObject | .. | select(tag == \"!!map\" and has(\"repository\")) | select(.repository | test(\"^lasuite/\")) | .tag))" "$file" | sort -u)"
+    # La recette herite le depot des images de la base : sans lui, aucune image n'est lue.
+    if [ -z "$versions" ] || [ "$(wc -l <<<"$versions")" -ne 1 ]; then
+      echo "${prefix}personal-$app: chart and images differ: $versions" >&2
+      exit 1
+    fi
+  done
+  # Chart Docs 6.1 : des periodes de sonde sans commande y rendent une sonde HTTP sans chemin sur le worker.
+  docs="select(.kind == \"Application\" and .metadata.name == \"${prefix}personal-docs\") | .spec.source.helm.valuesObject"
+  if [ "$(yq ea -r "$docs | .backend.celery | has(\"probes\")" "$file")" != false ]; then
+    echo "${prefix}personal-docs: the Celery worker must keep the chart probes" >&2
     exit 1
   fi
 done
-# Chart Docs 6.1 : des periodes de sonde sans commande y rendent une sonde HTTP sans chemin sur le worker.
-if [ "$(yq ea -r "$docs_values | .backend.celery | has(\"probes\")" "$rendered")" != false ]; then
-  echo 'E2E docs: the Celery worker must keep the chart probes' >&2
-  exit 1
-fi
 
 # Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
 media="$repo/k8s/optional/lasuite/media.yaml"
@@ -124,7 +131,6 @@ if forbidden_match 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
   exit 1
 fi
 # La production rend le meme proxy, avec ses noms, et ses deux routes /media/ y menent.
-kustomize build "$repo/k8s/optional/lasuite" >"$tmp/prod.yaml"
 test "$(grep -c 'value: /media/$' "$tmp/prod.yaml")" -eq 2
 test "$(yq ea -r 'select(.kind == "HTTPRoute") | .spec.rules[] | select(.matches[0].path.value == "/media/") | .backendRefs[0].name' "$tmp/prod.yaml" | grep -c '^lasuite-media$')" -eq 2
 env="$(yq ea -r 'select(.kind == "Deployment" and .metadata.name == "lasuite-media") | .spec.template.spec.containers[0].env[] | .value // .valueFrom.secretKeyRef.name' "$tmp/prod.yaml" | tr '\n' ' ')"
