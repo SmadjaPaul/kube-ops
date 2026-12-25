@@ -8,7 +8,14 @@ values="$repo/k8s/infrastructure/auth/authentik/values.yaml"
 app="$repo/k8s/applications/catalog/miniflux/externalsecret.yaml"
 ci_list="$repo/scripts/check-bash-tests-ci.list"
 
+grep -Fq 'url: https://actualites.smadja.dev/oauth2/oidc/callback, matching_mode: strict' "$blueprint"
 grep -Fq 'url: https://rss.smadja.dev/oauth2/oidc/callback, matching_mode: strict' "$blueprint"
+# Un nom, une route : seul actualites est sur `external` ; l'ancien nom rss reste interne.
+routes="$(yq -o=json -I=0 '.' "$repo/k8s/applications/catalog/miniflux/service-route.yaml" |
+  jq -sc '[.[] | select(.kind == "HTTPRoute") | [.metadata.name, .spec.hostnames, [.spec.parentRefs[].name]]] | sort')"
+[[ "$routes" == '[["miniflux",["rss.smadja.dev"],["internal"]],["miniflux-actualites",["actualites.smadja.dev"],["internal","external"]]]' ]] ||
+  { echo "routes Miniflux inattendues : $routes" >&2; exit 1; }
+grep -Fq 'BASE_URL, value: "https://actualites.smadja.dev"' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
 grep -Fq 'client_id: miniflux' "$blueprint"
 grep -Fq 'client_secret: !Env MINIFLUX_OIDC_CLIENT_SECRET' "$blueprint"
 grep -Fq '[scope_name, "groups"]' "$blueprint"
@@ -46,7 +53,7 @@ grep -A2 -F 'name: oidc-miniflux' "$values" | grep -Fq 'optional: true'
 grep -F 'secret.reloader.stakater.com/reload:' "$values" | grep -Eq '(^|,)oidc-miniflux(,|")'
 grep -Fq 'Activation par Git' "$repo/docs/operations/miniflux-oidc-prd-151.md"
 grep -Fq '/application/o/miniflux/' "$repo/docs/operations/miniflux-oidc-prd-151.md"
-grep -Fq 'OAUTH2_REDIRECT_URL, value: "https://rss.smadja.dev/oauth2/oidc/callback"' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
+grep -Fq 'OAUTH2_REDIRECT_URL, value: "https://actualites.smadja.dev/oauth2/oidc/callback"' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
 grep -Fq 'application/o/miniflux/' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
 # PRD-51 : le scope `groups` doit etre demande, sinon la claim n'arrive pas et personne n'est admin.
 grep -Fq 'OAUTH2_ADDITIONAL_SCOPES, value: "groups"' "$repo/k8s/applications/catalog/miniflux/deployment.yaml"
