@@ -15,7 +15,9 @@ filter='[.[] | select(.kind == "Deployment") | .spec.template.spec.containers[]
 jq -e "$filter" "$work/proxmox.json" >/dev/null || { echo "CONTROLLER_LEASES=FAIL proxmox-csi" >&2; exit 1; }
 for flag in lease-duration=60s renew-deadline=50s retry-period=10s; do
   jq "del(.. | strings | select(. == \"--leader-election-$flag\"))" "$work/proxmox.json" >"$work/mutant.json"
-  ! jq -e "$filter" "$work/mutant.json" >/dev/null ||
-    { echo "CONTROLLER_LEASES=FAIL mutant accepté $flag" >&2; exit 1; }
+  if jq -e "$filter" "$work/mutant.json" >/dev/null; then
+    echo "CONTROLLER_LEASES=FAIL mutant accepté $flag" >&2
+    exit 1
+  fi
 done
 echo "CONTROLLER_LEASES=PASS"
