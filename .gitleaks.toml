@@ -7,14 +7,6 @@ title = "kube-ops"
 useDefault = true
 
 [[allowlists]]
-description = "identityKey : UID d'objet Kubernetes dans un inventaire Argo sans secret"
-targetRules = ["generic-api-key"]
-condition = "AND"
-paths = ['''^docs/operations/argo-orphan-baseline-2026-10-09\.json$''']
-regexTarget = "line"
-regexes = ['''"identityKey": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''']
-
-[[allowlists]]
 description = "Résumé de compteurs d'un test d'activation LibreChat"
 targetRules = ["generic-api-key"]
 condition = "AND"
