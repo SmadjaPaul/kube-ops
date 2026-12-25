@@ -14,7 +14,9 @@ images:
 
 # PLT-1074 : la v1.0.6 ne règle pas la durée du bail (15 s / 10 s) et le
 # contrôleur redémarre quand etcd est lent. Un seul réplica : élection coupée.
-# maxSurge 0 évite deux contrôleurs actifs pendant une mise à jour.
+# Recreate attend la fin de l'ancien pod avant de lancer le nouveau.
+# Replace=true : en apply côté serveur, le `rollingUpdate` posé par défaut sur
+# l'objet en service resterait, et l'API refuse Recreate avec ce bloc.
 patches:
   - target:
       kind: Deployment
@@ -29,7 +31,8 @@ patches:
       - op: add
         path: /spec/strategy
         value:
-          type: RollingUpdate
-          rollingUpdate:
-            maxSurge: 0
-            maxUnavailable: 1
+          type: Recreate
+      - op: add
+        path: /metadata/annotations
+        value:
+          argocd.argoproj.io/sync-options: Replace=true
