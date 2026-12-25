@@ -248,10 +248,10 @@ PAUL_AGENT_HA.add("calendar__get_events")
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
                 "recommendations watchlist filesSearch generatePostContent generateImageTool "
                 "integrationSchedulePostTool brandProfile brandMemorySearch campaignDashboard campaignCreate "
-                "runContentPipeline designerDesign campaignTag").split())
+                "runContentPipeline designerDesign").split())
 for tool in sorted(POSTMILL):
     if tool.startswith("ask_") or tool in {"deletePost", "approveDraft", "reschedulePost", "commentReply", "triggerTool",
-                                           "uploadFromUrlTool", "campaignUpdate", "stockSearch"}:
+                                           "uploadFromUrlTool", "campaignTag", "campaignUpdate", "stockSearch"}:
         errors.append(f"postmill: outil interdit admis ({tool})")
 # PLT-1085 : atelier video, lecture et brouillon. Jamais publier ni preparer une publication.
 ATELIER = set(("lister_productions lire_montage lister_versions creer_production importer monter corriger "
@@ -265,13 +265,12 @@ POSTMILL_GUARDS = [" ".join(g.split()) for g in (
     # designerDesign : creation seule (designId ecrase le visuel d'une personne), aucune image chargee par adresse.
     r"""mcp.params.name.endsWith("designerDesign") && has(mcp.params.arguments) &&
       toJson(mcp.params.arguments).matches(r'designId|\\u|([sS]rc|url)\\+"|"(src|originalSrc|maskSrc|url)":"([^d/<"]|d[^a]|/[^u])')""",
-    # campaignTag : rattacher un post, rien d'autre (ni untag, ni autre entite).
-    """mcp.params.name.endsWith("campaignTag") &&
-      !(has(mcp.params.arguments) && has(mcp.params.arguments.action) &&
-      mcp.params.arguments.action == "tag" && has(mcp.params.arguments.entityType) &&
-      mcp.params.arguments.entityType == "post")""",
     r"""mcp.params.name.endsWith("campaignCreate") && has(mcp.params.arguments) &&
       toJson(mcp.params.arguments).matches(r'utmEnabled|\\u')""")]
+# runContentPipeline : la description vue par les agents interdit la relance apres un delai depasse.
+PIPELINE_NOTE = ("expression", {"tools/list": "response"}, "", " ".join('''mcp.result.merge({"tools": mcp.result.tools.map(t,
+    t.name.endsWith("runContentPipeline") ? t.merge({"description": (has(t.description) ? t.description + " " : "") +
+    "Ne pas relancer après un délai dépassé : la génération continue et un nouvel essai paie deux fois."}) : t)})'''.split()), False)
 # Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
 # Portail Cloudflare : lecture Argo CD. Jamais `get_application_workload_logs` (D-2026-12-21-03, aucun journal
 # applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
@@ -686,6 +685,11 @@ for route in routes:
                 or steps[7][4] != FAMILLE_ANSWER or not steps[1][4].startswith(FAMILLE_QUERY) or steps[8][4].count(FAMILLE_OWN) != 1:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
         processors = []
+    if name in ("claude-cloud", "paul-agent-postmill"):
+        *processors, last = processors or [{}]
+        if (last.get("kind"), last.get("methods"), " ".join(last.get("condition", "").split()),
+                " ".join(last.get("transform", "").split()), bool(last.get("reject"))) != PIPELINE_NOTE:
+            errors.append(f"{name}: avertissement de runContentPipeline absent ou modifie")
     if name in ("paul-claude-code", "paul-hermes", "paul-agent"):
         *processors, last = processors
         if (last.get("kind"), last.get("methods"), " ".join(last.get("condition", "").split()),
@@ -1709,7 +1713,6 @@ CASES = {
         ("postmill_listPosts", {}), ("postmill_integrationSchedulePostTool", {"socialPost": [{"type": "draft"}]}),
         ("postmill_designerDesign", {}), ("postmill_designerDesign", {"doc": {"src": "/uploads/a.png"}}),
         ("postmill_designerDesign", {"doc": {"src": "data:image/png;base64,//8="}}),
-        ("postmill_campaignTag", {"campaignId": "c", "action": "tag", "entityType": "post", "entityId": "p"}),
         ("postmill_campaignCreate", {"name": "c"}),
     ], [
         # Visuel : creation seule, aucune image chargee par adresse.
@@ -1718,10 +1721,8 @@ CASES = {
             {"doc": {"maskSrc": "//images.example.com/a.png"}}, {"doc": {"originalSrc": " http://example.com/a"}},
             {"ops": [{"patch": {"src": "HTTP://example.com/a.png"}}]}, {"doc": '{"src":"/uploads/a.png"}'},
             {"doc": '{"\\u0073rc":"x"}'})],
-        # Campagne : rattacher un post seulement, sans reecriture des liens.
-        *[("postmill_campaignTag", arguments) for arguments in (
-            {}, {"action": "untag", "entityType": "post"}, {"action": "tag", "entityType": "file"},
-            {"action": "Tag", "entityType": "post"}, {"action": "tag"})],
+        # Campagne : aucun rattachement de post, aucune reecriture des liens.
+        ("postmill_campaignTag", {"campaignId": "c", "action": "tag", "entityType": "post", "entityId": "p"}),
         ("postmill_campaignCreate", {"name": "c", "utmEnabled": True}),
         ("postmill_campaignUpdate", {}), ("postmill_stockSearch", {}),
         # Brouillon seulement : ni publication, ni programmation, ni melange.

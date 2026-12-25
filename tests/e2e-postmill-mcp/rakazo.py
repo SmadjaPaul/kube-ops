@@ -53,7 +53,6 @@ ADMITTED = {
             "designerDesign",
         ]
     },
-    "campaignTag": {"action": "tag", "entityType": "post"},
     "integrationSchedulePostTool": DRAFT,
 }
 EXCLUDED = [
@@ -63,6 +62,7 @@ EXCLUDED = [
     "reschedulePost",
     "commentReply",
     "triggerTool",
+    "campaignTag",
     "campaignUpdate",
     "stockSearch",
     "ask_postmill",
@@ -74,8 +74,6 @@ GUARDED = [
         ("designerDesign", arguments, "creates a new design only")
         for arguments in ({"designId": "x"}, {"doc": {"src": PUBLIC_URL}}, {"doc": '{"src":"x"}'})
     ),
-    ("campaignTag", {"action": "untag", "entityType": "post"}, "only attaches a post"),
-    ("campaignTag", {"action": "tag", "entityType": "file"}, "only attaches a post"),
     ("campaignCreate", {"utmEnabled": True}, "does not take utmEnabled"),
     ("integrationSchedulePostTool", {"socialPost": [{"type": "now"}]}, "only drafts"),
     (

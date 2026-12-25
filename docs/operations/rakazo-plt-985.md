@@ -420,7 +420,7 @@ Même réseau et même procédure que l'agent personnel. Ajout du serveur MCP da
 | Authentification | OAuth |
 | OAuth client ID | `mcp-paul-agent-postmill` (client public avec PKCE, aucun secret) |
 
-Effets des 20 outils (préfixe `postmill_`) :
+Effets des 19 outils (préfixe `postmill_`) :
 
 | Outils | Effet |
 |---|---|
@@ -430,11 +430,10 @@ Effets des 20 outils (préfixe `postmill_`) :
 | `filesSearch` | lit la médiathèque |
 | `generatePostContent` | génère un texte ; consomme le budget de modèle de Postmill |
 | `generateImageTool` | génère une image ; consomme le budget de modèle et peut ajouter un média |
-| `runContentPipeline` | génère des textes par étapes (3 ou 4 appels de modèle) ; n'écrit aucun post |
+| `runContentPipeline` | génère des textes par étapes (3 ou 4 appels de modèle) ; n'écrit aucun post. **Ne pas relancer après un délai dépassé** : la génération continue et un nouvel essai paie deux fois (délai de la passerelle : 170 s ici, 50 s sur `claude-cloud`) |
 | `brandProfile`, `brandMemorySearch` | lit la marque et sa mémoire (la recherche peut consommer le budget de modèle) |
 | `designerDesign` | crée un visuel et son image PNG ; refuse `designId` et toute image chargée par adresse (une image de la médiathèque sert de fond par `bg.fileId`) |
-| `campaignCreate`, `campaignDashboard` | crée un dossier de campagne (sans `utmEnabled`), lit son tableau |
-| `campaignTag` | rattache un post à une campagne (`action: tag`, `entityType: post`) : un brouillon repasse en attente d'approbation, un post venu d'une autre campagne perd son approbation |
+| `campaignCreate`, `campaignDashboard` | crée un dossier de campagne (sans `utmEnabled`), lit son tableau ; aucun outil ouvert n'y rattache un post |
 | `integrationSchedulePostTool` | crée un brouillon, jamais une publication ni une programmation |
 
 `uploadFromUrlTool` n'est pas servi sur cette route : outil non nécessaire au premier parcours, droits réduits au besoin.

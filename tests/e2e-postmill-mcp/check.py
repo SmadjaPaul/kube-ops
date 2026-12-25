@@ -27,7 +27,6 @@ EXPECTED = {
     "brandMemorySearch",
     "campaignCreate",
     "campaignDashboard",
-    "campaignTag",
     "runContentPipeline",
     "designerDesign",
 }
@@ -183,6 +182,19 @@ def compose(url, key):
             failures.append(f"PNG illisible ou vide: {got}")
         Path(os.environ.get("PNG_OUT") or os.devnull).write_bytes(raw)
 
+    # La liste vue par l'agent : avertissement de relance, et un brouillon ne prend aucune campagne.
+    _, data, text, _ = call(url, key, "tools/list", {})
+    listed = {t["name"]: t for t in ((data or {}).get("result") or {}).get("tools", [])}
+    note = listed.get("postmill_runContentPipeline", {}).get("description", "")
+    print(f"description runContentPipeline: ...{note[-120:]}")
+    if "Ne pas relancer après un délai dépassé" not in note:
+        failures.append("runContentPipeline: avertissement de relance absent de la liste")
+    draft = listed.get("postmill_integrationSchedulePostTool", {}).get("inputSchema", {})
+    fields = sorted(draft.get("properties", {}).get("socialPost", {}).get("items", {}).get("properties", {}))
+    print(f"champs d'un brouillon: {fields}")
+    if not fields or "campaign" in json.dumps(draft).lower():
+        failures.append(f"brouillon: schema inattendu {fields}")
+
     brand, text = tool("brandProfile", {})
     if "all" not in brand:
         failures.append(f"brandProfile: {text[:300]}")
@@ -202,16 +214,6 @@ def compose(url, key):
         if "unknown resource" in text:
             failures.append(f"{name} refuse par la passerelle")
 
-    # Rattacher un brouillon existant. Le banc n'a aucun compte relie : un post inexistant prouve que
-    # l'appel atteint Postmill, qui le refuse.
-    tag = {"campaignId": campaign.get("id") or "x", "action": "tag", "entityType": "post", "entityId": "absent"}
-    _, text = tool("campaignTag", tag)
-    if "Item not found" not in text:
-        failures.append(f"campaignTag: {text[:300]}")
-    for args in (dict(tag, action="untag"), dict(tag, entityType="file"), {"inputData": tag}):
-        _, text = tool("campaignTag", args)
-        if "only attaches a post" not in text:
-            failures.append(f"campaignTag non refuse: {json.dumps(args)[:160]}")
     for args in ({"name": "utm", "utmEnabled": True}, {"inputData": {"name": "utm", "utmEnabled": True}}):
         _, text = tool("campaignCreate", args)
         if "does not take utmEnabled" not in text:
@@ -261,6 +263,7 @@ def compose(url, key):
             failures.append(f"fond par fileId refuse: {text[:300]}")
     # Publier, approuver, supprimer, et ce qui reste ferme.
     for name, args in (
+        ("campaignTag", {"campaignId": campaign.get("id") or "x", "action": "tag", "entityType": "post", "entityId": "x"}),
         ("approveDraft", {"postId": "x"}),
         ("deletePost", {"postId": "x"}),
         ("reschedulePost", {"postId": "x"}),

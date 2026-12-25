@@ -14,8 +14,10 @@ passerelle, pod `mcp-gateway-7f4c48d584-5lbsn`) :
 - une lecture réussie sur chacun des trois amonts ;
 - `list_applications` sans `limit` refusé (« needs a limit between 1 and 10 »).
 
-Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 20 outils, les mêmes que pour Rakazo (effets dans
+Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 19 outils, les mêmes que pour Rakazo (effets dans
 `rakazo-plt-985.md`) ; un post se crée en brouillon seulement.
+`runContentPipeline` : après un délai dépassé (50 s sur cette route), ne pas relancer ; la génération continue et un
+nouvel essai paie deux fois.
 `uploadFromUrlTool` n'est plus servi : outil non nécessaire, droits réduits au besoin. Les vidéos entrent dans la
 médiathèque par `deposer_dans_postmill`, les images par `generateImageTool` ou par la page de Postmill.
 `NOT_TESTED` au moment de PLT-1075 : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
