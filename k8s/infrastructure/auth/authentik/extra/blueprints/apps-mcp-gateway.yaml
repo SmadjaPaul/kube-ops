@@ -26,6 +26,29 @@ entries:
       scope_name: offline_access
       description: Keep the agent signed in without a new interaction
       expression: return {}
+  # PLT-1112 : « mes applications ». La liste des applications que la personne du jeton peut ouvrir, calculee ici avec
+  # le moteur de politiques d'Authentik ; rien d'autre ne sort. Attachee aux deux seuls clients qui la lisent. Portee
+  # offline_access et non openid : les autres blueprints cherchent la correspondance openid par sa portee, une seconde
+  # rendrait cette recherche ambigue. Une erreur de calcul ne rend rien : sans liste, la passerelle refuse au lieu de dire « aucune application ».
+  - id: mcp_apps_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: applications of the person"}
+    attrs:
+      name: "MCP gateway: applications of the person"
+      scope_name: offline_access
+      description: Voir la liste des applications que vous pouvez ouvrir
+      expression: |
+        try:
+            from authentik.core.apps import AppAccessWithoutBindings
+            from authentik.core.models import Application
+            from authentik.policies.engine import ListPolicyEngine
+
+            engine = ListPolicyEngine(Application.objects.exclude(meta_hide=True), user, request.http_request)
+            engine.empty_result = AppAccessWithoutBindings.get()
+            engine.build()
+            return {"apps": sorted(engine.result.values_list("slug", flat=True))}
+        except Exception:
+            return {}
   - id: mcp_paul_claude_code_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}
@@ -144,6 +167,7 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
   - id: mcp_paul_agent_application
     model: authentik_core.application
     identifiers: {slug: mcp-paul-agent}
@@ -210,6 +234,7 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
   - id: mcp_famille_demandes_application
     model: authentik_core.application
     identifiers: {slug: mcp-famille-demandes}

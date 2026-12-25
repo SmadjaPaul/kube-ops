@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-825 : contrat Grist : interne seul, sortie bornee, OIDC et cle d'activation sans secret en Git, image
+# PLT-825 : contrat Grist : tableaux sur les deux Gateways, ancien nom interne seul, sortie bornee, OIDC et cle d'activation sans secret en Git, image
 # epinglee, durcissement du pod, PVC sauvegarde hors site, modele sans score. Lecture seule, aucun
 # acces cluster, aucune ecriture dans le depot.
 set -euo pipefail
@@ -35,6 +35,7 @@ grep -Fq $'grist\tgrist-data\tIRREPLACEABLE\t' "$repo/docs/operations/backup-cov
 
 # Blueprint Authentik : balises !Find/!KeyOf, verification par grep.
 for g in 'client_type: confidential' 'grant_types: [authorization_code]' 'client_id: grist' \
+  '{url: https://tableaux.smadja.dev/oauth2/callback, matching_mode: strict}' \
   '{url: https://grist.smadja.dev/oauth2/callback, matching_mode: strict}' \
   '[name, "family"]' '[name, "authentik-admins"]'; do
   grep -Fq "$g" "$bp" || fail "reason=blueprint_missing pattern=$g"
@@ -82,10 +83,17 @@ check(len(cms) == 1, "reason=one_capture_model")
 model_raw = cms[0]["data"]["capture-model.yaml"] if cms else "{}"
 model = yaml.safe_load(model_raw)
 routes = kind(platform, "HTTPRoute")
-check(len(routes) == 1, "reason=one_httproute")
-for r in routes:
-    check([p.get("name") for p in r["spec"].get("parentRefs", [])] == ["internal"], "reason=not_internal")
-    check(r["spec"].get("hostnames") == ["grist.smadja.dev"], "reason=hostname")
+# Un nom, une route : seul tableaux est sur `external` ; l'ancien nom n'y va jamais.
+check(sorted((r["metadata"]["name"], r["spec"].get("hostnames"), [p.get("name") for p in r["spec"].get("parentRefs", [])]) for r in routes)
+      == [("grist", ["grist.smadja.dev"], ["internal"]), ("grist-tableaux", ["tableaux.smadja.dev"], ["internal", "external"])], "reason=routes")
+proxy = [{"name": "keda-add-ons-http-interceptor-proxy", "namespace": "keda", "port": 8080}]
+rules = {r["metadata"]["name"]: r["spec"]["rules"] for r in routes}
+check(rules["grist-tableaux"] == [{"backendRefs": proxy}], "reason=tableaux_backend")
+check(rules["grist"] == [
+    {"matches": [{"path": {"type": "PathPrefix", "value": v}} for v in ("/api", "/o/docs/api", "/status")], "backendRefs": proxy},
+    {"filters": [{"type": "RequestRedirect", "requestRedirect": {"hostname": "tableaux.smadja.dev", "statusCode": 302}}]}], "reason=old_name_rules")
+hosts = [h for i in kind(load(app / "interceptorroute.yaml"), "InterceptorRoute") for rule in i["spec"]["rules"] for h in rule["hosts"]]
+check(sorted(hosts) == ["grist.smadja.dev", "tableaux.smadja.dev"], "reason=interceptor_hosts")
 for s in kind(platform, "Service"): check(s["spec"].get("type", "ClusterIP") == "ClusterIP", "reason=service_type")
 policies = kind(platform, "CiliumNetworkPolicy")
 check(len(policies) >= 1, "reason=no_cilium_network_policy")
@@ -116,6 +124,7 @@ for d in deps:
         check(c.get("readinessProbe") and (c.get("livenessProbe") or c.get("startupProbe")), f"reason=probes {n}")
 g = next(d for d in deps if d["metadata"]["name"] == "grist")
 env = {e["name"]: e for e in g["spec"]["template"]["spec"]["containers"][0]["env"]}
+check(env.get("APP_HOME_URL", {}).get("value") == "https://tableaux.smadja.dev", "reason=home_url")
 check(env.get("GRIST_OIDC_IDP_ISSUER", {}).get("value", "").startswith("https://auth.smadja.dev/"), "reason=oidc_issuer")
 check(env.get("GRIST_OIDC_IDP_CLIENT_ID", {}).get("value") == "grist", "reason=oidc_client_id")
 sec = env.get("GRIST_OIDC_IDP_CLIENT_SECRET", {})

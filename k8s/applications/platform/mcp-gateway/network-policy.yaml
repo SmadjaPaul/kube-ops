@@ -92,6 +92,13 @@ spec:
             app.kubernetes.io/name: miniflux
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
+    # Prometheus : etat des applications, une requete fixe (PLT-1113).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports: [{port: "9090", protocol: TCP}]
     # Tavily API, web search of the personal agent (PLT-1106).
     - toFQDNs:
         - matchName: api.tavily.com

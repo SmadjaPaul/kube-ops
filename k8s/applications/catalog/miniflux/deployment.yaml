@@ -32,9 +32,9 @@ spec:
             - { name: RUN_MIGRATIONS, value: "1" }
             - { name: CREATE_ADMIN, value: "0" }
             - { name: DATABASE_MAX_CONNS, value: "5" }
-            - { name: BASE_URL, value: "https://rss.smadja.dev" }
+            - { name: BASE_URL, value: "https://actualites.smadja.dev" }
             - { name: OAUTH2_PROVIDER, value: "oidc" }
-            - { name: OAUTH2_REDIRECT_URL, value: "https://rss.smadja.dev/oauth2/oidc/callback" }
+            - { name: OAUTH2_REDIRECT_URL, value: "https://actualites.smadja.dev/oauth2/oidc/callback" }
             # Endpoint de decouverte : Miniflux ajoute /.well-known/openid-configuration.
             - { name: OAUTH2_OIDC_DISCOVERY_ENDPOINT, value: "https://auth.smadja.dev/application/o/miniflux/" }
             - { name: OAUTH2_USER_CREATION, value: "1" }
