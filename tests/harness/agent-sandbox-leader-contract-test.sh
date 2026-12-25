@@ -19,7 +19,9 @@ for mutation in "($dep | .spec.replicas) = 2" "($dep | .spec.strategy.rollingUpd
   "($dep | .spec.strategy.type) = \"Recreate\"" "($dep | .metadata.annotations.\"argocd.argoproj.io/sync-options\") = \"Replace=true\"" \
   '(.. | strings | select(. == "--leader-elect=false")) |= "--leader-elect=true"'; do
   jq "$mutation" "$work/sandbox.json" >"$work/mutant.json"
-  ! jq -e "$filter" "$work/mutant.json" >/dev/null ||
-    { echo "AGENT_SANDBOX_LEADER=FAIL mutant accepté $mutation" >&2; exit 1; }
+  if jq -e "$filter" "$work/mutant.json" >/dev/null; then
+    echo "AGENT_SANDBOX_LEADER=FAIL mutant accepté $mutation" >&2
+    exit 1
+  fi
 done
 echo "AGENT_SANDBOX_LEADER=PASS"
