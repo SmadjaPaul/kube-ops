@@ -65,7 +65,7 @@ entries:
       slug: grafana
     attrs:
       name: Grafana
-      group: Infrastructure
+      group: Plateforme
       description: Observability Dashboards
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/grafana.png
       provider: !KeyOf grafana_provider

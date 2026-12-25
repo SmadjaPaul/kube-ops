@@ -53,7 +53,7 @@ entries:
       slug: romm
     attrs:
       name: RomM
-      group: Games
+      group: Personnel
       meta_description: ROM manager and browser-based games library
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/romm.png
       provider: !KeyOf romm_provider

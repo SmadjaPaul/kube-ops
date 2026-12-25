@@ -41,12 +41,14 @@ application	ntfy
 application	opencode
 application	openwebui
 application	paperless
+application	paperless-pro
 application	pinepods
 application	polyfin
 application	prowlarr
 application	radarr
 application	romm
 application	rustical
+application	rustical-pro
 application	sabnzbd
 application	searxng
 application	sonarr
@@ -59,6 +61,7 @@ application	silverbullet
 application	lasuite-docs
 application	lasuite-docs-e2e
 application	lasuite-drive
+application	lasuite-drive-pro
 application	lasuite-drive-e2e
 application	stirling-pdf
 application	sure
@@ -69,6 +72,7 @@ application	talos-personal-green
 application	talos-test-blue
 application	talos-test-green
 application	vikunja
+application	vikunja-pro
 application	zigbee2mqtt
 application	grist
 application	rakazo

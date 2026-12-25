@@ -36,7 +36,8 @@ entries:
     identifiers: {slug: postmill}
     attrs:
       name: Postmill
-      group: Personal
+      group: Professionnel
+      meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4ee.png
       meta_launch_url: https://postmill.smadja.dev
       provider: !KeyOf postmill_provider
       policy_engine_mode: any
