@@ -16,9 +16,12 @@ Les clients OIDC E2E sont actifs dans Authentik : l'Application `authentik` se s
 - **R2** : trois buckets dédiés (`lasuite-e2e-docs-media`, `lasuite-e2e-drive-media`, `lasuite-e2e-cnpg-backup`) et le préfixe `lasuite-e2e/` dans le bucket CNPG dédié. Les credentials doivent être limités côté Cloudflare au bucket E2E concerné ; les clés CNPG statiques ne peuvent pas être considérées isolées par la seule présence d'un préfixe dans `destinationPath`. Les clés de production `R2_LASUITE_*` et `R2_CNPG_WRITER_*` ne sont pas utilisées. `R2_S3_ENDPOINT` ne contient que l'endpoint, pas de credential.
 - **Capacité** : ResourceQuota `requests.cpu=2500m`, `requests.memory=8Gi`, `limits.cpu=24`, `limits.memory=22Gi`, `requests.storage=30Gi`, huit PVC au plus. Les charts Docs v6.0.4, Drive v0.25.3 et Collabora 1.3.7 ont été rendus depuis leurs versions déclarées : leurs Pods permanents consomment environ 435m CPU / 4.84Gi de requests (requests CPU abaissées dans l'overlay E2E seulement, production inchangée) et 16 CPU / 13Gi de limits, avant les Jobs d'initialisation. Les plafonds 8Gi/22Gi et 2500m/24 CPU couvrent l'estimation des Jobs simultanés. Mesure du 07/12/2026 (Prometheus, nœud unique `homeops-01`) : CPU demandée 9,63 sur 11,95 cœurs (maximum 10,1 sur 72 h), mémoire demandée environ 33 Gi sur 46 Gi, CPU utilisée environ 3,3 cœurs. La recette tient, y compris avec le pic observé à 11,2 cœurs demandés. L'usage réel de La Suite et le stockage restent `NOT_TESTED` : relever la consommation après le premier sync.
 
-## Recette arrêtée
+## Recette : marche et arrêt
 
-Depuis la mise en production, la recette est arrêtée et Git le déclare : `patches/stopped.yaml` et un patch de `../kustomization.yaml` mettent ses Deployments à 0 ; les trois clusters CNPG portent `cnpg.io/hibernation=on` (posé sur le cluster). Relance : retirer ces deux patchs, passer `hibernation=off`, puis synchroniser `lasuite-e2e` et les Applications enfants.
+Git déclare l'état de la recette, bases comprises : `patches/stopped.yaml` et un patch de `../kustomization.yaml` mettent à 0 ce qui est arrêté, et `patches/stopped.yaml` porte `cnpg.io/hibernation` pour les trois clusters CNPG. Aujourd'hui Docs est en marche pour sa montée de version (v6.1.1) ; Drive et Collabora sont arrêtés.
+
+- Relance : retirer l'arrêt de l'application voulue, passer l'hibernation de ses bases à `"off"`, fusionner, puis synchroniser `lasuite-e2e` et l'Application enfant.
+- Arrêt : remettre les répliques à 0 (`lasuite-media` et `lasuite-valkey` compris) et l'hibernation à `"on"`, fusionner, puis synchroniser de même.
 
 ## Prérequis avant toute synchronisation manuelle
 

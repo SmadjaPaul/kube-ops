@@ -1,27 +1,17 @@
-# Recette arretee depuis la mise en production (README, « Passage en production », etape 2).
-# Git declare l'etat reel. Relance : retirer ce fichier de la Kustomization, puis hibernation=off
-# sur les trois clusters CNPG et synchroniser. Collabora est deja a 0 dans la base.
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: lasuite-media, namespace: lasuite}
-spec: {replicas: 0}
+# Partie arretee de la recette (README, « Recette : marche et arret »). Git declare l'etat reel,
+# hibernation des bases comprise. Docs est en marche pour sa montee de version ; Drive reste a 0.
+# Collabora est deja a 0 dans la base.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-docs-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "off"}}
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: lasuite-valkey, namespace: lasuite}
-spec: {replicas: 0}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-yhub-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "off"}}
 ---
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata: {name: personal-docs, namespace: argocd}
-spec:
-  source:
-    helm:
-      valuesObject:
-        backend: {replicas: 0, celery: {replicas: 0}}
-        frontend: {replicas: 0}
-        yhub: {replicas: 0, worker: {replicas: 0}}
-        docSpec: {replicas: 0}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-drive-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application

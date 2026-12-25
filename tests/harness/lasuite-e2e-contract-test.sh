@@ -99,6 +99,20 @@ case ",$hosts," in
 esac
 case "$url" in https://*) ;; *) echo "yhub backend URL must be https: $url" >&2; exit 1 ;; esac
 
+# Montee de version : chart et images montent ensemble (un vieux yhub ou worker echoue avec le chart suivant).
+for app in docs drive; do
+  versions="$(yq ea -r "select(.kind == \"Application\" and .metadata.name == \"e2e-personal-$app\") | .spec.source | (.targetRevision, (.helm.valuesObject | .. | select(tag == \"!!map\" and has(\"repository\")) | select(.repository | test(\"^lasuite/\")) | .tag))" "$rendered" | sort -u)"
+  if [ -z "$versions" ] || [ "$(wc -l <<<"$versions")" -ne 1 ]; then
+    echo "E2E $app: chart and images differ: $versions" >&2
+    exit 1
+  fi
+done
+# Chart Docs 6.1 : des periodes de sonde sans commande y rendent une sonde HTTP sans chemin sur le worker.
+if [ "$(yq ea -r "$docs_values | .backend.celery | has(\"probes\")" "$rendered")" != false ]; then
+  echo 'E2E docs: the Celery worker must keep the chart probes' >&2
+  exit 1
+fi
+
 # Medias : /media/ ne sort que par le proxy, et chaque lecture passe par media-auth du backend.
 media="$repo/k8s/optional/lasuite/media.yaml"
 test "$(grep -c 'name: e2e-lasuite-media' "$rendered")" -ge 3
