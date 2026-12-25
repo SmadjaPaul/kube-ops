@@ -121,6 +121,32 @@ fresh; proven; yq eval -i '.placement.state = "disposable" | del(.placement.rest
 refused "no application data on OKE until a restore off Oracle is proven" "listed database without replicated-offsite"
 fresh; yq eval -i '.disposableData = "raison"' "$desc"; refused "disposableData contradicts state replicated-offsite" "disposable and replicated"
 
+# Une regle qui ne peut pas se jouer refuse : ni la base nommee ni une autre ne passe sur une erreur de lecture.
+fresh; kind CiliumNetworkPolicy '.spec.ingress += [null]'; refused "the offsite database check could not run" "unreadable policy, listed database"
+fresh; kind Cluster '.metadata.name = "autre-db"'; kind CiliumNetworkPolicy '.spec.ingress += [null]'
+refused "the offsite database check could not run" "unreadable policy, another database"
+fresh; proven; kind Cluster '.metadata.name = "autre-db"'; kind ScheduledBackup '.spec = "x"'; refused "the offsite database check could not run" "unreadable backup, proof"
+mkdir -p "$tmp/bin"
+direct() (
+  PATH="$tmp/bin:$PATH" here="$repo_root/scripts" repo="$w" oke_offsite_databases="$allowed"
+  eval "$(sed -n '/^repo_file() {/p; /^offsite_refusals() {/,/^}/p' "$repo_root/scripts/check-argo-app-descriptors.sh")"
+  offsite_refusals "$desc" "$res" >"$tmp/out" 2>&1
+)
+fresh; proven; direct && [[ ! -s $tmp/out ]] || fail "direct call without failure: must be admitted"
+while IFS='~' read -r tool at; do # chaque lecture de offsite_refusals tombe en panne, une a la fois
+  printf '#!/usr/bin/env bash\nif [[ " $* " == *%q* ]]; then exit 5; fi\nexec %q "$@"\n' "$at" "$(command -v "$tool")" >"$tmp/bin/$tool"
+  chmod +x "$tmp/bin/$tool"
+  if direct; then fail "$tool fails on '$at': must be refused"; fi
+  rm "$tmp/bin/$tool"
+done <<'EOT'
+yq~restoreProof
+yq~restoreTrial
+yq~eval-all
+yq~.metadata.namespace + "/"
+jq~--argjson allowed
+jq~.[]
+EOT
+
 # Archive et sauvegarde.
 fresh; proven; kind Cluster 'del(.spec.plugins)'; refused "has no active WAL archiver" "no archiver"
 fresh; proven; kind Cluster '.spec.plugins[0].isWALArchiver = false'; rule "has no active WAL archiver" "archiver off"

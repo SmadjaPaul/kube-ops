@@ -192,19 +192,21 @@ check_placement() { # <descripteur affiche> <fichier OKE>
 repo_file() { [[ -n $1 && $1 != /* && $1 != *..* && -f $repo/$1 ]]; } # <chemin relatif d'un fichier du depot>
 
 # Refus d'une base durable en `replicated-offsite` (une raison par ligne, vide = admise). PRD-231.
+# Appelee sous `||`, donc sans `set -e` : chaque lecture porte son `|| return 1`, sinon une erreur vaudrait « admise ».
 offsite_refusals() { # <fichier OKE> <rendu>
-  local proof trial ref
-  proof="$(yq eval '.placement.restoreProof // ""' "$1")"
-  trial="$(yq eval '(.placement.restoreTrial // "") != ""' "$1")"
+  local proof trial ref dbs
+  proof="$(yq eval '.placement.restoreProof // ""' "$1")" || return 1
+  trial="$(yq eval '(.placement.restoreTrial // "") != ""' "$1")" || return 1
   yq eval-all -o=json '[.]' "$2" \
-    | jq -r --argjson allowed "$oke_offsite_databases" --argjson trial "$trial" -f "$here/lib/oke-offsite-database.jq" | jq -r '.[]'
+    | jq -r --argjson allowed "$oke_offsite_databases" --argjson trial "$trial" -f "$here/lib/oke-offsite-database.jq" | jq -r '.[]' || return 1
   [[ $trial == false ]] || return 0
+  dbs="$(yq eval --no-doc 'select(.kind == "Cluster" and (.apiVersion | test("^postgresql\.cnpg\.io/"))) | .metadata.namespace + "/" + .metadata.name' "$2")" || return 1
   while IFS= read -r ref; do
     [[ -n $ref ]] || continue
     if ! repo_file "$proof" || ! grep -qE "^RESTORE_PROOF=PASS cluster=$ref date=20[0-9]{2}-[01][0-9]-[0-3][0-9]\$" "$repo/$proof"; then
       echo "restoreProof '$proof' has no line 'RESTORE_PROOF=PASS cluster=$ref date=YYYY-MM-DD'"
     fi
-  done < <(yq eval --no-doc 'select(.kind == "Cluster" and (.apiVersion | test("^postgresql\.cnpg\.io/"))) | .metadata.namespace + "/" + .metadata.name' "$2")
+  done <<<"$dbs"
 }
 
 # --- descripteurs -------------------------------------------------------------------------------
