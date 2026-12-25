@@ -1,6 +1,6 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
-**Conclusion : Rakazo v0.41.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
+**Conclusion : Rakazo v0.43.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
 désactivés). Niveau de preuve : STATIC.** Depuis le 24/12/2026, une route Internet derrière Cloudflare Access s'y ajoute
 (voir « Exposition publique »). Les computers restent hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
 
@@ -21,8 +21,8 @@ image) :
 | Racine en lecture seule | `readOnlyRootFilesystem: true` + `/tmp` emptyDir (règle du dépôt) | non posé en amont : NOT_PROVEN |
 
 Images (tag ET digest d'index, résolus sur ghcr.io le 2026-12-25, linux/amd64 et arm64) :
-`app:v0.41.0@sha256:719dab260f2daedb7b13a84ba0129549f9bf4dbd7ad633f97d119fe02a2d2de2`.
-Computer (phase 2) : `computer:v0.41.0@sha256:93db5d5b36d191b7a5a94b016142ec245f7b0d5cc13cddee077dc1d21007228d`.
+`app:v0.43.0@sha256:f6f76d8557fa9bf9bd6d02cbedc5ae6e302e8b911cd64e3071fade16a4feb2d0`.
+Computer (phase 2) : `computer:v0.43.0@sha256:556089841fbee3ece4e06b2ca9c0f213fdc704492109e39f7b560afa180a0822`.
 Amont exige une paire app/computer de la même release. Aucune extension PostgreSQL requise (aucun `CREATE EXTENSION`
 dans les migrations).
 
@@ -74,7 +74,7 @@ Statut RUNTIME et USER : NOT_TESTED. Accès : LAN ou NetBird par `Gateway/intern
 `Gateway/external` derrière Cloudflare Access, qui admet la famille et les amis (homelab-infra#1197). Dans Rakazo, la liaison
 Authentik reste limitée à `family` et `authentik-admins`.
 
-| Réglage de `rakazo-config` | Effet (code v0.39.0, `packages/auth` inchangé en v0.41.0) |
+| Réglage de `rakazo-config` | Effet (code v0.39.0, réglages d'inscription et OIDC inchangés en v0.43.0) |
 |---|---|
 | `SIGNUPS_ENABLED=true` | Autorise la création d'un compte (`packages/auth/src/index.ts`). |
 | `OIDC_ALLOW_SIGNUP_BYPASS=true` | La création par OIDC ne consulte pas la liste. |
@@ -233,7 +233,7 @@ elle n'est pas glissante ; les jetons du cache comptent). Raison (mesure du 25/1
 appel en moyenne, donc 2 M ne faisaient qu'environ 110 appels par jour pour toute la famille. Limite connue : le
 forfait MiniMax est partagé avec la Factory. Ces deux variables ne règlent
 pas la connexion personnelle : y saisir 96 000 (« Limite de contexte ») et 24 000 (sortie), puis « Enregistrer ». La description des 125 outils de l'agent
-personnel prend près de 29 000 jetons. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
+personnel prend près de 29 000 jetons (mesure avant v0.43.0, qui charge ces outils à la demande en conversation). [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
 accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
 contexte (réponse maximale non publiée sur cette page).
 
@@ -659,6 +659,71 @@ Statut : STATIC (lecture du code amont et manifestes). Déploiement NOT_TESTED. 
    `rakazo` (dump d'avant la montée) et le volume `rakazo-data`, avec les clés inchangées. Les écritures faites depuis
    la sauvegarde sont perdues. Ne pas restaurer tout le cluster `pg-shared-homelab` : d'autres applications l'utilisent.
 
+## Montée de version : v0.41.0 vers v0.43.0 (PLT-1109)
+
+Statut : STATIC (lecture du code amont et manifestes). Déploiement NOT_TESTED. v0.43.0 est publiée le 25/12/2026 à
+07:05 UTC : première heure de fusion permise, le 28/12/2026 à 07:05 UTC. Elle suit la montée en v0.41.0, fusionnée et
+prouvée en service.
+
+### Base : neuf migrations
+
+| Migration (préfixe) | Effet | Retour |
+|---|---|---|
+| `…310000000_enable_bot_recipient_approvals` | accord du propriétaire pour un nouveau destinataire : activé par défaut et sur les comptes sans refus noté | valeurs réécrites |
+| `…310000000_routine_subscriptions` | colonne `subscriptions`, remplie depuis les anciens déclencheurs des routines | ajout |
+| `…310000000_thread_reads_mute` | colonne `muted` ; attente de verrou bornée à 5 s | ajout |
+| `…311000000_enable_notification_sounds` | sons activés par défaut et pour tous les comptes | valeurs réécrites |
+| `…312000000_routine_computer_allow_in_chat_watch` | fonction d'un déclencheur remplacée (routines avec ordinateur) | compatible |
+| `…313000000_drop_trial_model_picker` | supprime `user.trialModelPicker` ; **différée** | non jouée |
+| `…313000000_external_app_triggers` | deux tables (déclencheurs d'applications), avec sécurité par ligne | ajout |
+| `…313000000_vault_provider_bots` | colonne, une fonction et deux politiques du coffre | compatible |
+| `…314000000_optional_voice_transcription` | colonne `transcriptionEnabled` | ajout |
+
+**Colonne différée.** `RAKAZO_DEPLOYED_MIGRATIONS` est vide : le Job retient la suppression à chaque passage et
+l'écrit dans son journal (`Holding back until the next migration run: …`). Elle ne s'exécute que lorsque la variable
+contient le nom de cette migration, donc pas dans cette montée. Ne pas renseigner la variable ici.
+
+**Verrou.** Le Job migre pendant que la version précédente sert encore. S'il échoue sur un verrou, ne pas relancer à
+l'aveugle : lire son journal, puis suivre « recover deliberately » de `docs/self-host-kubernetes.md` (amont,
+`prisma migrate resolve`).
+
+### Effets sur cette instance
+
+| Sujet | Effet |
+|---|---|
+| Environnement, ports, sondes, sorties réseau, droits PostgreSQL | rien à changer ; aucune variable obligatoire nouvelle ; `/health` rend un champ de plus |
+| Modèle local, contexte et sortie | réglages inchangés ; `pi-ai` 1.7.0 : garder la réponse au quart du contexte |
+| Connexion du propriétaire | le Job `rakazo-owner-model` ne change pas (`DEJA_PRESENT`). Nouveaux réglages facultatifs par modèle (protocole, identifiant de session) : non posés. Un serveur qui annonce une limite plus petite provoque un essai avec un historique raccourci |
+| Outils MCP | en conversation, chargés à la demande (`find_tool`) ; les routines gardent les outils directs. Protocole et OAuth MCP : mêmes versions |
+| Résultats d'outils anciens | raccourcis plus tôt (budget de 8 192 jetons) |
+| Approbations | une routine sans surveillance demande un accord avant d'agir sur l'ordinateur d'une personne en mode « Ask », ou « Auto » sans modèle d'approbation |
+| Routines | nouveaux déclencheurs (événements d'un Space, applications reliées) ; une routine arrêtée par la garde anti-boucle est marquée en échec. La migration n'en met aucune en pause |
+| Connexion | OIDC inchangé ; une clé d'accès (passkey) demande désormais empreinte, visage ou code |
+| Route Internet | aucun changement de route |
+
+**Avant la fusion**, datés du jour : les trois préalables de la montée précédente (dump logique, sauvegarde
+`velero-daily-rakazo`, copie des clés confirmée par Paul). Noter l'horodatage du dump.
+
+### Retour arrière (NOT_TESTED)
+
+1. **Images seules** : annuler le commit. v0.41.0 tourne sur la base migrée (ajouts avec valeur par défaut, politiques
+   compatibles avec l'ancienne version du coffre). Restent les valeurs réécrites ci-dessus. Une routine qui n'a qu'un
+   déclencheur nouveau ne part plus. Après une nouvelle montée, réenregistrer les routines modifiées pendant le retour.
+2. **Restauration de la base**, seulement si v0.41.0 ne fonctionne pas sur la base migrée. Accord de Paul requis ; les
+   écritures faites depuis le dump sont perdues.
+   1. Une PR : images v0.41.0 et `replicas: 0` sur API, worker et web. Sans le retour des images, le Job de migration
+      rejouerait v0.43.0 à la synchronisation suivante. Attendre la fin de tous les pods.
+   2. Prendre le dump `pg-shared-homelab/rakazo/<horodatage>.dump` d'avant la montée (bucket
+      `homelab-backup-pgdump`, gardé 14 jours).
+   3. En superutilisateur, sans rien supprimer : `ALTER DATABASE rakazo RENAME TO rakazo_v043;` puis
+      `CREATE DATABASE rakazo OWNER rakazo;` (ne pas la recréer si CNPG l'a déjà fait).
+   4. `pg_restore --no-owner --no-comments --role=rakazo -d rakazo <fichier.dump>`.
+   5. Synchroniser `pg-shared-homelab` (le Job d'isolation retire `CONNECT` à `PUBLIC`), puis `rakazo` (le Job de
+      migration repose les droits d'exécution).
+   6. Une seconde PR remet les réplicas. Lire un fil et un agent avant de déclarer la reprise.
+   Le volume `rakazo-data` n'est pas touché par les migrations : ne le restaurer que si des fichiers sont fautifs,
+   depuis la sauvegarde d'avant la montée. La base renommée reste jusqu'à une décision séparée.
+
 ## Retour arrière (procédure NOT_TESTED)
 
 Ne pas commencer par un revert : l'ApplicationSet garde les ressources (`preserveResourcesOnDeletion`). Les pods
@@ -680,7 +745,7 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 
 ## Points de l'audit amont (PLT-984), état dans cette PR
 
-- Version : tag de release `v0.41.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
+- Version : tag de release `v0.43.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
   reste sur v0.32.0 ; il sert de modèle de structure, pas de pin.
 - Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; les réglages d'inscription sont relus à
   chaque démarrage. Aucun réglage par l'interface comme source de vérité.
