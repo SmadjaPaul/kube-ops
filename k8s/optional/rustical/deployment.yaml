@@ -34,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rustical
-          image: ghcr.io/lennart-k/rustical:0.18.0@sha256:33ec65f695eeed3fafb15270f274a89f7201d2bb3ffe3369e1be1a94e04af880
+          image: ghcr.io/lennart-k/rustical:0.20.3@sha256:c044e96c91d85ba47cbf64db1d11046283ee198eb86a6807cfd2aa79b9fac448
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

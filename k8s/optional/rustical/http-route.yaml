@@ -3,11 +3,14 @@ kind: HTTPRoute
 metadata:
   name: rustical
   namespace: rustical
+# calendrier.smadja.dev : adresse de la tuile. calendar.smadja.dev reste servi en entier, sans redirection
+# (clients CalDAV, agent, API). Gateway interne seulement.
 spec:
   parentRefs:
     - name: internal
       namespace: gateway
   hostnames:
+    - calendrier.smadja.dev
     - calendar.smadja.dev
   rules:
     - backendRefs:

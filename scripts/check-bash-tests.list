@@ -62,6 +62,8 @@ tests/harness/bookorbit-staged-contract-test.sh
 tests/harness/vikunja-mcp-fixture-contract-test.sh
 tests/harness/qbittorrent-mam-contract-test.sh
 tests/harness/authentik-human-users-contract-test.sh
+tests/harness/authentik-accueil-email-contract-test.sh
+tests/harness/authentik-accueil-parcours-contract-test.sh
 tests/harness/authentik-friends-contract-test.sh
 tests/harness/authentik-populations-contract-test.sh
 tests/harness/d-recovery-contract-test.sh
@@ -331,3 +333,5 @@ tests/harness/postmill-code-source-test.sh
 tests/harness/check-kube-schemas-test.sh
 # PLT-1113 : chaque application du guide a sa sonde.
 tests/harness/guide-probes-test.sh
+# PRD-232 : la preuve d'une adresse (Access, Gateway interne, retour OIDC), sur un faux curl.
+tests/harness/route-proof-test.sh
