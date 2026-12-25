@@ -8,15 +8,15 @@ Les suppressions portent une précondition d'UID : un objet recréé sous le mê
 Rejouable : un objet déjà absent est accepté. Dernière ligne : PURGE=PASS ou PURGE=NOT_PASS.
 """
 
+import http.client
 import json
 import os
 import ssl
 import sys
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 
-API = "https://kubernetes.default.svc"
+API = "kubernetes.default.svc:443"
 SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
 NS = "restore-atelier-video"
 RESTORE = "atelier-video-essai-1"
@@ -42,28 +42,33 @@ class Stop(Exception):
 
 class Kube:
     def __init__(self, api=API, sa_dir=SA_DIR):
-        self.api = api
-        with open(os.path.join(sa_dir, "token")) as f:
+        url = urllib.parse.urlsplit("//" + api)
+        self.host, self.port = url.hostname, url.port
+        with open(os.path.join(sa_dir, "token"), encoding="utf-8") as f:
             self._token = f.read().strip()
         self._ctx = ssl.create_default_context(cafile=os.path.join(sa_dir, "ca.crt"))
 
     def call(self, method, path, body=None):
         """Objet JSON, ou None si 404. Toute autre erreur arrête."""
-        data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(self.api + path, data=data, method=method)
-        req.add_header("Authorization", "Bearer " + self._token)
-        if data is not None:
-            kind = "application/json-patch+json" if method == "PATCH" else "application/json"
-            req.add_header("Content-Type", kind)
+        headers = {"Authorization": "Bearer " + self._token}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json-patch+json" if method == "PATCH" else "application/json"
+        conn = http.client.HTTPSConnection(self.host, self.port, context=self._ctx, timeout=30)
         try:
-            with urllib.request.urlopen(req, context=self._ctx, timeout=30) as r:
-                return json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return None
-            raise Stop(f"{method} {path}: HTTP {e.code}") from None
-        except OSError as e:
+            conn.request(method, path, body=data, headers=headers)
+            response = conn.getresponse()
+            payload = response.read()
+        except (OSError, http.client.HTTPException) as e:
             raise Stop(f"{method} {path}: {type(e).__name__}") from None
+        finally:
+            conn.close()
+        if response.status == 404:
+            return None
+        if not 200 <= response.status < 300:
+            raise Stop(f"{method} {path}: HTTP {response.status}")
+        return json.loads(payload)
 
 
 def log(msg):
@@ -133,7 +138,8 @@ def wait(kube, what, paths):
             return
         if time.monotonic() > end:
             raise Stop(f"{what}: encore présent: {', '.join(p.rsplit('/', 1)[-1] for p in left)}")
-        time.sleep(POLL)
+        # Sondage voulu : la suppression est asynchrone, l'attente est bornée par DEADLINE.
+        time.sleep(POLL)  # nosemgrep: arbitrary-sleep
 
 
 def purge(kube):
@@ -172,7 +178,7 @@ def main(kube=None):
         verdict, code = f"PURGE=NOT_PASS reason={e}", 1
     log(verdict)
     try:
-        with open(os.environ.get("TERMINATION_LOG", "/dev/termination-log"), "w") as f:
+        with open(os.environ.get("TERMINATION_LOG", "/dev/termination-log"), "w", encoding="utf-8") as f:
             f.write(verdict)
     except OSError:
         pass
