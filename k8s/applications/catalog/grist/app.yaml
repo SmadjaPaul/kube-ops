@@ -1,5 +1,6 @@
-# PLT-825 : Grist est prive : Gateway interne seulement (LAN et NetBird), aucun lien public ;
-# la CiliumNetworkPolicy coupe l'acces direct au pod.
+# Grist : adresse https://tableaux.smadja.dev, chez soi (Gateway interne) et par Internet (tunnel, derriere
+# Cloudflare Access puis Authentik). L'ancien nom grist.smadja.dev reste interne (PLT-825).
+# La CiliumNetworkPolicy coupe l'acces direct au pod.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -16,13 +17,29 @@ spec:
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
+metadata: {name: grist-tableaux, namespace: grist}
+spec:
+  parentRefs: [{name: internal, namespace: gateway}, {name: external, namespace: gateway}]
+  hostnames: [tableaux.smadja.dev]
+  # PLT-1074 : le trafic passe par le proxy KEDA, seul a savoir reveiller Grist a zero
+  # (ReferenceGrant : k8s/infrastructure/controllers/keda).
+  rules: [{backendRefs: [{name: keda-add-ons-http-interceptor-proxy, namespace: keda, port: 8080}]}]
+---
+# Ancien nom, jamais sur external : l'API (passerelle MCP) y reste servie, les pages renvoient vers
+# tableaux, seule adresse ou la connexion OIDC revient (APP_HOME_URL).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata: {name: grist, namespace: grist}
 spec:
   parentRefs: [{name: internal, namespace: gateway}]
   hostnames: [grist.smadja.dev]
-  # PLT-1074 : le trafic passe par le proxy KEDA, seul a savoir reveiller Grist a zero
-  # (ReferenceGrant : k8s/infrastructure/controllers/keda).
-  rules: [{backendRefs: [{name: keda-add-ons-http-interceptor-proxy, namespace: keda, port: 8080}]}]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /api}
+        - path: {type: PathPrefix, value: /o/docs/api}
+        - path: {type: PathPrefix, value: /status}
+      backendRefs: [{name: keda-add-ons-http-interceptor-proxy, namespace: keda, port: 8080}]
+    - filters: [{type: RequestRedirect, requestRedirect: {hostname: tableaux.smadja.dev, statusCode: 302}}]
 ---
 # Le pod execute les formules Python des utilisateurs : clusterwide-dns-kubeapi lui ouvre l'API
 # Kubernetes et 10.0.0.0/8, egressDeny les ferme (modele silverbullet). Sortie : DNS, OIDC et retour Gateway vers lui-meme.
@@ -47,7 +64,7 @@ spec:
     - toFQDNs: [{matchName: auth.smadja.dev}]
       toPorts: [{ports: [{protocol: TCP, port: "443"}]}]
     # Retour Gateway (hairpin) : Envoy juge la sortie du pod vers le backend final. Les controles /admin
-    # « health-check » et « websockets » appellent https://grist.smadja.dev, route vers le proxy KEDA
+    # « health-check » et « websockets » appellent https://tableaux.smadja.dev, route vers le proxy KEDA
     # (PLT-1074).
     - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: keda, app.kubernetes.io/name: http-add-on, app.kubernetes.io/component: interceptor}}]
       toPorts: [{ports: [{protocol: TCP, port: "8080"}]}]
@@ -98,7 +115,7 @@ spec:
           env:
             - {name: HOME, value: /tmp}
             - {name: TMPDIR, value: /tmp}
-            - {name: APP_HOME_URL, value: "https://grist.smadja.dev"}
+            - {name: APP_HOME_URL, value: "https://tableaux.smadja.dev"}
             - {name: GRIST_HOST, value: "0.0.0.0"}
             - {name: GRIST_SANDBOX_FLAVOR, value: pyodide}
             # Aucun acces anonyme : un document partage exige une session authentifiee.

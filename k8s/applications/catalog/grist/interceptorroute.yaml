@@ -13,6 +13,8 @@ spec:
     port: 80
   rules:
     - hosts:
+        - tableaux.smadja.dev
+        # Ancien nom, interne : API et passerelle MCP.
         - grist.smadja.dev
   scalingMetric:
     concurrency:
