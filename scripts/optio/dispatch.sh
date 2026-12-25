@@ -2924,6 +2924,10 @@ JQ
   return 0
 }
 
+# Modèles auteurs admis pour le dépôt principal, que la porte factory-review relit : liste fermée,
+# aucun n est servi par le modèle du relecteur (contrôle croisé dans optio-dispatch-test.sh).
+AUTHOR_MODELS_MAIN='["code/standard","sonnet","opus"]'
+
 # Les prompts sont ajoutés après le plan : les consignes ne sont téléchargées
 # que lorsqu'il y a une création à faire. Un dépôt sans merge, sauf le dépôt principal, reçoit
 # la consigne SANS-MERGE, pour la tâche de ticket comme pour la reprise.
@@ -2938,6 +2942,7 @@ build_prompts() {
     --arg repo_base "${repo_url%/*}" \
     --argjson pi_roles "$pi_roles" \
     --argjson pi_models "$pi_models" \
+    --argjson author_models "$AUTHOR_MODELS_MAIN" \
     --argjson ordinary_creators "$ordinary_creators" \
     --argjson no_merge "$no_merge_json" '
     # PLT-1027 : ticket non ordinaire (autre créateur, créateur illisible ou réserve écrite) : brouillon.
@@ -2994,6 +2999,11 @@ build_prompts() {
                       | split("IDENTIFIANT") | join($t.identifier)
                       | split("REPO") | join($t.repo))
                    + (if $ordinary then "" else reserved_clause($t; $listed) end)))
+    # Dépôt principal, modèle hors AUTHOR_MODELS_MAIN : aucune tâche, le ticket attend, sans
+    # commentaire ni erreur. Écarté avant apply_quota_caps : il ne prend pas de place.
+    | [.tasks[] | select(.main and (.model as $m | ($author_models | index($m)) == null))] as $wait
+    | .tasks -= $wait
+    | .skipped += [$wait[] | {id: .identifier, reason: ("author_model_not_admitted : " + .model)}]
   ' "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
 }

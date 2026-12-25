@@ -477,7 +477,12 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    ticket qui part sur Pi demande `code/standard` (DeepSeek-Flash) ; avec le label `agent:strong` (ticket
    difficile), `code/strong` (MiniMax-M4). Un alias absent de `pi.models` (`pi-release.json`, ce que
    l'image épinglée admet) donne `text/strong`. Claude Code, la reprise d'un dépôt non natif et la
-   vérification après merge gardent `text/strong`. Aucun repli automatique entre modèles. PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
+   vérification après merge gardent `text/strong`. Aucun repli automatique entre modèles.
+   **Modèle auteur de kube-ops** : `factory-review` relit ce dépôt ; le dispatch n'y crée de tâche de ticket
+   qu'avec `code/standard`, `sonnet` ou `opus` (liste fermée `AUTHOR_MODELS_MAIN`, aucun servi par le modèle du
+   relecteur). Sinon (`agent:strong`, Pi non admis, `code/standard` absent de `pi.models`), aucune tâche : le
+   ticket attend, sans commentaire ni erreur, avec la cause `author_model_not_admitted` au compte rendu, et ne
+   prend aucune place. Les autres dépôts et la vérification après merge ne changent pas. PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
    l'**abonnement Claude** : tâche de l'organisation (`owner: workspace`), `claudeModel` `sonnet` ou `opus`,
    fenêtre `200k`, sans credential. Une tâche de l'organisation ne reçoit ni la connexion privée de la
    passerelle ni les secrets de Paul ; Optio y injecte `CLAUDE_CODE_OAUTH_TOKEN` (`CLAUDE_AUTH_MODE` global
