@@ -30,8 +30,8 @@ Les deux secrets vont dans le projet Doppler `cluster`, config `prd` : l'atelier
 - Transcription : un texte est retiré seulement si aucune voix n'est détectée dans le morceau et si ce texte est typique d'une invention ou étiré de façon impossible. Le montage dit quel texte a été écarté.
 - Détecteur en panne : aucun texte n'est retiré, l'atelier affiche « sous-titres non contrôlés ».
 - Une production déjà montée garde ses sous-titres. Pour en profiter, créer une nouvelle production, importer la même vidéo et lancer `monter`. Si la vidéo n'a aucune parole, `monter` propose `sans_parole`.
-- Import : refusé tout de suite si un travail lourd est en cours, sans appel à Postmill.
-- Retour à `cad8a43c1` : `git revert` de la PR. La fusion et le retour redémarrent l'atelier : éviter la sauvegarde de 05:40 UTC.
+- Import : attend jusqu'à 10 s si un travail lourd est en cours, puis refuse sans appel à Postmill.
+- Retour à `cad8a43c1` : `git revert` de la PR. La base ne change pas de schéma et l'ancienne image ignore les champs ajoutés aux transcriptions ; une production transcrite avec la nouvelle image garde sa transcription filtrée, une nouvelle production la refait. La fusion et le retour redémarrent l'atelier : éviter la sauvegarde de 05:40 UTC.
 
 ## Image `cad8a43c1` : imports, exports et sous-titres corrigés (PLT-1083)
 
