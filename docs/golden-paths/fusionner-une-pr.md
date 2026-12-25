@@ -1,6 +1,6 @@
 # Golden path : fusionner une PR et contrôler le déploiement
 
-Qui fusionne une PR de ce dépôt, à quelles conditions, et que vérifier ensuite. Retour à la [page d'entrée](../golden-paths.md). Règle : homelab-infra `docs/decisions.md`, D-2026-12-08-03 et ses amendements. Procédure exacte : [factory-merge](../operations/factory-merge.md).
+Qui fusionne une PR de ce dépôt, à quelles conditions, et que vérifier ensuite. Retour à la [page d'entrée](../golden-paths.md). Règle : homelab-infra `docs/decisions.md`, D-2026-12-08-03 et ses amendements. Le tableau donne la règle de base ; un amendement temporaire peut la changer : le journal prime, le lire avant de fusionner. Procédure exacte : [factory-merge](../operations/factory-merge.md).
 
 ## Qui fusionne
 
