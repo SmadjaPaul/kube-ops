@@ -23,6 +23,7 @@ bash tests/harness/agentgateway-image-route-test.sh
 bash tests/harness/oke-images-arm64-contract-test.sh
 bash scripts/check-oke-images-arm64.sh
 bash tests/harness/arc-gitops-contract-test.sh
+bash tests/harness/agent-sandbox-leader-contract-test.sh
 bash tests/harness/longhorn-offsite-pvc-contract-test.sh
 bash tests/harness/d-recovery-contract-test.sh
 bash tests/harness/authentik-human-users-contract-test.sh

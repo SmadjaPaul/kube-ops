@@ -11,3 +11,25 @@ images:
   - name: registry.k8s.io/agent-sandbox/agent-sandbox-controller
     newName: registry.k8s.io/agent-sandbox/agent-sandbox-controller
     digest: sha256:876f9621e0f0e168bcff13aa377880b75fd37e1c8712f2f249e8878c22d06ffd
+
+# PLT-1074 : la v1.0.6 ne règle pas la durée du bail (15 s / 10 s) et le
+# contrôleur redémarre quand etcd est lent. Un seul réplica : élection coupée.
+# maxSurge 0 évite deux contrôleurs actifs pendant une mise à jour.
+patches:
+  - target:
+      kind: Deployment
+      name: agent-sandbox-controller
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/args/0
+        value: --leader-elect=true
+      - op: replace
+        path: /spec/template/spec/containers/0/args/0
+        value: --leader-elect=false
+      - op: add
+        path: /spec/strategy
+        value:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 0
+            maxUnavailable: 1
