@@ -15,7 +15,7 @@ entries:
       name: Calendrier (pro)
       group: Professionnel
       meta_description: Raccourci vers la même application que Calendrier
-      meta_launch_url: https://calendar.smadja.dev
+      meta_launch_url: https://calendrier.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c5.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding

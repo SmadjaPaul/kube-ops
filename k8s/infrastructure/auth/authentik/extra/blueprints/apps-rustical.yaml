@@ -16,6 +16,7 @@ entries:
       client_id: rustical
       client_secret: !Env RUSTICAL_OIDC_CLIENT_SECRET
       redirect_uris:
+        - {url: https://calendrier.smadja.dev/frontend/login/oidc/callback, matching_mode: strict}
         - {url: https://calendar.smadja.dev/frontend/login/oidc/callback, matching_mode: strict}
       sub_mode: hashed_user_id
       property_mappings:
@@ -30,7 +31,7 @@ entries:
       name: Calendrier
       group: Foyer
       meta_description: Agendas partagés et personnels (RustiCal)
-      meta_launch_url: https://calendar.smadja.dev
+      meta_launch_url: https://calendrier.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c5.png
       provider: !KeyOf rustical_provider
       policy_engine_mode: any
