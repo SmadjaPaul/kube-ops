@@ -89,7 +89,7 @@ async function main() {
         apiKey,
         modelId,
         label: LABEL,
-        contextWindow: 64000,
+        contextWindow: 96000,
         maxTokens: 8192,
         supportsImages: true,
         // null : une connexion de plus. Sans ce champ, la derniere connexion du meme fournisseur serait ecrasee.
