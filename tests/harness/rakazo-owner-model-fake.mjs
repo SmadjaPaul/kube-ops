@@ -104,7 +104,7 @@ try {
       modelId: "personal/rakazo",
       label: "Claude (passerelle)",
       contextWindow: 96000,
-      maxTokens: 8192,
+      maxTokens: 24000,
       supportsImages: true,
       credentialId: null,
       makeDefault: true,

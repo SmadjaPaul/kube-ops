@@ -90,7 +90,8 @@ async function main() {
         modelId,
         label: LABEL,
         contextWindow: 96000,
-        maxTokens: 8192,
+        // Un quart du contexte : sinon une reponse coupee a un jeton (docs/operations/rakazo-plt-985.md).
+        maxTokens: 24000,
         supportsImages: true,
         // null : une connexion de plus. Sans ce champ, la derniere connexion du meme fournisseur serait ecrasee.
         credentialId: null,
