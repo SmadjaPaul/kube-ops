@@ -284,6 +284,8 @@ check_no_invented_label() { # <dashboard json> <metric prefix> <dashboard name> 
 # the factory-dora CronJob prints in its own log, read through ${DS_LOKI}, in one
 # fixed query shape. The metrics and the labels below are the ones emitted by
 # scripts/factory_dora.py of agent-harness at the commit pinned by the CronJob.
+# The stored lines end with a newline (Alloy loki.source.kubernetes keeps it): the
+# value anchor must be `\s*$`, a bare `$` matches nothing and empties the panel.
 # Every other target must name the Prometheus source, and keeps the check above.
 split_delivery_targets() { # <dashboard json> -> the dashboard without its admitted Loki targets
   jq -e '
@@ -299,7 +301,7 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
     ("^last_over_time\\(\\{namespace=\"monitoring\", container=\"factory-dora\"\\} " +
       "\\|~ \"\\^factory_dora_(?<metric>[a-z_]+)\\[\\{ \\]\"" +
       "(?<stages>( \\| regexp `(?<l>[a-z]+)=\"\\(\\?P<\\k<l>>\\[\\^\"\\]\\*\\)\"`| \\| indicator=`[a-z_]+`)*)" +
-      " \\| regexp ` \\(\\?P<value>\\[0-9\\.e\\+-\\]\\+\\)\\$` \\| unwrap value \\[26h\\]\\)" +
+      " \\| regexp ` \\(\\?P<value>\\[0-9\\.e\\+-\\]\\+\\)\\\\s\\*\\$` \\| unwrap value \\[26h\\]\\)" +
       " by \\((?<by>[a-z,]+)\\)( \\* 1000)?$") as $shape |
     def delivery:
       (.expr // "") as $expr |
@@ -349,6 +351,7 @@ refuse_delivery 'the logs of another container' '.targets[0].expr |= sub("factor
 refuse_delivery 'the logs of another namespace' '.targets[0].expr |= sub("monitoring"; "optio")'
 refuse_delivery 'a metric the job does not emit' '.targets[0].expr |= sub("ci_first_pass_ratio"; "invented_ratio")'
 refuse_delivery 'a label the metric does not carry' '.targets[0].expr |= sub("by \\(container\\)"; "by (repo)")'
+refuse_delivery 'an end anchor that refuses the trailing newline' '.targets[0].expr |= sub("\\\\s\\*"; "")'
 refuse_delivery 'a raw log query' '.targets[0].expr = "{namespace=\"monitoring\", container=\"factory-dora\"}"'
 refuse_delivery 'a Loki query that names an Optio metric' '.targets[0].expr = "{namespace=\"optio\"} |= \"optio_tasks_total\""'
 refuse_delivery 'an Optio metric on a source without a type' \

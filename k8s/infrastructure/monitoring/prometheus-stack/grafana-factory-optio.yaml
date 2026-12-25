@@ -462,7 +462,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_deployments_per_day[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_deployments_per_day[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
               "legendFormat": "Deployments per day"
             }
@@ -500,7 +500,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_lead_time_median_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_lead_time_median_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
               "legendFormat": "Lead time (median)"
             }
@@ -538,13 +538,13 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_change_failure_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_change_failure_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
               "legendFormat": "Change failure rate"
             },
             {
               "refId": "B",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_status[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | indicator=`change_failure_rate` | regexp `status=\"(?P<status>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (status)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_status[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | indicator=`change_failure_rate` | regexp `status=\"(?P<status>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (status)",
               "queryType": "instant",
               "legendFormat": "Status: {{status}}"
             }
@@ -584,7 +584,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_recovery_time_median_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_recovery_time_median_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
               "legendFormat": "Recovery time (median)"
             }
@@ -622,7 +622,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_rework_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_rework_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
               "legendFormat": "Rework rate (floor)"
             }
@@ -660,7 +660,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_ci_first_pass_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_ci_first_pass_ratio[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
               "legendFormat": "CI green on first pass"
             }
@@ -698,7 +698,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_cost_per_delivered_ticket_usd[{ ]\" | regexp `label=\"(?P<label>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (label)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_cost_per_delivered_ticket_usd[{ ]\" | regexp `label=\"(?P<label>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (label)",
               "queryType": "instant",
               "legendFormat": "{{label}}"
             }
@@ -736,7 +736,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_window_end_timestamp_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container) * 1000",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_window_end_timestamp_seconds[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container) * 1000",
               "queryType": "instant",
               "legendFormat": "window end"
             }
@@ -774,7 +774,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_status[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | regexp `status=\"(?P<status>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (indicator,status)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_status[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | regexp `status=\"(?P<status>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (indicator,status)",
               "queryType": "instant",
               "format": "table"
             }
@@ -808,7 +808,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_case[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | regexp `repo=\"(?P<repo>[^\"]*)\"` | regexp `pr=\"(?P<pr>[^\"]*)\"` | regexp `result=\"(?P<result>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (indicator,repo,pr,result)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_case[{ ]\" | regexp `indicator=\"(?P<indicator>[^\"]*)\"` | regexp `repo=\"(?P<repo>[^\"]*)\"` | regexp `pr=\"(?P<pr>[^\"]*)\"` | regexp `result=\"(?P<result>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (indicator,repo,pr,result)",
               "queryType": "instant",
               "format": "table"
             }
@@ -842,7 +842,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_tokens_per_factory_ticket[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)$` | unwrap value [26h]) by (container)",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"factory-dora\"} |~ \"^factory_dora_tokens_per_factory_ticket[{ ]\" | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (container)",
               "queryType": "instant",
               "legendFormat": "Jetons par ticket livré"
             }
