@@ -70,6 +70,8 @@ assert len(redirects) == 1 and bound == [binding], "no second, unconditioned red
 gates = [e for e in entries if e.get("model") == "authentik_policies.policybinding"
          and e["identifiers"]["target"] == ["!KeyOf", "accueil-redirect-binding"]]
 assert len(gates) == 1 and not gates[0]["attrs"].get("negate"), "redirect must stay conditioned"
+assert gates[0]["attrs"].get("enabled", True) is True, "a disabled policy binding unconditions the redirect"
+assert binding["attrs"].get("re_evaluate_policies") is False, "the policy must be read when the link is created only"
 expression = ids[gates[0]["identifiers"]["policy"][1]]["attrs"]["expression"]
 
 # Negative cases, run on the policy text itself.
