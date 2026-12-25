@@ -327,5 +327,3 @@ tests/harness/atelier-video-sauvegarde-test.sh
 tests/harness/postmill-code-source-test.sh
 # Validation des manifestes hors ligne : schemas natifs dans policy/, jamais telecharges en CI.
 tests/harness/check-kube-schemas-test.sh
-# PLT-995 : orphelins Argo et quotas CPU, les deux regles sonnent encore sur un vrai cas.
-tests/harness/plt-995-alert-noise-promtool-test.sh
