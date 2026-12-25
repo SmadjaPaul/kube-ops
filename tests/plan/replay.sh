@@ -54,7 +54,7 @@ REPLAY_ASSET_SLEEP=${REPLAY_ASSET_SLEEP:-30}
 _transient_render_failure() { # <sortie du plan> : vrai si l'echec est un incident reseau
   local out=$1
   [ -s "$out" ] || return 1
-  grep -qiE '618 jwt:expired|429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset by peer|connection refused|unexpected EOF|no such host' "$out"
+  grep -qiE '618 jwt:expired|429 Too Many Requests|500 Internal Server Error|502 Bad Gateway|status code (429|500|502|503|504):|context deadline exceeded|503 Service Unavailable|504 Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset by peer|connection refused|unexpected EOF|no such host' "$out"
 }
 
 # Asset de release GitHub non servi (PLT-607) : « 618 jwt:expired », ou une URL de

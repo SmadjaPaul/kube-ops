@@ -11,9 +11,9 @@ Element Web as one isolated ESS Community release.
 - MAS account service: `https://account.smadja.dev`.
 - Authentik issuer: `https://auth.smadja.dev/application/o/matrix-mas/`.
 - MAS provider id: `01HFRQFT5QFMJFGF01P7JAV2ME` (stable ULID).
-- ESS chart: `oci://ghcr.io/element-hq/ess-helm/matrix-stack:26.10.2`.
+- ESS chart: `oci://ghcr.io/element-hq/ess-helm/matrix-stack:26.12.4`.
   OCI digest observed during design validation:
-  `sha256:3597302e27d4eaeaf22dc23777f845f1b0b6d78192544bafda29618c991495ab`.
+  `sha256:7fcf669aa39e6e0bc8774f358b0a828cb6397e2263f9988e3371892d8196a6d1`.
 
 The server name is embedded in Matrix user and room IDs and must not be
 changed after the first deployment.

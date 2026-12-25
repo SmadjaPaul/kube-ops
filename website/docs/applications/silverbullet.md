@@ -60,6 +60,9 @@ To remove access, disable the SilverBullet account, then remove the username fro
 The native MCP endpoint is `/.mcp` (OAuth 2.1, consent per space). The shared agent gateway connects it. An agent can
 create and modify pages. It has no delete tool, but it can empty a page.
 
+The gateway also gives the personal agent three tools on the HTTP file API: create, read and list, in the folder
+`Agent/` only, without replace or delete. See `docs/operations/rakazo-plt-985.md`, « Notes SilverBullet ».
+
 ## Backup and recovery
 
 - Native history: one commit after 30 seconds without a change, 300 seconds at most. Intermediate states are lost.

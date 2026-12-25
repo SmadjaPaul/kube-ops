@@ -7,7 +7,6 @@
     "test": "playwright test",
     "test:authentik": "playwright test authentik.spec.ts",
     "test:argocd": "playwright test argocd.spec.ts",
-    "test:openwebui": "playwright test openwebui.spec.ts",
     "test:home-assistant": "playwright test home-assistant.spec.ts"
   },
   "devDependencies": {

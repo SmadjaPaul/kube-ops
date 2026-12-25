@@ -64,7 +64,11 @@ while read -r name file; do
   fi
 done <"$tmp/found"
 if [ "$bad" -ne 0 ]; then exit 1; fi
-# PLT-1074 : réplique de sparkyfitness-db. Sans borne, un slot remplit le disque ; sans synchrone, une bascule perd des transactions.
+# PLT-1074 : sparkyfitness-db. Sans borne, un slot remplit le disque ; avec une réplique, sans synchrone une bascule
+# perd des transactions ; à une instance, le webhook CNPG refuse le bloc synchronous.
+n="$(yq 'select(.kind == "Cluster") | .spec.instances' "$sparky")"
+want="1GB/any/1/preferred"
+[ "$n" != 1 ] || want="1GB///"
 got="$(yq 'select(.kind == "Cluster") | .spec.postgresql | [.parameters.max_slot_wal_keep_size, .synchronous.method, .synchronous.number, .synchronous.dataDurability] | join("/")' "$sparky")"
-[ "$got" = "1GB/any/1/preferred" ] || { echo "ERROR: sparkyfitness-db max_slot_wal_keep_size/synchronous = '$got', expected 1GB/any/1/preferred" >&2; exit 1; }
+[ "$got" = "$want" ] || { echo "ERROR: sparkyfitness-db ($n instance(s)) max_slot_wal_keep_size/synchronous = '$got', expected '$want'" >&2; exit 1; }
 echo "CNPG_CLUSTER_ALLOWLIST=PASS ($(grep -c . "$tmp/found") clusters)"

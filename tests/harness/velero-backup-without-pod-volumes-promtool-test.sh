@@ -89,6 +89,19 @@ tests:
       - eval_time: 30m
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts: []
+  # LibreChat arrete : muet. Le voisin sans PodVolumeBackup, la meme nuit, sonne.
+  - name: librechat-arrete
+    interval: 5m
+    input_series:
+      - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-librechat",pod="velero-0"}'
+        values: '1 2x30'
+      - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-karakeep",pod="velero-0"}'
+        values: '1 2x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: VeleroBackupWithoutPodVolumes
+        exp_alerts:
+          - exp_labels: {schedule: velero-daily-karakeep, severity: warning, automation: human}
   # Backup reussi hors de la fenetre d'une heure : aucune alerte.
   - name: backup-hors-fenetre
     interval: 5m

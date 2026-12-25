@@ -1,15 +1,34 @@
 #!/usr/bin/env bash
-# PRD-98 : l'url de correspondance construite par le parsers.py deploye ne doit pas porter le
+# PRD-98 : l'url de correspondance construite par le parsers.py en service ne doit pas porter le
 # jeton Polyfin (`api_key`/`apiKey`) : c'est elle que l'API MA rend (`provider_mappings[].url`
-# de `music/item_by_uri`). Le test execute le code deploye (l'expression `url=` de parse_track
-# et set_api_key) avec un faux client, puis juge la reponse avec le meme classement que le
-# diagnostic live (scripts/ma-polyfin-availability.py). Temoin negatif : la forme 2.10.8
-# (`client.audio_url(...)`) doit etre refusee. Usage : ma-api-key-leak-test.sh [parsers.py].
-# Limite : ne couvre ni les lignes deja stockees dans library.db ni le runtime (voir le runbook).
+# de `music/item_by_uri`). Aucun fichier de MA n'est remplace : le test telecharge parsers.py au
+# tag amont de la version lue dans deployment.yaml, refuse tout montage sous /app, execute ce code
+# (l'expression `url=` de parse_track et set_api_key) avec un faux client, puis juge la reponse
+# avec le meme classement que le diagnostic live (scripts/ma-polyfin-availability.py).
+# Temoin negatif : la forme 2.10.8 (`client.audio_url(...)`) doit etre refusee.
+# Reseau requis (job CI `contrats`) : telechargement ou version illisible = echec.
+# Usage : ma-api-key-leak-test.sh [parsers.py] (avec un argument : juge ce fichier seul).
+# Limite : source du tag, pas le contenu de l'image ; ne couvre ni les lignes deja stockees dans
+# library.db ni le runtime (voir le runbook).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PARSERS="${1:-$ROOT/k8s/applications/automation/music-assistant/patches/jellyfin-parsers.py}"
+APP="$ROOT/k8s/applications/automation/music-assistant"
+PARSERS="${1:-}"
+
+fail() { echo "MA_API_KEY_LEAK_TEST=FAIL $*" >&2; exit 1; }
+
+if [ "$#" -eq 0 ]; then
+  if grep -rqE 'mountPath: */app(/|$)' "$APP"; then
+    fail "un montage sous /app remplace le code de l'image : le test ne juge plus le code en service"
+  fi
+  version="$(sed -nE 's#^ *image: ghcr\.io/music-assistant/server:([0-9]+\.[0-9]+\.[0-9]+)@sha256:.*#\1#p' "$APP/deployment.yaml")"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version MA illisible dans deployment.yaml"
+  PARSERS="$(mktemp)"
+  trap 'rm -f "$PARSERS"' EXIT
+  url="https://raw.githubusercontent.com/music-assistant/server/$version/music_assistant/providers/jellyfin/parsers.py"
+  curl --retry 5 -fsSL -o "$PARSERS" "$url" || fail "telechargement de parsers.py $version impossible"
+fi
 
 python3 -I - "$PARSERS" "$ROOT/scripts/ma-polyfin-availability.py" <<'PY'
 import ast, importlib.util, sys, urllib.parse

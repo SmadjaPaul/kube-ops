@@ -30,6 +30,7 @@ La consolidation se fait au fil de l'eau, une base à la fois, avec restauration
 | `pg-shared-offsite` | `pg-shared` (drill de restauration hors Oracle, PLT-190) | à consolider | retrait après le drill |
 | `pg-shared-restore` | `pg-shared-homelab` (restauration isolée Optio) | drill temporaire | retrait après le drill |
 | `orilue-restore` | `pg-shared-homelab` (restauration isolée d'`orilue`, PLT-1018, préparée, non activée) | drill temporaire | retrait après le drill |
+| `postmill-restore` | `pg-shared-homelab` (essai de restauration de `postmill` et `postmillinngest`, PLT-1088) | drill temporaire | retrait après le drill |
 | `authentik-restore` | Authentik (restauration isolée, drill) | drill temporaire | retrait après le drill |
 | `bookorbit-restore` | BookOrbit (restauration isolée, drill) | drill temporaire | retrait après le drill |
 | `synapse-restore` | Matrix Synapse (restauration isolée, drill) | drill temporaire | retrait après le drill |

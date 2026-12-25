@@ -1,4 +1,4 @@
-# HARNESS_COMMIT : commit de merge d’agent-harness#339 (PLT-578).
+# HARNESS_COMMIT : commit de merge d’agent-harness#361 (PLT-578).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -71,8 +71,11 @@ spec:
               env:
                 - {name: HOME, value: /work}
                 - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-                - {name: HARNESS_COMMIT, value: "b338d36f40b996566a64d368cdde9ec195a82dc7"}
+                - {name: HARNESS_COMMIT, value: "d6b4d2c9036184513e95501f8568f613b00ad1f4"}
                 - {name: FACTORY_CLUSTER, value: homelab}
+                # Copie de agentgateway/cost-catalog.yaml (USD/M : entrée, sortie, cache lu) ; le contrat refuse un écart.
+                - name: FACTORY_TARIFF
+                  value: '{"claude-opus-5-5":[4.0,20.0,0.2],"code/frontier":[4.0,20.0,0.2],"claude-sonnet-5-6":[2.0,10.0,0.1],"personal/rakazo-claude":[2.0,10.0,0.1],"MiniMax-M3":[0.3,1.2,0.06],"text/strong":[0.3,1.2,0.06],"MiniMax-M3.1-Flash":[0.15,0.6,0.015],"text/fast":[0.15,0.6,0.015],"MiniMax-M4":[0.8,3.1,0.05],"text/research":[0.8,3.1,0.05],"text/strongest":[0.8,3.1,0.05],"personal/default":[0.8,3.1,0.05],"review/default":[0.8,3.1,0.05],"engineering/default":[0.8,3.1,0.05],"chat/strong":[0.8,3.1,0.05],"code/strong":[0.8,3.1,0.05],"personal/rakazo-minimax":[0.8,3.1,0.05],"personal/famille":[0.8,3.1,0.05],"DeepSeek-Flash":[0.3,1.2,0.006],"code/standard":[0.3,1.2,0.006],"chat/fast":[0.3,1.2,0.006],"MiniMax-H3-Image":[2.3,3.8,2.3],"chatgpt-image-latest":[2.3,3.8,2.3]}'
                 - name: GITHUB_TOKEN
                   valueFrom: {secretKeyRef: {name: factory-dora-github-token, key: token}}
               securityContext:

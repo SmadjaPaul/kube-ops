@@ -374,11 +374,10 @@ setup_case() {
   # PLT-993 : métriques saines par défaut (fenêtres sans limite : aucun frein) ; un fichier retiré simule une mesure absente.
   prom_vector "[$(prom_quota 0 3 0 3 0)]" >"$dir/prom.json"
   prom_vector '[{"metric":{},"value":[1,"1000000"]}]' >"$dir/prom-tokens.json"
-  prom_vector '[{"metric":{},"value":[1,"5"]}]' >"$dir/prom-eur.json"
   # Les routes sont ordonnées : /retry et /cancel avant /api/tasks.
   {
     printf '%s\n' 'POST https://api.linear.app/graphql linear.json'
-    printf '%s\n' 'GET client_token_usage_sum prom-tokens.json' 'GET billing_cost_eur prom-eur.json'
+    printf '%s\n' 'GET client_token_usage_sum prom-tokens.json'
     printf '%s\n' 'GET /api/v1/query prom.json'
     printf '%s\n' 'GET /reviews?per_page= github-reviews.json'
     printf '%s\n' 'GET /comments?per_page= github-comments.json'
@@ -408,6 +407,18 @@ repo_snapshot() {
 
 snapshot_before="$(repo_snapshot)"
 
+# Les cas généraux jouent des tickets kube-ops sur Claude Code avec text/strong, modèle que le verrou
+# d auteur refuse pour le dépôt principal : ils passent par une copie dont la liste admise ajoute ce seul
+# alias. Le verrou lui-même est joué sur le script réel (« modèle auteur du dépôt principal »).
+cp -R "$repo_root/scripts/optio" "$tmp/legacy-optio"
+legacy_script="$tmp/legacy-optio/dispatch.sh"
+sed "s|^AUTHOR_MODELS_MAIN='\[|AUTHOR_MODELS_MAIN='[\"text/strong\",|" "$script" >"$legacy_script"
+# La copie ne diffère du script réel que par cette ligne.
+author_line="$(grep '^AUTHOR_MODELS_MAIN=' "$script")" || fail "reason=author_list_not_found"
+changed="$(diff "$script" "$legacy_script" | grep '^[<>]' || true)"
+[[ "$changed" == "< $author_line"$'\n'"> ${author_line/\[/[\"text/strong\",}" ]] || fail "reason=legacy_copy_drift diff=$changed"
+dispatch_bin=$legacy_script
+
 RC=0
 run_dispatch() {
   local dir=$1
@@ -427,7 +438,7 @@ run_dispatch() {
     OPTIO_API_TOKEN="fake-optio-token" \
     OPTIO_API_URL="http://optio-api.optio.svc.cluster.local:4000" \
     OPTIO_WORKSPACE_ID="fake-workspace" \
-    bash "$script" "${args[@]}" "$@" >"$dir/out" 2>"$dir/err" || RC=$?
+    bash "$dispatch_bin" "${args[@]}" "$@" >"$dir/out" 2>"$dir/err" || RC=$?
 }
 
 expect_rc() {
@@ -947,7 +958,7 @@ dir="$(setup_case api-default linear-one-ticket.json optio-tasks-empty.json gith
 RC=0
 env -u OPTIO_API_URL PATH="$dir/bin:$PATH" OPTIO_DISPATCH_FAKE_DIR="$dir" OPTIO_DISPATCH_LOCK_FILE="$dir/dispatch.lock" \
   LINEAR_INTAKE_KEY="fake-linear-key" OPTIO_API_TOKEN="fake-optio-token" OPTIO_WORKSPACE_ID="fake-workspace" \
-  bash "$script" --instructions "$intake" --apply >"$dir/out" 2>"$dir/err" || RC=$?
+  bash "$dispatch_bin" --instructions "$intake" --apply >"$dir/out" 2>"$dir/err" || RC=$?
 expect_rc "$dir" 0 api-default
 expect_counter "$dir" created 1 api-default
 grep -Fq "http://optio-api.optio.svc.cluster.local:4000/api/tasks" "$dir/calls.log" ||
@@ -1094,7 +1105,7 @@ PATH="$jq16_bin:$dir/bin:$PATH" \
   OPTIO_API_TOKEN="fake-optio-token" \
   OPTIO_API_URL="http://optio-api.optio.svc.cluster.local:4000" \
   OPTIO_WORKSPACE_ID="fake-workspace" \
-  bash "$script" --instructions "$intake" --apply >"$dir/out" 2>"$dir/err" || RC=$?
+  bash "$dispatch_bin" --instructions "$intake" --apply >"$dir/out" 2>"$dir/err" || RC=$?
 [[ "$RC" == "0" ]] || fail "reason=unexpected_rc case=jq16 got=$RC err=$(tr '\n' ' ' <"$dir/err")"
 expect_counter "$dir" created 1 jq16
 expect_counter "$dir" tickets_read 1 jq16
@@ -1422,6 +1433,7 @@ for setup in \
 done
 # Hors Pi (aucune release), agent:strong reste sur Claude Code avec text/strong.
 dir="$(setup_case strong-without-pi linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+set_repo "$dir" agent-harness
 jq '.data.issues.nodes[0].labels.nodes += [{name: "agent:strong"}]' \
   "$dir/linear.json" >"$dir/linear.tmp" && mv "$dir/linear.tmp" "$dir/linear.json"
 run_dispatch "$dir" --apply
@@ -2035,24 +2047,6 @@ check_quota reg-absent 1 0
 journal "quota MiniMax : mesure absente, illisible ou périmée -> 1 tâche(s) au plus"
 cases=$((cases + 1))
 
-# Budget plateforme : au-delà de 80 % de 20 €, priorité haute ou urgente seulement ; sans mesure, aucun frein.
-for setup in "16|1" "15.9|3" "absent|3" "NaN|3" "double|3"; do
-  IFS='|' read -r eur want <<<"$setup"
-  dir="$(prom_case "reg-eur-$eur" 0 1 10 1 10)"
-  three "$dir" '[2,3,0]'
-  if [ "$eur" = absent ]; then rm "$dir/prom-eur.json"
-  elif [ "$eur" = double ]; then prom_vector '[{"metric":{"a":"1"},"value":[1,"20"]},{"metric":{"a":"2"},"value":[1,"20"]}]' >"$dir/prom-eur.json"
-  else prom_vector "[{\"metric\":{},\"value\":[1,\"$eur\"]}]" >"$dir/prom-eur.json"; fi
-  check_quota "reg-eur-$eur" "$want" 0
-  case "$eur" in
-    16) journal "budget plateforme prévu à 16 € : priorité haute"
-      jq -e 'any(.skipped[]; .id == "PLT-901" and (.reason | test("priorité haute")))' <<<"$(actions_of "$dir")" >/dev/null || fail "reason=missing_priority_skip" ;;
-    15.9) journal "budget plateforme prévu à 15.9 € -> aucun frein" ;;
-    *) journal "budget plateforme : mesure absente, illisible ou périmée -> aucun frein" ;;
-  esac
-  cases=$((cases + 1))
-done
-
 # File de revue : au-delà du seuil, ni ticket ni reprise de développement ; preuve et vérification passent.
 for setup in "needs_attention|6|2|0" "needs_attention|5|3|1" "pr_opened|11|2|0"; do
   IFS='|' read -r state count want retries <<<"$setup"
@@ -2067,20 +2061,6 @@ for setup in "needs_attention|6|2|0" "needs_attention|5|3|1" "pr_opened|11|2|0";
   if [ "$retries" = 0 ]; then journal "file de revue pleine"; else journal "file de revue : Needs you $count"; fi
   cases=$((cases + 1))
 done
-
-# Au-delà de 16 € : une reprise porte sur un ticket « started », sa priorité est lue avec lui.
-dir="$(prom_case reg-eur-retry 0 1 10 1 10)"
-cp "$fixture_dir/linear-empty.json" "$dir/linear.json"
-prom_vector '[{"metric":{},"value":[1,"16"]}]' >"$dir/prom-eur.json"
-write_tasks "$dir" '[(600, 601) | task("r\(.)"; "[PLT-\(.)] travail"; "failed") + {errorMessage: "Timed out waiting for pod", completedAt: (now - 7200 | floor | todate)}]'
-jq -n '{data: {issues: {nodes: [[600, 1], [601, 3]] | map({identifier: "PLT-\(.[0])", priority: .[1],
-  state: {type: "started", name: "In Progress"}, labels: {nodes: [{name: "wip:optio"}]}})}}}' >"$dir/linear-retry.json"
-run_dispatch "$dir"
-expect_rc "$dir" 0 reg-eur-retry
-jq -e '[.retries[].name] == ["[PLT-600] travail"] and any(.skipped[]; .id == "[PLT-601] travail" and (.reason | test("priorité haute")))' \
-  <<<"$(actions_of "$dir")" >/dev/null || fail "reason=retry_priority actions=$(actions_of "$dir")"
-grep -Fq 'identifier\n      priority' <<<"$(grep -h OptioRetry "$dir"/body.*)" || fail "reason=retry_query_without_priority"
-cases=$((cases + 1))
 
 # Une tâche figée rend sa place dans la régulation aussi : à 50 %, deux créations.
 dir="$(prom_case reg-stale 0 1 50 1 10)"
@@ -4197,7 +4177,7 @@ done
 cases=$((cases + 1))
 
 # PLT-993 : budget de jetons de la clé optio-pi. Il ne retient que Pi : le ticket n'est ni pris ni déplacé.
-for setup in "81000000|0|épuisé : 81 M sur 80 M en 24 h -> 0" "70000000|0| : 70 M sur 80 M en 24 h -> 0" "50000000|1| : 50 M sur 80 M en 24 h -> 2" "absent|1| : mesure absente, illisible ou périmée -> 1" "double|1| : mesure absente, illisible ou périmée -> 1"; do
+for setup in "81000000|0|épuisé : 81 M sur 80 M en 24 h -> 0" "70000000|0| : 70 M sur 80 M en 24 h -> 0" "50000000|1| : 50 M sur 80 M en 24 h -> 2" "absent|1| : mesure absente, illisible ou périmée -> 1" "double|1| : mesure absente, illisible ou périmée -> 1" "NaN|1| : mesure absente, illisible ou périmée -> 1"; do
   IFS='|' read -r tokens want text <<<"$setup"
   dir="$(breaker_case "reg-tokens-$tokens" "[]")"
   if [ "$tokens" = absent ]; then rm "$dir/prom-tokens.json"
@@ -4515,6 +4495,139 @@ grep -Fq "/repos/smadjapaul/kube-ops/pulls/441" "$dir/calls.log" ||
   fail "reason=attachment_read_failure_not_exercised"
 cases=$((cases + 1))
 
+fi
+
+# --- modèle auteur du dépôt principal ----------------------------------------
+if in_part 1; then
+gate_case_begin "modèle auteur du dépôt principal"
+dispatch_bin=$script
+cred=00000000-0000-4000-8000-000000000002
+
+# author_case <nom> [label] : un ticket kube-ops.
+author_case() {
+  local d
+  d="$(setup_case "author-$1" linear-one-ticket.json optio-tasks-empty.json github-pulls-empty.json)"
+  [ -z "${2:-}" ] || { jq --arg l "$2" '.data.issues.nodes[0].labels.nodes += [{name: $l}]' \
+    "$d/linear.json" >"$d/linear.tmp" && mv "$d/linear.tmp" "$d/linear.json"; }
+  printf '%s' "$d"
+}
+# author_release <dossier> <dépôt admis sur Pi> <pi.models>
+author_release() {
+  pi_harness_release "$1" "$2"
+  jq --argjson m "$3" '.pi.models = $m' "$1/release.json" >"$1/release.tmp" && mv "$1/release.tmp" "$1/release.json"
+}
+# expect_wait <dossier> <cas> <modèle> [erreurs] : ni tâche, ni commentaire, cause nommée ; l attente
+# elle-même ne compte aucune erreur.
+expect_wait() {
+  expect_rc "$1" "${4:-0}" "$2"
+  expect_posts "$1" "/api/tasks" 0 "$2"
+  expect_counter "$1" errors "${4:-0}" "$2"
+  expect_writes "$1" 0 0 "$2"
+  jq -e --arg r "author_model_not_admitted : $3" '.skipped == [{id: "PLT-900", reason: $r}]' \
+    <<<"$(actions_of "$1")" >/dev/null || fail "reason=missing_author_wait case=$2 actions=$(actions_of "$1")"
+  cases=$((cases + 1))
+}
+# expect_author <dossier> <cas> <modèle>
+expect_author() {
+  expect_rc "$1" 0 "$2"
+  expect_posts "$1" "/api/tasks" 1 "$2"
+  jq -e --arg m "$3" '.metadata.agentOptions | (.piModel // .claudeModel) == $m' \
+    <<<"$(body_of "$1" "/api/tasks")" >/dev/null || fail "reason=wrong_author_model case=$2"
+  cases=$((cases + 1))
+}
+
+all_models='["text/strong","code/standard","code/strong"]'
+dir="$(author_case strong agent:strong)"
+author_release "$dir" kube-ops "$all_models"
+OPTIO_PI_CREDENTIAL_ID=$cred run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_wait "$dir" author-strong code/strong
+
+dir="$(author_case suspended)"
+author_release "$dir" agent-harness "$all_models"
+OPTIO_PI_CREDENTIAL_ID=$cred run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_wait "$dir" author-pi-suspended text/strong
+dir="$(author_case no-credential)"
+author_release "$dir" kube-ops "$all_models"
+OPTIO_PI_CREDENTIAL_ID="" run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+# Le credential absent reste une erreur du passage, comme avant.
+expect_wait "$dir" author-no-credential text/strong 1
+dir="$(author_case no-release)"
+run_dispatch "$dir" --apply
+expect_wait "$dir" author-no-release text/strong
+
+dir="$(author_case no-standard)"
+author_release "$dir" kube-ops '["text/strong"]'
+OPTIO_PI_CREDENTIAL_ID=$cred run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_wait "$dir" author-no-standard text/strong
+
+# Alias inconnu : une copie du script propose un nouvel alias, que la liste fermée refuse.
+cp -R "$repo_root/scripts/optio" "$tmp/unknown-optio"
+sed 's|else "code/standard" end) as \$wanted|else "code/nouveau" end) as $wanted|' "$script" >"$tmp/unknown-optio/dispatch.sh"
+grep -Fq '"code/nouveau"' "$tmp/unknown-optio/dispatch.sh" || fail "reason=unknown_alias_not_injected"
+dir="$(author_case unknown)"
+author_release "$dir" kube-ops '["code/nouveau"]'
+dispatch_bin="$tmp/unknown-optio/dispatch.sh"
+OPTIO_PI_CREDENTIAL_ID=$cred run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+dispatch_bin=$script
+expect_wait "$dir" author-unknown code/nouveau
+
+dir="$(author_case standard)"
+author_release "$dir" kube-ops "$all_models"
+OPTIO_PI_CREDENTIAL_ID=$cred run_dispatch "$dir" --apply --pi-release "$dir/release.json"
+expect_author "$dir" author-standard code/standard
+for setup in "agent:claude|sonnet" "agent:opus|opus"; do
+  IFS='|' read -r label want <<<"$setup"
+  dir="$(author_case "$want" "$label")"
+  run_dispatch "$dir" --apply
+  expect_author "$dir" "author-$want" "$want"
+done
+
+# La vérification après fusion n écrit pas de PR : elle garde text/strong.
+dir="$(new_case author-verify)"
+verify_issue "$dir" '["exec:local"]' "$RESTE"
+merged_pr "$dir" merged
+run_dispatch "$dir" --apply
+expect_counter "$dir" verified 1 author-verify
+expect_author "$dir" author-verify text/strong
+
+dir="$(author_case other-repo agent:strong)"
+set_repo "$dir" agent-harness
+run_dispatch "$dir" --apply
+expect_author "$dir" author-other-repo text/strong
+
+# Le ticket en attente ne prend pas la place d un autre.
+dir="$(author_case place)"
+jq '.data.issues.nodes += [.data.issues.nodes[0] | .identifier = "PLT-901" | .id = "uuid-901"
+  | .description |= gsub("Dépôt: kube-ops"; "Dépôt: agent-harness")]' "$dir/linear.json" >"$dir/linear.tmp"
+mv "$dir/linear.tmp" "$dir/linear.json"
+run_dispatch "$dir" --apply --slots 1
+expect_author "$dir" author-place text/strong
+jq -e '.title | startswith("[PLT-901]")' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
+  fail "reason=waiting_ticket_took_the_place"
+
+# Contrôle croisé : aucun modèle servi par un alias auteur admis n est celui du relecteur de la porte.
+gateway="$repo_root/k8s/applications/platform/agentgateway/resources.yaml"
+served() {
+  awk -v a="$1" '$1 == "-" && $2 == "name:" { inside = ($3 == a) } inside && $1 == "model:" { print $2 }' "$gateway"
+}
+reviewer_alias="$(sed -n 's/.*name: FACTORY_REVIEW_MODEL, value: \([^}]*\)}.*/\1/p' \
+  "$repo_root/k8s/optional/factory-review/gate-cronjob.yaml")"
+reviewer_model="$(served "$reviewer_alias")"
+[ -n "$reviewer_model" ] || fail "reason=reviewer_model_unresolved alias=$reviewer_alias"
+authors="$(sed -n "s/^AUTHOR_MODELS_MAIN='\(.*\)'$/\1/p" "$script" | jq -r '.[]')"
+[ -n "$authors" ] || fail "reason=author_list_not_found"
+for author in $authors; do
+  case "$author" in
+    # Abonnement Claude, hors passerelle.
+    sonnet | opus) model="claude-$author" ;;
+    *) model="$(served "$author")" ;;
+  esac
+  [ -n "$model" ] || fail "reason=author_model_unresolved alias=$author"
+  [[ "$model" != "$reviewer_model" && "$model" != "$reviewer_alias" ]] ||
+    fail "reason=author_is_reviewer alias=$author model=$model"
+done
+cases=$((cases + 1))
+dispatch_bin=$legacy_script
 fi
 
 # --- 20. le script n'écrit pas dans le dépôt ----------------------------------

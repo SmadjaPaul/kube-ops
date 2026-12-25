@@ -152,10 +152,8 @@ def task_pool:
 readonly DEFAULT_PROMETHEUS_URL="http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
 readonly QUOTA_PROM_QUERY='{__name__=~"minimax_quota_(status|end_time_ms|usage_info)",model="general"} or minimax_quota_api_status_code'
 # PLT-993 : jetons de la clé optio-pi sur 24 h (la condition « and on() » rend la mesure absente quand la
-# collecte s'arrête : increase() seul resterait figé) et coût prévu du mois, même requête que l'alerte
-# « Budget plateforme » (homelab-infra budget-rules.tf). Les seuils sont dans pi-breaker-policy.json.
+# collecte s'arrête : increase() seul resterait figé). Les seuils sont dans pi-breaker-policy.json.
 readonly PI_TOKENS_PROM_QUERY='sum(increase(agentgateway_gen_ai_client_token_usage_sum{api_key="optio-pi",gen_ai_token_type=~"input|output"}[24h])) and on() (count(agentgateway_gen_ai_client_token_usage_sum{api_key="optio-pi"}) > 0)'
-readonly PLATFORM_EUR_PROM_QUERY='sum(last_over_time(billing_cost_eur{kind="forecast",provider!~"anthropic|gemini"}[2d]))'
 readonly QUOTA_COOLDOWN=1800
 readonly QUOTA_PROBE_PROOF=900
 readonly QUOTA_MEMORY=21600
@@ -1369,7 +1367,6 @@ linear_retry_query='query OptioRetry($filter: IssueFilter!) {
   issues(filter: $filter, first: 50, includeArchived: true) {
     nodes {
       identifier
-      priority
       archivedAt
       state { type name }
       labels { nodes { name } }
@@ -1725,13 +1722,13 @@ prom_scalar() {
 regulate() {
   local line
   jq -n --argjson slots "$slots" --argjson max "$MAX_STALE_RELEASED" --argjson minimax "${quota_measured:-null}" \
-    --argjson tokens "$(prom_scalar "$PI_TOKENS_PROM_QUERY")" --argjson eur "$(prom_scalar "$PLATFORM_EUR_PROM_QUERY")" \
+    --argjson tokens "$(prom_scalar "$PI_TOKENS_PROM_QUERY")" \
     --slurpfile stale "$work_dir/stale.json" --slurpfile tasks "$work_dir/tasks.json" "$JQ_QUOTA_POOL"'
     def st: (.state // "") | ascii_downcase;
     ([$stale[0][] | .id] | .[0:$max]) as $released
     | [$tasks[0][] | select(st | IN("completed", "cancelled", "canceled", "failed", "pr_opened", "needs_attention", "waiting_on_deps") | not)
        | select(((.id // "") | tostring) as $id | $released | index($id) == null)] as $busy
-    | {slots: $slots, minimax: $minimax, pi_tokens: $tokens, platform_eur: $eur,
+    | {slots: $slots, minimax: $minimax, pi_tokens: $tokens,
        busy: {passerelle: ([$busy[] | select(task_pool == "passerelle")] | length),
               pi: ([$busy[] | select((.agentType // "") == "pi")] | length)},
        needs_you: ([$tasks[0][] | select(st == "needs_attention")] | length),
@@ -1748,15 +1745,12 @@ regulate() {
   fi
   while IFS= read -r line; do warn "régulation : $line"; done < <(jq -r '.lines[]' <<<"$regulation")
   # Tickets et reprises retenus : écartés avant l'attribution des places. Une vérification RUNTIME passe toujours.
-  jq --argjson reg "$regulation" --arg suffix "$VERIFY_SUFFIX" --slurpfile linear "$work_dir/linear.json" \
-    --slurpfile retried "$work_dir/retry-tickets.json" '
-    def why($title; $priority):
-      if $reg.high_only != null and ($priority | IN(1, 2) | not) then $reg.high_only
-      elif $reg.hold_dev != null and ($title | test($reg.proof_title; "i") | not) then $reg.hold_dev else null end;
-    [$linear[0].data.issues.nodes[]? | {id: .identifier, priority, reason: why(.title // ""; .priority)}] as $tickets
+  jq --argjson reg "$regulation" --arg suffix "$VERIFY_SUFFIX" --slurpfile linear "$work_dir/linear.json" '
+    def why($title):
+      if $reg.hold_dev != null and ($title | test($reg.proof_title; "i") | not) then $reg.hold_dev else null end;
+    [$linear[0].data.issues.nodes[]? | {id: .identifier, reason: why(.title // "")}] as $tickets
     | [.eligible[] | select(.kind == "ticket" and (.name | contains($suffix) | not))
-       | {id: (.name | ltrimstr("[") | split("]")[0]), title: (.name | sub("^[^]]*\\] *"; ""))} as $n
-       | {id: .name, reason: why($n.title; ([$retried[0][] | select(.identifier == ($n.id | ascii_upcase)) | .priority] | first))}
+       | {id: .name, reason: why(.name | sub("^[^]]*\\] *"; ""))}
        | select(.reason != null)] as $retries
     | .held = [$tickets[] | select(.reason != null) | .id]
     | .eligible |= map(select(.name as $n | any($retries[]; .id == $n) | not))
@@ -2930,6 +2924,10 @@ JQ
   return 0
 }
 
+# Modèles auteurs admis pour le dépôt principal, que la porte factory-review relit : liste fermée,
+# aucun n est servi par le modèle du relecteur (contrôle croisé dans optio-dispatch-test.sh).
+AUTHOR_MODELS_MAIN='["code/standard","sonnet","opus"]'
+
 # Les prompts sont ajoutés après le plan : les consignes ne sont téléchargées
 # que lorsqu'il y a une création à faire. Un dépôt sans merge, sauf le dépôt principal, reçoit
 # la consigne SANS-MERGE, pour la tâche de ticket comme pour la reprise.
@@ -2944,6 +2942,7 @@ build_prompts() {
     --arg repo_base "${repo_url%/*}" \
     --argjson pi_roles "$pi_roles" \
     --argjson pi_models "$pi_models" \
+    --argjson author_models "$AUTHOR_MODELS_MAIN" \
     --argjson ordinary_creators "$ordinary_creators" \
     --argjson no_merge "$no_merge_json" '
     # PLT-1027 : ticket non ordinaire (autre créateur, créateur illisible ou réserve écrite) : brouillon.
@@ -3000,6 +2999,11 @@ build_prompts() {
                       | split("IDENTIFIANT") | join($t.identifier)
                       | split("REPO") | join($t.repo))
                    + (if $ordinary then "" else reserved_clause($t; $listed) end)))
+    # Dépôt principal, modèle hors AUTHOR_MODELS_MAIN : aucune tâche, le ticket attend, sans
+    # commentaire ni erreur. Écarté avant apply_quota_caps : il ne prend pas de place.
+    | [.tasks[] | select(.main and (.model as $m | ($author_models | index($m)) == null))] as $wait
+    | .tasks -= $wait
+    | .skipped += [$wait[] | {id: .identifier, reason: ("author_model_not_admitted : " + .model)}]
   ' "$work_dir/plan.json" >"$work_dir/plan.tmp"
   mv "$work_dir/plan.tmp" "$work_dir/plan.json"
 }

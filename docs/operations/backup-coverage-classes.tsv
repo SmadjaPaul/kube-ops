@@ -73,7 +73,6 @@ trilium	trilium-data	IRREPLACEABLE	Personal notes
 silverbullet	silverbullet-data	IRREPLACEABLE	Personal and agent Markdown notes
 vikunja	vikunja-files	IRREPLACEABLE	Task attachments
 vikunja	vikunja-postgresql-1	IRREPLACEABLE	Tasks database
-wellness	sparkyfitness-db-1	IRREPLACEABLE	Sport and health data
 wellness	sparkyfitness-db-2	IRREPLACEABLE	Sport and health data
 databases	pg-shared-homelab-1	USEFUL	Shared database (Optio, Miniflux)
 databases	pg-shared-homelab-1-wal	USEFUL	Shared database WAL
@@ -110,3 +109,4 @@ cnpg-restore-drill	mas-restore-1	DRILL	Restore proof copy
 cnpg-restore-drill	mas-restore-1-wal	DRILL	Restore proof copy
 media	polyfin-cache	REBUILDABLE	Polyfin source and artwork caches
 rakazo	rakazo-data	IRREPLACEABLE	Memoire et fichiers de l agent Rakazo (PLT-985)
+postmill-restore-drill	postmill-restore-1	DRILL	Restore proof copy

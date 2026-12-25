@@ -50,7 +50,7 @@ yq -o=json "$policy" | jq -e '
   and ([.spec.egress[] | select(has("toCIDR") or has("toServices") or has("toNodes"))] | length) == 0
   and ([.spec.egress[] | select(has("toEntities"))
         | {entities: .toEntities, ports: [.toPorts[].ports[] | (.protocol + "/" + .port)] | sort}])
-      == [{"entities":["host"],"ports":["TCP/50000","TCP/6443"]}]
+      == [{"entities":["host"],"ports":["TCP/50000","TCP/6443","TCP/8123"]}]
   and ([.spec.egress[] | select(has("toEndpoints")) | .toEndpoints[].matchLabels
         | select(."k8s:io.kubernetes.pod.namespace" == "kube-system" and ."k8s:k8s-app" == "kube-dns")] | length) == 1
   and ([.spec.egress[] | select(has("toFQDNs")) | .toFQDNs[]

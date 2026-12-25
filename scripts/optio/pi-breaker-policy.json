@@ -17,7 +17,6 @@
       "weekly": [{"used": 80, "slots": 1}, {"used": 85, "slots": 0}]
     },
     "pi_tokens": {"limit": 80000000, "per_task": 12000000},
-    "platform_eur": {"high_only_from": 16},
     "review": {"needs_you_max": 5, "in_review_max": 10, "proof_title": "^(preuve|prouver|vérification|vérifier)( |$)"}
   },
   "admission_rejections": [

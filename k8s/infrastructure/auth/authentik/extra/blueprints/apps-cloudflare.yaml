@@ -44,7 +44,7 @@ entries:
       slug: cloudflare
     attrs:
       name: Cloudflare Zero Trust
-      group: Infrastructure
+      group: Plateforme
       provider: !KeyOf cloudflare_provider
       # PLT-176: `any` so that membership of one bound group is enough.
       policy_engine_mode: any

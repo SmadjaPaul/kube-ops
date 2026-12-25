@@ -48,7 +48,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : corriger l'erreur de manifeste ou de hook. Pour un sync bloqué, voir `scripts/argo-terminate-stuck-sync.sh`.
 
 ### ArgoCDOrphanedResourcesGrowing
-- **Signal** : le nombre d'orphelins augmente. L'alerte reste active 6 h après la dernière hausse (PLT-995) : les objets de CronJob font osciller le compte.
+- **Signal** : le nombre d'orphelins dépasse son maximum des 7 derniers jours (PLT-995). Les Jobs, pods et volumes créés à l'exécution font osciller le compte : une hausse qui reste sous ce maximum n'est pas signalée. L'alerte reste active 6 h.
 - **Première vérification** : la liste des orphelins dans l'UI Argo ou `status.resources` de l'Application (`scripts/argo-orphan-inventory.sh`).
 - **Action** : traiter la cause de la croissance (souvent un chart qui change de nom de ressource) avant de nettoyer. Voir `docs/operations/argo-orphan-cleanup.md`.
 
@@ -58,7 +58,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : corriger la cause dans le dépôt (image, commande, droits, base). Chaque CronJob ne garde qu'un échec (`failedJobsHistoryLimit: 1`) et son Job finit supprimé après 24 h (`ttlSecondsAfterFinished`), sauf les CronJob qui conservent leurs journaux (drill Velero, fumées Home Assistant).
 
 ### KubeJobNotCompleted
-- **Signal** : un Job est actif depuis plus de 12 h, et moins de 24 h. Au-delà, c'est un objet à nettoyer, pas une alerte à garder allumée (PLT-664).
+- **Signal** : un Job est actif depuis plus de 12 h, et moins de 24 h. Au-delà, c'est un objet à nettoyer, pas une alerte à garder allumée (PLT-664). Les Jobs `optio/optio-wf-*` sont écartés : leur conteneur est permanent.
 - **Première vérification** : `bash scripts/kubectl-ro.sh get jobs -A` puis `describe` du Job (`activeDeadlineSeconds`, conditions) et `logs` de son pod.
 - **Action** : tous les CronJob du dépôt ont une `activeDeadlineSeconds` : un Job bloqué doit être tué par le contrôleur. Si le Job n'appartient à aucun CronJob du dépôt (créé par une application), le supprimer après lecture de ses journaux.
 
@@ -115,7 +115,8 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 ### EtcdDatabaseFragmented
 - **Signal** : plus de 50 % de la base etcd est de l'espace libre.
 - **Première vérification** : taille de la base par membre.
-- **Action** : défragmenter pendant une fenêtre calme. Information seulement, pas d'urgence.
+- **Action** : défragmenter pendant une fenêtre calme. Pas d'urgence : `warning`, pas de notification immédiate (digest Grafana Cloud).
+- La règle du chart `etcdDatabaseHighFragmentationRatio` est désactivée (même fait). Le quota reste couvert par `etcdDatabaseQuotaLowSpace` et `etcdExcessiveDatabaseGrowth`.
 
 ### ControlPlaneComponentRestarting
 - **Signal** : un composant du plan de contrôle redémarre plus d'une fois par heure.

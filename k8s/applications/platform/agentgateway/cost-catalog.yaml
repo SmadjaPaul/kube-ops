@@ -10,9 +10,8 @@
 # Les taux sont ecrits comme le fournisseur les publie (chaine, pas nombre) : le tableau, la
 # documentation et le test portent alors la meme valeur, sans arrondi.
 #
-# Perimetre : les modeles de texte (`config.llm.models`). Les routes de capacite (audio, image,
-# video) ne sont pas facturees au jeton : elles ne produisent pas la metrique de jetons du
-# tableau, donc elles n'ont pas de tarif par million de jetons.
+# Perimetre : les modeles de `config.llm.models`, texte et image (MiniMax-H3-Image rend un usage en
+# jetons, compte par la passerelle). L'audio et la video ne sont pas factures au jeton.
 #
 # L'identite de la passerelle est un abonnement MiniMax (Token Plan) : le cout marginal d'un
 # jeton y est nul pour l'abonne. Les taux MiniMax ci-dessous servent donc a l'estimation au
@@ -45,7 +44,6 @@ catalog:
   - model: MiniMax-M3
     aliases:
       - text/strong
-      - text/research
     usd_per_million_tokens:
       input: "0.30"
       output: "1.20"
@@ -83,6 +81,7 @@ catalog:
   # internationale (api.minimax.io), sans palier de contexte publie.
   - model: MiniMax-M4
     aliases:
+      - text/research
       - text/strongest
       - personal/default
       - review/default
@@ -115,3 +114,18 @@ catalog:
       retrieved: "2026-12-16"
       tier: peak
       condition: "pointe 01:00-04:00 et 06:00-10:00 UTC, lundi-vendredi hors jours feries chinois ; hors pointe : 0.15 / 0.60 / 0.003"
+  # PLT-1084 : images de Postmill. L'entree comptee est le texte du prompt, la sortie des jetons d'image.
+  - model: MiniMax-H3-Image
+    aliases:
+      - chatgpt-image-latest
+    usd_per_million_tokens:
+      input: "2.30"
+      output: "3.80"
+      cache_read: "2.30"
+    source:
+      url: https://platform.minimax.io/docs/pricing/overview
+      retrieved: "2026-12-25"
+      tier: standard
+      note: >-
+        Entree texte et sortie image. La page ne publie pas de prix de cache : compte au prix
+        d'entree. L'entree image (1.50) n'est pas utilisee : Postmill n'envoie que du texte.

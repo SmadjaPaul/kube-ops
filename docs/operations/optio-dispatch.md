@@ -280,7 +280,7 @@ Admis (PLT-960, décision de Paul du 19/12 : tous les dépôts du catalogue, dur
 Risque connu : le durcissement (kube-ops#2781, #2779) n'est pas fait, et yamllint est absent du profil `home-assistant` (NOT_PROVEN). La liste du
 sélecteur de `pi-image.yaml` est exactement `pi.admit` (mutation et garde), vérifiée par `optio-pi-image-test.sh`.
 Aucun dépôt rattachable du catalogue n'est hors admission. Un dépôt du catalogue sans `factory_profile` (Orilue, mes-mots, dev-toolchain) n'est pas rattachable.
-Une admission absente du manifeste reste sur Claude Code. Retour arrière : vider `pi.admit` dans ce fichier
+Une admission absente du manifeste reste sur Claude Code, sauf pour kube-ops, dont les tickets attendent. Retour arrière : vider `pi.admit` dans ce fichier
 (effet au passage suivant) ;
 retour complet : retirer `--pi-release` de la commande du travail planifié.
 
@@ -349,19 +349,19 @@ passage sur stderr. Un frein ne fait qu'ôter des lancements ; il ne change jama
 | fenêtre MiniMax 5 h | tâches en vol sur la passerelle : 2 dès 50 %, 1 dès 60 %, aucune dès 70 % ([réserve de `factory-review`](minimax-quota.md#réserve-pour-factory-review)) | 1 tâche au plus |
 | fenêtre MiniMax hebdomadaire | 1 dès 80 % (seuil de `MiniMaxQuotaWeeklyHigh`), aucune dès 85 % (même réserve) | 1 tâche au plus |
 | jetons `optio-pi` sur 24 h | tâches Pi en vol : (80 M − consommé) / 12 M ; budget nommé dans le journal ; un ticket Pi attend, il ne passe pas sur Claude Code | 1 tâche Pi au plus |
-| coût prévu du mois (`billing_cost_eur`) | dès 16 € (80 % de 20 €) : tickets et reprises de priorité haute ou urgente seulement | aucun frein, comme l'alerte Grafana ; dit dans le journal |
 | file de revue | plus de 5 tâches `needs_attention` ou plus de 10 `pr_opened` dans Optio : seulement les titres « Preuve », « Prouver », « Vérification », « Vérifier » | sans objet : `/api/tasks` illisible arrête le passage |
 
 Les tâches déjà lancées comptent dans ces plafonds (les figées rendent leur place, comme plus haut). Mesure du 21/12 :
 trois tâches lancées à 69 % ont vidé la fenêtre avant le relevé suivant, d'où 10 % par tâche ; une tâche Pi a consommé
-12,8 M de jetons, d'où 12 M. Les vérifications RUNTIME et les reprises de PR passent malgré la file de revue et le coût :
+12,8 M de jetons, d'où 12 M. Les vérifications RUNTIME et les reprises de PR passent malgré la file de revue :
 elles vident la file. Politique `throttle` illisible : 1 tâche au plus sur la passerelle, 0 si une fenêtre est
-épuisée, erreur comptée. La priorité d'une reprise est lue avec son ticket (état « started » compris) ; sans priorité,
-la reprise attend au-delà de 16 €. Chaque requête Prometheus a un délai de 10 s. Le test vérifie que 80 M est aussi le
+épuisée, erreur comptée. Chaque requête Prometheus a un délai de 10 s. Le test vérifie que 80 M est aussi le
 budget de `agentgateway/resources.yaml`.
 
-Limites : `billing_cost_eur` n'a pas encore de collecteur (homelab-infra `budget-rules.tf`), ce frein est donc inactif ; la
-file « In Review » est lue par les PR ouvertes d'Optio, pas par l'état Linear ; la reprise native d'Optio (`autoResume`) et
+Le dispatch n'a aucun frein en euros : les modèles des tâches sont sur abonnement. Le budget de jetons par clé de la
+passerelle (`agentgateway/resources.yaml`) borne les tâches qui passent par elle.
+
+Limites : la file « In Review » est lue par les PR ouvertes d'Optio, pas par l'état Linear ; la reprise native d'Optio (`autoResume`) et
 les travaux planifiés ne passent pas par le dispatch ; `increase()` ignore les jetons du premier relevé après un
 redémarrage de la passerelle.
 
@@ -477,7 +477,14 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    ticket qui part sur Pi demande `code/standard` (DeepSeek-Flash) ; avec le label `agent:strong` (ticket
    difficile), `code/strong` (MiniMax-M4). Un alias absent de `pi.models` (`pi-release.json`, ce que
    l'image épinglée admet) donne `text/strong`. Claude Code, la reprise d'un dépôt non natif et la
-   vérification après merge gardent `text/strong`. Aucun repli automatique entre modèles. PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
+   vérification après merge gardent `text/strong`. Aucun repli automatique entre modèles.
+   **Modèle auteur de kube-ops** : `factory-review` relit ce dépôt ; le dispatch n'y crée de tâche de ticket
+   qu'avec `code/standard`, `sonnet` ou `opus` (liste fermée `AUTHOR_MODELS_MAIN`, aucun servi par le modèle du
+   relecteur). Sinon (`agent:strong`, Pi non admis, `code/standard` absent de `pi.models`), aucune tâche : le
+   ticket attend, sans commentaire ni erreur, avec la cause `author_model_not_admitted` au compte rendu, et ne
+   prend aucune place. Les autres dépôts et la vérification après merge ne changent pas. Avant de basculer
+   `text/strong` vers le modèle du relecteur, vérifier qu'aucune ancienne tâche Optio kube-ops en échec ne garde
+   `text/strong` : `/retry` rejoue le modèle enregistré. PLT-607 : le label `agent:claude` donne Sonnet, le label `agent:opus` donne Opus, sur
    l'**abonnement Claude** : tâche de l'organisation (`owner: workspace`), `claudeModel` `sonnet` ou `opus`,
    fenêtre `200k`, sans credential. Une tâche de l'organisation ne reçoit ni la connexion privée de la
    passerelle ni les secrets de Paul ; Optio y injecte `CLAUDE_CODE_OAUTH_TOKEN` (`CLAUDE_AUTH_MODE` global

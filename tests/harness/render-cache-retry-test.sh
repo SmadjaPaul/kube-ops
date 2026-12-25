@@ -178,4 +178,19 @@ fi
 grep -qF "$(cut -c1-80 "$test_tmp/github-cdn.err")" "$test_tmp/err7" ||
   fail "reason=github_cdn_lost_error_message stderr=$(cat "$test_tmp/err7")"
 
+# --- 6. registre OCI (CI du 2026-12-25) et delai depasse : rejoues ; un 404 ne l'est pas ---
+oci='Error: failed to perform "Fetch" on source: GET "https://registry-1.docker.io/v2/bitnamicharts/redis/blobs/sha256:8551c752": response status code'
+printf '%s 502: Bad Gateway\n' "$oci" >"$test_tmp/oci502.err"
+printf '%s 429: toomanyrequests: You have reached your pull rate limit\n' "$oci" >"$test_tmp/oci429.err"
+printf 'Error: Get "https://charts.bitnami.com/bitnami/index.yaml": context deadline exceeded\n' >"$test_tmp/deadline.err"
+printf '%s 404: Not Found\n' "$oci" >"$test_tmp/oci404.err"
+for case in oci502:2 oci429:2 deadline:2 oci404:1; do
+  rm -rf "$test_tmp/cache"
+  : >"$count_file"
+  render k8s/app 1 "$test_tmp/${case%:*}.err" >/dev/null 2>"$test_tmp/err8" || [[ ${case#*:} == 1 ]] ||
+    fail "reason=${case%:*}_not_retried stderr=$(cat "$test_tmp/err8")"
+  [[ "$(calls)" == "${case#*:}" ]] || fail "reason=${case%:*}_unexpected_calls want=${case#*:} got=$(calls)"
+done
+grep -qF '404: Not Found' "$test_tmp/err8" || fail "reason=oci404_lost_error_message"
+
 printf '%s\n' 'RENDER_CACHE_RETRY_TEST=PASS'

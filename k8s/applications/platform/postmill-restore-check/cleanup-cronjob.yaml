@@ -1,0 +1,86 @@
+# Sécurité de la copie : toutes les 10 min, sans état ni délai global. Elle supprime le seul Cluster
+# `postmill-restore` s'il existe et a au moins 2100 s avec un contrôle fini (Complete ou Failed), ou au
+# moins 4500 s sinon. Elle agit donc aussi sur une copie arrivée tard ou recréée, tant que l'essai est
+# dans Git. 2100 s : plus qu'une synchronisation Argo (controller.sync.timeout.seconds, 1800 s).
+# Une exécution ne réussit (CLEANUP=PASS) que si le Cluster et le PVC sont absents ET que le contrôle
+# est Complete (la copie a donc été vue). Toute autre fin est un échec : la suivante recommence.
+# activeDeadlineSeconds coupe une seule exécution bloquée, pour que `Forbid` n'arrête pas les autres.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postmill-restore-cleanup
+  namespace: postmill-restore-drill
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: postmill-restore-cleanup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: postmill-restore-cleanup
+          automountServiceAccountToken: true
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: cleanup
+              image: docker.io/alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0 # renovate: docker=alpine/k8s
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 10m, memory: 64Mi}
+                limits: {cpu: "1", memory: 256Mi}
+              env:
+                - {name: HOME, value: /tmp}
+              command: [bash, -c]
+              args:
+                - |
+                  set -uo pipefail
+                  # Pas de --request-timeout : sans kubeconfig, cette option fait ignorer à kubectl l'accès du
+                  # pod, et il vise localhost:8080 (kubernetes/kubernetes#93474). Borne : activeDeadlineSeconds.
+                  k() { kubectl -n postmill-restore-drill "$@"; }
+                  verify() { k get jobs.batch postmill-restore-verify --ignore-not-found -o json; }
+                  # $1 : JSON du Job de contrôle (vide : absent) ; $2 : filtre sur le type de condition.
+                  conditions() { printf '%s' "${1:-null}" | jq "[.status.conditions[]? | select(.status == \"True\" and ($2))] | length"; }
+                  # Verdict au journal et dans le message de fin du conteneur, lisible dans Argo : code seul.
+                  verdict() { echo "$1"; printf '%s' "$1" >"${TERMINATION_LOG:-/dev/termination-log}" || true; }
+                  stop() { verdict "CLEANUP=NOT_PASS reason=$1"; exit 1; }
+                  found=$(k get clusters.postgresql.cnpg.io postmill-restore --ignore-not-found -o json) || stop cluster_unreadable
+                  if [ -n "$found" ]; then
+                    born=$(printf '%s' "$found" | jq -er '.metadata.creationTimestamp | fromdateiso8601') || stop cluster_unreadable
+                    age=$(( $(date +%s) - born ))
+                    [ "$age" -ge 2100 ] || stop cluster_too_young
+                    # Au-delà de 4500 s, le contrôle n'est même plus lu.
+                    if [ "$age" -lt 4500 ]; then
+                      job=$(verify) || stop verify_unreadable
+                      finished=$(conditions "$job" '.type == "Complete" or .type == "Failed"') || stop verify_unreadable
+                      [ "$finished" != 0 ] || stop verify_running
+                    fi
+                    echo "CLEANUP=DELETE cluster_age_s=$age"
+                    k delete clusters.postgresql.cnpg.io postmill-restore --cascade=foreground --wait=false --ignore-not-found ||
+                      stop delete_refused
+                    stop delete_requested
+                  fi
+                  left=$(k get persistentvolumeclaims postmill-restore-1 --ignore-not-found -o name) || stop pvc_unreadable
+                  [ -z "$left" ] || stop pvc_still_present
+                  job=$(verify) || stop verify_unreadable
+                  complete=$(conditions "$job" '.type == "Complete"') || stop verify_unreadable
+                  [ "$complete" != 0 ] || stop copy_never_proven_seen
+                  verdict 'CLEANUP=PASS cluster=absent pvc=absent'
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: tmp, emptyDir: {sizeLimit: 64Mi}}

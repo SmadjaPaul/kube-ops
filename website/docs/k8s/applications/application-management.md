@@ -8,7 +8,7 @@ This guide explains how applications are deployed and managed on the Kubernetes 
 
 Applications live in `/k8s/applications/` organized by function:
 
-- `ai/` - AI tools like Open WebUI, KaraKeep
+- `ai/` - AI tools like KaraKeep
 - `automation/` - Home automation (Frigate, MQTT)
 - `media/` - Media servers and tools (Jellyfin, *arr stack)
 - `network/` - Network apps (AdGuard, Omada)
@@ -112,9 +112,7 @@ I use NFS for shared media files:
 7. Be aware that `Recreate` causes downtime during updates, so plan a short maintenance window.
 8. Pin container images to explicit versions and set `imagePullPolicy: IfNotPresent`.
 
-## OpenWebUI Notes
-
-OpenWebUI provides a chat interface backed by local AI models. The deployment integrates with Authentik using OIDC and merges accounts by email so users can sign in with any provider. The `OLLAMA_BASE_URL` variable is intentionally omitted because the Ollama stack isn't managed in this repository.
+## Probes
 
 Chrome and Ollama define both liveness and readiness probes so Kubernetes can restart them if they crash and only route traffic when each pod is ready.
 Mosquitto and Unrar use similar probes. Pedro Bot relies on PersistentVolumeClaims for logs and data, and Jellyfin and Unrar can run on any available node.

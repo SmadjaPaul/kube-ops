@@ -10,6 +10,9 @@ description: Personal Hermes inference, identity, persistence, privacy and rollo
 
 This is the **per-user product behavior**, not merely infrastructure.
 
+**Stopped since 2026-12-24** (`replicaCount: 0`, PLT-1057); data is kept. The rest of
+this page describes the instance when it runs. See `k8s/optional/hermes-personal/README.md`.
+
 ## Experience
 
 A family member signs into their own Hermes Webapp, retains conversations and

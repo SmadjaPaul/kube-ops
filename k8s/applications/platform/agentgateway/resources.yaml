@@ -45,8 +45,8 @@ data:
     gateways:
       default:
         port: 4000
-    # PLT-499: no media route (speech, image, video). Their only key was `pr-triage`, retired, and no
-    # consumer exists. A new media route comes back with the dedicated key of its first consumer.
+    # PLT-499: a media route (speech, image, video) comes with the dedicated key of its consumer. One exists:
+    # image generation for Postmill (PLT-1084, model chatgpt-image-latest).
     llm:
       gateways: default
       policies:
@@ -259,11 +259,12 @@ data:
                 - name: rakazo-famille-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 2000000
+                    amount: 10000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
-            # PLT-1075: Postmill, through the internal HTTPS name llm.smadja.dev (http-route.yaml). Text only.
+            # PLT-1075: Postmill, through the internal HTTPS name llm.smadja.dev (http-route.yaml). Text, and
+            # images (PLT-1084): the image tokens count in the same daily budget.
             - key: "$POSTMILL_AGENTGATEWAY_KEY"
               metadata:
                 name: postmill
@@ -271,6 +272,7 @@ data:
               allowedModels:
                 - text/fast
                 - text/strong
+                - chatgpt-image-latest
               budgets:
                 - name: postmill-daily-tokens
                   limit:
@@ -330,6 +332,11 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M3
             apiKey: "$MINIMAX_API_KEY"
+          # PLT-1084: Postmill publishes the text as is, and the model put its <think> block in `content`. For the
+          # postmill key only, ask MiniMax to return the reasoning outside `content`. Thinking stays on, so the rule
+          # does not depend on the model behind this alias (MiniMax-M4 refuses `thinking: disabled`).
+          finalTransformation:
+            reasoning_split: 'apiKey.name == "postmill" ? true : llmRequest.reasoning_split'
         # PLT-739: MiniMax-M4 (sorti le 03/12), route explicite ajoutee a l abonnement
         # MiniMax existant (M Plan / Token Plan) : meme credential ($MINIMAX_API_KEY),
         # aucune nouvelle cle, aucun achat, aucune activation PAYG. Complement de
@@ -435,8 +442,12 @@ data:
                 - type: completions
           params:
             baseUrl: https://api.minimax.io/v1
-            model: MiniMax-M3
+            model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
+          # gpt-researcher uses `content` as is: ask MiniMax to return the reasoning outside it, as for Postmill
+          # on text/strong. Only the gpt-researcher key admits this alias.
+          finalTransformation:
+            reasoning_split: "true"
         # PLT-985: the two targets of the virtual model personal/rakazo. `internal`: no key can call them.
         # Only an exhausted quota or budget evicts Claude: 429, 402, or the two documented 400 messages.
         # Any other 400, a 401 and a 5xx stay visible to the client.
@@ -477,6 +488,38 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
+        # PLT-1084: images of Postmill, admitted by the postmill key only. Postmill 2.0.0 asks for this name and
+        # has no setting for it; the gateway sends MiniMax-H3-Image. Same subscription credential: the images
+        # consume the weekly MiniMax window shared with the agents.
+        # Admission, alias, response rewrite and request limit are played on the pinned gateway image by
+        # tests/harness/agentgateway-image-route-test.sh (CI job `contrats`).
+        - name: chatgpt-image-latest
+          id: postmill-image
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-H3-Image
+            apiKey: "$MINIMAX_API_KEY"
+          # An image request is forwarded unparsed (route `detect`): `params.model` does not rename it.
+          # `response_format` is imposed as a safeguard, with the value the Postmill SDK already sends: MiniMax
+          # answers with URLs by default, which that SDK refuses.
+          transformation:
+            model: '"MiniMax-H3-Image"'
+            response_format: '"b64_json"'
+          # postmill key, generation path only, and only what Postmill 2.0.0 sends: one image, three sizes. Any
+          # other field is refused (403): `stream`, `area`, `aspect_ratio` and larger sizes change the cost, and
+          # MiniMax renders 4K when `size` is absent.
+          authorization:
+            rules:
+              - require: >-
+                  apiKey.name == "postmill" && request.path == "/v1/images/generations" &&
+                  json(request.body).all(k, k in ["model", "prompt", "n", "size", "response_format", "user"]) &&
+                  (!has(json(request.body).n) || json(request.body).n == 1) &&
+                  has(json(request.body).size) &&
+                  json(request.body).size in ["1024x1024", "1536x1024", "1024x1536"]
       virtualModels:
         - name: personal/rakazo
           routing:
@@ -497,6 +540,39 @@ data:
             backoff: 100ms
             precondition: 'apiKey.name == "rakazo"'
             codes: [429, 402, 400]
+      # PLT-1084: at most 100 image requests per 24 h. The token budget does not count an answer without
+      # `usage` or a response that fails. In memory, per proxy instance: a restart resets the bucket, which
+      # refills 24 h after it was created, not at a fixed hour.
+      - name: {name: postmill-image-requests, namespace: internal}
+        target: {route: {name: "llm:request", namespace: internal}}
+        policy:
+          localRateLimit:
+            conditional:
+              - condition: 'request.path == "/v1/images/generations" && apiKey.name == "postmill"'
+                type: requests
+                maxTokens: 100
+                tokensPerFill: 100
+                fillInterval: 24h
+      # PLT-1084: Postmill 2.0.0 reads data[].b64_json as a URL and refuses bare base64. Attached to the backend
+      # of the image model (`id: postmill-image`) only: on the shared route, reading the response body buffers
+      # every text stream, even behind a condition. The type comes from the first base64 characters (JPEG, PNG,
+      # WebP). Errors, unknown formats and unknown shapes pass as is. Proof on the pinned image:
+      # tests/harness/agentgateway-image-route-test.sh.
+      - name: {name: postmill-image-data-uri, namespace: internal}
+        target: {backend: {backend: {name: "llm:model:postmill-image", namespace: ""}}}
+        policy:
+          transformations:
+            response:
+              body: |
+                response.code == 200 && "content-type" in response.headers &&
+                response.headers["content-type"].startsWith("application/json") && size(response.body) > 0 &&
+                has(json(response.body).data) && type(json(response.body).data) == type([]) ?
+                toJson(json(response.body).merge({"data": json(response.body).data.map(d,
+                !has(d.b64_json) ? d :
+                d.b64_json.startsWith("/9j/") ? d.merge({"b64_json": "data:image/jpeg;base64," + d.b64_json}) :
+                d.b64_json.startsWith("iVBOR") ? d.merge({"b64_json": "data:image/png;base64," + d.b64_json}) :
+                d.b64_json.startsWith("UklGR") ? d.merge({"b64_json": "data:image/webp;base64," + d.b64_json}) : d)})) :
+                response.body
     frontendPolicies:
       tracing:
         host: alloy.monitoring.svc.cluster.local:4318
@@ -518,7 +594,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1
     spec:
       automountServiceAccountToken: false
       securityContext:

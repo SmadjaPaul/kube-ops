@@ -203,7 +203,7 @@ step = validator[0]
 assert step.get("if") == "steps.polyfin-scope.outputs.run == 'true'", "validator step is not conditional on scope output"
 run = step.get("run", "")
 assert "kustomize build k8s/applications/media/polyfin" in run, "validator does not render Polyfin"
-assert "kubeconform" in run, "validator does not validate rendered resources"
+assert "bash scripts/check-kube-schemas.sh /tmp/polyfin-rendered.yaml" in run, "validator does not validate rendered resources"
 assert "POLYFIN_RENDERED_MANIFEST=/tmp/polyfin-rendered.yaml bash tests/harness/polyfin-private-pilot-contract-test.sh" in run, "validator does not run the admission test against rendered output"
 PY
 

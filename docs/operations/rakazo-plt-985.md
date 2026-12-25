@@ -153,7 +153,8 @@ Demande de Paul, 24/12/2026, mot pour mot : « active acess pour rakazo ». Règ
 | Route `rakazo-external` sur `Gateway/external` (`http-route-external.yaml`) | STATIC |
 | Même preuve depuis Internet, après le déploiement | NOT_TESTED |
 | Connexion Access, puis SSO Authentik, dans un navigateur | NOT_TESTED |
-| Application mobile de Rakazo derrière Access, hors LAN et NetBird | NOT_TESTED : Paul l'essaie |
+| Application mobile de Rakazo sur le téléphone de Paul | PASS, USER, 24/12/2026 |
+| Application mobile derrière Access, hors LAN et NetBird | NOT_PROVEN : réseau de l'essai non relevé |
 
 - **Réseau** : les deux Gateways ont la même identité Cilium `ingress`. La règle de `rakazo-web` l'admettait déjà, sur le
   port 5173 seul : aucune source ajoutée. Garde : `tests/harness/rakazo-route-contract-test.sh`.
@@ -202,12 +203,14 @@ lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets
 
 | Compte | Alias d'Agentgateway | Clé | Plafond par 24 h |
 |---|---|---|---|
-| Sans connexion propre (défaut de l'instance) | `personal/famille` (MiniMax) | `rakazo-famille` | 2 M de jetons, partagés |
+| Sans connexion propre (défaut de l'instance) | `personal/famille` (MiniMax) | `rakazo-famille` | 10 M de jetons, partagés |
 | Propriétaire, par sa connexion personnelle | `personal/rakazo` (Claude, puis MiniMax) | `rakazo` | 10 M de jetons |
 
 Le défaut passe par le fournisseur `local` (API compatible OpenAI), réglé dans `rakazo-config`. `rakazo-api` et
 `rakazo-worker` reçoivent la seule clé `rakazo-famille` (ExternalSecret `rakazo-llm-famille`). Détail des alias :
 `docs/operations/agentgateway-rakazo.md`. Garde : `tests/harness/rakazo-access-contract-test.sh`.
+
+Les essais d'agents se font sur `personal/famille` (forfait), jamais sur `personal/rakazo` (API facturée à l'usage).
 
 L'ExternalSecret `rakazo-llm` copie la clé `rakazo` depuis `agentgateway/llm-rakazo`. Seul le Job
 `rakazo-owner-model` la reçoit, sans accès à la passerelle (section suivante, compte propriétaire). Aucune clé de
@@ -225,7 +228,10 @@ Secours, si le Job ne peut pas créer la connexion du propriétaire : dans Rakaz
 Choisir ensuite ce modèle comme modèle principal et comme modèle d'approbation du compte.
 
 Taille du défaut : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons
-(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 27 requêtes pleines par 24 h pour la famille. Ces deux variables ne règlent
+(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 138 requêtes pleines par 24 h pour la famille (plafond de 10 M de jetons ; la fenêtre repart à 00:00 UTC,
+elle n'est pas glissante ; les jetons du cache comptent). Raison (mesure du 25/12/2026) : 17 400 jetons d'entrée par
+appel en moyenne, donc 2 M ne faisaient qu'environ 110 appels par jour pour toute la famille. Limite connue : le
+forfait MiniMax est partagé avec la Factory. Ces deux variables ne règlent
 pas la connexion personnelle : y saisir les mêmes limites (« Context limit », sortie). La description des 125 outils de l'agent
 personnel prend près de 29 000 jetons. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
 accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
@@ -251,8 +257,15 @@ Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur sec
 | Ligne `RAKAZO_MODELE_PROPRIETAIRE=` | Sens |
 |---|---|
 | `CREE` | connexion créée et choisie |
-| `DEJA_PRESENT` | connexion déjà là ; seul un rôle sans choix est complété |
-| `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `role-principal` ou `role-approbation` |
+| `DEJA_PRESENT` | connexion déjà là ; seuls sont complétés un rôle sans choix et la lecture des images |
+| `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `images`, `role-principal` ou `role-approbation` |
+
+**Photos jointes** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
+alors au modèle, sans ordinateur ni sandbox. Une connexion nouvelle le porte dès sa création. Sur une connexion déjà là,
+le Job pose ce seul réglage du modèle, garde les limites en service et journalise `RAKAZO_MODELE_IMAGES=POSEES`. Git
+fait foi : une case décochée dans l'interface est recochée à la synchronisation suivante. Claude et le repli MiniMax-M4
+acceptent tous deux les images. Photo jointe : PASS, RUNTIME, 24/12/2026 (kube-ops#3142) ; modèle qui a répondu
+(Claude ou repli) : NOT_PROVEN. Sur Claude Sonnet 5.6, une photo de 1600 x 1200 compte environ 2 500 jetons d'entrée.
 
 **La synchronisation Argo reste verte après un `ECHEC`** : le script sort en 0 pour ne rien bloquer. Lire `CREE` ou
 `DEJA_PRESENT` avant de changer le modèle par défaut. Un essai de connexion par synchronisation, sans reprise
@@ -263,7 +276,7 @@ Changement de mot de passe du propriétaire : le Secret `rakazo-owner` ne suit p
 `ECHEC connexion` à chaque synchronisation. La connexion déjà créée reste et fonctionne. Seule sa recréation
 automatique est perdue : la créer à la main dans les réglages de modèles, ou retirer le Job de Git.
 
-Limites : le Job ne met pas à jour une connexion existante. Après une rotation de la clé `rakazo` de la passerelle,
+Limites : hors lecture des images, le Job ne met pas à jour une connexion existante. Après une rotation de la clé `rakazo` de la passerelle,
 supprimer la connexion dans Rakazo, puis synchroniser. Un Space qui a ses propres réglages de modèles ne suit pas le
 réglage du compte. Une connexion supprimée dans l'interface est recréée à la synchronisation suivante et redevient le
 modèle choisi.
@@ -359,6 +372,22 @@ La note consolidée est la réponse de l'agent ; elle n'est pas écrite dans Kar
 
 Retour arrière : annuler le commit, puis supprimer la clé dans Karakeep et dans Doppler.
 
+Notes SilverBullet (PLT-806) : la passerelle expose l'API de fichiers (`silverbullet-openapi.json`, préfixe `notes_`),
+sans adaptateur. Trois outils : créer une note, lire une note, lister les noms, tous dans le seul dossier `Agent/`.
+La passerelle impose `If-None-Match: *` : une note existante n'est ni remplacée ni supprimée. Une note créée
+s'appelle `AAAA-MM-JJ-sujet` (lettres, chiffres, `-` et `_` après la date, 80 au plus en tout) ; le texte est limité à
+20 000 octets. La note est enregistrée dans un bloc de texte : elle s'affiche telle quelle, sans lien, image ni code
+exécuté. Les autres notes ne sont pas lisibles par l'agent ; déplacer une note dans `Agent/` la lui rend lisible.
+Créer, relire et refus d'écraser une note existante : PASS, RUNTIME, 24/12/2026 (kube-ops#3134). Mise en service :
+
+- Dans le Dashboard de `notes.smadja.dev`, en administrateur : **Users**, compte local `rakazo`, non administrateur,
+  membre `write` de `knowledge`, Runtime API coupée ; puis **API tokens**, créer un jeton `mcp-gateway`.
+- Jeton dans Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_SILVERBULLET_TOKEN`.
+- Après la fusion : synchronisation Argo de `mcp-gateway` et de `silverbullet`, puis un redémarrage du Deployment
+  `mcp-gateway` si les appels `notes_` sont refusés.
+
+Retour arrière : annuler le commit, puis supprimer le compte `rakazo` et la clé Doppler. Les notes restent.
+
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
 | Champ | Valeur |
@@ -380,7 +409,8 @@ Puis se connecter à Authentik avec le compte de Paul et accepter l'accès. La c
 ## Postmill
 
 Rakazo pilote Postmill par une seconde route de la passerelle MCP, avec une identité limitée à Postmill (PLT-1075).
-Lecture, génération et création de **brouillons** seulement : ni publication directe, ni suppression, ni approbation.
+Lecture, génération, visuels, campagnes et création de **brouillons** seulement : ni publication directe, ni
+suppression, ni approbation.
 Même réseau et même procédure que l'agent personnel. Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
 | Champ | Valeur |
@@ -390,7 +420,7 @@ Même réseau et même procédure que l'agent personnel. Ajout du serveur MCP da
 | Authentification | OAuth |
 | OAuth client ID | `mcp-paul-agent-postmill` (client public avec PKCE, aucun secret) |
 
-Effets des 13 outils (préfixe `postmill_`) :
+Effets des 19 outils (préfixe `postmill_`) :
 
 | Outils | Effet |
 |---|---|
@@ -400,6 +430,10 @@ Effets des 13 outils (préfixe `postmill_`) :
 | `filesSearch` | lit la médiathèque |
 | `generatePostContent` | génère un texte ; consomme le budget de modèle de Postmill |
 | `generateImageTool` | génère une image ; consomme le budget de modèle et peut ajouter un média |
+| `runContentPipeline` | génère des textes par étapes (3 ou 4 appels de modèle) ; n'écrit aucun post. **Ne pas relancer après un délai dépassé** : la génération continue et un nouvel essai paie deux fois (délai de la passerelle : 170 s ici, 50 s sur `claude-cloud`) |
+| `brandProfile`, `brandMemorySearch` | lit la marque et sa mémoire (la recherche peut consommer le budget de modèle) |
+| `designerDesign` | crée un visuel et son image PNG ; refuse `designId` et toute image chargée par adresse (une image de la médiathèque sert de fond par `bg.fileId`) |
+| `campaignCreate`, `campaignDashboard` | crée un dossier de campagne (sans `utmEnabled`), lit son tableau ; aucun outil ouvert n'y rattache un post |
 | `integrationSchedulePostTool` | crée un brouillon, jamais une publication ni une programmation |
 
 `uploadFromUrlTool` n'est pas servi sur cette route : outil non nécessaire au premier parcours, droits réduits au besoin.
@@ -455,7 +489,7 @@ Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN
 
 La route `famille-demandes` laisse l'agent d'un membre du groupe `family` transmettre à Paul un bug ou une demande. Elle a
 deux outils : créer un ticket Linear, et lire l'état des demandes de la même personne. Statut : création RUNTIME
-(24/12/2026, 19 h 06 UTC), détail en fin de section ; lecture de l'état NOT_TESTED en service.
+(24/12/2026, 19 h 06 UTC) ; lecture de l'état RUNTIME avec deux comptes (24/12/2026). Détail en fin de section.
 
 L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écrit le reste :
 
@@ -508,7 +542,7 @@ Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son
 | URL | `https://mcp.smadja.dev/famille/demandes/mcp` |
 | OAuth client ID | `mcp-famille-demandes` (client public avec PKCE, aucun secret) |
 
-Preuves RUNTIME au 24/12/2026, 19 h 06 UTC :
+Preuves RUNTIME (24/12/2026, 19 h 06 UTC, sauf date dans la ligne) :
 
 | Essai | Résultat |
 |---|---|
@@ -517,7 +551,8 @@ Preuves RUNTIME au 24/12/2026, 19 h 06 UTC :
 | Refus de Linear | PASS |
 | Second compte refusé sur les routes de Paul | PASS |
 | Délai dépassé | NOT_TESTED |
-| Lecture de l'état, avec deux comptes | NOT_TESTED |
+| Lecture de l'état, avec deux comptes | PASS (24/12/2026) |
+| Texte piégé avec le modèle de secours (MiniMax-M4) | PASS (25/12/2026) |
 | Ticket laissé de côté par la file de la Factory | NOT_PROVEN en service : le passage relevé était bridé par le quota |
 
 Retour arrière : annuler le commit de la route, puis révoquer la clé.

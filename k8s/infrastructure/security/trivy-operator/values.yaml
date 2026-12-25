@@ -6,7 +6,7 @@ operator:
   scanJobsConcurrentLimit: 1
   scanNodeCollectorLimit: 0
   scanJobTTL: 10m
-  scanJobTimeout: 10m
+  scanJobTimeout: 20m
   vulnerabilityScannerEnabled: true
   sbomGenerationEnabled: true
   configAuditScannerEnabled: true
@@ -98,6 +98,7 @@ trivy:
       capabilities:
         drop: ["ALL"]
   slow: true
+  timeout: "15m0s"
   severity: "HIGH,CRITICAL"
   ignoreUnfixed: false
   resources:

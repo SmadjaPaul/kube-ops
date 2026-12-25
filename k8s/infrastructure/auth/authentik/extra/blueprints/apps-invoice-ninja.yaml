@@ -29,7 +29,7 @@ entries:
     identifiers: {slug: invoice-ninja}
     attrs:
       name: Invoice Ninja
-      group: Business
+      group: Professionnel
       meta_launch_url: blank://blank  # tuile masquee du portail
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/invoice-ninja.png
       provider: !KeyOf invoice_ninja_provider

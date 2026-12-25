@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+# Raccourcis : la même application dans la catégorie Professionnel. Authentik n'admet
+# qu'une catégorie par application. Sans fournisseur : ces tuiles n'ouvrent aucun
+# droit. Visibles des seuls authentik-admins, qui voient aussi la tuile d'origine.
+---
+version: 1
+metadata:
+  name: Apps - Raccourcis professionnels
+entries:
+  - id: rustical_pro
+    model: authentik_core.application
+    identifiers: {slug: rustical-pro}
+    attrs:
+      name: RustiCal
+      group: Professionnel
+      meta_launch_url: https://calendar.smadja.dev
+      meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c5.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf rustical_pro, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 0}
+  - id: vikunja_pro
+    model: authentik_core.application
+    identifiers: {slug: vikunja-pro}
+    attrs:
+      name: Vikunja
+      group: Professionnel
+      meta_launch_url: https://tasks.smadja.dev
+      meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/vikunja.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf vikunja_pro, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 0}
+  - id: paperless_pro
+    model: authentik_core.application
+    identifiers: {slug: paperless-pro}
+    attrs:
+      name: Paperless
+      group: Professionnel
+      meta_launch_url: https://paperless.smadja.dev
+      meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/paperless-ngx.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf paperless_pro, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 0}
+  - id: lasuite_drive_pro
+    model: authentik_core.application
+    identifiers: {slug: lasuite-drive-pro}
+    attrs:
+      name: La Suite Drive
+      group: Professionnel
+      meta_launch_url: https://drive.smadja.dev
+      meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c1.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf lasuite_drive_pro, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 0}

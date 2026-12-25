@@ -45,7 +45,7 @@ entries:
       slug: opencode
     attrs:
       name: OpenCode
-      group: AI
+      group: IA
       meta_description: AI-powered coding assistant
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/code.png
       meta_launch_url: https://opencode.smadja.dev

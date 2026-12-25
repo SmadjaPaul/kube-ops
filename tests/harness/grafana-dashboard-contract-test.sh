@@ -284,6 +284,8 @@ check_no_invented_label() { # <dashboard json> <metric prefix> <dashboard name> 
 # the factory-dora CronJob prints in its own log, read through ${DS_LOKI}, in one
 # fixed query shape. The metrics and the labels below are the ones emitted by
 # scripts/factory_dora.py of agent-harness at the commit pinned by the CronJob.
+# The stored lines end with a newline (Alloy loki.source.kubernetes keeps it): the
+# value anchor must be `\s*$`, a bare `$` matches nothing and empties the panel.
 # Every other target must name the Prometheus source, and keeps the check above.
 split_delivery_targets() { # <dashboard json> -> the dashboard without its admitted Loki targets
   jq -e '
@@ -292,6 +294,7 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
       change_failure_ratio: [], recovery_time_median_seconds: [], rework_ratio: [], ci_first_pass_ratio: [],
       cost_per_delivered_ticket_usd: ["basis", "label", "estimate"],
       tokens_per_factory_ticket: [],
+      estimated_cost_per_factory_ticket_usd: [], recovered_outages: [], open_outages: [],
       status: ["indicator", "status"],
       case: ["indicator", "repo", "pr", "result"]
     } as $emitted |
@@ -299,7 +302,7 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
     ("^last_over_time\\(\\{namespace=\"monitoring\", container=\"factory-dora\"\\} " +
       "\\|~ \"\\^factory_dora_(?<metric>[a-z_]+)\\[\\{ \\]\"" +
       "(?<stages>( \\| regexp `(?<l>[a-z]+)=\"\\(\\?P<\\k<l>>\\[\\^\"\\]\\*\\)\"`| \\| indicator=`[a-z_]+`)*)" +
-      " \\| regexp ` \\(\\?P<value>\\[0-9\\.e\\+-\\]\\+\\)\\$` \\| unwrap value \\[26h\\]\\)" +
+      " \\| regexp ` \\(\\?P<value>\\[0-9\\.e\\+-\\]\\+\\)\\\\s\\*\\$` \\| unwrap value \\[26h\\]\\)" +
       " by \\((?<by>[a-z,]+)\\)( \\* 1000)?$") as $shape |
     def delivery:
       (.expr // "") as $expr |
@@ -329,6 +332,16 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
 split_delivery_targets "$factory_dashboard_json" >"$factory_prometheus_json" || exit 1
 check_no_invented_label "$factory_prometheus_json" 'optio_' 'Factory Optio' 'Optio 0.26.4'
 
+# The tariff that prices the Factory tokens in factory-dora is the versioned catalogue, every model and alias.
+diff <(yq -o=json k8s/applications/platform/agentgateway/cost-catalog.yaml | jq -S '[.catalog[]
+    | ([.usd_per_million_tokens | .input, .output, .cache_read | tonumber + 0]) as $price
+    | (.model, (.aliases // [])[]) | {key: ., value: $price}] | from_entries') \
+  <(yq -r '.spec.jobTemplate.spec.template.spec.containers[0].env[] | select(.name == "FACTORY_TARIFF") | .value' \
+    k8s/infrastructure/monitoring/factory-dora/cronjob.yaml | jq -S 'map_values(map(. + 0))') >&2 || {
+  echo "factory-dora FACTORY_TARIFF differs from agentgateway/cost-catalog.yaml" >&2
+  exit 1
+}
+
 # Negative cases: each change must be refused, or the exception above is too wide.
 refuse_delivery() { # <case> <jq change of the Factory Optio dashboard>
   jq "(.panels[] | select(.title == \"CI green on first pass\")) |= ($2)" "$factory_dashboard_json" >"$mutated_json"
@@ -349,6 +362,7 @@ refuse_delivery 'the logs of another container' '.targets[0].expr |= sub("factor
 refuse_delivery 'the logs of another namespace' '.targets[0].expr |= sub("monitoring"; "optio")'
 refuse_delivery 'a metric the job does not emit' '.targets[0].expr |= sub("ci_first_pass_ratio"; "invented_ratio")'
 refuse_delivery 'a label the metric does not carry' '.targets[0].expr |= sub("by \\(container\\)"; "by (repo)")'
+refuse_delivery 'an end anchor that refuses the trailing newline' '.targets[0].expr |= sub("\\\\s\\*"; "")'
 refuse_delivery 'a raw log query' '.targets[0].expr = "{namespace=\"monitoring\", container=\"factory-dora\"}"'
 refuse_delivery 'a Loki query that names an Optio metric' '.targets[0].expr = "{namespace=\"optio\"} |= \"optio_tasks_total\""'
 refuse_delivery 'an Optio metric on a source without a type' \
@@ -452,7 +466,7 @@ done
 # and its contract test carry the detail.
 jq -e '
   [.panels[] | select(.title == "Estimated cost per model (estimation, not an invoice)") | .targets[].expr] as $exprs |
-  ($exprs | length == 18) and
+  ($exprs | length == 21) and
   ($exprs | any(test("\\* 4 / 1000000"))) and
   ($exprs | any(test("\\* 20 / 1000000"))) and
   ($exprs | any(test("\\* 0.20 / 1000000"))) and
@@ -466,12 +480,15 @@ jq -e '
   ($exprs | any(test("\\* 0.15 / 1000000"))) and
   ($exprs | any(test("\\* 0.60 / 1000000"))) and
   ($exprs | any(test("\\* 0.015 / 1000000"))) and
-  ($exprs | any(test("personal/default\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | any(test("personal/default\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | any(test("\\* 0.80 / 1000000"))) and
   ($exprs | any(test("\\* 3.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.05 / 1000000"))) and
   ($exprs | any(test("code/standard\\|DeepSeek-Flash"))) and
-  ($exprs | any(test("\\* 0.006 / 1000000")))
+  ($exprs | any(test("\\* 0.006 / 1000000"))) and
+  ($exprs | any(test("chatgpt-image-latest\\|MiniMax-H3-Image"))) and
+  ($exprs | any(test("\\* 2.30 / 1000000"))) and
+  ($exprs | any(test("\\* 3.80 / 1000000")))
 ' "$agentgateway_dashboard_json" >/dev/null || {
   echo "the estimated cost of the Agentgateway dashboard must apply the tariff written in the dashboard" >&2
   exit 1
@@ -481,7 +498,7 @@ jq -e '
 jq -e '
   [.panels[] | select(.title == "Estimated cost over the selected period (estimation)") | .targets[].expr] as $exprs |
   ($exprs | length == 1) and
-  ($exprs | all(test("text/strong\\|text/research\\|MiniMax-M3"))) and
+  ($exprs | all(test("text/strong\\|MiniMax-M3"))) and
   ($exprs | all(test("text/fast\\|MiniMax-M3.1-Flash"))) and
   ($exprs | all(test("\\* 0.30 / 1000000"))) and
   ($exprs | all(test("\\* 1.20 / 1000000"))) and
@@ -489,7 +506,7 @@ jq -e '
   ($exprs | all(test("\\* 0.15 / 1000000"))) and
   ($exprs | all(test("\\* 0.60 / 1000000"))) and
   ($exprs | all(test("\\* 0.015 / 1000000"))) and
-  ($exprs | all(test("personal/default\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | all(test("personal/default\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | all(test("\\* 0.80 / 1000000"))) and
   ($exprs | all(test("\\* 3.10 / 1000000"))) and
   ($exprs | all(test("\\* 0.05 / 1000000")))

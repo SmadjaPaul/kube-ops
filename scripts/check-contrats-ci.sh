@@ -11,15 +11,19 @@ trap 'rm -f "$list"' EXIT
 sed 's/^bash //' >"$list" <<'LIST'
 bash tests/harness/argo-app-descriptors-contract-test.sh
 bash tests/harness/ci-writes-promtool-test.sh
+bash tests/harness/plt-995-alert-noise-promtool-test.sh
 # Watchdog, puis Velero, Kyverno, jeton Home Assistant, Orilue et Authentik (enchaînés par ce test).
 bash tests/harness/alertmanager-watchdog-promtool-test.sh
 # PLT-1004 : Docker ou l'image PostgreSQL absents = échec, jamais un saut.
 bash tests/harness/orilue-pipeline-pg-e2e-test.sh
 bash tests/harness/oke-capacity-contract-test.sh
+# PLT-1084 : la route image sur la vraie passerelle. Docker ou l'image absents = échec, jamais un saut.
+bash tests/harness/agentgateway-image-route-test.sh
 # Images OKE linux/arm64 : le contrat du contrôle, puis les vraies images.
 bash tests/harness/oke-images-arm64-contract-test.sh
 bash scripts/check-oke-images-arm64.sh
 bash tests/harness/arc-gitops-contract-test.sh
+bash tests/harness/agent-sandbox-leader-contract-test.sh
 bash tests/harness/longhorn-offsite-pvc-contract-test.sh
 bash tests/harness/d-recovery-contract-test.sh
 bash tests/harness/authentik-human-users-contract-test.sh
@@ -27,5 +31,8 @@ bash tests/harness/authentik-friends-contract-test.sh
 bash tests/harness/authentik-populations-contract-test.sh
 bash tests/agent-guard/agent-operator-identity-test.sh
 bash tests/harness/argo-project-namespaces-contract-test.sh
+# PRD-98 : parsers.py de la version Music Assistant deployee (reseau) sans api_key dans les url.
+bash tests/harness/ma-api-key-leak-test.sh
+bash tests/harness/controller-leases-contract-test.sh
 LIST
 node scripts/run-checks-parallel.mjs --bash-list "$list"

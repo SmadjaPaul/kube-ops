@@ -21,7 +21,8 @@ Les fichiers ci-dessous sont ceux de la branche `main` de ce dépôt, que le dé
 | Fichier | Rôle | Dates | SHA-256 |
 |---|---|---|---|
 | [`patch-bluesky.cjs`](../k8s/applications/catalog/postmill/patch-bluesky.cjs) | Correctif du code de Postmill : connexion Bluesky et message d'erreur | 2026-12-24 (kube-ops#3006, #3088) | `f10fbb0e97a71912e00aa39c688df5ac14e79c0fb93873f2a07e2fb20fb47917` |
-| [`register-ai.cjs`](../k8s/applications/catalog/postmill/register-ai.cjs) | Script ajouté : enregistre un fournisseur de modèles dans la base au démarrage | 2026-12-24 (kube-ops#3019) | `6c85e596d31f522a75e1cae4c973f393cfeb03de0c566ddbffe15c4a75cdb44f` |
+| [`patch-images.cjs`](../k8s/applications/catalog/postmill/patch-images.cjs) | Correctif du code de Postmill : génération d'images par le fournisseur « OpenAI Compatible » | 2026-12-25 (PLT-1084) | `35f3c9ba1c699eebf186d700999dc94d2c9ad80a0d92b30689aa3104749553ac` |
+| [`register-ai.cjs`](../k8s/applications/catalog/postmill/register-ai.cjs) | Script ajouté : enregistre un fournisseur de modèles et, s'il est absent, le modèle d'image par défaut dans la base au démarrage | 2026-12-24 (kube-ops#3019), 2026-12-25 (PLT-1084) | `791b183197d4fde70fda25f4dc863655a095cfdb15859e9ccb906176b5e0c086` |
 | [`nginx.conf`](../k8s/applications/catalog/postmill/nginx.conf) | Configuration nginx remplacée : cookie, deux routes fermées, lien « Code source » ajouté aux pages | 2026-12-23 à 2026-12-24 (kube-ops#2987, #3056, PLT-1089) | `d60982a782e065c9e8bfa0794b91e7c99f39cd48512618eb4c4548f168fed549` |
 
 Fichiers et dossiers de l'image remplacés au démarrage
@@ -29,12 +30,13 @@ Fichiers et dossiers de l'image remplacés au démarrage
 
 - `/app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js` : corrigé par `patch-bluesky.cjs`.
 - `/app/apps/backend/dist/libraries/nestjs-libraries/src/integrations/integration.missing.scopes.js` : corrigé par `patch-bluesky.cjs`.
+- `/app/apps/backend/dist/libraries/providers/openai-compatible/src/v1/metadata.js` : corrigé par `patch-images.cjs`.
 - `/app/docker/nginx.prod.conf` : notre `nginx.conf`.
 - `/app/apps/frontend/.next` : copie inscriptible du dossier de l'image, sans changement de notre part.
 
-Commandes de démarrage : `9951be86084d8f3744c2c59a74f0eb11b815936521bc3ed1e9796796b1cffc3b`
+Commandes de démarrage : `3598cd9410a3e16b5e24b952ed1b8eae37d944f395f7a13d2446221a63d5913c`
 (SHA-256 des lignes `command` et `args` de `deployment.yaml`, sans leur retrait). Elles lancent
-`patch-bluesky.cjs` et `register-ai.cjs` ; aucune autre ne modifie le code de Postmill.
+`patch-bluesky.cjs`, `patch-images.cjs` et `register-ai.cjs` ; aucune autre ne modifie le code de Postmill.
 
 ## Reconstruire
 
@@ -46,7 +48,7 @@ Commandes de démarrage : `9951be86084d8f3744c2c59a74f0eb11b815936521bc3ed1e9796
    ```
 
 2. Prendre nos fichiers : `git clone https://github.com/SmadjaPaul/kube-ops.git`.
-3. Produire les deux fichiers corrigés, depuis le dossier `kube-ops` (avec l'image construite, ou
+3. Produire les trois fichiers corrigés, depuis le dossier `kube-ops` (avec l'image construite, ou
    l'image publiée) :
 
    ```bash
@@ -57,11 +59,15 @@ Commandes de démarrage : `9951be86084d8f3744c2c59a74f0eb11b815936521bc3ed1e9796
      -v "$PWD/corrige:/patched" postmill-app:v2.0.0 /patch/patch-bluesky.cjs \
      $dist/providers/bluesky/src/v1/social.adapter.js /patched/bluesky.js \
      $dist/nestjs-libraries/src/integrations/integration.missing.scopes.js /patched/scopes-filter.js
+   docker run --rm --user 1000:1000 --entrypoint node \
+     -v "$PWD/k8s/applications/catalog/postmill/patch-images.cjs:/patch/patch-images.cjs:ro" \
+     -v "$PWD/corrige:/patched" postmill-app:v2.0.0 /patch/patch-images.cjs \
+     $dist/providers/openai-compatible/src/v1/metadata.js /patched/openai-compatible-metadata.js
    ```
 
-   Chaque ligne doit dire `PATCH_BLUESKY=applique`.
+   Les lignes doivent dire `PATCH_BLUESKY=applique` et `PATCH_IMAGES=applique`.
 4. Lancer Postmill comme le décrit l'amont, en montant `corrige/bluesky.js`,
-   `corrige/scopes-filter.js` et `nginx.conf` aux chemins listés plus haut.
+   `corrige/scopes-filter.js`, `corrige/openai-compatible-metadata.js` et `nginx.conf` aux chemins listés plus haut.
 
 Le correctif agit sur le JavaScript compilé de l'image. Le code TypeScript d'origine est dans le
 dépôt amont, à la version ci-dessus.

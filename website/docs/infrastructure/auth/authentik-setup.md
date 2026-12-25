@@ -102,9 +102,8 @@ Authentik isn't considered V1-ready from pod health alone. Acceptance requires:
 1. a fresh private-browser login using a normal human password;
 2. completion of the post-login redirect with no infinite loading state;
 3. Argo CD OIDC through Dex and Authentik;
-4. OpenWebUI login and usable main UI;
-5. Home Assistant onboarding/login and the expected MQTT path;
-6. authorization matching the user's groups.
+4. Home Assistant onboarding/login and the expected MQTT path;
+5. authorization matching the user's groups.
 
 Recovery links are break-glass mechanisms and don't count as a normal human
 login test.
