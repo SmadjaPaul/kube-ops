@@ -2,6 +2,7 @@
 // la cle llm-postmill generee dans le cluster. Joue en initContainer, avec le chiffrement de l'image.
 // Ne touche pas aux autres fournisseurs, ne remplace qu'un modele par defaut mort, et ne met a jour que la
 // cle de la ligne qu'il a creee, tant que personne n'a change sa cle ou son adresse.
+// Images : pose le defaut text-to-image s'il est absent (patch-images.cjs declare la categorie).
 // Journal : un code, jamais une valeur. Sort toujours en 0 : Postmill doit demarrer. Avec --attente
 // (conteneur register-ai-attente), sort en 1 si un nouvel essai peut reussir : le conteneur recommence.
 const crypto = require('node:crypto');
@@ -36,6 +37,18 @@ const markOf = (row) => { // empreinte de la cle posee, ou null si la marque man
   return keyHash && signature === sign(row.organizationId, keyHash) ? keyHash : null;
 };
 const json = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
+
+// Seulement pour la ligne marquee, inchangee et principale : Postmill genere l'image avec le fournisseur IA
+// principal, un autre paierait avec sa propre cle. Un media configure a la main garde la place, et un defaut deja
+// enregistre n'est jamais remplace.
+async function imageDefault(tx, organizationId) {
+  if (await tx.mediaProviderConfig.findFirst({ where: { organizationId, enabled: true } })) return;
+  await tx.orgDefaultModel.createMany({
+    data: [{ organizationId, domain: 'media', category: 'text-to-image', providerId: IDENTIFIER, version: 'v1',
+      model: 'chatgpt-image-latest' }],
+    skipDuplicates: true,
+  });
+}
 
 async function register(apiKey) {
   const prisma = new PrismaClient();
@@ -87,6 +100,7 @@ async function register(apiKey) {
           })),
           skipDuplicates: true,
         });
+        await imageDefault(tx, organizationId);
         return 'AJOUTE_PRINCIPAL';
       }
       for (const row of rows) {
@@ -95,6 +109,7 @@ async function register(apiKey) {
         let stored;
         try { stored = json(AuthService.fixedDecryption(row.credentials)); } catch { return 'ILLISIBLE'; }
         if (stored.baseURL !== BASE_URL || !stored.apiKey || hash(stored.apiKey) !== mark) break;
+        if (row.enabled && row.isActive) await imageDefault(tx, organizationId);
         if (mark === hash(apiKey)) return 'INCHANGE';
         await tx.aIOrgProviderConfig.update({ where: { id: row.id }, data: { credentials: credentials(), extraConfig } });
         return 'CLE_MISE_A_JOUR';

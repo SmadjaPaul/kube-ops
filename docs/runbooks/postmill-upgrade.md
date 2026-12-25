@@ -20,6 +20,8 @@ Renovate l'ouvre, sans fusion automatique.
   `/app/docker/nginx.prod.conf` de l'image, puis remettre nos écarts (`proxy_cookie_domain`, routes fermées, lien « Code source »).
 - Si le correctif Bluesky ne s'applique plus, ou si l'image d'origine se connecte : adapter ou
   retirer `patch-bluesky.cjs` et ses montages.
+- Si `patch-images.cjs` ne s'applique plus (`tests/e2e-postmill-mcp/images.sh` échoue) : l'adapter, ou le retirer
+  si l'amont sait générer une image par une adresse au choix. Sans lui, l'image échoue, le texte continue.
 - Mettre à jour `docs/postmill-code-source.md` (AGPL) dans la même PR : version, commit, image, correctifs
   (dernière section de la page). CI : `postmill-code-source-test.sh` et `code-source.sh`.
 - `register-ai.cjs` (PLT-1084) charge le chiffrement compilé et le client Prisma de l'image : la CI le
