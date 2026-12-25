@@ -2,6 +2,9 @@
 
 **Status:** STATIC fixture only. No Miniflux key, gateway route, service call, or runtime client is included.
 
+The MCP gateway route of the personal agent is separate from this fixture and wider: see
+[`rakazo-plt-985.md`](../operations/rakazo-plt-985.md), « Mealie et Miniflux ».
+
 The deployed image in [`k8s/applications/catalog/miniflux/deployment.yaml`](../../k8s/applications/catalog/miniflux/deployment.yaml) is pinned to 2.3.6. The reduced contract in [`miniflux-agent-readonly-2.3.6.json`](miniflux-agent-readonly-2.3.6.json) targets only the versioned API source from tag `2.3.6`, and uses `https://miniflux.invalid/v1` so the fixture cannot address the live service.
 
 ## Narrow operation set

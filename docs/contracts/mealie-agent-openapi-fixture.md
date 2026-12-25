@@ -1,6 +1,6 @@
 # Mealie Agentgateway OpenAPI fixture
 
-**Fixture only.** This reduced OpenAPI 3.1 document is a synthetic preparation for PLT-803. It is not mounted into the deployed MCP gateway, does not call Mealie, contains no household records or token, and proves no effective identity or authorization.
+**Fixture only.** This reduced OpenAPI 3.1 document is a synthetic preparation for PLT-803. It is not mounted into the deployed MCP gateway (the personal agent route serves another file, `mealie-openapi.json`: see [`rakazo-plt-985.md`](../operations/rakazo-plt-985.md)), does not call Mealie, contains no household records or token, and proves no effective identity or authorization.
 
 ## Native capability checked
 
@@ -18,4 +18,4 @@ Official Agentgateway references: [OpenAPI targets](https://agentgateway.dev/doc
 
 ## Evidence boundary
 
-The repository contract test checks the fixture's exact operation set, bounded inputs, exclusions, loopback listener, placeholder host, fixture markers, and the still-inactive production gateway. The local `tools/list` probe is **RUNTIME** evidence for native Agentgateway fixture loading and generated tool names only. It does not prove backend authorization, user isolation, revocation, actual Mealie responses, response filtering, or deployed runtime availability; these remain **NOT_PROVEN**. The deployed Mealie `/openapi.json` was not obtained, so compatibility with its exact generated schema remains **NOT_PROVEN**.
+The repository contract test checks the fixture's exact operation set, bounded inputs, exclusions, loopback listener, placeholder host, fixture markers, and that the fixture is not the file the production gateway serves. The local `tools/list` probe is **RUNTIME** evidence for native Agentgateway fixture loading and generated tool names only. It does not prove backend authorization, user isolation, revocation, actual Mealie responses, response filtering, or deployed runtime availability; these remain **NOT_PROVEN**. The deployed Mealie `/openapi.json` was not obtained, so compatibility with its exact generated schema remains **NOT_PROVEN**.

@@ -66,9 +66,15 @@ if grep -Eq '^\s+key:[[:space:]]*[^#[:space:]]' "$fixture_config"; then
   fail "reason=fixture_config_must_not_persist_generated_session_key"
 fi
 grep -Fq 'NOT_PROVEN' "$contract" || fail "reason=evidence_boundary_missing"
-if grep -Eiq 'name:[[:space:]]*mealie([[:space:]]|$)|mealie\.smadja\.dev|APP_MEALIE' "$production_config"; then
-  fail "reason=production_gateway_must_remain_inactive"
+# La fixture reste hors production. La cible Mealie servie est un autre fichier (mealie-openapi.json), sur la
+# seule route paul-agent ; ses outils et ses gardes sont fixes par mcp-gateway-contract-test.sh.
+if grep -Fq 'mealie-agent-openapi' "$production_config" || grep -Fq 'APP_MEALIE' "$production_config"; then
+  fail "reason=fixture_or_application_secret_in_production_gateway"
 fi
+[[ "$(grep -Ec '^[[:space:]]*- name: mealie[[:space:]]*$' "$production_config")" == 1 ]] ||
+  fail "reason=mealie_target_must_be_declared_once"
+awk '/^          - name: / { route = $3 } /^[[:space:]]*- name: mealie[[:space:]]*$/ { print route }' "$production_config" |
+  grep -Fxq 'paul-agent' || fail "reason=mealie_target_outside_personal_agent_route"
 jq -e '
   [.. | objects | to_entries[] | select(.key | test("token|secret|password|api.?key"; "i")) | .value
     | select(type == "string" and length > 0)] | length == 0
