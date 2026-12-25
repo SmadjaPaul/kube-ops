@@ -34,5 +34,7 @@ bash tests/harness/argo-project-namespaces-contract-test.sh
 # PRD-98 : parsers.py de la version Music Assistant deployee (reseau) sans api_key dans les url.
 bash tests/harness/ma-api-key-leak-test.sh
 bash tests/harness/controller-leases-contract-test.sh
+# PLT-1113 : chaque application du guide a sa sonde, sur le bon Service et le bon port.
+bash tests/harness/guide-probes-test.sh
 LIST
 node scripts/run-checks-parallel.mjs --bash-list "$list"

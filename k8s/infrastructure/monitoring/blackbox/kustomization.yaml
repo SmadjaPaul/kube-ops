@@ -4,6 +4,7 @@ namespace: monitoring
 
 resources:
   - networkpolicy.yaml
+  - podmonitor-dormantes.yaml
 
 helmCharts:
   - name: prometheus-blackbox-exporter

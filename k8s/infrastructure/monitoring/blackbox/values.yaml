@@ -146,6 +146,30 @@ config:
         follow_redirects: false
         preferred_ip_protocol: ip4
         fail_if_body_not_matches_regexp: ['"database":"ok"']
+    http_app_mealie:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"version"']
+    http_app_romm:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"SHOW_SETUP_WIZARD"']
+    http_app_stirling:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"status":"UP"']
 
 serviceMonitor:
   enabled: true
