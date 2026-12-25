@@ -259,7 +259,7 @@ data:
                 - name: rakazo-famille-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 2000000
+                    amount: 10000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
@@ -518,7 +518,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1
     spec:
       automountServiceAccountToken: false
       securityContext:

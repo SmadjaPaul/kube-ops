@@ -6,7 +6,7 @@
 # Le contrat refuse :
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
 #   - PLT-1057 : une cle `rakazo-famille` qui admet autre chose que `personal/famille`, un autre fournisseur que
-#     MiniMax, un autre plafond que 2 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
+#     MiniMax, un autre plafond que 10 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
 #   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
@@ -97,8 +97,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
         == [["$RAKAZO_FAMILLE_AGENTGATEWAY_KEY", ["personal/famille"]]];
       "the rakazo-famille key must exist once and admit personal/famille only"),
     check([$keys[] | select(.metadata.name == "rakazo-famille") | .budgets[] | del(.name)]
-        == [{limit: {unit: "Tokens", amount: 2000000}, window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
-      "the rakazo-famille key must have one blocking budget of 2,000,000 tokens per rolling 24 h"),
+        == [{limit: {unit: "Tokens", amount: 10000000}, window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
+      "the rakazo-famille key must have one blocking budget of 10,000,000 tokens per 24 h window"),
     check([$keys[] | select((.allowedModels // []) | index("personal/famille")) | .metadata.name] == ["rakazo-famille"];
       "personal/famille must be admitted by the rakazo-famille key only"),
     check([$llm.models[] | select(.name == "personal/famille") | .params]

@@ -203,12 +203,14 @@ lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets
 
 | Compte | Alias d'Agentgateway | Clé | Plafond par 24 h |
 |---|---|---|---|
-| Sans connexion propre (défaut de l'instance) | `personal/famille` (MiniMax) | `rakazo-famille` | 2 M de jetons, partagés |
+| Sans connexion propre (défaut de l'instance) | `personal/famille` (MiniMax) | `rakazo-famille` | 10 M de jetons, partagés |
 | Propriétaire, par sa connexion personnelle | `personal/rakazo` (Claude, puis MiniMax) | `rakazo` | 10 M de jetons |
 
 Le défaut passe par le fournisseur `local` (API compatible OpenAI), réglé dans `rakazo-config`. `rakazo-api` et
 `rakazo-worker` reçoivent la seule clé `rakazo-famille` (ExternalSecret `rakazo-llm-famille`). Détail des alias :
 `docs/operations/agentgateway-rakazo.md`. Garde : `tests/harness/rakazo-access-contract-test.sh`.
+
+Les essais d'agents se font sur `personal/famille` (forfait), jamais sur `personal/rakazo` (API facturée à l'usage).
 
 L'ExternalSecret `rakazo-llm` copie la clé `rakazo` depuis `agentgateway/llm-rakazo`. Seul le Job
 `rakazo-owner-model` la reçoit, sans accès à la passerelle (section suivante, compte propriétaire). Aucune clé de
@@ -226,7 +228,10 @@ Secours, si le Job ne peut pas créer la connexion du propriétaire : dans Rakaz
 Choisir ensuite ce modèle comme modèle principal et comme modèle d'approbation du compte.
 
 Taille du défaut : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons
-(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 27 requêtes pleines par 24 h pour la famille. Ces deux variables ne règlent
+(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 138 requêtes pleines par 24 h pour la famille (plafond de 10 M de jetons ; la fenêtre repart à 00:00 UTC,
+elle n'est pas glissante ; les jetons du cache comptent). Raison (mesure du 25/12/2026) : 17 400 jetons d'entrée par
+appel en moyenne, donc 2 M ne faisaient qu'environ 110 appels par jour pour toute la famille. Limite connue : le
+forfait MiniMax est partagé avec la Factory. Ces deux variables ne règlent
 pas la connexion personnelle : y saisir les mêmes limites (« Context limit », sortie). La description des 125 outils de l'agent
 personnel prend près de 29 000 jetons. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
 accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
