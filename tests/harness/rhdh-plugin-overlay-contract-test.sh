@@ -289,6 +289,8 @@ search_pkg = 'oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backsta
 check(live_plugins.get(search_pkg, {}).get('enabled') is True, 'live: module de recherche TechDocs absent, désactivé ou digest différent')
 search_schedule = live_app.get('search', {}).get('collators', {}).get('techdocs', {}).get('schedule', {})
 check(search_schedule.get('frequency') == {'minutes': 10}, f'live: fréquence d indexation TechDocs inattendue: {search_schedule}')
+check(live_app.get('search', {}).get('pg', {}).get('normalization') == 2, 'live: classement de recherche sans normalisation par la longueur')
+check('pageLimit 3' in live_app.get('mcpActions', {}).get('instructions', ''), 'live: consigne de recherche MCP absente')
 check('types%5B0%5D=techdocs' in open('k8s/applications/platform/rhdh-poc/smoke.yaml', encoding='utf-8').read(), 'live: sonde de recherche TechDocs absente du smoke')
 
 # 6. Budget historique : portail + base, somme des requetes memoire sous 2 Gio.
