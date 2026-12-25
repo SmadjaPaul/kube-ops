@@ -63,6 +63,18 @@ for clause, what in [
         errors.append("modele image, regle d'admission : " + what)
 if "||" in rule.replace('(!has(json(request.body).n) || json(request.body).n == 1)', ""):
     errors.append("modele image : aucune autre alternative dans la regle d'admission")
+# La route image (CEL, ciblage du backend, ordre des regles) n'est prouvee que sur cette image de passerelle. La
+# changer demande de rejouer ces essais, puis de mettre cette valeur a jour.
+proven = "cr.agentgateway.dev/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b"
+deployed = [c["image"] for d in resources if d["kind"] == "Deployment" and d["metadata"]["name"] == "agentgateway"
+            for c in d["spec"]["template"]["spec"]["containers"]]
+if deployed != [proven]:
+    errors.append("image de la passerelle changee : rejouer les essais de la route image (PLT-1084) sur %s" % deployed)
+body = " ".join(p["policy"]["transformations"]["response"]["body"] for p in config.get("policies", [])
+                if "response" in p["policy"].get("transformations", {}))
+for magic, mime in [("/9j/", "jpeg"), ("iVBOR", "png"), ("UklGR", "webp")]:
+    if 'd.b64_json.startsWith("%s") ? d.merge({"b64_json": "data:image/%s;base64,"' % (magic, mime) not in body:
+        errors.append("reponse image : le type %s vient du debut du base64" % mime)
 limits = [p for p in config.get("policies", []) if "localRateLimit" in p["policy"]]
 if [p["policy"]["localRateLimit"] for p in limits] != [{"conditional": [{
         "condition": 'request.path == "/v1/images/generations" && apiKey.name == "postmill"',
