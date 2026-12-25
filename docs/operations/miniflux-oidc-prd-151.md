@@ -11,7 +11,7 @@ Le blueprint `k8s/infrastructure/auth/authentik/extra/blueprints/apps-miniflux.y
 
 Chemin : merge par Paul, sync Argo de l'application Authentik, nouveau hash de la ConfigMap, redémarrage du worker par Reloader (annotation `configmap.reloader.stakater.com/auto`), puis découverte et application du blueprint par le worker. Le worker reçoit `MINIFLUX_OIDC_CLIENT_SECRET` par `envFrom` du Secret `oidc-miniflux` (`optional: true`, voir `values.yaml`) ; Reloader surveille ce Secret. Si la variable est vide au moment de l'application (Secret créé après le démarrage du worker), l'instance échoue : redémarrage borné du worker, sans lire l'environnement ni les données des Secrets.
 
-Contrôles de cohérence avec le Deployment Miniflux : redirect URI stricte `https://rss.smadja.dev/oauth2/oidc/callback`, `client_id` littéral `miniflux`, endpoint de découverte `https://auth.smadja.dev/application/o/miniflux/` (slug `miniflux`), claim `groups`, administrateur `authentik-admins`, accès aux groupes `family` et `authentik-admins`.
+Contrôles de cohérence avec le Deployment Miniflux : redirect URI stricte `https://actualites.smadja.dev/oauth2/oidc/callback`, `client_id` littéral `miniflux`, endpoint de découverte `https://auth.smadja.dev/application/o/miniflux/` (slug `miniflux`), claim `groups`, administrateur `authentik-admins`, accès aux groupes `family` et `authentik-admins`.
 
 ## Vérification après activation
 
@@ -21,7 +21,7 @@ Contrôles de cohérence avec le Deployment Miniflux : redirect URI stricte `htt
 
 Ensuite, exécuter `just app-test miniflux miniflux --phase runtime` depuis un poste sur le réseau privé. Qualifier séparément :
 
-- le retour OIDC vers `https://rss.smadja.dev/oauth2/oidc/callback` et une session Miniflux authentifiée pour un membre de `family` ;
+- le retour OIDC vers `https://actualites.smadja.dev/oauth2/oidc/callback` et une session Miniflux authentifiée pour un membre de `family` ;
 - le refus d'une identité hors des groupes autorisés ;
 - le rôle administrateur uniquement pour `authentik-admins` ;
 - l'ajout d'un flux de test, son rafraîchissement et la lecture d'un article dans l'interface RSS.

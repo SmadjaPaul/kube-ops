@@ -1,5 +1,6 @@
+# Plus de `admin: true` : Paul a accepte la publication derriere Cloudflare Access le 25/12/2026
+# (tableaux.smadja.dev). L'ancien nom grist.smadja.dev reste interne.
 auth: oidc
 auth_probe: /api/orgs
-admin: true
 exceptions:
   observability: "Grist n'expose pas de /metrics ; couverture generique kube-prometheus-stack"
