@@ -42,6 +42,17 @@ jobs:
       - run: bash tests/e2e-postmill-mcp/bluesky.sh
       - run: bash tests/e2e-postmill-mcp/code-source.sh
 
+  postmill-images:
+    # Meme machine jetable : une image de bout en bout par la passerelle, MiniMax simule, et la cle ne part que
+    # vers llm.smadja.dev (PLT-1084).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tests/e2e-postmill-mcp/images.sh
+
   postmill-isolation:
     # Meme machine jetable : deux organisations et leurs roles sur le vrai Postmill (PLT-1087).
     runs-on: ubuntu-latest
