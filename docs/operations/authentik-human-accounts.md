@@ -32,6 +32,7 @@ Renommer un login : `state: created` ne modifie jamais un compte. Pour un compte
 - Étape `accueil-email`, modèles `k8s/infrastructure/auth/authentik/extra/email-templates/accueil.{html,txt}`, montés sur `/templates/email`. `password-setup-email` garde le modèle neutre d'Authentik.
 - Variables : `user.name` (prénom), `url`, `expires`. La durée se choisit à l'envoi (`token_duration`).
 - Toute modification d'un modèle redémarre server et worker.
+- Arrivée sur https://ai.smadja.dev après le mot de passe : seulement si le compte porte l'attribut `accueil: true` (booléen) et n'a pas encore de mot de passe. La condition est lue à la création du lien. Une réinitialisation normale ne change pas.
 - Contrôle : `tests/harness/authentik-accueil-email-contract-test.sh`.
 
 ## Ordre pour un nouveau compte

@@ -57,6 +57,33 @@ assert not re.search(r"\|\s*safe|autoescape\s+off|{%\s*include|{%\s*extends", ht
 # Negative: no remote or embedded resource.
 assert not re.search(r"<img|<link|<script|<iframe|url\(|@import|\bsrc\s*=", html, flags=re.I)
 assert 'name="viewport"' in html
+
+# Redirect: after user-login, only behind the welcome policy.
+ids = {e["id"]: e for e in entries if "id" in e}
+binding = ids["accueil-redirect-binding"]
+assert binding["identifiers"]["order"] == 101 and binding["attrs"]["evaluate_on_plan"] is True
+assert ids["accueil-redirect"]["attrs"] == {"mode": "static", "target_static": "https://ai.smadja.dev"}
+redirects = [e for e in entries if e.get("model") == "authentik_stages_redirect.redirectstage"]
+bound = [e for e in entries if e.get("model") == "authentik_flows.flowstagebinding"
+         and e["identifiers"]["stage"] == ["!KeyOf", "accueil-redirect"]]
+assert len(redirects) == 1 and bound == [binding], "no second, unconditioned redirect"
+gates = [e for e in entries if e.get("model") == "authentik_policies.policybinding"
+         and e["identifiers"]["target"] == ["!KeyOf", "accueil-redirect-binding"]]
+assert len(gates) == 1 and not gates[0]["attrs"].get("negate"), "redirect must stay conditioned"
+expression = ids[gates[0]["identifiers"]["policy"][1]]["attrs"]["expression"]
+
+# Negative cases, run on the policy text itself.
+scope = {}
+exec("def policy(request):\n" + "".join(f"    {line}\n" for line in expression.splitlines()), scope)
+
+def lands(attributes, has_password):
+    user = type("U", (), {"attributes": attributes, "has_usable_password": lambda self: has_password})()
+    return scope["policy"](type("R", (), {"user": user})())
+
+assert lands({"accueil": True}, False), "welcomed account, first password"
+for attributes, has_password in (({}, False), ({}, True), ({"accueil": False}, False),
+                                 ({"accueil": "false"}, False), ({"accueil": True}, True)):
+    assert not lands(attributes, has_password), f"must not redirect: {attributes} {has_password}"
 PY
 
 echo 'AUTHENTIK_ACCUEIL_EMAIL=PASS STATIC; DELIVERY AND RENDERING ARE RUNTIME-ONLY'
