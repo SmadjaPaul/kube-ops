@@ -53,10 +53,21 @@ umask 077
 just kubectl -n opencloud-essai exec deploy/opencloud -c opencloud -- \
   opencloud auth-app create --user-name=e2e-user --expiration=120h 2>/dev/null \
   | sed -n 's/^ *token: //p' > "$HOME/.opencloud-essai-token"
+test -s "$HOME/.opencloud-essai-token" || echo "ECHEC : aucun jeton créé"
 ```
 
-Le MCP reçoit l'identité à chaque requête (authentification `e2e-user` + jeton). Ne pas mettre le jeton
-en argument de commande.
+Les erreurs de la commande sont masquées : un échec laisse un fichier vide. Si `test -s` échoue, arrêt.
+
+Le MCP et WebDAV reçoivent l'identité à chaque requête (`e2e-user` + jeton). Ne pas mettre le jeton en
+argument de commande (`-u`, `-H`) : le passer à `curl` par un fichier netrc en mode 600, hors du dépôt.
+
+```bash
+umask 077
+for h in opencloud-essai.smadja.dev opencloud-essai-mcp.smadja.dev; do
+  printf 'machine %s login e2e-user password %s\n' "$h" "$(cat "$HOME/.opencloud-essai-token")"
+done > "$HOME/.opencloud-essai-netrc"
+curl --netrc-file "$HOME/.opencloud-essai-netrc" https://opencloud-essai.smadja.dev/graph/v1.0/me
+```
 
 ## Les cinq critères, sur 5 jours
 
@@ -80,7 +91,14 @@ Noter chaque critère dans PLT-1110 : `PASS`, `FAIL` ou `NOT_TESTED`, avec sa pr
 Un seul de ces faits arrête l'essai : accès hors périmètre ; mémoire du nœud au-dessus de 92 % pendant 10 min ;
 plus de 3 redémarrages en 1 h ; un hôte de l'essai joignable depuis Internet.
 
-Arrêt : PR `replicas: 0`, puis synchro. Fin d'essai ou échec : retrait complet.
+Arrêt, dans cet ordre :
+
+1. Avec l'accord de Paul : `just kubectl -n opencloud-essai scale deploy/opencloud --replicas=0`
+   (depuis homelab-infra ; synchro manuelle, Argo ne le relance pas).
+2. PR `replicas: 0`, pour que Git dise la même chose.
+
+Le jeton de l'agent reste valable quand le fournisseur OIDC est coupé. Pour couper l'accès de l'agent :
+retirer `e2e-user` de l'Espace, ou arrêter le pod. Fin d'essai ou échec : retrait complet.
 
 ## Retrait complet
 
@@ -97,7 +115,7 @@ L'Application n'a pas de finalizer : son retrait laisse ses ressources en place.
 Paul :
 
 3. `just kubectl delete namespace opencloud-essai` (geste destructif). Le volume part avec (classe `Delete`).
-4. Supprimer le fichier de jeton local s'il a été créé sur son poste.
+4. Supprimer les fichiers de jeton et netrc locaux s'ils ont été créés sur son poste.
 
 Ce qui reste après : les 2 lignes d'inventaire Authentik et les 2 entrées `state: absent` ; les comptes de test
 Authentik, inchangés ; les métriques et journaux jusqu'à leur rétention. Vérifier (agent) : plus d'Application,
