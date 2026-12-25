@@ -1,4 +1,4 @@
-# HARNESS_COMMIT : commit de merge d’agent-harness#360 (PLT-578).
+# HARNESS_COMMIT : commit de merge d’agent-harness#361 (PLT-578).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -71,7 +71,7 @@ spec:
               env:
                 - {name: HOME, value: /work}
                 - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-                - {name: HARNESS_COMMIT, value: "2474172d532cf497f90c3c218b38a13e3d3505e2"}
+                - {name: HARNESS_COMMIT, value: "d6b4d2c9036184513e95501f8568f613b00ad1f4"}
                 - {name: FACTORY_CLUSTER, value: homelab}
                 # Copie de agentgateway/cost-catalog.yaml (USD/M : entrée, sortie, cache lu) ; le contrat refuse un écart.
                 - name: FACTORY_TARIFF
