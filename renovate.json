@@ -566,6 +566,26 @@
       ]
     },
     {
+      "description": "Lot étalé Rakazo : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
+      "matchPackageNames": [
+        "ghcr.io/elie222/rakazo/app"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Rakazo",
+      "schedule": [
+        "* 0-5 * * 1"
+      ],
+      "updateNotScheduled": false,
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base, migrations différées\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
+      ]
+    },
+    {
       "description": "Matrix : les images du bloc images: suivent le chart (values.yaml), jamais seules. A la montee du chart, reprendre ses tags et digests a la main dans la meme PR.",
       "matchFileNames": [
         "k8s/applications/platform/matrix/kustomization.yaml"
