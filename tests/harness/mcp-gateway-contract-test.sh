@@ -686,6 +686,7 @@ for route in routes:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
         processors = []
     if name in ("claude-cloud", "paul-agent-postmill"):
+        # Dernier processeur de mcpGuardrails. Les listes vides de claude-cloud sont dans `transformations`, une autre cle.
         *processors, last = processors or [{}]
         if (last.get("kind"), last.get("methods"), " ".join(last.get("condition", "").split()),
                 " ".join(last.get("transform", "").split()), bool(last.get("reject"))) != PIPELINE_NOTE:
