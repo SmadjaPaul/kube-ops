@@ -1,8 +1,6 @@
-# PLT-985 : route Internet de Rakazo, derriere Cloudflare Access (homelab-infra, OpenTofu). Demande de Paul,
-# 24/12/2026 : « active acess pour rakazo ». Regle : D-2026-12-24-06, Access d'abord, route ensuite.
-# Preuve avant cette route, depuis Internet, le 24/12/2026 : https://ai.smadja.dev/ renvoie 302 vers la
-# connexion Cloudflare Access. Retour arriere : retirer cette route d'abord, Access ensuite.
-# Voir docs/operations/rakazo-plt-985.md. La route interne reste dans service-route.yaml.
+# PLT-985 : route Internet de Rakazo, sans Cloudflare Access (D-2026-12-25-03, PLT-1057) : l'application mobile
+# ne passe pas la connexion Access. Controles restants : connexion de l'application et SSO Authentik.
+# Retour arriere : retirer cette route. Voir docs/operations/rakazo-plt-985.md. Route interne : service-route.yaml.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata: {name: rakazo-external, namespace: rakazo}
