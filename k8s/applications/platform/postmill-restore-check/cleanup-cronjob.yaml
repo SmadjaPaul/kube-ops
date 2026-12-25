@@ -49,11 +49,15 @@ spec:
               args:
                 - |
                   set -uo pipefail
-                  k() { kubectl -n postmill-restore-drill --request-timeout=30s "$@"; }
+                  # Pas de --request-timeout : sans kubeconfig, cette option fait ignorer à kubectl l'accès du
+                  # pod, et il vise localhost:8080 (kubernetes/kubernetes#93474). Borne : activeDeadlineSeconds.
+                  k() { kubectl -n postmill-restore-drill "$@"; }
                   verify() { k get jobs.batch postmill-restore-verify --ignore-not-found -o json; }
                   # $1 : JSON du Job de contrôle (vide : absent) ; $2 : filtre sur le type de condition.
                   conditions() { printf '%s' "${1:-null}" | jq "[.status.conditions[]? | select(.status == \"True\" and ($2))] | length"; }
-                  stop() { echo "CLEANUP=NOT_PASS reason=$1"; exit 1; }
+                  # Verdict au journal et dans le message de fin du conteneur, lisible dans Argo : code seul.
+                  verdict() { echo "$1"; printf '%s' "$1" >"${TERMINATION_LOG:-/dev/termination-log}" || true; }
+                  stop() { verdict "CLEANUP=NOT_PASS reason=$1"; exit 1; }
                   found=$(k get clusters.postgresql.cnpg.io postmill-restore --ignore-not-found -o json) || stop cluster_unreadable
                   if [ -n "$found" ]; then
                     born=$(printf '%s' "$found" | jq -er '.metadata.creationTimestamp | fromdateiso8601') || stop cluster_unreadable
@@ -75,7 +79,7 @@ spec:
                   job=$(verify) || stop verify_unreadable
                   complete=$(conditions "$job" '.type == "Complete"') || stop verify_unreadable
                   [ "$complete" != 0 ] || stop copy_never_proven_seen
-                  echo 'CLEANUP=PASS cluster=absent pvc=absent'
+                  verdict 'CLEANUP=PASS cluster=absent pvc=absent'
               volumeMounts:
                 - {name: tmp, mountPath: /tmp}
           volumes:
