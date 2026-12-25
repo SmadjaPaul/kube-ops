@@ -5,19 +5,11 @@
 # provider_mappings[].url ; MA 2.11 remplace l'URL de piste par l'URL de
 # fiche et centralise le jeton dans set_api_key()).
 #
-# Ce controle couvre le contrat que la garde du patch local
-# (tests/harness/ma-jellyfin-patch-test.sh) ne couvre pas : la garde echoue si
-# l'image change sans que le patch soit regenere, mais elle accepte un retour
-# a une version fuitee des que le patch a ete regenere dessus. Ici, la version
-# deployee ne peut pas redescendre sous le plancher et la documentation de
-# l'application ne peut pas citer une autre version que celle deployee.
-#
 # Statique : aucune image, aucun cluster, aucun jeton, aucune ecriture dans le depot.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 app="$repo_root/k8s/applications/automation/music-assistant"
-patch_guard="$repo_root/tests/harness/ma-jellyfin-patch-test.sh"
 docs=(
   "$app/README.md"
   "$repo_root/docs/runbooks/music-assistant-polyfin.md"
@@ -42,12 +34,7 @@ version="$(sed -E 's#^.*/server:([^@]+)@sha256:[0-9a-f]{64}$#\1#' <<<"$pinned")"
 version_at_least "$version" "$MIN_VERSION" ||
   fail "version MA $version sous le plancher $MIN_VERSION : la fuite de l'api_key Polyfin reviendrait"
 
-# 2. La garde du patch local est calee sur la version deployee (patch regenere, meme version).
-patched_for="$(grep -oE '^PATCHED_FOR="[^"]+"' "$patch_guard" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)"
-[ "$patched_for" = "$version" ] ||
-  fail "la garde du patch local est sur '${patched_for:-inconnue}' alors que l'image est en $version"
-
-# 3. La documentation de l'application cite la version deployee, pas une autre.
+# 2. La documentation de l'application cite la version deployee, pas une autre.
 for doc in "${docs[@]}"; do
   while read -r cited; do
     [ -n "$cited" ] || continue

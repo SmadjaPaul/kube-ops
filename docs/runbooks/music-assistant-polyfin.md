@@ -1,6 +1,6 @@
 # Music Assistant et Polyfin : diagnostic « No playable items found » (PRD-77)
 
-**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.11.1) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Le contournement est un patch monté sur `parsers.py`. Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout **sur la version précédente (2.10.8)** : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend) ; cette preuve n'est pas rejouée sur 2.11.1, elle est à établir après le bump (PR PRD-98).
+**Conclusion** : « No playable items found » vient presque toujours d'un titre `available=false` dans Music Assistant (MA 2.11.1) parce que Polyfin renvoie `CanDownload=false` pour l'audio. Music Assistant lit ce champ comme disponibilité ; aucun fichier de MA n'est remplacé (ancien patch retiré, PRD-97). Si le titre est disponible et que la lecture échoue, la cause suivante est le réseau (Cilium, hôtes du CDN TorBox). Chaîne prouvée de bout en bout **sur la version précédente (2.10.8)** : Home Assistant, Music Assistant, Polyfin, Sonos Salon et Bureau (RUNTIME : `play_media` 200, état `playing` ; USER : Paul entend) ; cette preuve n'est pas rejouée sur 2.11.1, elle est à établir après le bump (PR PRD-98).
 
 Réconciliation, jeton et `--sync` : [music-assistant-reconcile.md](music-assistant-reconcile.md). Politiques Cilium : `.agents/skills/cilium-hubble`.
 
@@ -9,7 +9,7 @@ Réconciliation, jeton et `--sync` : [music-assistant-reconcile.md](music-assist
 Lecture seule d'abord. Ne jamais afficher un jeton ni `apiKey`.
 
 1. **Statut du fournisseur Jellyfin.** `config/providers` (jeton `svc-ma-reconcile`) : le fournisseur doit être `loaded` sans `last_error`. Sinon, mot de passe de `svc-music-assistant` ou URL Polyfin : voir le runbook de réconciliation.
-2. **Disponibilité du titre.** `music/item_by_uri` avec l'URI du titre (`jellyfin://track/<id>`) : lire `provider_mappings[].available` du mapping Polyfin/Jellyfin attendu. `false` = cause (a) ci-dessous. Un compteur global à zéro ne prouve rien (PRD-97) : il ne bouge pas avec et sans patch. Diagnostic déterministe : section « Preuve de disponibilité d'un titre (PRD-158) ».
+2. **Disponibilité du titre.** `music/item_by_uri` avec l'URI du titre (`jellyfin://track/<id>`) : lire `provider_mappings[].available` du mapping Polyfin/Jellyfin attendu. `false` = cause (a) ci-dessous. Un compteur global à zéro ne prouve rien (PRD-97) : il restait à 0 avec l'ancien patch comme sans lui. Diagnostic déterministe : section « Preuve de disponibilité d'un titre (PRD-158) ».
 3. **Journaux MA**, avec masquage de `apiKey` (les URL de flux Jellyfin la portent) :
    ```bash
    bash scripts/kubectl-ro.sh logs -n music-assistant deploy/music-assistant --since=15m \
@@ -28,7 +28,7 @@ Lecture seule d'abord. Ne jamais afficher un jeton ni `apiKey`.
 
 | Cause | Signe | Correctif |
 |---|---|---|
-| Polyfin met `CanDownload=false` pour l'audio ; MA lit ce champ comme `available` | `available=false` sur le mapping attendu, bibliothèque vide, « No playable items found » | Patch ci-dessous (kube-ops#1977). Amont : moodiness/polyfin#1504 |
+| Polyfin met `CanDownload=false` pour l'audio ; MA lit ce champ comme `available` | `available=false` sur le mapping attendu, bibliothèque vide, « No playable items found » | Vérifier le droit « Can download » du compte `svc-music-assistant` (homelab-infra, racine `polyfin`) et la version de Polyfin (corrigé depuis v0.89.2, moodiness/polyfin#1504). Voir « Disponibilité sans patch » |
 | Cilium : `*` ne franchit pas un point dans `toFQDNs` ; le CDN TorBox a des hôtes à deux labels | `POLICY_DENIED` vers `nexus-NNN.<région>.tb-cdn.st` | `matchPattern: "**.tb-cdn.st"` dans `networkpolicy.yaml` (kube-ops#1981, #1986) |
 | Fournisseur Jellyfin de MA en `auth_required`, invisible au plan | plan vide, fournisseur en erreur | `ma-reconcile-resync` ([procédure](music-assistant-reconcile.md#changement-du-mot-de-passe-polyfin-plt-1001)). Le renvoi automatique de kube-ops#1971 passe par `config/providers/save`, sans effet sur `jellyfin` en 2.11.1 |
 | Salon et Bureau groupés côté Sonos | lecture sur une seule enceinte | `media_player.unjoin` ; état d'exécution, pas Git |
@@ -45,7 +45,7 @@ read -rs MA_TOKEN && export MA_TOKEN && python3 -I scripts/ma-polyfin-availabili
 - `ABSENT` : aucun mapping attendu ; `AMBIGUOUS` : instance/mapping non identifié ou `available` absent.
 - `API_KEY_LEAK` : un mapping de l'instance attendue porte `api_key`/`apiKey` dans son URL (PRD-98). Ce verdict passe **avant** l'état du fournisseur : une erreur de chargement, un statut non prouvé ou un fournisseur absent ne masquent pas une fuite.
 - `PROVIDER_NOT_LOADED` : instance absente/statut non prouvé ; `ACCESS_DENIED` : 401/403 ; `ERROR` : appel ou document illisible.
-Codes : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`/`API_KEY_LEAK`, 2 sinon. Live : HTTPS vers l'hôte canonique, port 443, sans userinfo, source Git canonique, arrêt sur 401/403 et aucune redirection vers un autre hôte. Patch intact ; live `BLOCKED` pour `agent-operator` (Secret `ma-reconcile-token`). CI : `tests/harness/ma-polyfin-availability-test.sh`.
+Codes : 0 `AVAILABLE`, 1 `UNAVAILABLE`/`ABSENT`/`AMBIGUOUS`/`API_KEY_LEAK`, 2 sinon. Live : HTTPS vers l'hôte canonique, port 443, sans userinfo, source Git canonique, arrêt sur 401/403 et aucune redirection vers un autre hôte. Live `BLOCKED` pour `agent-operator` (Secret `ma-reconcile-token`). CI : `tests/harness/ma-polyfin-availability-test.sh`.
 
 ## Preuve des flux vers les enceintes (PRD-125)
 
@@ -121,20 +121,20 @@ regroupée par `destination` et `reason` (PLT-411, `.agents/skills/cilium-hubble
 
 Garde : `tests/harness/ma-spotify-covers-policy-contract-test.sh`.
 
-## Patch jellyfin (contournement `CanDownload`)
+## Disponibilité sans patch (`CanDownload`)
 
-- Fichiers : `k8s/applications/automation/music-assistant/patches/jellyfin-parsers.py` (parsers.py complet patché) et `jellyfin-parsers.diff` (une ligne : `available = True`).
-- Montage : ConfigMap générée `ma-jellyfin-parsers-patch`, montée en `subPath` lecture seule sur `/app/venv/lib/python3.14/site-packages/music_assistant/providers/jellyfin/parsers.py` ; l'annotation Reloader relance le pod à chaque changement.
-- Garde : `tests/harness/ma-jellyfin-patch-test.sh` échoue si l'image n'est plus `PATCHED_FOR` (2.11.1) ou si le fichier s'écarte de `parsers.py` amont plus le diff. Un bump de MA (Renovate) casse donc la CI et force la décision.
-- Retrait, quand moodiness/polyfin#1504 est corrigé ou que MA dépasse 2.11.1 : vérifier que `available` suit `CanDownload` correctement, supprimer le montage et le volume du `deployment.yaml`, le `configMapGenerator`, le dossier `patches/` et le test (retrait du test : à dire dans la PR). Contrôle : `scripts/ma-polyfin-availability.py` sur le titre concerné — `UNAVAILABLE` (comportement amont, `available=false`) sans le patch, `AVAILABLE` avec le patch — et une lecture sur enceinte.
-- Si MA change de version sans correctif : régénérer le `.py` et le `.diff` sur la nouvelle version, puis mettre à jour `PATCHED_FOR` et `UPSTREAM_SHA256` du test.
+MA 2.11.1 rend `available` égal au `CanDownload` de Polyfin. Depuis Polyfin v0.89.2 (moodiness/polyfin#1504), ce champ vaut `true` pour l'audio si le compte a le droit « Can download » et si la version connue du titre est téléchargeable. Un titre dont le flux connu est HLS ou DASH reste à `false`.
+
+- Constat du 25/12/2026, avant le retrait du patch, avec le compte `svc-music-assistant`, sans audio : liste audio 17 titres `true` sur 17 (17 relus un par un) ; recherche 87 titres `true` sur 87 (20 relus un par un). Aucun `false`. Ce constat ne couvre pas les titres hors de cet échantillon.
+- Après le retrait : `scripts/ma-polyfin-availability.py` sur un titre réel attend `AVAILABLE`, puis une lecture sur enceinte. MA garde un titre en cache 15 minutes : attendre ce délai ou prendre un titre jamais consulté.
+- `UNAVAILABLE` : lire `CanDownload` du titre dans Polyfin et le droit du compte. Retour arrière : `git revert` du commit de retrait, PR, synchro Argo (le montage revient, le pod redémarre, aucune donnée à restaurer).
 
 ## Fuite de la clé Polyfin (`api_key`)
 
 L'API de MA rendait la clé d'accès du compte `svc-music-assistant` dans `provider_mappings[].url` : l'URL de flux du titre portait le paramètre `api_key`. MA 2.11.1 ne l'écrit plus (le mapping porte l'URL de fiche, le jeton est centralisé dans `set_api_key()`), **mais les lignes déjà stockées par 2.10.x dans `library.db` restent en place** (voir « Lignes déjà stockées »). Corriger l'écriture **n'annule pas l'exposition passée** : la clé reste valide et opérante tant qu'elle n'est pas renouvelée. Le renouvellement est le contrôle qui ferme cette exposition ; il est qualifié séparément ci-dessous, et ce n'est pas une protection déjà acquise.
 
 - Version minimale : `tests/harness/ma-stable-version-contract-test.sh` refuse toute version stable inférieure à 2.11.1 et refuse toute pré-version.
-- Code déployé : `tests/harness/ma-api-key-leak-test.sh` exécute l'expression `url=` et `set_api_key()` du `parsers.py` monté, avec la forme 2.10.8 en témoin négatif (preuve STATIC).
+- Code en service : `tests/harness/ma-api-key-leak-test.sh` exécute l'expression `url=` et `set_api_key()` du `parsers.py` de l'image épinglée (copie exacte dans `tests/fixtures/music-assistant/`, empreinte et digest vérifiés), avec la forme 2.10.8 en témoin négatif (preuve STATIC). Un changement d'image MA fait échouer le test jusqu'à la nouvelle extraction.
 - Lecture contrôlée (la valeur n'est jamais copiée) : `scripts/ma-polyfin-availability.py --url https://music.smadja.dev --uri <uri> --instance <instance>` rend `MA_POLYFIN_AVAILABILITY=API_KEY_LEAK reason=api_key_dans_provider_mapping` si une URL de mapping porte encore `api_key`/`apiKey`, sinon `AVAILABLE` ou `UNAVAILABLE`. La fuite est lue sur le mapping, avant l'état du fournisseur : une erreur de chargement du fournisseur ne peut pas la masquer. Sortie non nulle : fuite ou titre indisponible.
 - Lignes déjà stockées (lecture du code amont au tag `2.11.1`, STATIC, non observé sur l'instance) : la synchro ne réécrit un titre existant que si le mapping diffère sur la disponibilité, `in_library` ou `is_unique`, si la date d'ajout change, ou si l'album ou l'artiste manque (`models/music_provider.py`, `_library_item_needs_update`) ; l'URL n'est pas comparée, le fournisseur Jellyfin ne donne pas de date d'ajout et aucune migration ne nettoie ces URL. Après le bump, contrôler un titre **synchronisé avant le bump** avec la lecture contrôlée. Si elle rend `API_KEY_LEAK` : `music/refresh_item` réécrit les mappings de ce titre ; pour toute la bibliothèque, supprimer puis recréer l'instance Jellyfin (réconciliateur `apply`, puis `ma-sync`) : on s'attend à ce que cela retire ses titres de la bibliothèque MA et que `ma-sync` les repeuple (STATIC, non rejoué : à constater sur l'instance avant de décider) ; c'est une décision de Paul. Si le schéma de la base change entre 2.10.8 et 2.11.1 (`database.py` : copie seulement quand la version du schéma change ; changement non vérifié ici), la migration copie `library.db` en `library.db.backup`, qui garde l'ancienne clé ; la présence de cette copie n'est pas observée. Les sauvegardes Velero la gardent aussi : seule la révocation la neutralise.
 - Exposition passée (constat, pas déduction) : tant que la version 2.10.x était déployée, la clé figurait dans l'API MA (`provider_mappings[].url`) et dans les journaux du pod (URL de flux, d'où le masquage `apiKey` de ce runbook). Surface d'exposition : l'API interne derrière le Gateway (non publique), qui exigeait un jeton MA valide ; le compte Polyfin `svc-music-assistant` n'est pas administrateur. Ce que le constat **ne** dit pas : qui a effectivement lu la clé, ni sur quelle fenêtre.
@@ -152,4 +152,4 @@ Vérification : `ha.py` en lecture (entrées de configuration, `media_player.*` 
 
 ## Suivi long terme
 
-MA 2.11.1 stable est la version épinglée dans ce dépôt (preuve STATIC : Git ; ni RECONCILED ni RUNTIME tant que le merge n'est pas passé et qu'Argo n'a pas synchronisé). À cette version, MA n'écrit plus l'`api_key` dans `provider_mappings[].url`. Reste : contrôler les lignes déjà stockées, renouveler et révoquer la clé (section « Fuite de la clé Polyfin ») ; retirer le patch Jellyfin dès que la cause amont est levée (moodiness/polyfin#1504 ou MA > 2.11.1).
+MA 2.11.1 stable est la version épinglée dans ce dépôt (preuve STATIC : Git ; ni RECONCILED ni RUNTIME tant que le merge n'est pas passé et qu'Argo n'a pas synchronisé). À cette version, MA n'écrit plus l'`api_key` dans `provider_mappings[].url`. Reste : contrôler les lignes déjà stockées, renouveler et révoquer la clé (section « Fuite de la clé Polyfin »).

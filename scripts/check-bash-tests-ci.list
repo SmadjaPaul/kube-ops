@@ -136,8 +136,8 @@ tests/harness/ma-polyfin-availability-test.sh
 # PRD-98 : le plancher de version stable de Music Assistant (2.11.1, ferme la fuite
 # de l'api_key Polyfin) est joue par la CI.
 tests/harness/ma-stable-version-contract-test.sh
-# PRD-98 : l'url de correspondance construite par le parsers.py deploye ne porte pas
-# l'api_key Polyfin (execution du code deploye, temoin negatif 2.10.8).
+# PRD-98 : l'url de correspondance construite par le parsers.py de l'image ne porte pas
+# l'api_key Polyfin (execution du code de l'image, temoin negatif 2.10.8).
 tests/harness/ma-api-key-leak-test.sh
 tests/harness/optio-pi-breaker-test.sh
 tests/harness/optio-pi-merge-test.sh
@@ -277,7 +277,6 @@ tests/harness/incident-sentinel-rbac-test.sh
 tests/harness/invoice-restore-isolation-test.sh
 tests/harness/kube-preflight-test.sh
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
-tests/harness/ma-jellyfin-patch-test.sh
 tests/harness/ma-reconcile-test.sh
 tests/harness/mcp-gateway-contract-test.sh
 tests/harness/oke-bootstrap-test.sh

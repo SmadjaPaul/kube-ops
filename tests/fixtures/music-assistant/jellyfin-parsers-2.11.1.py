@@ -222,8 +222,7 @@ def parse_track(
     logger: Logger, instance_id: str, client: Connection, jellyfin_track: JellyTrack
 ) -> Track:
     """Parse a Jellyfin Track response to a Track model object."""
-    # workaround Polyfin CanDownload=false audio, retirer apres correctif amont ou MA > 2.11.1
-    available = True
+    available = jellyfin_track[ITEM_KEY_CAN_DOWNLOAD]
     name, version = parse_title_and_version(jellyfin_track[ITEM_KEY_NAME])
     track = Track(
         item_id=jellyfin_track[ITEM_KEY_ID],
