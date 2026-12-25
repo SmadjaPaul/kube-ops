@@ -188,9 +188,16 @@ mkdir -p "$data" "$pm/sock"
 kustomize build "$repo_root/k8s/applications/platform/postmill-restore-drill" >"$pm/render.yaml"
 yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
   "$pm/render.yaml" >"$pm/parameters"
-kustomize build "$repo_root/k8s/applications/platform/postmill-restore-check" >"$pm/check.yaml"
-yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-verify") | .spec.template.spec.containers[0].args[0]' \
+# Contrôle corrigé, non branché : il remplace celui de l'essai du 25/12/2026.
+kustomize build "$repo_root/k8s/optional/postmill-restore-verify" >"$pm/check.yaml"
+yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-verify-2") | .spec.template.spec.containers[0].args[0]' \
   "$pm/check.yaml" >"$pm/job.sh"
+mkdir "$pm/secret"
+echo postgres >"$pm/secret/username"
+echo fictif >"$pm/secret/password"
+sed "s|/secret/|$pm/secret/|g" "$pm/job.sh" >"$pm/job.local.sh"
+if cmp -s "$pm/job.sh" "$pm/job.local.sh"; then fail "reason=postmill_secret_path"; fi
+mv "$pm/job.local.sh" "$pm/job.sh"
 # Les réglages `orilue`, plus `terse` au serveur et `terse` + `panic` aux sessions du Job.
 [ "$(sort "$pm/parameters")" = "$({ cat "$work/parameters"; echo log_error_verbosity=terse; } | sort)" ] ||
   fail "reason=postmill_server_log_settings"
@@ -254,11 +261,11 @@ SHIM
 chmod +x "$pm/shim/pg_restore" "$pm/shim/pg_dump"
 
 run_job() { # $1 script ; sortie dans $pm/out, message de fin du conteneur dans $pm/end
-  PATH="$pm/shim:$bindir:$PATH" PGHOST="$pm/sock" PGUSER=postgres TERMINATION_LOG="$pm/end" \
+  PATH="$pm/shim:$bindir:$PATH" PGHOST="$pm/sock" TERMINATION_LOG="$pm/end" \
     TMPDIR="$pm/jobtmp" bash -ec "$(cat "$1")" >"$pm/out" 2>&1
 }
 only_numbers() {
-  if grep -Evq '^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|(FAIL|NOT_PROVEN) reason=[a-z_]+))$' "$pm/out"; then return 1; fi
+  if grep -Evq '^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|(CONNECT_FAIL|EMPTY|INCOMPLETE|FAIL) reason=[a-z_]+))$' "$pm/out"; then return 1; fi
 }
 
 run_job "$pm/job.sh" || fail "reason=postmill_nominal $(tail -1 "$pm/out")"
@@ -271,7 +278,7 @@ grep -q 'POSTMILL_RESTORE=PASS' "$pm/end" || fail "reason=postmill_termination_m
 if grep -Eq 'mktemp|pg_dump .* (-f|--file)' "$pm/job.sh"; then fail "reason=postmill_dump_on_disk"; fi
 pm_stop
 read_dbs=$(sed -n 's/.*connection authorized:.* database=\([a-z_]*\).*/\1/p' "$pm/server.all" | sort -u | tr '\n' ' ')
-[ "$read_dbs" = "postmill postmill_relu postmillinngest postmillinngest_relu " ] ||
+[ "$read_dbs" = "postgres postmill postmill_relu postmillinngest postmillinngest_relu " ] ||
   fail "reason=postmill_databases_read $read_dbs"
 
 drop_relu() {

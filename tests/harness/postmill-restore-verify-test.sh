@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# PLT-1088 : le contrôle des données d'un futur essai Postmill suit le mot de passe courant de la copie
+# et rend un verdict par cas (CONNECT_FAIL, EMPTY, INCOMPLETE, PASS). Il reste non branché.
+#
+# Le vrai script du Job est joué contre un PostgreSQL jetable (socket Unix, mot de passe exigé). Données
+# et mots de passe fictifs, aucun accès cluster. La course du 25/12/2026 est rejouée : le contrôle
+# démarre avec le mot de passe de la première copie, puis le Secret change. Journaux et tube pg_dump :
+# orilue-restore-drill-logs-test.sh.
+#
+# Prérequis : binaires serveur PostgreSQL (PG_BINDIR, sinon pg_config, sinon /usr/lib/postgresql),
+# kustomize et yq. Absents = FAIL, jamais un test sauté.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+target="$repo_root/k8s/optional/postmill-restore-verify"
+export LC_ALL=C
+fail() {
+  echo "POSTMILL_RESTORE_VERIFY=FAIL $*" >&2
+  exit 1
+}
+
+bindir="${PG_BINDIR:-}"
+if [ -z "$bindir" ] && command -v pg_config >/dev/null 2>&1; then
+  bindir="$(pg_config --bindir)"
+fi
+if [ ! -x "$bindir/initdb" ]; then
+  bindir="$(find /usr/lib/postgresql -maxdepth 3 -name initdb 2>/dev/null | sort -V | tail -1)"
+  bindir="${bindir%/initdb}"
+fi
+[ -x "$bindir/initdb" ] || fail "reason=postgresql_server_binaries_missing (PG_BINDIR)"
+for cmd in kustomize yq; do command -v "$cmd" >/dev/null 2>&1 || fail "reason=${cmd}_missing"; done
+
+# --- inerte : rien sous k8s/ ne nomme le dossier ni le Job hors du dossier lui-même.
+outside=$(grep -rlE "optional/postmill-restore-verify|postmill-restore-verify-2" "$repo_root/k8s" | grep -v "^$target/" || true)
+[ -z "$outside" ] || fail "reason=verify_referenced_outside_its_directory"
+
+# /tmp en dur : le chemin d'une socket Unix est limité à ~100 caractères.
+work="$(mktemp -d /tmp/pmv.XXXXXX)"
+# initdb refuse root : sous root, le serveur tourne en `nobody`.
+as_pg=()
+if [ "$(id -u)" = 0 ]; then
+  as_pg=(setpriv --reuid=nobody --regid=nogroup --clear-groups)
+  chmod 755 "$work"
+fi
+pg() { (cd "$work" && "${as_pg[@]+"${as_pg[@]}"}" "$bindir/$1" "${@:2}"); }
+cleanup() {
+  [ ! -d "$work/data" ] || pg pg_ctl -D "$work/data" -m immediate stop >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+kustomize build "$target" >"$work/render.yaml"
+job() { yq -r "select(.kind == \"Job\") | .spec.template.spec | $1" "$work/render.yaml"; }
+# Le mot de passe vient du volume, jamais de l'environnement, et sans subPath (contenu figé).
+[ "$(job '[.containers[].env[] | select(.valueFrom != null)] | length')" = 0 ] || fail "reason=password_in_environment"
+[ "$(job '.volumes[] | select(.name == "superuser") | .secret | .secretName + " " + (.optional | tostring)')" = "postmill-restore-superuser true" ] ||
+  fail "reason=secret_volume"
+[ "$(job '.containers[0].volumeMounts[] | select(.name == "superuser") | .mountPath + " " + (.subPath // "none")')" = "/secret none" ] ||
+  fail "reason=secret_mount"
+# Le délai du script tient dans celui du Job : le verdict sort avant la coupure.
+job '.containers[0].args[0]' >"$work/job.src.sh"
+grep -qF 'deadline=$(( $(date +%s) + 3000 ))' "$work/job.src.sh" || fail "reason=connect_deadline"
+[ "$(yq -r 'select(.kind == "Job") | .spec.activeDeadlineSeconds' "$work/render.yaml")" -ge 3300 ] || fail "reason=job_deadline"
+
+# Même script, dossier du Secret local et délais courts.
+sed -e "s|/secret/|$work/secret/|g" -e 's/+ 3000 /+ ${WAIT_S:-3} /' -e 's/sleep 10$/sleep 1/' \
+  "$work/job.src.sh" >"$work/job.sh"
+{ grep -qF "$work/secret/password" "$work/job.sh" && grep -qF 'WAIT_S' "$work/job.sh" && grep -qx ' *sleep 1' "$work/job.sh"; } ||
+  fail "reason=local_script"
+
+mkdir -p "$work/data" "$work/sock" "$work/secret"
+[ "${#as_pg[@]}" = 0 ] || chown nobody:nogroup "$work/data" "$work/sock"
+start() {
+  pg pg_ctl -D "$work/data" -w -l "$work/data/server.log" \
+    -o "-k $work/sock -c listen_addresses= -c fsync=off" start >/dev/null
+}
+stop() { pg pg_ctl -D "$work/data" -m fast stop >/dev/null; }
+pg initdb -D "$work/data" -U postgres -A trust --no-sync >/dev/null
+start
+"$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$work/sock" -U postgres -d postgres \
+  -c 'create role admin superuser login' -c "alter role postgres password 'fictif-copie-2'"
+stop
+# `admin` prépare les cas sans mot de passe ; `postgres` doit donner celui de la copie courante.
+printf 'local all admin trust\nlocal all all scram-sha-256\n' >"$work/data/pg_hba.conf"
+start
+sql() { PGOPTIONS="-c client_min_messages=warning" "$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$work/sock" -U admin -d postgres "$@"; }
+
+secret() { # $1 mot de passe présenté au contrôle
+  echo postgres >"$work/secret/username"
+  echo "$1" >"$work/secret/password.new"
+  mv "$work/secret/password.new" "$work/secret/password"
+}
+run() { # $1 script
+  env -u PGUSER -u PGPASSWORD -u PGPASSFILE PATH="$bindir:$PATH" PGHOST="$work/sock" TERMINATION_LOG="$work/end" \
+    bash -ec "$(cat "$1")" >"$work/out" 2>&1
+}
+expect() { # $1 cas, $2 verdict : message de fin et journal
+  set -- "$1" "POSTMILL_RESTORE=$2"
+  [ "$(tail -1 "$work/out")" = "$2" ] || fail "reason=$1 want=$2 got=$(tail -1 "$work/out")"
+  grep -qF "$2 " "$work/end" || fail "reason=$1_termination_message"
+  if grep -qE 'fictif|password (auth|supplied)|psql:' "$work/out" "$work/end"; then fail "reason=$1_message_leaked"; fi
+}
+refused() { # $1 cas, $2 verdict attendu en échec
+  if run "$work/job.sh"; then fail "reason=$1_accepted"; fi
+  expect "$1" "$2"
+}
+databases() { # copie complète, sauf ce que les cas retirent ensuite
+  local db table
+  for db in postmill_relu postmillinngest_relu postmill postmillinngest; do sql -c "drop database if exists $db"; done
+  for db in postmill postmillinngest; do
+    sql -c "do \$\$ begin if to_regrole('$db') is null then create role $db login; end if; end \$\$"
+    sql -c "create database $db owner $db"
+  done
+  for table in User Organization File ApiKey; do
+    sql -d postmill -c "set role postmill; create table \"$table\" (v int); insert into \"$table\" values (1)"
+  done
+  sql -d postmillinngest -c 'set role postmillinngest; create table runs (v int); insert into runs values (1), (2)'
+}
+race() { # $1 script : démarre avec l'ancien mot de passe, le Secret change 3 s plus tard
+  local rc=0 pid
+  databases
+  secret fictif-copie-1
+  WAIT_S=${2:-60} FROZEN=fictif-copie-1 run "$1" &
+  pid=$!
+  sleep 3
+  kill -0 "$pid" 2>/dev/null || fail "reason=race_ended_before_the_new_secret $(tail -1 "$work/out")"
+  secret fictif-copie-2
+  wait "$pid" || rc=$?
+  return "$rc"
+}
+
+# --- la course : le contrôle suit le nouveau mot de passe.
+race "$work/job.sh" || fail "reason=race $(tail -1 "$work/out")"
+expect race PASS
+# Mutation : mot de passe figé au démarrage, comme une variable d'environnement. Même course, échec.
+sed "s|PGPASSWORD=\$(cat $work/secret/password)|PGPASSWORD=\$FROZEN|" "$work/job.sh" >"$work/job.frozen.sh"
+if cmp -s "$work/job.sh" "$work/job.frozen.sh"; then fail "reason=frozen_mutation_did_not_apply"; fi
+if race "$work/job.frozen.sh" 8; then fail "reason=frozen_mutation_not_detected"; fi
+expect frozen 'CONNECT_FAIL reason=password_refused'
+
+# --- connexion impossible : une raison par cause, durée bornée.
+secret fictif-autre
+refused mot_de_passe 'CONNECT_FAIL reason=password_refused'
+rm "$work/secret/password"
+refused secret_absent 'CONNECT_FAIL reason=secret_missing'
+secret fictif-copie-2
+stop
+refused serveur_absent 'CONNECT_FAIL reason=unreachable'
+start
+
+# --- copie relancée pendant le contrôle : ce n'est pas un verdict sur les données.
+databases
+mkdir "$work/shim"
+cat >"$work/shim/pg_dump" <<SHIM
+#!/usr/bin/env bash
+: >"$work/dump-started"
+while [ ! -e "$work/restarted" ]; do sleep 0.2; done
+exit 1
+SHIM
+chmod +x "$work/shim/pg_dump"
+sed "1i PATH=$work/shim:\$PATH" "$work/job.sh" >"$work/job.restart.sh"
+WAIT_S=60 run "$work/job.restart.sh" &
+pid=$!
+for _ in $(seq 100); do [ ! -e "$work/dump-started" ] || break; sleep 0.2; done
+stop
+start
+: >"$work/restarted"
+if wait "$pid"; then fail "reason=copie_relancee_accepted"; fi
+expect copie_relancee 'CONNECT_FAIL reason=copy_replaced'
+
+# --- base vide.
+databases
+for table in User Organization File ApiKey; do sql -d postmill -c "truncate \"$table\""; done
+refused aucune_ligne 'EMPTY reason=no_row_postmill'
+databases
+sql -d postmillinngest -c 'drop table runs'
+refused aucune_table 'EMPTY reason=no_table_postmillinngest'
+
+# --- données incomplètes.
+databases
+sql -c 'drop database postmillinngest'
+refused base_absente 'INCOMPLETE reason=database_missing'
+databases
+sql -d postmill -c 'drop table "ApiKey"'
+refused table_absente 'INCOMPLETE reason=key_table_missing'
+databases
+sql -d postmill -c 'truncate "User"'
+refused table_vide 'INCOMPLETE reason=key_table_empty'
+# Une ligne perdue à la relecture : la doublure la retire après pg_restore.
+databases
+sed "1i PATH=$work/shim2:\$PATH" "$work/job.sh" >"$work/job.lost.sh"
+mkdir "$work/shim2"
+cat >"$work/shim2/pg_restore" <<SHIM
+#!/usr/bin/env bash
+"$bindir/pg_restore" "\$@" || exit
+"$bindir/psql" -X -q -h "$work/sock" -U admin -d postmill_relu -c 'delete from "File"'
+SHIM
+chmod +x "$work/shim2/pg_restore"
+if run "$work/job.lost.sh"; then fail "reason=ligne_perdue_accepted"; fi
+expect ligne_perdue 'INCOMPLETE reason=counts_differ_postmill'
+
+# --- nominal.
+databases
+run "$work/job.sh" || fail "reason=nominal $(tail -1 "$work/out")"
+expect nominal PASS
+{ grep -qx 'postmill_rows=4' "$work/out" && grep -qx 'postmillinngest_rows=2' "$work/out"; } || fail "reason=nominal_counts"
+
+echo "POSTMILL_RESTORE_VERIFY=PASS"

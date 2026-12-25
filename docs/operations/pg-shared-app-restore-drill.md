@@ -24,6 +24,8 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
 | `k8s/applications/platform/postmill-restore-drill/` | Essai temporaire `postmill` et `postmillinngest` (section « Essai Postmill ») |
 | `k8s/applications/platform/postmill-restore-check/` | Contrôle et suppression de la copie de cet essai |
+| `k8s/optional/postmill-restore-verify/` | Contrôle corrigé pour un second essai, **non branché** (section « Second essai Postmill ») |
+| `tests/harness/postmill-restore-verify-test.sh` | Mot de passe changé en cours de contrôle, et un verdict par cas |
 | `tests/harness/postmill-restore-cleanup-test.sh` | Droits, forme Argo et script de suppression de la copie |
 
 Le `.justfile` n'est pas touché : la commande n'y est
@@ -379,9 +381,38 @@ Argo n'attend pas la fin du Job, donc un contrôle en échec ne relance pas la r
 - **Contrôle** (`reason=connect`) : Argo a rejoué la synchronisation (`retryCount: 2`) et le hook
   `BeforeHookCreation` a recréé le Cluster à 07:45:56 UTC, avec un nouveau Secret superutilisateur. Cause
   très probable, non prouvée : le Job, démarré vers 07:44:50, a gardé le mot de passe de la première
-  copie dans son environnement. À corriger avant tout nouvel essai.
+  copie dans son environnement. Même résultat en local, sur un vrai kubelet : l'ancien Job finit en
+  `reason=connect`, le Job corrigé en `PASS`. Correction : section « Second essai Postmill ».
 - Le Job de contrôle est `Failed` : après la suppression, le CronJob finit donc toujours par
   `copy_never_proven_seen`. Ce code n'est atteint que si le Cluster et le PVC sont absents.
+
+### Second essai Postmill (préparé, non branché)
+
+`k8s/optional/postmill-restore-verify/` porte le Job corrigé `postmill-restore-verify-2`. Aucune
+Application ne le référence : rien ne tourne. Il lit le mot de passe dans un volume à chaque connexion,
+car CNPG en tire un neuf avec chaque Cluster ; le kubelet met ce volume à jour en une à deux minutes.
+
+| Verdict | Lecture |
+| --- | --- |
+| `PASS` | les deux bases se lisent, la relecture donne les mêmes comptes |
+| `CONNECT_FAIL` | pas de connexion en 50 min (`secret_missing`, `password_refused`, `name_unresolved`, `unreachable`), ou copie perdue (`lost_…`), relancée ou remplacée (`copy_replaced`) : **rien sur les données** |
+| `EMPTY` | aucune table ou aucune ligne |
+| `INCOMPLETE` | base ou table clé absente, `User` ou `Organization` vide, ou comptes différents |
+| `FAIL` | une étape du contrôle a échoué, la connexion marchant encore (raison = étape) |
+
+Limite : les comptes comparent la copie à sa relecture, pas à la base vivante. Des lignes absentes de la
+sauvegarde ne sont donc pas vues, sauf une table clé absente ou vide.
+
+**Brancher demande un nouvel accord de Paul.** Une seule PR ensuite :
+
+1. `postmill-restore-check/kustomization.yaml` : remplacer `verify-job.yaml` par
+   `../../../optional/postmill-restore-verify`, et supprimer `verify-job.yaml`.
+2. `cleanup-cronjob.yaml` et `cleanup-rbac.yaml` : `postmill-restore-verify` devient
+   `postmill-restore-verify-2` (nom du Job seulement), avec les attendus du test de nettoyage. Sinon le
+   nettoyage lit un Job absent et n'agit qu'à 75 min.
+3. Adapter le contrôle « inerte » de `postmill-restore-verify-test.sh`.
+4. `postmill-restore-drill/` : repousser `homelab/expires-at`. Ce changement synchronise l'application,
+   donc **recrée la copie**.
 
 ### Capacité, avant de fusionner
 
@@ -464,7 +495,8 @@ est absente (message de succès du CronJob, ou les requêtes Grafana Cloud ci-de
    `namespace.yaml` et `networkpolicy.yaml` (retirer `cluster.yaml` et `objectstore.yaml`). `prune`
    supprime l'`ObjectStore` et le Secret de la clé R2. Le CronJob reste. Retirer le dossier de
    `active_drill_roots`, le test `postmill-restore-cleanup-test.sh` et ses deux inscriptions, et la
-   section PLT-1088 de `orilue-restore-drill-logs-test.sh`. **Garder la ligne `postmill-restore` de
+   section PLT-1088 de `orilue-restore-drill-logs-test.sh`. Retirer aussi
+   `k8s/optional/postmill-restore-verify/`, son test et ses deux inscriptions. **Garder la ligne `postmill-restore` de
    `cnpg-cluster-inventory.md`** : `cluster.yaml` reste sous `k8s/`.
 2. **PR 2, le CronJob** : au moins 35 min après la fusion de la PR 1, et copie toujours absente
    (mêmes lectures), ne garder que `networkpolicy.yaml` dans
