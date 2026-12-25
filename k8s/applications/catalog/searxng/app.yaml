@@ -70,7 +70,9 @@ spec:
   parentRefs:
     - { name: internal, namespace: gateway }
     - { name: external, namespace: gateway }
-  hostnames: [search.smadja.dev]
+  # recherche.smadja.dev : nouvelle adresse (PRD-232), même protection : l'application Cloudflare Access
+  # `family-recherche` est appliquée et prouvée avant cette route. search.smadja.dev reste servie.
+  hostnames: [search.smadja.dev, recherche.smadja.dev]
   rules:
     - backendRefs:
         # PLT-564 : le trafic passe par le proxy KEDA, seul a savoir reveiller
