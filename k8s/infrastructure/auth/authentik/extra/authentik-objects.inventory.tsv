@@ -9,6 +9,7 @@ application	audiobookshelf
 application	bazarr
 application	bookorbit
 application	cloudflare
+application	cloudflare-postmill
 application	dawarich
 application	factory
 application	fleet
@@ -78,6 +79,7 @@ application	grist
 application	rakazo
 application	hubble
 provider	authentik_providers_oauth2.oauth2provider	cloudflare-provider
+provider	authentik_providers_oauth2.oauth2provider	cloudflare-postmill-provider
 provider	authentik_providers_oauth2.oauth2provider	jellyfin
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/ai-karakeep
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/ai/litellm

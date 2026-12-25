@@ -163,7 +163,13 @@ assert any(e.get("model") == "authentik_policies.policybinding" and e.get("state
            and group_ref((e.get("identifiers") or {}).get("group")) == "professional"
            for e in postmill), "the former professional binding of postmill must stay state: absent"
 
+# PLT-1087: the Access identity provider of Postmill admits exactly the Postmill groups,
+# and the shared Cloudflare Access application never admits the postmill group.
+access_postmill = bindings("apps-cloudflare-postmill.yaml").get("cloudflare-postmill")
+assert access_postmill == {"postmill", "authentik-admins"}, (
+    f"cloudflare-postmill must admit only postmill and authentik-admins, got {access_postmill}")
 cloudflare = bindings("apps-cloudflare.yaml").get("cloudflare", set())
+assert "postmill" not in cloudflare, "the shared Cloudflare Access application must never admit postmill"
 assert "professional" in cloudflare, "Cloudflare Access must admit professional users"
 assert "local-only" not in cloudflare, "local-only must not be admitted by the external Cloudflare Access IdP"
 
@@ -199,6 +205,7 @@ def assert_oidc(filename, provider_id, required_uri):
                for m in attrs.get("property_mappings", [])), filename
 
 assert_oidc("apps-cloudflare.yaml", "cloudflare_provider", "https://smadja.cloudflareaccess.com/cdn-cgi/access/callback")
+assert_oidc("apps-cloudflare-postmill.yaml", "cloudflare_postmill_provider", "https://smadja.cloudflareaccess.com/cdn-cgi/access/callback")
 assert_oidc("apps-home-assistant.yaml", "provider-homeassistant", "https://hassio.smadja.dev/auth/openid/callback")
 assert_oidc("apps-polyfin.yaml", "polyfin_provider", "https://tv.smadja.dev/admin/api/provider/callback")
 # PLT-939: media.smadja.dev is retired. Polyfin keeps exactly one callback.

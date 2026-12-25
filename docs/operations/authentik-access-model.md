@@ -30,9 +30,10 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | La Suite Docs/Drive | `family`, `professional` | L'accès reste ouvert aux deux populations pendant la phase de transition. |
 | OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
 | Backstage | `professional`, `authentik-admins` | Les opérations d'administration restent séparées dans Backstage/Kubernetes. |
-| Postmill | `postmill`, `authentik-admins` | Content factory, groupe dédié (PLT-1087). Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. Depuis Internet, Cloudflare Access passe avant (D-2026-12-23-02) et n'admet pas le groupe `postmill` : voir « Accès à Postmill ». |
+| Postmill | `postmill`, `authentik-admins` | Content factory, groupe dédié (PLT-1087). Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. Depuis Internet, Cloudflare Access passe avant (D-2026-12-23-02), par un fournisseur propre à Postmill : voir « Accès à Postmill ». |
 | Argo CD, Kubernetes API, Grafana | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
+| Cloudflare Access Postmill (application Authentik `cloudflare-postmill`) | `postmill`, `authentik-admins` | Fournisseur d'identité de la seule application Access de Postmill (PLT-1087). |
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
 | Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
 | Rakazo | `family`, `authentik-admins` | Route interne, et route Internet derrière Cloudflare Access. La première connexion OIDC crée le compte et sa propre organisation ; la liaison de groupe est la barrière d'entrée. Ni `friends` ni `professional`. Preuve et retour arrière : `docs/operations/rakazo-plt-985.md`. |
@@ -45,16 +46,18 @@ Décision de Paul (24/12/2026) : Postmill a son groupe, `postmill`, et n'est plu
 
 | D'où | Membre de `postmill` seul | Membre de `postmill` et d'un groupe admis par Cloudflare Access |
 |---|---|---|
-| Internet | Refusé : l'application Authentik de Cloudflare Access (`apps-cloudflare.yaml`) n'admet pas `postmill`. | Admis |
+| Internet | Admis sur Postmill seul, par le fournisseur `cloudflare-postmill` | Admis |
 | Réseau privé (route `internal`) | Admis par la liaison de groupe | Admis |
 
-Niveau de preuve : STATIC. Ne pas ajouter `postmill` à l'application Cloudflare Access sans décision de Paul : ce lien ouvrirait aussi les autres services protégés par la même politique.
+Niveau de preuve : STATIC. L'accès Internet d'un membre de `postmill` seul demande aussi le changement Cloudflare de homelab-infra (PLT-1087). Ne pas lier `postmill` à l'application Authentik `cloudflare`, qui sert les autres services. Ne pas ajouter le fournisseur `cloudflare-postmill` à une autre application Access.
+
+Ordre de mise en service : créer la clé Doppler `cluster/prd` `APP_CLOUDFLARE_POSTMILL_OAUTH_CLIENT_SECRET` et sa référence `edge/prd` `CLOUDFLARE_ACCESS_AUTHENTIK_POSTMILL_CLIENT_SECRET` ; fusionner ce dépôt et attendre le blueprint ; puis fusionner et appliquer homelab-infra.
 
 Ajouter une personne (Paul, ou un administrateur) :
 
 1. Vérifier que le compte Authentik existe (sinon, le créer par le parcours habituel).
 2. Directory > Groups > `postmill` > Users > « Add existing user ».
-3. La personne ouvre `https://postmill.smadja.dev` et se connecte avec Authentik. Depuis Internet, elle doit aussi être dans un groupe admis par Cloudflare Access.
+3. La personne ouvre `https://postmill.smadja.dev` et se connecte avec Authentik. Depuis Internet, son compte doit avoir une adresse e-mail.
 
 Retirer une personne : la retirer du groupe `postmill`, puis suivre « Révocation » ci-dessous.
 
