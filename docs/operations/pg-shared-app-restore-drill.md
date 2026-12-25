@@ -381,8 +381,10 @@ Argo n'attend pas la fin du Job, donc un contrôle en échec ne relance pas la r
 - **Contrôle** (`reason=connect`) : Argo a rejoué la synchronisation (`retryCount: 2`) et le hook
   `BeforeHookCreation` a recréé le Cluster à 07:45:56 UTC, avec un nouveau Secret superutilisateur. Cause
   très probable, non prouvée : le Job, démarré vers 07:44:50, a gardé le mot de passe de la première
-  copie dans son environnement. Même résultat en local, sur un vrai kubelet : l'ancien Job finit en
-  `reason=connect`, le Job corrigé en `PASS`. Correction : section « Second essai Postmill ».
+  copie dans son environnement. Course rejouée une fois par l'auteur dans un k3s local jetable
+  (journal non joint) : l'ancien Job a fini en `reason=connect`, le Job corrigé en `PASS`. La preuve rejouable
+  est `tests/harness/postmill-restore-verify-test.sh`, qui refait la course sans kubelet. Correction : section
+  « Second essai Postmill ».
 - Le Job de contrôle est `Failed` : après la suppression, le CronJob finit donc toujours par
   `copy_never_proven_seen`. Ce code n'est atteint que si le Cluster et le PVC sont absents.
 

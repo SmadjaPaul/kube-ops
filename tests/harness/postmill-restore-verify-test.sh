@@ -70,7 +70,7 @@ job_s=$(yq -r 'select(.kind == "Job") | .spec.activeDeadlineSeconds' "$work/rend
 sed -e "s|/secret/|$work/secret/|g" -e "s/+ $connect_s /+ \${WAIT_S:-3} /" -e 's/sleep 10$/sleep 1/' \
   -e "s/^sleep $total_s &/sleep \${TOTAL_S:-120} \&/" \
   "$work/job.src.sh" >"$work/job.sh"
-{ grep -qF "$work/secret/password" "$work/job.sh" && grep -qF 'WAIT_S' "$work/job.sh" && grep -qF 'TOTAL_S' "$work/job.sh" && grep -qx ' *sleep 1' "$work/job.sh"; } ||
+{ grep -qF "$work/secret/password" "$work/job.sh" && grep -qF 'WAIT_S' "$work/job.sh" && grep -qF 'TOTAL_S' "$work/job.sh" && grep -qE '^[[:space:]]*sleep 1$' "$work/job.sh"; } ||
   fail "reason=local_script"
 
 mkdir -p "$work/data" "$work/sock" "$work/secret"
