@@ -1,0 +1,524 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+---
+version: 1
+metadata:
+  name: Enrollment - Welcome a relative
+entries:
+  # Welcome a relative (PLT-1112). Procedure: docs/operations/authentik-human-accounts.md.
+  #
+  # An administrator opens the flow, types the first name and the address, reads
+  # them again, and confirms with a second factor. Nothing is written or sent
+  # before that. Authentik then creates the account and sends the link.
+  # The relative comes back with that link and picks a password. Personal data
+  # stays in Authentik: nothing about a person is declared here.
+  #
+  # Order | who           | stage
+  #    10 | administrator | form (validated by accueil-verifier)
+  #    12 | administrator | summary: what will be created and sent (accueil-resumer)
+  #    13 | administrator | end of the flow without a summary (accueil-sans-resume)
+  #    15 | administrator | second factor, asked every time
+  #    20 | administrator | create the account (accueil-a-creer)
+  #    30 | administrator | send the e-mail (accueil-envoi)
+  #    50 | relative      | password form (accueil-reprise)
+  #    60 | relative      | store the password (accueil-reprise)
+  #   100 | relative      | login (accueil-connexion)
+  #   101 | relative      | go to the assistant (accueil-connexion)
+  #   110 | anyone        | end of the flow when a step above was refused
+  #
+  # A policy that fails or raises removes its stage. Every stage that writes or
+  # sends therefore has its own policy, and each policy reads the account again in the
+  # database. The last stage has no policy.
+
+  # The e-mail and password stages live in flows-password-setup.yaml, the group in
+  # groups.yaml. Discovery order is unspecified: apply both first.
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Groups - Applications
+      required: true
+
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Recovery - Admin password setup link
+      required: true
+
+  # `stage_configuration`: the plan is never cached and the flow is never picked
+  # as the default enrollment or recovery flow. `require_superuser` is read when
+  # the flow starts; the relative resumes the plan carried by the link.
+  - id: accueil-flow
+    model: authentik_flows.flow
+    identifiers:
+      slug: accueil-proche
+    attrs:
+      name: Accueil d'un proche
+      title: Accueil smadja.dev
+      designation: stage_configuration
+      authentication: require_superuser
+      denied_action: message
+      policy_engine_mode: all
+
+  # Recovery codes (`static`) are not accepted here.
+  - id: accueil-second-facteur
+    model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    identifiers:
+      name: accueil-second-facteur
+    attrs:
+      not_configured_action: deny
+      device_classes:
+        - webauthn
+        - totp
+      last_auth_threshold: seconds=0
+      webauthn_user_verification: required
+
+  - id: accueil-champ-prenom
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: accueil-champ-prenom
+    attrs:
+      field_key: name
+      label: Prénom
+      type: text
+      required: true
+      placeholder: Prénom
+      placeholder_expression: false
+      order: 0
+
+  - id: accueil-champ-email
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: accueil-champ-email
+    attrs:
+      field_key: email
+      label: Adresse e-mail
+      type: email
+      required: true
+      placeholder: Adresse e-mail
+      placeholder_expression: false
+      sub_text: Le lien part à cette adresse seulement. Relis-la avant de valider.
+      order: 1
+
+  # Closed list. The group itself is set by the user-write stage, never by this value.
+  - id: accueil-champ-groupe
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: accueil-champ-groupe
+    attrs:
+      field_key: groupe
+      label: Groupe
+      type: dropdown
+      required: true
+      placeholder: return ["family"]
+      placeholder_expression: true
+      order: 2
+
+  - id: accueil-verifier
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: accueil-verifier
+    attrs:
+      name: accueil-verifier
+      expression: |
+        import re
+        from unicodedata import normalize
+        from authentik.core.models import User
+        saisie = context["prompt_data"]
+        prenom = normalize("NFC", saisie.get("name", "")).strip()
+        if len(prenom) > 40 or not re.fullmatch(r"[^\W\d_]+(?:[ '’-][^\W\d_]+)*", prenom):
+            ak_message("Prénom refusé : lettres, espaces, tirets et apostrophes seulement.")
+            return False
+        if saisie.get("groupe") != "family":
+            ak_message("Groupe refusé.")
+            return False
+        comptes = list(User.objects.filter(email__iexact=saisie["email"])[:2])
+        if not comptes:
+            return True
+        compte = comptes[0]
+        if (
+            len(comptes) > 1
+            or compte.attributes.get("accueil") is not True
+            or not compte.is_active
+            or compte.is_superuser
+        ):
+            ak_message("Un compte existe déjà avec cette adresse. Rien n'a été changé.")
+            return False
+        if compte.has_usable_password():
+            ak_message("Cette personne a déjà choisi son mot de passe. Rien n'a été envoyé.")
+            return False
+        return True
+
+  - id: accueil-formulaire
+    model: authentik_stages_prompt.promptstage
+    identifiers:
+      name: accueil-formulaire
+    attrs:
+      fields:
+        - !KeyOf accueil-champ-prenom
+        - !KeyOf accueil-champ-email
+        - !KeyOf accueil-champ-groupe
+      validation_policies:
+        - !KeyOf accueil-verifier
+
+  # Shows the values used below: the typed ones, or those of the invited account.
+  # The page renders this field as HTML, so every value is escaped. The text comes
+  # from accueil-resumer: the field itself has no expression.
+  - id: accueil-champ-recapitulatif
+    model: authentik_stages_prompt.prompt
+    identifiers:
+      name: accueil-champ-recapitulatif
+    attrs:
+      field_key: recapitulatif
+      label: À confirmer
+      type: static
+      required: false
+      placeholder: ""
+      placeholder_expression: false
+      initial_value: ""
+      initial_value_expression: false
+      order: 0
+
+  - id: accueil-resumer
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: accueil-resumer
+    attrs:
+      name: accueil-resumer
+      expression: |
+        from html import escape
+        from unicodedata import normalize
+        from authentik.core.models import Application, User
+        from authentik.policies.models import PolicyBinding
+        saisie = context["flow_plan"].context["prompt_data"]
+        prenom, adresse = normalize("NFC", saisie["name"]).strip(), saisie["email"]
+        suite = "Le compte sera créé et l'e-mail envoyé après ton second facteur."
+        compte = User.objects.filter(email__iexact=adresse).first()
+        if compte:
+            prenom, adresse = compte.name, compte.email
+            suite = "Déjà invité : l'e-mail sera renvoyé après ton second facteur, le compte ne change pas."
+        ouvertes = PolicyBinding.objects.filter(
+            group__name="family", enabled=True, negate=False
+        ).values("target")
+        apps = Application.objects.filter(pbm_uuid__in=ouvertes).exclude(meta_hide=True)
+        apps = apps.exclude(meta_launch_url="blank://blank")
+        lignes = (
+            "Prénom : " + prenom,
+            "Adresse : " + adresse,
+            "Groupe : family",
+            "Applications ouvertes : " + ", ".join(sorted(a.name for a in apps)) + ".",
+            suite,
+        )
+        return bool(saisie.setdefault("recapitulatif", "<br>".join(escape(ligne) for ligne in lignes)))
+
+  # True when there is no summary: the flow ends there.
+  - id: accueil-sans-resume
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: accueil-sans-resume
+    attrs:
+      name: accueil-sans-resume
+      expression: |
+        return not context["flow_plan"].context["prompt_data"].get("recapitulatif")
+
+  - id: accueil-recapitulatif
+    model: authentik_stages_prompt.promptstage
+    identifiers:
+      name: accueil-recapitulatif
+    attrs:
+      fields:
+        - !KeyOf accueil-champ-recapitulatif
+
+  # True: a new account is written. False: the invited account is picked up again,
+  # nothing is written. The username is the first name, with a number if taken.
+  # `uuid` is a keyed digest of the address. The database keeps it unique, so two
+  # forms sent together for one address create one account.
+  - id: accueil-a-creer
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: accueil-a-creer
+    attrs:
+      name: accueil-a-creer
+      expression: |
+        import hmac
+        from unicodedata import normalize
+        from uuid import UUID
+        from django.conf import settings
+        from django.utils.text import slugify
+        from authentik.core.models import User
+        ctx = context["flow_plan"].context
+        saisie = ctx["prompt_data"]
+        if not saisie.get("recapitulatif"):
+            return False
+        compte = User.objects.filter(email__iexact=saisie["email"]).first()
+        if compte:
+            ctx["pending_user"] = compte
+            return False
+        prenom = normalize("NFC", saisie["name"]).strip()
+        base = slugify(prenom) or "proche"
+        identifiant, n = base, 1
+        while User.objects.filter(username__iexact=identifiant).exists():
+            n += 1
+            identifiant = f"{base}{n}"
+        cle, adresse = settings.SECRET_KEY, "accueil:" + saisie["email"].lower()
+        ctx["prompt_data"] = {
+            "uuid": UUID(bytes=hmac.digest(cle.encode(), adresse.encode(), "sha256")[:16]),
+            "name": prenom,
+            "email": saisie["email"],
+            "username": identifiant,
+            "attributes": {"accueil": True, "settings": {"locale": "fr"}},
+        }
+        return True
+
+  - id: accueil-creation
+    model: authentik_stages_user_write.userwritestage
+    identifiers:
+      name: accueil-creation
+    attrs:
+      user_creation_mode: always_create
+      create_users_as_inactive: false
+      user_type: internal
+      user_path_template: users/internal/family
+      create_users_group: !Find [authentik_core.group, [name, "family"]]
+
+  # The e-mail goes only to the account of this form: invited, active, not an
+  # administrator, without a password, alone with its address.
+  - id: accueil-envoi
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: accueil-envoi
+    attrs:
+      name: accueil-envoi
+      expression: |
+        from authentik.core.models import User
+        ctx = context["flow_plan"].context
+        vise = ctx.get("pending_user")
+        comptes = list(User.objects.filter(email__iexact=ctx["prompt_data"]["email"])[:2])
+        return (
+            vise is not None
+            and [c.pk for c in comptes] == [vise.pk]
+            and comptes[0].is_active
+            and not comptes[0].is_superuser
+            and comptes[0].attributes.get("accueil") is True
+            and not comptes[0].has_usable_password()
+        )
+
+  # Only the holder of the link, for the account of the link, before any password.
+  # Of the restored plan, only the password typed at order 50 is kept.
+  - id: accueil-reprise
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: accueil-reprise
+    attrs:
+      name: accueil-reprise
+      expression: |
+        ctx = context["flow_plan"].context
+        ctx["accueil_ok"] = None
+        from authentik.core.models import User
+        lien, vise = ctx.get("is_restored"), ctx.get("pending_user")
+        if not lien or not vise or lien.user_id != vise.pk:
+            return False
+        compte = User.objects.filter(pk=vise.pk).first()
+        if (
+            not compte
+            or not compte.is_active
+            or compte.is_superuser
+            or compte.attributes.get("accueil") is not True
+            or compte.has_usable_password()
+        ):
+            return False
+        mot_de_passe = ctx.get("prompt_data", {}).get("password")
+        ctx["prompt_data"] = {"password": mot_de_passe} if mot_de_passe else {}
+        ctx["pending_user"] = compte
+        ctx["accueil_ok"] = compte.pk
+        return True
+
+  - id: accueil-connexion
+    model: authentik_policies_expression.expressionpolicy
+    identifiers:
+      name: accueil-connexion
+    attrs:
+      name: accueil-connexion
+      expression: |
+        from authentik.core.models import User
+        ctx = context["flow_plan"].context
+        if not ctx.get("accueil_ok") or ctx["accueil_ok"] != ctx["pending_user"].pk:
+            return False
+        compte = User.objects.filter(pk=ctx["accueil_ok"]).first()
+        return (
+            compte is not None
+            and compte.is_active
+            and not compte.is_superuser
+            and compte.has_usable_password()
+        )
+
+  - id: accueil-arrivee
+    model: authentik_stages_redirect.redirectstage
+    identifiers:
+      name: accueil-arrivee
+    attrs:
+      mode: static
+      target_static: https://ai.smadja.dev
+
+  - id: accueil-fin
+    model: authentik_stages_deny.denystage
+    identifiers:
+      name: accueil-fin
+    attrs:
+      deny_message: Étape refusée. Si tu as suivi un lien, il ne sert plus, demande à Paul de te le renvoyer. Si tu accueilles un proche, aucun e-mail n'est parti.
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !KeyOf accueil-formulaire
+      order: 10
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - id: accueil-liaison-recapitulatif
+    model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !KeyOf accueil-recapitulatif
+      order: 12
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - id: accueil-liaison-sans-resume
+    model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !KeyOf accueil-fin
+      order: 13
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !KeyOf accueil-second-facteur
+      order: 15
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - id: accueil-liaison-creation
+    model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !KeyOf accueil-creation
+      order: 20
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - id: accueil-liaison-email
+    model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !Find [authentik_stages_email.emailstage, [name, accueil-email]]
+      order: 30
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - id: accueil-liaison-mot-de-passe
+    model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !Find [authentik_stages_prompt.promptstage, [name, password-setup-prompt]]
+      order: 50
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - id: accueil-liaison-ecriture
+    model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !Find [authentik_stages_user_write.userwritestage, [name, password-setup-user-write]]
+      order: 60
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - id: accueil-liaison-connexion
+    model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !Find [authentik_stages_user_login.userloginstage, [name, password-setup-user-login]]
+      order: 100
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - id: accueil-liaison-arrivee
+    model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !KeyOf accueil-arrivee
+      order: 101
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf accueil-flow
+      stage: !KeyOf accueil-fin
+      order: 110
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  # `failure_result: false`: a policy that raises refuses its stage.
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf accueil-liaison-recapitulatif
+      policy: !KeyOf accueil-resumer
+    attrs: {order: 0, enabled: true, negate: false, failure_result: false}
+
+  # `failure_result: true` here: a policy that raises keeps the end of the flow.
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf accueil-liaison-sans-resume
+      policy: !KeyOf accueil-sans-resume
+    attrs: {order: 0, enabled: true, negate: false, failure_result: true}
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf accueil-liaison-creation
+      policy: !KeyOf accueil-a-creer
+    attrs: {order: 0, enabled: true, negate: false, failure_result: false}
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf accueil-liaison-email
+      policy: !KeyOf accueil-envoi
+    attrs: {order: 0, enabled: true, negate: false, failure_result: false}
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf accueil-liaison-mot-de-passe
+      policy: !KeyOf accueil-reprise
+    attrs: {order: 0, enabled: true, negate: false, failure_result: false}
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf accueil-liaison-ecriture
+      policy: !KeyOf accueil-reprise
+    attrs: {order: 0, enabled: true, negate: false, failure_result: false}
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf accueil-liaison-connexion
+      policy: !KeyOf accueil-connexion
+    attrs: {order: 0, enabled: true, negate: false, failure_result: false}
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf accueil-liaison-arrivee
+      policy: !KeyOf accueil-connexion
+    attrs: {order: 0, enabled: true, negate: false, failure_result: false}
