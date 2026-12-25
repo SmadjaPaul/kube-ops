@@ -41,7 +41,7 @@ entries:
       name: Documents (pro)
       group: Professionnel
       meta_description: Raccourci vers la même application que Documents
-      meta_launch_url: https://paperless.smadja.dev
+      meta_launch_url: https://documents.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/paperless-ngx.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding

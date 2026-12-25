@@ -198,6 +198,15 @@ render_repo_root k8s/applications/catalog/searxng >"$work/searxng.yaml" || fail 
 render_repo_root k8s/applications/web/trilium >"$work/trilium.yaml" || fail "rendu trilium impossible"
 render_repo_root k8s/applications/catalog/sure >"$work/sure.yaml" || fail "rendu sure impossible"
 render_repo_root k8s/applications/games/romm >"$work/romm.yaml" || fail "rendu romm impossible"
+# Sure a deux noms (budget, et sure pour l API) : tous deux doivent atteindre et reveiller l application.
+to_json "$work/sure.yaml" >"$work/sure-names.json"
+jq -e '
+  ([.[] | select(.kind == "InterceptorRoute") | .spec.rules[].hosts[]] | sort) == ["budget.smadja.dev", "sure.smadja.dev"]
+  and
+  [.[] | select(.kind == "HTTPRoute" and .metadata.name == "sure-budget")
+    | [.spec.hostnames, [.spec.rules[].backendRefs[] | [.name, .namespace, .port]]]]
+    == [[["budget.smadja.dev"], [["keda-add-ons-http-interceptor-proxy", "keda", 8080]]]]
+' "$work/sure-names.json" >/dev/null || fail "noms de sure"
 render_repo_root k8s/applications/ai/gpt-researcher >"$work/gpt-researcher.yaml" || fail "rendu gpt-researcher impossible"
 render_repo_root k8s/applications/catalog/grist >"$work/grist.yaml" || fail "rendu grist impossible"
 
