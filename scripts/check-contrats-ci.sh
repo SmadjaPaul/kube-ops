@@ -30,6 +30,7 @@ bash tests/harness/authentik-log-level-contract-test.sh
 bash tests/harness/longhorn-offsite-pvc-contract-test.sh
 bash tests/harness/d-recovery-contract-test.sh
 bash tests/harness/authentik-human-users-contract-test.sh
+bash tests/harness/authentik-accueil-email-contract-test.sh
 bash tests/harness/authentik-friends-contract-test.sh
 bash tests/harness/authentik-populations-contract-test.sh
 bash tests/agent-guard/agent-operator-identity-test.sh

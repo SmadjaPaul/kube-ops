@@ -36,6 +36,12 @@ generatorOptions:
   disableNameSuffixHash: false
 
 configMapGenerator:
+  # PLT-1112 : modèles d'e-mail propres à la plateforme, montés sur /templates/email
+  # dans server (rendu) et worker (le blueprint valide le nom du modèle).
+  - name: authentik-email-templates
+    files:
+      - ./email-templates/accueil.html
+      - ./email-templates/accueil.txt
   - name: authentik-blueprints
     files:
       - ./blueprints/apps-opencode.yaml
