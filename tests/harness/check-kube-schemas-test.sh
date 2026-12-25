@@ -72,7 +72,8 @@ empreinte="$({ sha256sum "$tmp/depot/policy/$fichier" 2>/dev/null || shasum -a 2
 sed "s/^schemas_sha256=.*/schemas_sha256=$empreinte/" "$root/scripts/check-kube-schemas.sh" >"$script"
 cas 1 'could not find schema for Namespace' 'schema natif absent refuse' <<<"$ns"
 
-if grep -nE '\| *kubeconform|ignore-missing-schemas' "$root/scripts/check-v1-active-contract.sh" "$root/scripts/affected-tests.sh"; then
+if grep -nE '\| *kubeconform|ignore-missing-schemas' "$root/scripts/check-v1-active-contract.sh" "$root/scripts/affected-tests.sh" \
+    "$root/tests/oke-baseline/run.sh" "$root/.github/workflows/v1-contract.yaml"; then
   echo 'FAIL: un controle requis appelle kubeconform sans check-kube-schemas.sh' >&2; exit 1
 fi
 echo 'CHECK_KUBE_SCHEMAS_TEST=PASS'

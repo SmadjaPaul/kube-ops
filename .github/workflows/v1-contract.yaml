@@ -166,7 +166,7 @@ jobs:
         if: steps.polyfin-scope.outputs.run == 'true'
         run: |
           kustomize build k8s/applications/media/polyfin > /tmp/polyfin-rendered.yaml
-          kubeconform -summary -ignore-missing-schemas /tmp/polyfin-rendered.yaml
+          bash scripts/check-kube-schemas.sh /tmp/polyfin-rendered.yaml
           POLYFIN_RENDERED_MANIFEST=/tmp/polyfin-rendered.yaml bash tests/harness/polyfin-private-pilot-contract-test.sh
 
       - name: Install promtool (pinned to the deployed Prometheus, sha256 from the v3.16.0 release digest)
