@@ -15,6 +15,7 @@ spec:
   rules:
     - hosts:
         - romm.smadja.dev
+        - jeux.smadja.dev
   scalingMetric:
     concurrency:
       targetValue: 10
