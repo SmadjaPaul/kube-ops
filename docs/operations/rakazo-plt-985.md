@@ -629,8 +629,8 @@ Retour arrière : annuler le commit de la route, puis révoquer la clé.
 
 ## Montée de version : v0.39.0 vers v0.41.0 (25/12/2026)
 
-Statut : STATIC (lecture du code amont et manifestes). Déploiement NOT_TESTED. v0.41.0 est publiée le 23/12/2026 à
-05:40 UTC : première heure de fusion permise (délai de 3 jours de `renovate.json`), le 26/12/2026 à 05:40 UTC.
+Statut : en service le 25/12/2026 (RUNTIME : Job de migration réussi, pods prêts, `/health` et `/ready` à 200). Paul a
+demandé la montée immédiate, sans nouvelle sauvegarde, avant la fin du délai de 3 jours de `renovate.json`.
 
 | Sujet | Effet pour cette instance |
 |---|---|
@@ -661,9 +661,9 @@ Statut : STATIC (lecture du code amont et manifestes). Déploiement NOT_TESTED. 
 
 ## Montée de version : v0.41.0 vers v0.43.0 (PLT-1109)
 
-Statut : STATIC (lecture du code amont et manifestes). Déploiement NOT_TESTED. v0.43.0 est publiée le 25/12/2026 à
-07:05 UTC : première heure de fusion permise, le 28/12/2026 à 07:05 UTC. Elle suit la montée en v0.41.0, fusionnée et
-prouvée en service.
+Statut : migrations jouées en local depuis le schéma v0.39.0 (14 appliquées, 1 retenue) ; déploiement NOT_TESTED.
+v0.43.0 est publiée le 25/12/2026 à 07:05 UTC. Paul a demandé de passer à la dernière version le jour même, sans
+attendre le délai de 3 jours et sans nouvelle sauvegarde.
 
 ### Base : neuf migrations
 
@@ -681,7 +681,8 @@ prouvée en service.
 
 **Colonne différée.** `RAKAZO_DEPLOYED_MIGRATIONS` est vide : le Job retient la suppression à chaque passage et
 l'écrit dans son journal (`Holding back until the next migration run: …`). Elle ne s'exécute que lorsque la variable
-contient le nom de cette migration, donc pas dans cette montée. Ne pas renseigner la variable ici.
+contient le nom de cette migration, donc pas dans cette montée. Ne jamais renseigner la variable tant que le retour en
+v0.41.0 doit rester possible.
 
 **Verrou.** Le Job migre pendant que la version précédente sert encore. S'il échoue sur un verrou, ne pas relancer à
 l'aveugle : lire son journal, puis suivre « recover deliberately » de `docs/self-host-kubernetes.md` (amont,
@@ -694,15 +695,15 @@ l'aveugle : lire son journal, puis suivre « recover deliberately » de `docs/se
 | Environnement, ports, sondes, sorties réseau, droits PostgreSQL | rien à changer ; aucune variable obligatoire nouvelle ; `/health` rend un champ de plus |
 | Modèle local, contexte et sortie | réglages inchangés ; `pi-ai` 1.7.0 : garder la réponse au quart du contexte |
 | Connexion du propriétaire | le Job `rakazo-owner-model` ne change pas (`DEJA_PRESENT`). Nouveaux réglages facultatifs par modèle (protocole, identifiant de session) : non posés. Un serveur qui annonce une limite plus petite provoque un essai avec un historique raccourci |
-| Outils MCP | en conversation, chargés à la demande (`find_tool`) ; les routines gardent les outils directs. Protocole et OAuth MCP : mêmes versions |
+| Outils MCP | en conversation, chargés à la demande (`find_tool`) ; les routines gardent les outils directs jusqu'à 20 outils par bot. Protocole et OAuth MCP : mêmes versions |
 | Résultats d'outils anciens | raccourcis plus tôt (budget de 8 192 jetons) |
 | Approbations | une routine sans surveillance demande un accord avant d'agir sur l'ordinateur d'une personne en mode « Ask », ou « Auto » sans modèle d'approbation |
 | Routines | nouveaux déclencheurs (événements d'un Space, applications reliées) ; une routine arrêtée par la garde anti-boucle est marquée en échec. La migration n'en met aucune en pause |
 | Connexion | OIDC inchangé ; une clé d'accès (passkey) demande désormais empreinte, visage ou code |
 | Route Internet | aucun changement de route |
 
-**Avant la fusion**, datés du jour : les trois préalables de la montée précédente (dump logique, sauvegarde
-`velero-daily-rakazo`, copie des clés confirmée par Paul). Noter l'horodatage du dump.
+**Avant la fusion** : aucun tour d'agent en cours. Dernières sauvegardes : dump logique et `velero-daily-rakazo` de la
+nuit du 24 au 25/12/2026. Un retour des données perdrait ce qui a été écrit depuis. Copie des clés confirmée par Paul.
 
 ### Retour arrière (NOT_TESTED)
 
