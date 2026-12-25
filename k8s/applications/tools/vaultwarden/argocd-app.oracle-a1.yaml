@@ -1,0 +1,14 @@
+# PRD-231. `restoreTrial` : essai sans route ni vraie donnee. Il devient `restoreProof` une fois la restauration prouvee.
+name: vaultwarden
+namespace: vaultwarden
+cluster: oracle-a1
+postMerge: notify
+placement:
+  class: always-on
+  state: replicated-offsite
+  exposure: none
+  survivesHomelabOff: true    # Authentik absent : connexion par mot de passe maitre
+  arch: multi
+  requests: {cpu: 95m, memory: 480Mi, pods: 2}
+  dependsOn: []
+  restoreTrial: docs/operations/vaultwarden.md

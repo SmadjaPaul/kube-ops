@@ -110,6 +110,7 @@ tests/harness/argo-project-namespaces-contract-test.sh
 tests/harness/argo-app-descriptors-contract-test.sh
 # PRD-231 : aucune autre base que celle nommee, archivee et restauree, sur OKE.
 tests/harness/oke-offsite-database-contract-test.sh
+tests/harness/vaultwarden-contract-test.sh
 tests/harness/oke-bootstrap-test.sh
 tests/harness/scaffold-app-secrets-test.sh
 tests/harness/argocd-notifications-contract-test.sh

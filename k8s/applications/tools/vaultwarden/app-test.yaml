@@ -1,0 +1,2 @@
+exceptions:
+  observability: "Vaultwarden n'expose pas de /metrics ; OKE n'a pas le CRD ServiceMonitor. Sante par la sonde /alive, alertes dans Grafana Cloud (docs/operations/vaultwarden.md)"
