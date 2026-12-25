@@ -29,7 +29,7 @@ entries:
   # PLT-1112 : « mes applications ». La liste des applications que la personne du jeton peut ouvrir, calculee ici avec
   # le moteur de politiques d'Authentik ; rien d'autre ne sort. Attachee aux deux seuls clients qui la lisent. Portee
   # offline_access et non openid : les autres blueprints cherchent la correspondance openid par sa portee, une seconde
-  # rendrait cette recherche ambigue. Toute erreur de calcul rend une liste vide.
+  # rendrait cette recherche ambigue. Une erreur de calcul ne rend rien : sans liste, la passerelle refuse au lieu de dire « aucune application ».
   - id: mcp_apps_scope
     model: authentik_providers_oauth2.scopemapping
     identifiers: {name: "MCP gateway: applications of the person"}
@@ -48,7 +48,7 @@ entries:
             engine.build()
             return {"apps": sorted(engine.result.values_list("slug", flat=True))}
         except Exception:
-            return {"apps": []}
+            return {}
   - id: mcp_paul_claude_code_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}

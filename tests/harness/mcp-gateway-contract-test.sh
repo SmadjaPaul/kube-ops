@@ -973,7 +973,7 @@ if len(audiences) != len(set(audiences)):
 
 entries = blueprint["entries"]
 def apps_expression(source):
-    """L'expression jouee avec un Authentik factice : liste filtree et triee ; toute erreur donne une liste vide."""
+    """L'expression jouee avec un Authentik factice : liste filtree et triee ; toute erreur ne donne aucune liste."""
     seen = []
 
     class Engine:
@@ -1005,11 +1005,11 @@ def apps_expression(source):
     exec("def evaluate(request, user):\n" + textwrap.indent(source, "    "), scope)
     request = types.SimpleNamespace(http_request="requete")
     found = []
-    for broken, expected in ((None, ["a", "b"]), ("build", []), ("flag", []), ("import", [])):
+    for broken, expected in ((None, {"apps": ["a", "b"]}), ("build", {}), ("flag", {}), ("import", {})):
         if broken == "import":
             del sys.modules["authentik.policies.engine"]
         got = scope["evaluate"](request, "personne")
-        if got != {"apps": expected}:
+        if got != expected:
             found.append(f"expression « applications », cas {broken} : {got}")
         if broken is None and seen != ["visibles", "personne", "requete", "drapeau"]:
             found.append(f"expression « applications » : moteur appele avec {seen}")
