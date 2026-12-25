@@ -184,6 +184,8 @@ RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[\s*
 RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs",
               "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"}
 RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1", {"file": "/secrets/rhdh/token"})
+# Agents des proches (D-2026-12-25-02) : un nom par personne ; client, groupe, route et cas en decoulent.
+PROCHES = ["maureen"]
 REDIRECTS = {
     "mcp-paul-agent": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
@@ -195,6 +197,7 @@ REDIRECTS = {
     "mcp-famille-demandes": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
+    **{f"mcp-{p}-agent": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}] for p in PROCHES},
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
@@ -230,7 +233,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["famille-demandes"]
+IDENTITIES_FIRST = ["famille-demandes"] + [f"{p}-agent" for p in PROCHES]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -983,9 +986,22 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       if client == "mcp-engineering" else
                       # Demandes de la famille : le groupe entier ; la personne est le sujet du jeton.
                       ["authentik_core.group", ["name", "family"]]
-                      if client == "mcp-famille-demandes" else "mcp_owner_paul")
+                      if client == "mcp-famille-demandes" else
+                      next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
+
+# Un proche : un groupe a son nom, sans pouvoir, avec elle pour seul membre, lie a sa seule application.
+for person in PROCHES:
+    group = [e for e in entries if e.get("id") == f"mcp_owner_{person}"]
+    if len(group) != 1 or group[0]["identifiers"] != {"name": f"agent-{person}-owner"} \
+            or group[0]["attrs"] != {"name": f"agent-{person}-owner", "is_superuser": False,
+                                     "users": [["authentik_core.user", ["username", person]]]}:
+        errors.append(f"{person}: groupe proprietaire absent, elargi ou sans elle pour seul membre")
+    bound = [e["identifiers"]["target"] for e in entries if e["model"].endswith("policybinding")
+             and e["identifiers"].get("group") == f"mcp_owner_{person}"]
+    if bound != [f"mcp_{person}_agent_application"]:
+        errors.append(f"{person}: groupe lie a autre chose qu'a son agent : {bound}")
 
 # The Engineering group is defined once in its own blueprint. Actual membership
 # is a runtime acceptance gate (one member, Paul), not evidence from this test.
