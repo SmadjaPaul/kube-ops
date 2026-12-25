@@ -103,9 +103,22 @@ longhornManager:
       cpu: 200m
       memory: 256Mi
     limits:
-      cpu: 500m
+      cpu: "1"
       # PLT-264: OOMKilled at 512Mi during the backup pass (2026-12-07 03:56:43 UTC).
       memory: 1Gi
+
+longhornGlobalManager:
+  # New in Longhorn 1.13: cluster-wide controllers move out of the manager DaemonSet.
+  # The chart starts 3 Pods (1 leader, 2 standbys). Standbys add no availability
+  # on a single node and take places of the node Pod limit (PLT-1099).
+  replicas: 1
+  resources:
+    requests:
+      cpu: 25m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
 
 longhornDriver:
   priorityClass: system-cluster-critical
