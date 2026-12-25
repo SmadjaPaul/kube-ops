@@ -59,13 +59,18 @@ job() { yq -r "select(.kind == \"Job\") | .spec.template.spec | $1" "$work/rende
   fail "reason=secret_mount"
 # Le délai du script tient dans celui du Job : le verdict sort avant la coupure.
 job '.containers[0].args[0]' >"$work/job.src.sh"
-grep -qF 'deadline=$(( $(date +%s) + 3000 ))' "$work/job.src.sh" || fail "reason=connect_deadline"
-[ "$(yq -r 'select(.kind == "Job") | .spec.activeDeadlineSeconds' "$work/render.yaml")" -ge 3300 ] || fail "reason=job_deadline"
+# Après une connexion tardive il reste 15 min pour lire, et 10 min de plus pour le démarrage du pod.
+connect_s=$(sed -n 's/^ *deadline=$(( $(date +%s) + \([0-9]*\) ))$/\1/p' "$work/job.src.sh")
+total_s=$(sed -n 's/^sleep \([0-9]*\) &$/\1/p' "$work/job.src.sh")
+job_s=$(yq -r 'select(.kind == "Job") | .spec.activeDeadlineSeconds' "$work/render.yaml")
+{ [ -n "$connect_s" ] && [ -n "$total_s" ] && [ $((connect_s + 900)) -le "$total_s" ] && [ $((total_s + 600)) -le "$job_s" ]; } ||
+  fail "reason=cut_without_verdict connect_s=$connect_s total_s=$total_s job_s=$job_s"
 
 # Même script, dossier du Secret local et délais courts.
-sed -e "s|/secret/|$work/secret/|g" -e 's/+ 3000 /+ ${WAIT_S:-3} /' -e 's/sleep 10$/sleep 1/' \
+sed -e "s|/secret/|$work/secret/|g" -e "s/+ $connect_s /+ \${WAIT_S:-3} /" -e 's/sleep 10$/sleep 1/' \
+  -e "s/^sleep $total_s &/sleep \${TOTAL_S:-120} \&/" \
   "$work/job.src.sh" >"$work/job.sh"
-{ grep -qF "$work/secret/password" "$work/job.sh" && grep -qF 'WAIT_S' "$work/job.sh" && grep -qx ' *sleep 1' "$work/job.sh"; } ||
+{ grep -qF "$work/secret/password" "$work/job.sh" && grep -qF 'WAIT_S' "$work/job.sh" && grep -qF 'TOTAL_S' "$work/job.sh" && grep -qx ' *sleep 1' "$work/job.sh"; } ||
   fail "reason=local_script"
 
 mkdir -p "$work/data" "$work/sock" "$work/secret"
@@ -91,6 +96,7 @@ secret() { # $1 mot de passe présenté au contrôle
   mv "$work/secret/password.new" "$work/secret/password"
 }
 run() { # $1 script
+  : >"$work/end"
   env -u PGUSER -u PGPASSWORD -u PGPASSFILE PATH="$bindir:$PATH" PGHOST="$work/sock" TERMINATION_LOG="$work/end" \
     bash -ec "$(cat "$1")" >"$work/out" 2>&1
 }
@@ -148,25 +154,52 @@ stop
 refused serveur_absent 'CONNECT_FAIL reason=unreachable'
 start
 
-# --- copie relancée pendant le contrôle : ce n'est pas un verdict sur les données.
-databases
-mkdir "$work/shim"
-cat >"$work/shim/pg_dump" <<SHIM
+# --- copie remplacée en route : jamais un verdict sur les données. La doublure `$2` s'arrête à son
+# premier appel qui contient `$3` ; la base est alors changée par `$4` et relancée, puis tout reprend.
+replaced() { # $1 cas
+  local shim="$work/shim-$1" pid
+  databases
+  mkdir "$shim"
+  cat >"$shim/$2" <<SHIM
 #!/usr/bin/env bash
-: >"$work/dump-started"
-while [ ! -e "$work/restarted" ]; do sleep 0.2; done
-exit 1
+if [ ! -e "$shim/go" ] && [[ "\$*" == *"$3"* ]]; then
+  : >"$shim/paused"
+  for _ in \$(seq 150); do [ ! -e "$shim/go" ] || break; sleep 0.2; done
+fi
+exec "$bindir/$2" "\$@"
 SHIM
-chmod +x "$work/shim/pg_dump"
-sed "1i PATH=$work/shim:\$PATH" "$work/job.sh" >"$work/job.restart.sh"
-WAIT_S=60 run "$work/job.restart.sh" &
-pid=$!
-for _ in $(seq 100); do [ ! -e "$work/dump-started" ] || break; sleep 0.2; done
-stop
-start
-: >"$work/restarted"
-if wait "$pid"; then fail "reason=copie_relancee_accepted"; fi
-expect copie_relancee 'CONNECT_FAIL reason=copy_replaced'
+  chmod +x "$shim/$2"
+  sed "1i PATH=$shim:\$PATH" "$work/job.sh" >"$work/job.replaced.sh"
+  WAIT_S=60 run "$work/job.replaced.sh" &
+  pid=$!
+  for _ in $(seq 150); do [ ! -e "$shim/paused" ] || break; sleep 0.2; done
+  [ -e "$shim/paused" ] || fail "reason=$1_never_paused"
+  "$4"
+  stop
+  start
+  : >"$shim/go"
+  if wait "$pid"; then fail "reason=$1_accepted"; fi
+  expect "$1" 'CONNECT_FAIL reason=copy_replaced'
+}
+lose_database() { sql -c 'drop database postmillinngest'; }
+lose_tables() { sql -d postmill -c 'drop table "User", "Organization", "File", "ApiKey"'; }
+lose_rows() { sql -d postmill -c 'truncate "User", "Organization", "File", "ApiKey"'; }
+lose_user() { sql -d postmill -c 'truncate "User"'; }
+replaced remplacee_avant_les_bases psql 'from pg_database where' lose_database
+replaced remplacee_sans_table psql query_to_xml lose_tables
+replaced remplacee_comptes psql query_to_xml lose_user
+replaced remplacee_pendant_le_dump pg_dump -Fc lose_rows
+
+# --- délai total : un dump bloqué laisse un verdict, au journal et dans le message de fin.
+databases
+mkdir "$work/shim-lent"
+printf '#!/usr/bin/env bash\nexec sleep 20\n' >"$work/shim-lent/pg_dump"
+chmod +x "$work/shim-lent/pg_dump"
+sed "1i PATH=$work/shim-lent:\$PATH" "$work/job.sh" >"$work/job.slow.sh"
+SECONDS=0
+if TOTAL_S=4 run "$work/job.slow.sh"; then fail "reason=dump_bloque_accepted"; fi
+[ "$SECONDS" -lt 15 ] || fail "reason=dump_bloque_not_cut after=$SECONDS"
+expect dump_bloque 'FAIL reason=timeout'
 
 # --- base vide.
 databases

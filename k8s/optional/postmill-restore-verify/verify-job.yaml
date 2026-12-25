@@ -8,10 +8,13 @@
 #
 # Verdicts (Job Complete = PASS, Failed = tout le reste) :
 #   PASS          copie lisible, relecture égale
-#   CONNECT_FAIL  connexion impossible en 50 min, ou copie perdue, relancée ou remplacée en route
+#   CONNECT_FAIL  connexion impossible en 40 min, ou copie perdue, relancée ou remplacée en route
 #   EMPTY         aucune table ou aucune ligne
 #   INCOMPLETE    base, table ou donnée clé absente, ou comptes différents
-#   FAIL          une étape du contrôle a échoué (raison = étape)
+#   FAIL          une étape du contrôle a échoué (raison = étape), ou 55 min dépassées (`timeout`)
+#
+# Délais, du plus court au plus long : connexion 2400 s, contrôle entier 3300 s, Job 4200 s. Le script rend
+# donc toujours son verdict avant la coupure du Job, avec 15 min de marge pour le démarrage du pod.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -19,7 +22,7 @@ metadata:
   namespace: postmill-restore-drill
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 3600
+  activeDeadlineSeconds: 4200
   template:
     metadata:
       labels:
@@ -92,48 +95,67 @@ spec:
                 connect || verdict CONNECT_FAIL "lost_$why"
                 [ "$(started)" = "$copy_id" ] || verdict CONNECT_FAIL copy_replaced
               }
-              fail() { same_copy; verdict FAIL "$1"; }
-              deadline=$(( $(date +%s) + 3000 ))
-              until connect && copy_id=$(started) && [ -n "$copy_id" ]; do
-                [ "$(date +%s)" -lt "$deadline" ] || verdict CONNECT_FAIL "$why"
-                sleep 10
-              done
-              found=$(q postgres "select count(*) from pg_database where datname in ('postmill', 'postmillinngest')") || fail database_list
-              [ "$found" = 2 ] || verdict INCOMPLETE database_missing
-              # Une ligne « schéma.table=nombre » par table ordinaire ; jamais affichée telle quelle.
-              counts="select n.nspname || '.' || c.relname || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and n.nspname not in ('pg_catalog', 'information_schema') order by 1"
-              for db in postmill postmillinngest; do
-                copy_db="${db}_relu"
-                q "$db" "create database $copy_db owner $db template template0" >/dev/null || fail "create_database_$db"
-                extensions=$(q "$db" "select format('create extension if not exists %I cascade;', extname) from pg_extension where extname <> 'plpgsql' order by 1") || fail "extension_$db"
-                [ -z "$extensions" ] || q "$copy_db" "$extensions" >/dev/null || fail "extension_$db"
-                status=(0 0)
-                pg_dump -Fc -d "$db" |
-                  pg_restore --exit-on-error --no-owner --no-comments --role="$db" -d "$copy_db" >/dev/null || status=("${PIPESTATUS[@]}")
-                # 141 = SIGPIPE : pg_dump coupé parce que pg_restore s'est arrêté.
-                case "${status[0]}" in 0 | 141) ;; *) fail "pg_dump_$db" ;; esac
-                [ "${status[1]}" = 0 ] || fail "pg_restore_$db"
-                [ "${status[0]}" = 0 ] || fail "pg_dump_$db"
-                restored=$(q "$db" "$counts") || fail "count_restored_$db"
-                # Relue sous le rôle applicatif : un objet laissé à postgres échoue ici.
-                copy=$(PGOPTIONS="$PGOPTIONS -c role=$db" q "$copy_db" "$counts") || fail "count_copy_$db"
-                [ -n "$restored" ] || verdict EMPTY "no_table_$db"
-                [ "$restored" = "$copy" ] || { same_copy; verdict INCOMPLETE "counts_differ_$db"; }
-                number "${db}_tables" "$(printf '%s\n' "$restored" | grep -c .)"
-                rows=$(printf '%s\n' "$restored" | awk -F= '{ total += $NF } END { print total + 0 }')
-                number "${db}_rows" "$rows"
-                [ "$rows" != 0 ] || verdict EMPTY "no_row_$db"
-                if [ "$db" = postmill ]; then
-                  for table in User Organization File ApiKey; do
-                    line=$(printf '%s\n' "$restored" | grep "^public\.$table=") || verdict INCOMPLETE key_table_missing
-                    number "postmill_table_$table" "${line##*=}"
-                    # Sans compte ni organisation, Postmill ne sert à rien. File et ApiKey peuvent être vides.
-                    case "$table" in User | Organization) [ "${line##*=}" != 0 ] || verdict INCOMPLETE key_table_empty ;; esac
-                  done
-                fi
-              done
-              same_copy
-              emit 'POSTMILL_RESTORE=PASS'
+              # Tout verdict sur les données ou sur une étape passe ici : la copie est encore la même.
+              judge() { same_copy; verdict "$1" "$2"; }
+              fail() { judge FAIL "$1"; }
+              control() {
+                deadline=$(( $(date +%s) + 2400 ))
+                until connect && copy_id=$(started) && [ -n "$copy_id" ]; do
+                  [ "$(date +%s)" -lt "$deadline" ] || verdict CONNECT_FAIL "$why"
+                  sleep 10
+                done
+                found=$(q postgres "select count(*) from pg_database where datname in ('postmill', 'postmillinngest')") || fail database_list
+                [ "$found" = 2 ] || judge INCOMPLETE database_missing
+                # Une ligne « schéma.table=nombre » par table ordinaire ; jamais affichée telle quelle.
+                counts="select n.nspname || '.' || c.relname || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and n.nspname not in ('pg_catalog', 'information_schema') order by 1"
+                for db in postmill postmillinngest; do
+                  copy_db="${db}_relu"
+                  q "$db" "create database $copy_db owner $db template template0" >/dev/null || fail "create_database_$db"
+                  extensions=$(q "$db" "select format('create extension if not exists %I cascade;', extname) from pg_extension where extname <> 'plpgsql' order by 1") || fail "extension_$db"
+                  [ -z "$extensions" ] || q "$copy_db" "$extensions" >/dev/null || fail "extension_$db"
+                  status=(0 0)
+                  pg_dump -Fc -d "$db" |
+                    pg_restore --exit-on-error --no-owner --no-comments --role="$db" -d "$copy_db" >/dev/null || status=("${PIPESTATUS[@]}")
+                  # 141 = SIGPIPE : pg_dump coupé parce que pg_restore s'est arrêté.
+                  case "${status[0]}" in 0 | 141) ;; *) fail "pg_dump_$db" ;; esac
+                  [ "${status[1]}" = 0 ] || fail "pg_restore_$db"
+                  [ "${status[0]}" = 0 ] || fail "pg_dump_$db"
+                  restored=$(q "$db" "$counts") || fail "count_restored_$db"
+                  # Relue sous le rôle applicatif : un objet laissé à postgres échoue ici.
+                  copy=$(PGOPTIONS="$PGOPTIONS -c role=$db" q "$copy_db" "$counts") || fail "count_copy_$db"
+                  [ -n "$restored" ] || judge EMPTY "no_table_$db"
+                  [ "$restored" = "$copy" ] || judge INCOMPLETE "counts_differ_$db"
+                  number "${db}_tables" "$(printf '%s\n' "$restored" | grep -c .)"
+                  rows=$(printf '%s\n' "$restored" | awk -F= '{ total += $NF } END { print total + 0 }')
+                  number "${db}_rows" "$rows"
+                  [ "$rows" != 0 ] || judge EMPTY "no_row_$db"
+                  if [ "$db" = postmill ]; then
+                    for table in User Organization File ApiKey; do
+                      line=$(printf '%s\n' "$restored" | grep "^public\.$table=") || judge INCOMPLETE key_table_missing
+                      number "postmill_table_$table" "${line##*=}"
+                      # Sans compte ni organisation, Postmill ne sert à rien. File et ApiKey peuvent être vides.
+                      case "$table" in User | Organization) [ "${line##*=}" != 0 ] || judge INCOMPLETE key_table_empty ;; esac
+                    done
+                  fi
+                done
+                same_copy
+                emit 'POSTMILL_RESTORE=PASS'
+              }
+              # Le contrôle tourne à part : même bloqué dans un dump, le délai total laisse un verdict.
+              control &
+              control_pid=$!
+              sleep 3300 &
+              timer=$!
+              rc=0
+              wait -n -p ended "$control_pid" "$timer" || rc=$?
+              if [ "$ended" = "$control_pid" ]; then
+                kill "$timer" || true
+                exit "$rc"
+              fi
+              kill -KILL "$control_pid" || true
+              wait "$control_pid" || true
+              report=$(cat "${TERMINATION_LOG:-/dev/termination-log}") || report=''
+              verdict FAIL timeout
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             # Pas de subPath : il figerait le contenu au démarrage.

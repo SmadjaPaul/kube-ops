@@ -395,13 +395,16 @@ car CNPG en tire un neuf avec chaque Cluster ; le kubelet met ce volume à jour 
 | Verdict | Lecture |
 | --- | --- |
 | `PASS` | les deux bases se lisent, la relecture donne les mêmes comptes |
-| `CONNECT_FAIL` | pas de connexion en 50 min (`secret_missing`, `password_refused`, `name_unresolved`, `unreachable`), ou copie perdue (`lost_…`), relancée ou remplacée (`copy_replaced`) : **rien sur les données** |
+| `CONNECT_FAIL` | pas de connexion en 40 min (`secret_missing`, `password_refused`, `name_unresolved`, `unreachable`), ou copie perdue (`lost_…`), relancée ou remplacée (`copy_replaced`) : **rien sur les données** |
 | `EMPTY` | aucune table ou aucune ligne |
 | `INCOMPLETE` | base ou table clé absente, `User` ou `Organization` vide, ou comptes différents |
-| `FAIL` | une étape du contrôle a échoué, la connexion marchant encore (raison = étape) |
+| `FAIL` | une étape du contrôle a échoué, la connexion marchant encore (raison = étape), ou 55 min dépassées (`timeout`) : **rien sur les données** |
 
 Limite : les comptes comparent la copie à sa relecture, pas à la base vivante. Des lignes absentes de la
-sauvegarde ne sont donc pas vues, sauf une table clé absente ou vide.
+sauvegarde ne sont donc pas vues, sauf une table clé absente ou vide. **`PASS` ne prouve pas les données de
+`postmillinngest`** : une seule ligne dans une seule de ses tables suffit.
+
+Le script rend son verdict avant la coupure du Job (70 min). Un pod jamais démarré, lui, n'en laisse pas.
 
 **Brancher demande un nouvel accord de Paul.** Une seule PR ensuite :
 
