@@ -456,6 +456,8 @@ MEALIE_ENV = "${MEALIE_MCP_TOKEN:-absent}"
 MEALIE_URL = "openapi https://mealie.smadja.dev /config/mealie-openapi.json"
 MINIFLUX_ENV = "${MINIFLUX_MCP_API_KEY:-absent}"
 MINIFLUX_URL = "openapi http://miniflux.miniflux.svc.cluster.local:80 /config/miniflux-openapi.json"
+WEB_ENV = "${TAVILY_MCP_KEY:-absent}"
+WEB_URL = "openapi https://api.tavily.com /config/tavily-openapi.json"
 MEALIE_TOOLS = ("searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList "
                 "addMealPlanEntry addShoppingItem checkShoppingItem createRecipe createShoppingList")
 MINIFLUX_TOOLS = "listFeeds listCategories searchEntries readEntry updateEntries"
@@ -477,6 +479,12 @@ GUARDRAILS += [" ".join(g.split()) for g in (
 GUARDRAILS[-4:-4] = [" ".join(g.split()) for g in (
     r'''mcp.params.name.endsWith("createRecipe") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["name", "description", "recipeYield", "recipeIngredient", "recipeInstructions"]) && has(mcp.params.arguments.body.name) && type(mcp.params.arguments.body.name) == string && size(mcp.params.arguments.body.name) <= 200 && !mcp.params.arguments.body.name.contains("<") && mcp.params.arguments.body.name.matches(r"\S") && (!has(mcp.params.arguments.body.description) || (type(mcp.params.arguments.body.description) == string && size(mcp.params.arguments.body.description) <= 2000 && !mcp.params.arguments.body.description.contains("<"))) && (!has(mcp.params.arguments.body.recipeYield) || (type(mcp.params.arguments.body.recipeYield) == string && size(mcp.params.arguments.body.recipeYield) <= 100 && !mcp.params.arguments.body.recipeYield.contains("<"))) && has(mcp.params.arguments.body.recipeIngredient) && type(mcp.params.arguments.body.recipeIngredient) == list && size(mcp.params.arguments.body.recipeIngredient) >= 1 && size(mcp.params.arguments.body.recipeIngredient) <= 100 && mcp.params.arguments.body.recipeIngredient.all(i, type(i) == string && size(i) <= 300 && !i.contains("<")) && has(mcp.params.arguments.body.recipeInstructions) && type(mcp.params.arguments.body.recipeInstructions) == list && size(mcp.params.arguments.body.recipeInstructions) >= 1 && size(mcp.params.arguments.body.recipeInstructions) <= 100 && mcp.params.arguments.body.recipeInstructions.all(i, type(i) == string && size(i) <= 2000 && !i.contains("<")))''',
     r'''mcp.params.name.endsWith("createShoppingList") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["name"]) && has(mcp.params.arguments.body.name) && type(mcp.params.arguments.body.name) == string && size(mcp.params.arguments.body.name) <= 100 && mcp.params.arguments.body.name.matches(r"\S"))''',
+)]
+# Recherche web (PLT-1106) : arguments declares seulement, sans adresse.
+GUARDRAILS += [" ".join(g.split()) for g in (
+    r'''mcp.params.name.endsWith("startResearch") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["input", "model"]) && has(mcp.params.arguments.body.input) && type(mcp.params.arguments.body.input) == string && size(mcp.params.arguments.body.input) <= 1500 && !mcp.params.arguments.body.input.contains("://") && mcp.params.arguments.body.input.matches(r"[^\s\p{Z}\p{Cc}]") && !mcp.params.arguments.body.input.matches(r"(?i)(^|[^\p{L}\p{N}-])www\.[\p{L}\p{N}]") && !mcp.params.arguments.body.input.matches(r"(?i)[\p{L}\p{N}-]+\.(xn--[a-z0-9-]+|\p{L}{2,}|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(:[0-9]+)?/") && has(mcp.params.arguments.body.model) && mcp.params.arguments.body.model in ["mini", "pro"])''',
+    r'''mcp.params.name.endsWith("webSearch") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["query", "search_depth", "max_results", "topic"]) && has(mcp.params.arguments.body.query) && type(mcp.params.arguments.body.query) == string && size(mcp.params.arguments.body.query) <= 400 && !mcp.params.arguments.body.query.contains("://") && mcp.params.arguments.body.query.matches(r"[^\s\p{Z}\p{Cc}]") && !mcp.params.arguments.body.query.matches(r"(?i)(^|[^\p{L}\p{N}-])www\.[\p{L}\p{N}]") && !mcp.params.arguments.body.query.matches(r"(?i)[\p{L}\p{N}-]+\.(xn--[a-z0-9-]+|\p{L}{2,}|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(:[0-9]+)?/") && (!has(mcp.params.arguments.body.search_depth) || mcp.params.arguments.body.search_depth in ["basic", "advanced"]) && (!has(mcp.params.arguments.body.max_results) || (type(mcp.params.arguments.body.max_results) == uint && mcp.params.arguments.body.max_results >= 1u && mcp.params.arguments.body.max_results <= 10u)) && (!has(mcp.params.arguments.body.topic) || mcp.params.arguments.body.topic in ["general", "news", "finance"]))''',
+    r'''mcp.params.name.endsWith("getResearch") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") && has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "request_id") && has(mcp.params.arguments.path.request_id) && mcp.params.arguments.path.request_id.matches(r"^[0-9a-f-]{36}$"))''',
 )]
 # Apres les gardes, la passerelle ecrit elle-meme l'objet schema.org : ni adresse ni image de l'agent.
 MEALIE_RECIPE = ("expression", {"tools/call": "request"}, 'mcp.params.name.endsWith("createRecipe")',
@@ -507,6 +515,7 @@ FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; v
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
             ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV,
             ("paul-agent", "mealie"): MEALIE_ENV, ("paul-agent", "miniflux"): MINIFLUX_ENV,
+            ("paul-agent", "web"): WEB_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
 RAKAZO = {
     "paul-agent": ("paul-agent", "mcp-paul-agent", {
@@ -538,7 +547,8 @@ RAKAZO = {
         "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV),
         "notes": ("createNote readNote listNotes", NOTES_URL, NOTES_ENV),
         "mealie": (MEALIE_TOOLS, MEALIE_URL, MEALIE_ENV),
-        "miniflux": (MINIFLUX_TOOLS, MINIFLUX_URL, MINIFLUX_ENV)}),
+        "miniflux": (MINIFLUX_TOOLS, MINIFLUX_URL, MINIFLUX_ENV),
+        "web": ("webSearch startResearch getResearch", WEB_URL, WEB_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
@@ -1186,6 +1196,21 @@ if load("k8s/applications/catalog/miniflux/networkpolicy.yaml")[0]["spec"]["ingr
         {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}],
          "toPorts": [{"ports": [{"protocol": "TCP", "port": "8080"}]}]}]:
     errors.append("miniflux: entree de la passerelle, seule autre entree, absente ou elargie")
+# Recherche web (PLT-1106) : trois operations (aucune lecture de page), cle facultative, un seul nom de sortie.
+web = json.load(open(f"{app}/tavily-openapi.json"))
+if {(p, m, op["operationId"]) for p, item in web["paths"].items() for m, op in item.items()} != {
+        ("/search", "post", "webSearch"), ("/research", "post", "startResearch"),
+        ("/research/{request_id}", "get", "getResearch")} or "servers" in web:
+    errors.append("web: le fichier OpenAPI doit porter chercher, lancer et lire, et rien d'autre")
+if "tavily-openapi.json" not in load(f"{app}/kustomization.yaml")[0]["configMapGenerator"][0]["files"]:
+    errors.append("web: fichier OpenAPI absent de la configuration montee")
+if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-tavily") != {"token": "APP_LIBRECHAT_TAVILY_API_KEY"}:
+    errors.append("web: cle Doppler differente")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("TAVILY_MCP_KEY") != {
+        "name": "mcp-gateway-tavily", "key": "token", "optional": True}:
+    errors.append("web: TAVILY_MCP_KEY doit venir d'un secret facultatif")
+if {"toFQDNs": [{"matchName": "api.tavily.com"}], "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("web: egress exact vers Tavily absent")
 for service in ("sure", "grist"):
     # Une cible endormie coupe tous les outils de l'agent personnel, meme avec un delai court (24/12/2026).
     for scaler in (d for d in load(f"k8s/applications/catalog/{service}/interceptorroute.yaml") if d and d["kind"] == "ScaledObject"):
@@ -1609,7 +1634,9 @@ DATED = "2026-12-24-a"
 light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
 # Mealie et Miniflux : operations reconnues par l'amont factice (comme pour Karakeep, l'hote factice porte un chemin
 # qui remplace celui de `servers`, verifie plus haut), et reponses avec des champs a ne pas laisser sortir.
-REST = {"mealie": [("GET", r"/recipes", "searchRecipes", ()), ("GET", r"/recipes/([^/]+)", "readRecipe", ("slug",)),
+REST = {"web": [("POST", r"/search", "webSearch", ()), ("POST", r"/research", "startResearch", ()),
+                ("GET", r"/research/([^/]+)", "getResearch", ("request_id",))],
+        "mealie": [("GET", r"/recipes", "searchRecipes", ()), ("GET", r"/recipes/([^/]+)", "readRecipe", ("slug",)),
                    ("POST", r"/recipes/create/html-or-json", "createRecipe", ()),
                    ("POST", r"/households/shopping/lists", "createShoppingList", ()),
                    ("GET", r"/households/mealplans", "listMealPlan", ()),
@@ -1701,6 +1728,31 @@ REST_KO += [("mealie_createRecipe", {"body": {**RECIPE, **extra}}) for extra in 
     {"name": "</script><meta>"}, {"recipeInstructions": ["</script><img src=x>"]}, {"recipeIngredient": [{"image": "x"}]},
     {"recipeInstructions": []})]
 REST_KO += [("mealie_createShoppingList", {"body": {"name": "a", "userId": ID}})]
+# Recherche web : arguments declares, sans adresse ; aucune lecture de page.
+RUN = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+ASK = {"input": "Etat du reglement europeen sur les batteries", "model": "mini"}
+REST_OK += [("web_webSearch", {"body": {"query": "x"}}),
+            ("web_webSearch", {"body": {"query": "x", "search_depth": "advanced", "max_results": 10, "topic": "news"}}),
+            ("web_startResearch", {"body": ASK}), ("web_startResearch", {"body": {**ASK, "model": "pro"}}),
+            ("web_getResearch", {"path": {"request_id": RUN}})]
+REST_KO += [(tool, {**arguments, **extra}) for tool, arguments in REST_OK if tool.startswith("web_")
+            for extra in (*EXTRA, {"query": {"x": "y"}})]
+REST_KO += [("web_webSearch", {"body": {"query": "x", **extra}}) for extra in (
+    {"include_raw_content": True}, {"include_domains": ["example.org"]}, {"max_results": 11}, {"max_results": "5"},
+    {"search_depth": "ultra"}, {"topic": "x"})]
+REST_KO += [("web_webSearch", {"body": {"query": query}}) for query in ("x" * 401, "https://example.org/?d=1", 1)]
+# Requete vide, et adresse sans schema ; une question qui nomme un site reste admise (REST_OK).
+NO_ADDRESS = ("", "   ", "\u00a0", "lis www.example.org", "lis example.org/a?d=1", "exemple.fr:8443/x", "192.0.2.1/x")
+REST_KO += [("web_webSearch", {"body": {"query": query}}) for query in NO_ADDRESS]
+REST_KO += [("web_startResearch", {"body": {**ASK, "input": query}}) for query in NO_ADDRESS]
+REST_OK += [("web_webSearch", {"body": {"query": query}}) for query in (
+    "Que dit lemonde.fr sur les batteries ?", "Node.js ou Deno, note 4.5/5 et/ou mieux ?")]
+REST_KO += [("web_webSearch", {}), ("web_startResearch", {}), ("web_getResearch", {})]
+REST_KO += [("web_startResearch", {"body": body}) for body in (
+    {"input": "x"}, {**ASK, "model": "auto"}, {**ASK, "input": "x" * 1501}, {**ASK, "input": "lis http://example.org/a"},
+    {**ASK, "stream": True}, {**ASK, "output_schema": {}})]
+REST_KO += [("web_getResearch", {"path": {"request_id": value}}) for value in (*SEGMENTS, RUN + "x", RUN.upper())]
+REST_KO += [("web_extractPages", {"body": {"urls": ["https://example.org"]}}), ("web_crawl", {}), ("web_map", {})]
 # Chaque argument doit avoir son type : un objet ou une liste a la place d'un autre est refuse.
 REST_KO += [("mealie_createRecipe", {"body": {**RECIPE, field: value}}) for field in ("recipeIngredient", "recipeInstructions")
             for value in ({"x": "a"}, "a", [{"x": "a"}], ["a", 1], [["a"]], None)]
@@ -1984,7 +2036,7 @@ class Fake(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/notes/"):
             return self.notes(b"")
-        if self.path.startswith(("/mealie/", "/miniflux/")):
+        if self.path.startswith(("/mealie/", "/miniflux/", "/web/")):
             return self.rest(None)
         url = urllib.parse.urlsplit(self.path)
         query = dict(urllib.parse.parse_qsl(url.query))
@@ -2043,7 +2095,7 @@ class Fake(BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         target, path = url.path[1:].split("/", 1)
         bearer, token = self.headers.get("Authorization"), self.headers.get("X-Auth-Token")
-        keyed = (bearer, token) == ("Bearer fake", None) if target == "mealie" else (bearer, token) == (None, "fake")
+        keyed = (bearer, token) == ("Bearer fake", None) if target in ("mealie", "web") else (bearer, token) == (None, "fake")
         for method, pattern, tool, names in REST[target]:
             found = re.fullmatch(pattern, "/" + path)
             if method == self.command and found:
@@ -2077,7 +2129,7 @@ class Fake(BaseHTTPRequestHandler):
         self.notes(body)
 
     def do_POST(self):
-        if self.path.startswith("/mealie/"):
+        if self.path.startswith(("/mealie/", "/web/")):
             return self.rest(self.rfile.read(int(self.headers["Content-Length"])))
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/mute":  # accepte la requete et ne repond jamais
@@ -2211,7 +2263,7 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake", notes_token="fake", mealie_token="fake", miniflux_token="fake", scenario=None):
+def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake", notes_token="fake", mealie_token="fake", miniflux_token="fake", web_token="fake", scenario=None):
     """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
     sure_token="" ou grist_token="" : secret absent, la passerelle demarre et seule cette cible manque."""
     errors, (accepted, refused) = [], CASES[name]
@@ -2229,7 +2281,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
         if kind == "openapi":
             target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "mealie", "miniflux"):
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "mealie", "miniflux", "web"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"
@@ -2243,7 +2295,8 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
     log = open(os.path.join(work, f"{name}.log"), "w+")
     gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
                                env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN", "KARAKEEP_MCP_TOKEN", "SILVERBULLET_MCP_TOKEN",
-                                                                                  "MEALIE_MCP_TOKEN", "MINIFLUX_MCP_API_KEY")},
+                                                                                  "MEALIE_MCP_TOKEN", "MINIFLUX_MCP_API_KEY", "TAVILY_MCP_KEY")},
+                                    **({"TAVILY_MCP_KEY": web_token} if web_token else {}),
                                     **({"MEALIE_MCP_TOKEN": mealie_token} if mealie_token else {}),
                                     **({"MINIFLUX_MCP_API_KEY": miniflux_token} if miniflux_token else {}),
                                     **({"SILVERBULLET_MCP_TOKEN": notes_token} if notes_token else {}),
@@ -2267,10 +2320,10 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
         # et aucune lecture de Karakeep n'aboutit.
         # La passerelle rend le corps d'un refus amont tel quel (vide ici), sans isError.
         # Sans cle : la passerelle demarre, la liste reste entiere et aucun appel du service n'aboutit.
-        if not (mealie_token and miniflux_token):
+        if not (mealie_token and miniflux_token and web_token):
             before = len(RECEIVED)
             answers = [rpc(port, "tools/call", {"name": tool, "arguments": {}})
-                       for tool in ("mealie_listShoppingLists", "miniflux_listFeeds")]
+                       for tool in ("mealie_listShoppingLists", "miniflux_listFeeds", "web_webSearch")]
             refused = all("error" in a or a["result"].get("isError") is True or not a["result"].get("content") for a in answers)
             return [] if names == allowed(name) and refused and all(r[1] == "?" for r in RECEIVED[before:]) \
                 else [f"{name}: mealie ou miniflux sans cle : {sorted(names ^ allowed(name))} {answers}"[:600]]
@@ -2786,7 +2839,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play("paul-agent", work, fake.server_address[1], sure_token="")
     errors += play("paul-agent", work, fake.server_address[1], grist_token="")
     errors += play("paul-agent", work, fake.server_address[1], karakeep_token="")
-    errors += play("paul-agent", work, fake.server_address[1], mealie_token="", miniflux_token="")
+    errors += play("paul-agent", work, fake.server_address[1], mealie_token="", miniflux_token="", web_token="")
     errors += play_famille(work, fake.server_address[1])
     errors += play_notes(work, fake.server_address[1])
 fake.shutdown()
