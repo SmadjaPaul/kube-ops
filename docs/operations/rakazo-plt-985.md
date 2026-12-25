@@ -1,6 +1,6 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
-**Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
+**Conclusion : Rakazo v0.41.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
 désactivés). Niveau de preuve : STATIC.** Depuis le 24/12/2026, une route Internet derrière Cloudflare Access s'y ajoute
 (voir « Exposition publique »). Les computers restent hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
 
@@ -20,9 +20,9 @@ image) :
 | Web | `vite preview` (commande amont), `asset-archive` en emptyDir | PVC `rakazo-web-assets` |
 | Racine en lecture seule | `readOnlyRootFilesystem: true` + `/tmp` emptyDir (règle du dépôt) | non posé en amont : NOT_PROVEN |
 
-Images (tag ET digest d'index, résolus sur ghcr.io le 2026-12-21, linux/amd64 et arm64) :
-`app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc`.
-Computer (phase 2) : `computer:v0.39.0@sha256:684c2f7044ae3e889584c58b68e29fa808d5f7bdd60a51e659cd2fd1a3114ea4`.
+Images (tag ET digest d'index, résolus sur ghcr.io le 2026-12-25, linux/amd64 et arm64) :
+`app:v0.41.0@sha256:719dab260f2daedb7b13a84ba0129549f9bf4dbd7ad633f97d119fe02a2d2de2`.
+Computer (phase 2) : `computer:v0.41.0@sha256:93db5d5b36d191b7a5a94b016142ec245f7b0d5cc13cddee077dc1d21007228d`.
 Amont exige une paire app/computer de la même release. Aucune extension PostgreSQL requise (aucun `CREATE EXTENSION`
 dans les migrations).
 
@@ -74,7 +74,7 @@ Statut RUNTIME et USER : NOT_TESTED. Accès : LAN ou NetBird par `Gateway/intern
 `Gateway/external` derrière Cloudflare Access, qui admet la famille et les amis (homelab-infra#1197). Dans Rakazo, la liaison
 Authentik reste limitée à `family` et `authentik-admins`.
 
-| Réglage de `rakazo-config` | Effet (code v0.39.0) |
+| Réglage de `rakazo-config` | Effet (code v0.39.0, `packages/auth` inchangé en v0.41.0) |
 |---|---|
 | `SIGNUPS_ENABLED=true` | Autorise la création d'un compte (`packages/auth/src/index.ts`). |
 | `OIDC_ALLOW_SIGNUP_BYPASS=true` | La création par OIDC ne consulte pas la liste. |
@@ -241,7 +241,9 @@ contexte (réponse maximale non publiée sur cette page).
 « contexte moins réponse ». La bibliothèque `pi-ai` 1.7.0 garde alors la taille du dernier appel, mesurée avant ce
 retrait : elle croit la fenêtre pleine et demande une réponse d'un seul jeton (« The model hit its output limit before
 writing a response »). Mesure du 25/12/2026, même demande, contexte 96 000 : réponse limitée à 1 jeton avec 8 192, à
-6 987 avec 24 000. Cas voisin corrigé en amont : [rakazo#8102](https://github.com/elie222/rakazo/issues/8102). Un très
+6 987 avec 24 000. Cas voisin corrigé en amont : [rakazo#8102](https://github.com/elie222/rakazo/issues/8102), déjà dans
+v0.39.0. Le cas décrit ici n'est pas corrigé en v0.41.0, v0.42.0 ni v0.43.0 (lecture du code : `pi-ai` 1.7.0
+inchangé, aucune remise à zéro après le retrait) : garder la réponse au quart. Un très
 gros résultat d'outil dans la même réponse peut encore atteindre la limite.
 
 Coût sur Claude, sans cache : environ 75 000 jetons pour la plus grosse entrée mesurée, soit 0,15 USD, puis 0,08 USD par tranche de
@@ -625,6 +627,38 @@ Retour arrière : annuler le commit de la route, puis révoquer la clé.
   `/ready`, `TRUSTED_PROXIES` derrière la Gateway Cilium (laissé au défaut amont `local-networks`), idempotence du
   Job bootstrap, migration sous un rôle sans CREATEROLE.
 
+## Montée de version : v0.39.0 vers v0.41.0 (25/12/2026)
+
+Statut : STATIC (lecture du code amont et manifestes). Déploiement NOT_TESTED. v0.41.0 est publiée le 23/12/2026 à
+05:40 UTC : première heure de fusion permise (délai de 3 jours de `renovate.json`), le 26/12/2026 à 05:40 UTC.
+
+| Sujet | Effet pour cette instance |
+|---|---|
+| Base | six migrations, ajouts seulement (colonnes, tables, un index, un déclencheur) ; aucune différée |
+| Environnement, ports, sondes | aucune variable obligatoire nouvelle ; ports et sondes inchangés |
+| OIDC, serveurs MCP | `packages/auth` et version de protocole MCP inchangés ; partage d'un client OAuth Google ajouté |
+| API du Job `rakazo-owner-model` | `models/connect`, `models/setRole`, `models/role`, `models/saveModelSettings` : contrats inchangés |
+| Réponses courtes | les nouveaux bots répondent court par défaut ; réglage dans les paramètres du compte. Bots existants : inchangés |
+| Routines | une routine se met en pause au premier échec d'une connexion d'abonnement expirée |
+| Synchronisation du navigateur, computers | restent désactivés |
+
+**Avant la fusion** (les trois, datés du jour, relevés dans la PR) :
+
+1. Dump logique `pg-shared-homelab-dump` réussi (base `rakazo` comprise ; chaque jour à 04:20, heure de Paris) et
+   archivage Barman sain.
+2. Sauvegarde `velero-daily-rakazo` réussie (volume `rakazo-data` ; chaque jour à 02:30 UTC).
+3. `ENCRYPTION_KEY` et `BETTER_AUTH_SECRET` : Paul confirme sa copie hors Doppler. Ne pas les lire, ne pas les
+   régénérer.
+
+**Retour arrière** (NOT_TESTED) :
+
+1. Annuler le commit de la montée : Argo remet les images v0.39.0. Le schéma reste en avance ; les ajouts ont des
+   valeurs par défaut ou acceptent NULL, et l'ancien code les ignore. Ce qui a été créé avec une fonction nouvelle
+   n'apparaît pas en v0.39.0.
+2. Seulement si l'application v0.39.0 ne fonctionne pas : arrêter API, worker et web, puis restaurer ensemble la base
+   `rakazo` (dump d'avant la montée) et le volume `rakazo-data`, avec les clés inchangées. Les écritures faites depuis
+   la sauvegarde sont perdues. Ne pas restaurer tout le cluster `pg-shared-homelab` : d'autres applications l'utilisent.
+
 ## Retour arrière (procédure NOT_TESTED)
 
 Ne pas commencer par un revert : l'ApplicationSet garde les ressources (`preserveResourcesOnDeletion`). Les pods
@@ -646,7 +680,7 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 
 ## Points de l'audit amont (PLT-984), état dans cette PR
 
-- Version : tag de release `v0.39.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
+- Version : tag de release `v0.41.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
   reste sur v0.32.0 ; il sert de modèle de structure, pas de pin.
 - Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; les réglages d'inscription sont relus à
   chaque démarrage. Aucun réglage par l'interface comme source de vérité.
@@ -655,9 +689,10 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 - Rôles PostgreSQL : trois rôles CNPG (`rakazo`, `rakazo_app` NOLOGIN sans BYPASSRLS, `rakazo_runtime`). Le contrôle
   de la sécurité par ligne se prouve en RUNTIME (Reste).
 - `DATA_DIR` partagé : API et worker sur un seul nœud (affinité requise réciproque, volume RWO, une réplique chacun).
-- Migrations : vers l'avant seulement ; `RAKAZO_DEPLOYED_MIGRATIONS` (jobs.yaml) est vide pour l'installation neuve et
-  doit suivre la dernière release déployée à chaque mise à jour, dans la même PR que le digest (le hook Argo CD
-  `BeforeHookCreation` recrée le Job). Pas de retour arrière du schéma : le rollback passe par la restauration.
+- Migrations : vers l'avant seulement ; aucune ne défait le schéma. `RAKAZO_DEPLOYED_MIGRATIONS` (jobs.yaml) reste
+  vide : les migrations différées (« -- deferred ») restent alors retenues. À chaque mise à jour, chercher ces
+  migrations entre les deux versions ; s'il y en a, renseigner la liste de la release en service (procédure amont,
+  `docs/self-host-kubernetes.md`) dans la même PR que le digest. Le hook Argo CD `BeforeHookCreation` recrée le Job.
 - OIDC Authentik : émetteur `https://auth.smadja.dev/application/o/rakazo/`, redirect URI stricte
   `https://ai.smadja.dev/api/auth/callback/oidc`, client confidentiel (PLT-988). Statut RUNTIME et USER : NOT_TESTED.
 - `/api/v1/plugin-submissions` : route publique amont, inutile ici, qui écrit en base. Elle est bloquée à la Gateway,
