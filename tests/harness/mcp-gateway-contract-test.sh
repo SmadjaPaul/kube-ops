@@ -168,12 +168,12 @@ GUARDRAILS += [" ".join(g.split()) for g in (
 size(mcp.params.arguments) > 0''',
     r'''mcp.params.name.endsWith("readNote") &&
 !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") &&
-has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "name") &&
+has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "name") &&
 has(mcp.params.arguments.path.name) &&
 mcp.params.arguments.path.name.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"))''',
     r'''mcp.params.name.endsWith("createNote") &&
 !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
-has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "name") &&
+has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "name") &&
 has(mcp.params.arguments.path.name) &&
 mcp.params.arguments.path.name.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9_-]{1,69}$") &&
 has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
@@ -478,6 +478,8 @@ KARAKEEP_ENV = "${KARAKEEP_MCP_TOKEN:-absent}"
 KARAKEEP_URL = "openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-openapi.json"
 NOTES_ENV = "${SILVERBULLET_MCP_TOKEN:-absent}"
 NOTES_URL = "openapi http://silverbullet.silverbullet.svc.cluster.local:80 /config/silverbullet-openapi.json"
+# Espace personnel : par la Gateway interne, pour que Host porte son nom.
+NOTES_PERSO_URL = "openapi https://notes-perso.smadja.dev /config/silverbullet-perso-openapi.json"
 MEALIE_ENV = "${MEALIE_MCP_TOKEN:-absent}"
 MEALIE_URL = "openapi https://mealie.smadja.dev /config/mealie-openapi.json"
 MINIFLUX_ENV = "${MINIFLUX_MCP_API_KEY:-absent}"
@@ -526,7 +528,7 @@ MINIFLUX_PROJECTIONS = [("expression", {"tools/call": "response"}, c, " ".join(t
      r'''{"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(e, {"id": e.id, "title": e.title, "url": e.url, "author": e.author, "published_at": e.published_at, "status": e.status, "starred": e.starred, "feed": {"id": e.feed.id, "title": e.feed.title}, "content": e.content.substring(0, e.content.size() > 50000 ? 50000 : e.content.size())})[0])}]}'''),
 )]
 # La liste des notes ne rend que les noms sous Agent/ (reponse des trois routes de Paul, cible presente sur une seule).
-NOTES_LIST = ("expression", {"tools/call": "response"}, 'mcp.tool.target == "notes" && mcp.tool.name == "listNotes"',
+NOTES_LIST = ("expression", {"tools/call": "response"}, 'mcp.tool.target in ["notes", "notesperso"] && mcp.tool.name == "listNotes"',
               '{"isError": false, "content": [{"type": "text", "text": '
               'toJson(json(mcp.result.content[0].text).data.filter(f, f.name.startsWith("Agent/")).map(f, f.name))}]}', False)
 def upstream_of(target):
@@ -539,7 +541,7 @@ ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms 
               "romm_play_history romm_recommendations")
 FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; valeur refusee par Linear si vide
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
-            ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV,
+            ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV, ("paul-agent", "notesperso"): NOTES_ENV,
             ("paul-agent", "mealie"): MEALIE_ENV, ("paul-agent", "miniflux"): MINIFLUX_ENV,
             ("paul-agent", "web"): WEB_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
@@ -572,6 +574,7 @@ RAKAZO = {
         # Karakeep (PLT-806) : lecture seule, quatre GET d'un fichier OpenAPI reduit.
         "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV),
         "notes": ("createNote readNote listNotes", NOTES_URL, NOTES_ENV),
+        "notesperso": ("createNote readNote listNotes", NOTES_PERSO_URL, NOTES_ENV),
         "mealie": (MEALIE_TOOLS, MEALIE_URL, MEALIE_ENV),
         "miniflux": (MINIFLUX_TOOLS, MINIFLUX_URL, MINIFLUX_ENV),
         "web": ("webSearch startResearch getResearch", WEB_URL, WEB_ENV)}),
@@ -693,19 +696,20 @@ def occurrences(node, key):
 # Une seule exception, comparee mot pour mot : la cible des notes (PLT-806), ou la passerelle impose la creation seule
 # (If-None-Match) et enregistre le texte dans un bloc.
 NOTES_TRANSFORMATIONS = {
-    "request": {"set": {"if-none-match": 'request.method == "PUT" ? "*" : null',
+    "request": {"remove": ["forwarded", "x-forwarded-host"],
+                "set": {"if-none-match": 'request.method == "PUT" ? "*" : null',
                         "content-type": 'request.method == "PUT" ? "text/markdown" : null'},
                 "body": 'request.method == "PUT" ? "````````text\\n" + string(json(request.body)) + "\\n````````\\n" : null'}}
 note_targets = [t for r in routes if r["name"] == "paul-agent" for b in r["backends"]
-                for t in b.get("mcp", {}).get("targets", []) if t["name"] == "notes"]
+                for t in b.get("mcp", {}).get("targets", []) if t["name"] in ("notes", "notesperso")]
 found = [{side: {k: " ".join(v.split()) if k == "body" else v for k, v in part.items()}
           for side, part in t["policies"].get("transformations", {}).items()} for t in note_targets]
-if found != [NOTES_TRANSFORMATIONS]:
+if found != [NOTES_TRANSFORMATIONS] * 2:
     errors.append(f"notes: transformations de la cible differentes de celles admises : {found}")
 etats = [t for r in routes for b in r["backends"] for t in b["mcp"]["targets"] if t["name"] == "etat"]
 if len(etats) != 2 or any(t["policies"].get("transformations") != {"request": {"set": {":path": ETAT_QUERY}}} for t in etats):
     errors.append("etat : requete Prometheus differente de la requete fixee")
-if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes) + 1 + len(etats):
+if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes) + len(note_targets) + len(etats):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
 argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
@@ -1284,6 +1288,25 @@ if sorted((path, method, op["operationId"]) for path, item in notes["paths"].ite
         ("/.fs", "get", "listNotes"), ("/.fs/Agent/{name}.md", "get", "readNote"),
         ("/.fs/Agent/{name}.md", "put", "createNote")]:
     errors.append("notes: le fichier OpenAPI doit porter creer, lire et lister dans Agent/, et rien d'autre")
+perso = json.load(open(f"{app}/silverbullet-perso-openapi.json"))
+def operations_of(spec):
+    return {path: {m: {k: v for k, v in op.items() if k != "summary"} for m, op in item.items()} for path, item in spec["paths"].items()}
+if operations_of(perso) != operations_of(notes):
+    errors.append("notesperso: operations differentes de celles de l'espace commun")
+for spec, mark in ((notes, "SHARED space"), (perso, "PERSONAL space")):
+    if not all(op["summary"].startswith(mark) for item in spec["paths"].values() for op in item.values()):
+        errors.append(f"notes: une description ne nomme pas son espace : {mark}")
+if "Ask the person first" not in notes["paths"]["/.fs/Agent/{name}.md"]["put"]["summary"] or \
+   "default space" not in perso["paths"]["/.fs/Agent/{name}.md"]["put"]["summary"]:
+    errors.append("notes: accord avant l'espace commun ou espace personnel par defaut absent des descriptions")
+# L'espace personnel n'est joint que par la route de Paul, dont le jeton verifie porte cette seule audience.
+# (Le filtre de liste, commun a toutes les routes, cite aussi son nom : seules les cibles et les regles comptent.)
+owners = [r for r in routes if "notesperso" in json.dumps(r["policies"].get("mcpAuthorization")) or
+          "notes-perso." in json.dumps(r["backends"])]
+if [r["name"] for r in owners] != ["paul-agent"] or owners[0]["policies"]["mcpAuthentication"]["audiences"] != ["mcp-paul-agent"]:
+    errors.append("notesperso: joignable hors de la route de l'agent de Paul")
+if "silverbullet-perso-openapi.json" not in load(f"{app}/kustomization.yaml")[0]["configMapGenerator"][0]["files"]:
+    errors.append("notesperso: fichier OpenAPI absent de la configuration montee")
 if "silverbullet-openapi.json" not in load(f"{app}/kustomization.yaml")[0]["configMapGenerator"][0]["files"]:
     errors.append("notes: fichier OpenAPI absent de la configuration montee")
 if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-silverbullet") != {"token": "APP_MCP_GATEWAY_PAUL_SILVERBULLET_TOKEN"}:
@@ -1962,6 +1985,7 @@ CASES = {
         ("notes_createNote", {"path": {"name": DATED}, "body": "x\n````````\n```space-lua\nx\n```"}),
         ("notes_createNote", {"path": {"name": DATED}, "body": "x", "header": {"If-None-Match": "x"}}),
         ("notes_createNote", {"path": {"name": DATED}, "body": "x", "query": {"x": "y"}}),
+        ("notes_readNote", {"path": ["name"]}), ("notes_createNote", {"path": ["name"], "body": "x"}),
         ("notes_listNotes", {"query": {"folders": "true"}}), ("notes_deleteNote", {"path": {"name": "a"}}),
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
         ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
@@ -2135,15 +2159,22 @@ if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resourc
     CASES["paul-agent"][0].extend((f"mail_imap_{tool}", {}) for tool in ("list_mailboxes", "search_messages", "get_message"))
 CASES["paul-agent"][0].extend(REST_OK)
 CASES["paul-agent"][1].extend(REST_KO)
+# Espace personnel : memes appels admis et memes refus que l'espace commun.
+for cases in CASES["paul-agent"]:
+    cases.extend([(tool.replace("notes_", "notesperso_", 1), arguments) for tool, arguments in cases if tool.startswith("notes_")])
 # Proches : les appels de Paul que la route admet ; tous ses autres cas sont refuses (serrures, envoi, suppression,
 # agenda, services personnels).
 PERSONS = [n for n in routes if n.endswith("-agent") and n != "paul-agent"]
 for name in PERSONS:
     CASES[name] = ([c for c in CASES["paul-agent"][0] if c[0] in allowed(name)],
                    [c for c in CASES["paul-agent"][0] if c[0] not in allowed(name)] + CASES["paul-agent"][1])
+    # Autre personne : lire, lister et creer dans l'espace personnel de Paul, avec des arguments valides, sont refuses.
+    if {"notesperso_createNote", "notesperso_readNote", "notesperso_listNotes"} - {c[0] for c in CASES[name][1]}:
+        errors.append(f"{name}: un outil de l'espace personnel de Paul n'est pas joue comme refuse")
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
+PERSO, HOSTS = {}, []
 NOTES, SENT, LISTING = {}, [], [None]  # notes factices, en-tetes et corps des ecritures, liste forcee
 # (outil, reponse de l'amont, reponse attendue par l'agent ; None = refusee). Donnees fictives.
 OPEN_RULE = {"uid": "a", "title": "Node NotReady", "rule_group": "infrastructure", "for": 1.5}
@@ -2183,7 +2214,7 @@ class Fake(BaseHTTPRequestHandler):
 
     # Karakeep (PLT-806) : API REST derriere la cible OpenAPI, cle exigee. Le chemin redonne l'outil et ses arguments.
     def do_GET(self):
-        if self.path.startswith("/notes/"):
+        if self.path.startswith(("/notes/", "/notesperso/")):
             return self.notes(b"")
         if self.path.startswith(("/mealie/", "/miniflux/", "/web/")):
             return self.rest(None)
@@ -2210,29 +2241,32 @@ class Fake(BaseHTTPRequestHandler):
 
     # Notes SilverBullet (PLT-806) : memes regles que le serveur 3.0.1 pour la cle et la creation seule.
     def notes(self, body):
-        name = re.fullmatch(r"/notes/\.fs/Agent/([^/]+)\.md", self.path)
+        space, path = self.path[1:].split("/", 1)
+        store, path = {"notes": NOTES, "notesperso": PERSO}[space], "/" + path
+        HOSTS.append((space, self.headers.get("Host"), self.headers.get("X-Forwarded-Host"), self.headers.get("Forwarded")))
+        name = re.fullmatch(r"/\.fs/Agent/([^/]+)\.md", path)
         status, kind, answer = 200, "text/markdown", b"OK"
-        if self.headers.get("Authorization") != "Bearer fake" or not (name or self.path == "/notes/.fs"):
+        if self.headers.get("Authorization") != "Bearer fake" or not (name or path == "/.fs"):
             status, answer = 401, b""
         elif self.command == "PUT":
             sent = (self.headers.get("If-None-Match"), self.headers.get("Content-Type"), body.decode())
-            if sent[0] == "*" and name[1] in NOTES:
+            if sent[0] == "*" and name[1] in store:
                 status, answer = 412, b"Precondition failed"
             else:
-                NOTES[name[1]] = body.decode()
+                store[name[1]] = body.decode()
             SENT.append(sent)
-            RECEIVED.append(("notes", "createNote", {"path": {"name": name[1]}, "body": body.decode()[13:-10]}))
+            RECEIVED.append((space, "createNote", {"path": {"name": name[1]}, "body": body.decode()[13:-10]}))
         elif self.headers.get("If-None-Match"):
             status, answer = 304, b""
         elif name:
-            answer = NOTES.get(name[1], "").encode()
-            RECEIVED.append(("notes", "readNote", {"path": {"name": name[1]}}))
+            answer = store.get(name[1], "").encode()
+            RECEIVED.append((space, "readNote", {"path": {"name": name[1]}}))
         else:
             kind = "application/json"
             files = ["index.md", "Journal/prive.md", "Agents/x.md", "x/Agent/y.md",
-                     *[f"Agent/{note}.md" for note in NOTES]]
+                     *[f"Agent/{note}.md" for note in store]]
             answer = LISTING[0] or json.dumps([{"name": f, "size": 1} for f in files]).encode()
-            RECEIVED.append(("notes", "listNotes", {}))
+            RECEIVED.append((space, "listNotes", {}))
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(answer)))
@@ -2389,10 +2423,10 @@ def free_port():
 RAKAZO_VERSION = "2026-07-28"  # MCP_REQUEST_VERSION de Rakazo v0.43.0
 
 
-def rpc(port, method, params, version="2025-06-18", timeout=10):
-    extra = {}
+def rpc(port, method, params, version="2025-06-18", timeout=10, headers=None):
+    extra = dict(headers or {})
     if version == RAKAZO_VERSION:
-        extra = {"Mcp-Method": method}
+        extra["Mcp-Method"] = method
         params = {**params, "_meta": {"io.modelcontextprotocol/protocolVersion": version,
                                       "io.modelcontextprotocol/clientCapabilities": {},
                                       "io.modelcontextprotocol/clientInfo": {"name": "rakazo", "version": "0.1.0"}}}
@@ -2412,7 +2446,7 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake", notes_token="fake", mealie_token="fake", miniflux_token="fake", web_token="fake", scenario=None):
+def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake", notes_token="fake", mealie_token="fake", miniflux_token="fake", web_token="fake", scenario=None, named=None):
     """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
     sure_token="" ou grist_token="" : secret absent, la passerelle demarre et seule cette cible manque."""
     errors, (accepted, refused) = [], CASES[name]
@@ -2426,11 +2460,11 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
     route["policies"].pop("localRateLimit", None)
     for target in route["backends"][0]["mcp"]["targets"]:
         kind = "openapi" if "openapi" in target else "mcp"
-        target[kind]["host"] = f"http://127.0.0.1:{upstream}/{target['name']}"
+        target[kind]["host"] = f"http://{'localhost' if target['name'] == named else '127.0.0.1'}:{upstream}/{target['name']}"
         if kind == "openapi":
             target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "mealie", "miniflux", "web"):
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"
@@ -2585,6 +2619,29 @@ def play_notes(work, upstream):
         port, "notes_listNotes", {}))
     if len(RECEIVED) != before:
         errors.append("notes: lecture aboutie sans cle")
+
+    # Temoin : ce qui est ecrit dans l'espace perso n'est pas dans l'espace commun.
+    def witness(port):
+        NOTES.clear()
+        PERSO.clear()
+        call(port, "notesperso_createNote", {"path": {"name": DATED}, "body": "temoin"})
+        shared = texts(call(port, "notes_listNotes", {}))
+        personal = texts(call(port, "notesperso_listNotes", {}))
+        if NOTES or list(PERSO) != [DATED] or DATED in shared or DATED not in personal:
+            errors.append(f"notesperso: temoin mal range : commun={shared!r} perso={personal!r}")
+
+    errors.extend(play("paul-agent", work, upstream, scenario=witness))
+    # Une cible nommee par un nom d'hote : le faux serveur recoit ce nom, pas le Host de l'appelant. L'autre cible est
+    # nommee par une adresse, pour distinguer les deux.
+    forged = {"Host": "forge.invalid", "X-Forwarded-Host": "forge.invalid", "Forwarded": "host=forge.invalid"}
+    for target in ("notes", "notesperso"):
+        def hosts(port, target=target):
+            HOSTS.clear()
+            rpc(port, "tools/call", {"name": f"{target}_listNotes", "arguments": {}}, headers=forged)
+            if [(space, host.split(":")[0], xfh, fwd) for space, host, xfh, fwd in HOSTS] != [(target, "localhost", None, None)]:
+                errors.append(f"{target}: hote choisi par l'appelant ou en-tete transmis : {HOSTS}")
+
+        errors.extend(play("paul-agent", work, upstream, scenario=hosts, named=target))
     return errors
 
 
