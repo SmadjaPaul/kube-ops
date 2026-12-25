@@ -49,10 +49,10 @@ entries:
     identifiers:
       slug: karakeep
     attrs:
-      name: Karakeep
+      name: Favoris
       group: Personnel
+      meta_description: Liens et pages à garder (Karakeep)
       meta_launch_url: https://karakeep.smadja.dev
-      meta_description: "A self-hostable bookmark-everything app with AI-based automatic tagging."
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/karakeep.png
       provider: !KeyOf karakeep-provider
       policy_engine_mode: any

@@ -29,8 +29,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: sure}
     attrs:
-      name: Sure
+      name: Budget
       group: Foyer
+      meta_description: Comptes et budget (Sure)
       meta_launch_url: https://sure.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@23fc02e7710a66e0c774989f6e78372e9b6c2e15/png/sure.png
       provider: !KeyOf sure_provider

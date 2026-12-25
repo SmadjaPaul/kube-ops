@@ -29,8 +29,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: paperless}
     attrs:
-      name: Paperless
+      name: Documents
       group: Foyer
+      meta_description: Papiers numérisés et factures (Paperless)
       meta_launch_url: https://paperless.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/paperless-ngx.png
       provider: !KeyOf paperless_provider
