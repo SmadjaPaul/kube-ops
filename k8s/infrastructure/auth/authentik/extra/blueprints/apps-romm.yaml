@@ -35,8 +35,6 @@ entries:
       client_id: !Env ROMM_CLIENT_ID
       client_secret: !Env ROMM_CLIENT_SECRET
       redirect_uris:
-        - url: https://jeux.smadja.dev/api/oauth/openid
-          matching_mode: strict
         - url: https://romm.smadja.dev/api/oauth/openid
           matching_mode: strict
         - url: https://jeux.smadja.dev/api/oauth/openid

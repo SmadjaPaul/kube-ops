@@ -57,7 +57,7 @@ spec:
         - path: { type: PathPrefix, value: /.well-known }
         - path: { type: PathPrefix, value: /oauth/token }
         - path: { type: PathPrefix, value: /oauth/revoke }
-        - path: { type: PathPrefix, value: /oauth/register }
+        - path: { type: Exact, value: /register }
         - path: { type: PathPrefix, value: /rails/active_storage }
         - path: { type: PathPrefix, value: /up }
       backendRefs:
