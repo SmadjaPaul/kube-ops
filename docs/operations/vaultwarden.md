@@ -30,7 +30,8 @@ Chaque ligne est notée ici avec sa date ; une seule absente = pas de vraie donn
 - [ ] `RESTORE_PROOF=PASS` : la base revient entière. Cela ne prouve pas qu'un coffre s'ouvre.
 - [ ] `COFFRE_RELU=PASS cluster=vaultwarden/vaultwarden-db date=AAAA-MM-JJ` : un élément chiffré, écrit avant la sauvegarde, est
   relu en clair sur la copie restaurée avec le mot de passe maître du compte de test.
-- [ ] Lecture hors ligne : sur un vrai téléphone, application ouverte une fois, puis mode avion, un élément est relu.
+- [ ] Lecture hors ligne : sur un vrai téléphone, application ouverte une fois, puis serveur arrêté (`replicas: 0` par une PR)
+  et téléphone en ligne : un élément est relu. Le mode avion ne suffit pas : ici l'application joint le réseau, pas le coffre.
 - [ ] Double authentification : contrôlée compte par compte avec chaque personne, le serveur ne peut pas l'imposer à tous.
 - [ ] Limite d'essais : par la route publique, des mots de passe faux répétés finissent refusés pour excès d'essais, et un autre
   client se connecte encore (la limite suit la vraie adresse du client, pas celle du tunnel).
