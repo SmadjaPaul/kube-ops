@@ -87,6 +87,21 @@ grep -q 'kube_poddisruptionbudget_status_expected_pods' <<<"$expr" ||
 grep -q '> 1' <<<"$expr" ||
   fail "KubePdbNotEnoughHealthyPods : une PDB d'un seul pod doit etre exclue (expected_pods > 1)"
 
+# Fragmentation etcd : une seule alerte pour un fait. La regle du chart n'est
+# coupee que si celle du depot existe et est chargee.
+control_plane="$repo_root/k8s/infrastructure/monitoring/prometheus-stack/control-plane-rules.yaml"
+value="$(yq -r '.defaultRules.disabled.etcdDatabaseHighFragmentationRatio // "absent"' "$values")"
+[ "$value" = true ] ||
+  fail "defaultRules.disabled.etcdDatabaseHighFragmentationRatio vaut '$value' : doublon de EtcdDatabaseFragmented"
+yq -r 'select(.kind == "PrometheusRule") | .spec.groups[].rules[].alert' "$control_plane" |
+  grep -x 'EtcdDatabaseFragmented' >/dev/null || fail "la regle EtcdDatabaseFragmented doit rester"
+grep -q '^  - control-plane-rules.yaml$' "$kustomization" ||
+  fail "control-plane-rules.yaml n'est pas importe par la kustomization prometheus-stack"
+for alert in etcdDatabaseQuotaLowSpace etcdExcessiveDatabaseGrowth; do
+  value="$(yq -r ".defaultRules.disabled.$alert // \"absent\"" "$values")"
+  [ "$value" = absent ] || fail "$alert doit rester active (quota etcd)"
+done
+
 # 3. Orphelins Argo CD : l'etat permanent n'a pas d'action, la croissance si.
 alert_names() { # <fichier> : noms d'alertes d'un PrometheusRule, un par ligne
   yq -r 'select(.kind == "PrometheusRule") | .spec.groups[].rules[].alert' "$1" | grep -v '^null$'

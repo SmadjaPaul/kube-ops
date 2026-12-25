@@ -116,6 +116,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Signal** : plus de 50 % de la base etcd est de l'espace libre.
 - **Première vérification** : taille de la base par membre.
 - **Action** : défragmenter pendant une fenêtre calme. Information seulement, pas d'urgence.
+- La règle du chart `etcdDatabaseHighFragmentationRatio` est désactivée (même fait). Le quota reste couvert par `etcdDatabaseQuotaLowSpace` et `etcdExcessiveDatabaseGrowth`.
 
 ### ControlPlaneComponentRestarting
 - **Signal** : un composant du plan de contrôle redémarre plus d'une fois par heure.
