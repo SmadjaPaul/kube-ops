@@ -1,5 +1,7 @@
 # Sauvegarde `pg-shared` d'OKE vers R2 et restauration hors Oracle (PLT-190, mission M8)
 
+**Historique.** Le Cluster `pg-shared` d'OKE est retiré depuis le 07/12/2026 (PLT-760) : ne pas rejouer ce runbook sans nouvelle base persistante sur OKE. Les fichiers `cnpg-cluster/` cités plus bas se lisent dans l'historique Git.
+
 Statut : **`PASS` au niveau RUNTIME sur données d'essai (base `backup_drill`), relevé du 2026-12-01.** Le 2026-11-22, la restauration homelab `pg-shared-oke-drill/pg-shared-offsite` (bootstrap `recovery`, préfixe R2 `oracle-a1/pg-shared-v2/`) a rejoué base backup et WAL jusqu'après seed B ; le Job `pg-shared-drill-verify` a trouvé l'empreinte identique à celle d'OKE (`Complete=True`, `succeeded=1`, fin 2026-11-22T20:50:29Z ; Job `pg-shared-drill-fingerprint` `Complete=True`, fin 20:39:02Z). Non prouvé : restauration des bases applicatives réelles (`app`, `polyfin`), RPO et RTO mesurés. Le relevé bloqué du 2026-11-17 reste ci-dessous pour l'historique.
 
 Contrainte (plan OKE, D-2026-11-11-17) : aucune application avec données n'est activée sur OKE sans restauration prouvée hors Oracle. La cible hors Oracle est **Cloudflare R2** (le texte de PLT-190 qui cite Hetzner est périmé ; aucun nouveau store Hetzner, voir `k8s/CLAUDE.md`).

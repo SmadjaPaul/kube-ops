@@ -79,7 +79,7 @@ Remise des données, sans jeton dans le pod de revue :
 2. Il construit un paquet : le diff, les fichiers modifiés lus à `head` (données), et les consignes lues à
    `base` (`AGENTS.md`, `CLAUDE.md`). Les fichiers de consignes de `head` (`AGENTS.md`, `CLAUDE.md`, `.pi/`,
    `.claude/`, `.agents/`) n'y entrent que comme lignes du diff, jamais comme consignes. Le paquet tient dans
-   une ConfigMap (1 Mio au plus, garde propre à `review-bundle-render.sh`, indépendante du plafond dur de 1500 lignes
+   une ConfigMap (1 Mio au plus, garde propre au script de rendu, retiré depuis : voir `optio-review-job.md` ; indépendante du plafond dur de 1500 lignes
    et 50 fichiers de `pr-scope-check`) ; au-delà, pas de revue.
 3. Le Job monte cette ConfigMap en lecture seule. Le pod n'a qu'un conteneur, aucun jeton GitHub ni
    Kubernetes. Sa CiliumNetworkPolicy (par pod, donc pour tout le pod) n'autorise que DNS et Agentgateway.
