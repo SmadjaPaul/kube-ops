@@ -54,7 +54,7 @@ entries:
       name: Favoris
       group: Personnel
       meta_description: Liens et pages à garder (Karakeep)
-      meta_launch_url: https://karakeep.smadja.dev
+      meta_launch_url: https://favoris.smadja.dev
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/karakeep.png
       provider: !KeyOf karakeep-provider
       policy_engine_mode: any
