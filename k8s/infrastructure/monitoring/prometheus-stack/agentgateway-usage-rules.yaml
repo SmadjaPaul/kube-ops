@@ -1,0 +1,18 @@
+# PLT-1115 : jetons passes par la passerelle sur 24 h glissantes, une serie par cle (etiquette `api_key`, celle du
+# manifeste agentgateway). Seule cette serie part vers Grafana Cloud (alloy/values.yaml) ; le detail par modele reste
+# dans le Prometheus local. `input` contient les lectures de cache de MiniMax, comme le plafond.
+# Estimation : le compteur du plafond (fenetre fixe, 00:00 UTC) est dans la passerelle. Les deux se comparent a 00:00 UTC.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agentgateway-usage
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: agentgateway-usage
+      interval: 5m
+      rules:
+        - record: api_key:agentgateway_tokens:increase1d
+          expr: sum by (api_key) (increase(agentgateway_gen_ai_client_token_usage_sum{gen_ai_token_type=~"input|output"}[1d]))
