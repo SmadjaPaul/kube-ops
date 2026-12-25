@@ -95,6 +95,10 @@ value="$(yq -r '.defaultRules.disabled.etcdDatabaseHighFragmentationRatio // "ab
   fail "defaultRules.disabled.etcdDatabaseHighFragmentationRatio vaut '$value' : doublon de EtcdDatabaseFragmented"
 yq -r 'select(.kind == "PrometheusRule") | .spec.groups[].rules[].alert' "$control_plane" |
   grep -x 'EtcdDatabaseFragmented' >/dev/null || fail "la regle EtcdDatabaseFragmented doit rester"
+# Seul un warning entre dans le digest du telephone (local_warnings_digest, homelab-infra).
+severity="$(yq -r 'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.alert == "EtcdDatabaseFragmented") | .labels.severity // "absent"' "$control_plane")"
+[ "$severity" = warning ] ||
+  fail "EtcdDatabaseFragmented : severity vaut '$severity', 'warning' attendu (remplace la regle warning du chart)"
 grep -q '^  - control-plane-rules.yaml$' "$kustomization" ||
   fail "control-plane-rules.yaml n'est pas importe par la kustomization prometheus-stack"
 for alert in etcdDatabaseQuotaLowSpace etcdExcessiveDatabaseGrowth; do
