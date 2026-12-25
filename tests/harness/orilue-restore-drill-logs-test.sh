@@ -181,16 +181,25 @@ run_case mutation-job 1 "$work/parameters" "$work/job.mutant.sh" 0
 leaks "$work/mutation-job/out" || fail "reason=job_mutation_not_detected"
 
 # --- PLT-1088 : l'essai Postmill garde ces protections, ne lit que `postmill` et `postmillinngest`,
-# et ne sort que des nombres et un verdict.
-pm="$work/postmill"
+# et ne sort que des nombres et un verdict. Joué sur chaque Job : celui qui est branché et le corrigé.
+# $1 dossier du Job sous k8s/ ; $2 nom du Job ; $3 verdicts d'échec permis ; $4 bases lues en plus.
+postmill_job() {
+echo "postmill job=$2"
+pm="$work/$2"
 data="$pm/data"
 mkdir -p "$data" "$pm/sock"
 kustomize build "$repo_root/k8s/applications/platform/postmill-restore-drill" >"$pm/render.yaml"
 yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
   "$pm/render.yaml" >"$pm/parameters"
-kustomize build "$repo_root/k8s/applications/platform/postmill-restore-check" >"$pm/check.yaml"
-yq -r 'select(.kind == "Job" and .metadata.name == "postmill-restore-verify") | .spec.template.spec.containers[0].args[0]' \
+kustomize build "$repo_root/k8s/$1" >"$pm/check.yaml"
+yq -r "select(.kind == \"Job\" and .metadata.name == \"$2\") | .spec.template.spec.containers[0].args[0]" \
   "$pm/check.yaml" >"$pm/job.sh"
+[ -s "$pm/job.sh" ] || fail "reason=postmill_job_missing $2"
+mkdir "$pm/secret"
+echo postgres >"$pm/secret/username"
+echo fictif >"$pm/secret/password"
+sed "s|/secret/|$pm/secret/|g" "$pm/job.sh" >"$pm/job.local.sh"
+mv "$pm/job.local.sh" "$pm/job.sh"
 # Les réglages `orilue`, plus `terse` au serveur et `terse` + `panic` aux sessions du Job.
 [ "$(sort "$pm/parameters")" = "$({ cat "$work/parameters"; echo log_error_verbosity=terse; } | sort)" ] ||
   fail "reason=postmill_server_log_settings"
@@ -257,8 +266,9 @@ run_job() { # $1 script ; sortie dans $pm/out, message de fin du conteneur dans 
   PATH="$pm/shim:$bindir:$PATH" PGHOST="$pm/sock" PGUSER=postgres TERMINATION_LOG="$pm/end" \
     TMPDIR="$pm/jobtmp" bash -ec "$(cat "$1")" >"$pm/out" 2>&1
 }
+verdicts=$3
 only_numbers() {
-  if grep -Evq '^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|(FAIL|NOT_PROVEN) reason=[a-z_]+))$' "$pm/out"; then return 1; fi
+  if grep -Evq "^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|($verdicts) reason=[a-z_]+))\$" "$pm/out"; then return 1; fi
 }
 
 run_job "$pm/job.sh" || fail "reason=postmill_nominal $(tail -1 "$pm/out")"
@@ -271,7 +281,7 @@ grep -q 'POSTMILL_RESTORE=PASS' "$pm/end" || fail "reason=postmill_termination_m
 if grep -Eq 'mktemp|pg_dump .* (-f|--file)' "$pm/job.sh"; then fail "reason=postmill_dump_on_disk"; fi
 pm_stop
 read_dbs=$(sed -n 's/.*connection authorized:.* database=\([a-z_]*\).*/\1/p' "$pm/server.all" | sort -u | tr '\n' ' ')
-[ "$read_dbs" = "postmill postmill_relu postmillinngest postmillinngest_relu " ] ||
+[ "$read_dbs" = "$4postmill postmill_relu postmillinngest postmillinngest_relu " ] ||
   fail "reason=postmill_databases_read $read_dbs"
 
 drop_relu() {
@@ -338,5 +348,13 @@ run_failing_job "$pm/job.messages.sh"
 grep -qF "$secret" "$pm/server.all" || fail "reason=postmill_messages_mutation_not_detected"
 run_failing_job "$pm/job.stderr.sh"
 grep -qF "$secret" "$pm/out" || fail "reason=postmill_stderr_mutation_not_detected"
+}
+
+# Tout Job qui lit le mot de passe superutilisateur de la copie est joué : aucun n'échappe au test.
+readers=$(grep -rl 'postmill-restore-superuser' "$repo_root/k8s" | xargs grep -l '^kind: Job$' | sed "s|^$repo_root/k8s/||" | sort)
+[ "$readers" = "applications/platform/postmill-restore-check/verify-job.yaml
+optional/postmill-restore-verify/verify-job.yaml" ] || fail "reason=postmill_job_not_covered $readers"
+postmill_job applications/platform/postmill-restore-check postmill-restore-verify 'FAIL|NOT_PROVEN' ''
+postmill_job optional/postmill-restore-verify postmill-restore-verify-2 'CONNECT_FAIL|EMPTY|INCOMPLETE|FAIL' 'postgres '
 
 echo "ORILUE_RESTORE_DRILL_LOGS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"
