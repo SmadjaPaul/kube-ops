@@ -22,8 +22,8 @@ the Doppler keys `R2_LONGHORN_WRITER_ACCESS_KEY_ID`,
 credential value is stored in Git.
 
 Former configuration (abandoned): the Hetzner bucket `smadja-dev-homelab-backups` under
-the `longhorn/` prefix, with `longhorn-hetzner-credentials` (kept in Git). Its
-objects are left intact; Velero's old `velero/` prefix is also untouched.
+the `longhorn/` prefix, with `longhorn-hetzner-credentials` (removed from Git
+on 2026-12-26: the account is closed); Velero's old `velero/` prefix is also untouched.
 
 ### Detached volumes after the R2 switch (PLT-222)
 

@@ -76,13 +76,9 @@ defaultSettings:
   allowRecurringJobWhileVolumeDetached: false
 
 defaultBackupStore:
-  # PLT-222 (DRAFT, ne pas fusionner avant validation Velero + CNPG/PLT-221) :
-  # cible R2. Rollback = revert de cette PR (cible Hetzner et secret intacts).
+  # PLT-222 : cible R2, la seule. L'ancienne cible est abandonnee (compte ferme).
   backupTarget: s3://homelab-backup-longhorn@auto/
   backupTargetCredentialSecret: longhorn-r2-credentials
-  # Rollback configuration (kept in Git, objects intact; swap these two lines in):
-  #   backupTarget: s3://smadja-dev-homelab-backups@fsn1/longhorn/
-  #   backupTargetCredentialSecret: longhorn-hetzner-credentials
   # PLT-264 : 300 s listait le bucket R2 en continu (~170 000 ListObjects/j,
   # classe A). La liste distante se rafraîchit une fois par jour ; les
   # sauvegardes elles-mêmes ne dépendent pas de cet intervalle.
