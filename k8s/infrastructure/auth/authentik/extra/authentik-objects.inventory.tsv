@@ -77,6 +77,7 @@ application	vikunja-pro
 application	zigbee2mqtt
 application	grist
 application	rakazo
+application	vaultwarden
 application	hubble
 provider	authentik_providers_oauth2.oauth2provider	cloudflare-provider
 provider	authentik_providers_oauth2.oauth2provider	jellyfin
@@ -141,6 +142,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/talos/test-gre
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/web/pinepods
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/grist
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/ai/rakazo
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/tools/vaultwarden
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-frigate
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-media/prowlarr-proxy
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-media/radarr-proxy
