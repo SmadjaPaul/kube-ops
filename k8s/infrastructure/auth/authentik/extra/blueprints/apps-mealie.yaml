@@ -18,6 +18,8 @@ entries:
       client_id: mealie
       client_secret: !Env MEALIE_CLIENT_SECRET
       redirect_uris:
+        - {url: https://recettes.smadja.dev/login, matching_mode: strict}
+        - {url: "https://recettes.smadja.dev/login?direct=1", matching_mode: strict}
         - {url: https://mealie.smadja.dev/login, matching_mode: strict}
         - {url: "https://mealie.smadja.dev/login?direct=1", matching_mode: strict}
       sub_mode: user_email

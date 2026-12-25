@@ -20,6 +20,7 @@ tests/harness/mealie-agentgateway-openapi-fixture-test.sh
 # PRD-151 : le provider Authentik Miniflux utilise le callback strict, les groupes permis
 # et les mêmes clés Doppler que l'ExternalSecret applicatif, sans secret littéral.
 tests/harness/miniflux-authentik-blueprint-contract-test.sh
+tests/harness/noms-retours-contract-test.sh
 tests/harness/keda-scale-to-zero-contract-test.sh
 # PRD-98 : Music Assistant reste sur une version stable (pas de pre-version) et
 # jamais sous le plancher 2.11.1 qui ferme la fuite de l'api_key Polyfin ;
