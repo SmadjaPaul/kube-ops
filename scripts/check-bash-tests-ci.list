@@ -183,6 +183,7 @@ tests/harness/miniflux-probe-test.sh
 tests/harness/atelier-video-modele-configmap-test.sh
 # PRD-151 : contrat du blueprint OIDC Miniflux, Secret ESO isolé et non-régression des clients existants.
 tests/harness/miniflux-authentik-blueprint-contract-test.sh
+tests/harness/noms-retours-contract-test.sh
 
 # PLT-714 : contrat de qualification QM ; la CI le joue desormais pour qu'une revision
 # de la version amont ou une annonce de deploiement non execute fasse vire la CI au rouge.
@@ -314,3 +315,5 @@ tests/harness/atelier-video-sauvegarde-test.sh
 tests/harness/postmill-code-source-test.sh
 # Validation des manifestes hors ligne : schemas natifs dans policy/, jamais telecharges en CI.
 tests/harness/check-kube-schemas-test.sh
+# PRD-232 : la preuve d'une adresse (Access, Gateway interne, retour OIDC), sur un faux curl.
+tests/harness/route-proof-test.sh

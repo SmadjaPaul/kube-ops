@@ -28,7 +28,7 @@ spec:
           imagePullPolicy: IfNotPresent
           env:
             - { name: SELF_HOSTED, value: "true" }
-            - { name: APP_DOMAIN, value: "sure.smadja.dev" }
+            - { name: APP_DOMAIN, value: "budget.smadja.dev" }
             - { name: ONBOARDING_STATE, value: "closed" }
             - { name: AUTH_LOCAL_LOGIN_ENABLED, value: "false" }
             - { name: AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED, value: "false" }
@@ -36,7 +36,7 @@ spec:
             - { name: OIDC_BUTTON_LABEL, value: "Authentik" }
             - { name: OIDC_CLIENT_ID, value: "sure" }
             - { name: OIDC_ISSUER, value: "https://auth.smadja.dev/application/o/sure/" }
-            - { name: OIDC_REDIRECT_URI, value: "https://sure.smadja.dev/auth/openid_connect/callback" }
+            - { name: OIDC_REDIRECT_URI, value: "https://budget.smadja.dev/auth/openid_connect/callback" }
             - { name: REDIS_URL, value: "redis://sure-redis:6379/1" }
             - { name: TMPDIR, value: "/rails/storage" }
             - name: SECRET_KEY_BASE
@@ -117,7 +117,7 @@ spec:
               exec bundle exec sidekiq -C config/sidekiq.yml
           env:
             - { name: SELF_HOSTED, value: "true" }
-            - { name: APP_DOMAIN, value: "sure.smadja.dev" }
+            - { name: APP_DOMAIN, value: "budget.smadja.dev" }
             - { name: ONBOARDING_STATE, value: "closed" }
             - { name: AUTH_LOCAL_LOGIN_ENABLED, value: "false" }
             - { name: AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED, value: "false" }
@@ -125,7 +125,7 @@ spec:
             - { name: OIDC_BUTTON_LABEL, value: "Authentik" }
             - { name: OIDC_CLIENT_ID, value: "sure" }
             - { name: OIDC_ISSUER, value: "https://auth.smadja.dev/application/o/sure/" }
-            - { name: OIDC_REDIRECT_URI, value: "https://sure.smadja.dev/auth/openid_connect/callback" }
+            - { name: OIDC_REDIRECT_URI, value: "https://budget.smadja.dev/auth/openid_connect/callback" }
             - { name: REDIS_URL, value: "redis://sure-redis:6379/1" }
             - { name: TMPDIR, value: "/rails/storage" }
             - name: SECRET_KEY_BASE

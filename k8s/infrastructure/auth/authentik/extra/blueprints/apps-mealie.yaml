@@ -18,6 +18,8 @@ entries:
       client_id: mealie
       client_secret: !Env MEALIE_CLIENT_SECRET
       redirect_uris:
+        - {url: https://recettes.smadja.dev/login, matching_mode: strict}
+        - {url: "https://recettes.smadja.dev/login?direct=1", matching_mode: strict}
         - {url: https://mealie.smadja.dev/login, matching_mode: strict}
         - {url: "https://mealie.smadja.dev/login?direct=1", matching_mode: strict}
       sub_mode: user_email
@@ -33,7 +35,7 @@ entries:
       name: Recettes
       group: Foyer
       meta_description: Recettes, menus et courses (Mealie)
-      meta_launch_url: https://mealie.smadja.dev
+      meta_launch_url: https://recettes.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/mealie.png
       provider: !KeyOf mealie_provider
       policy_engine_mode: any

@@ -65,7 +65,7 @@ spec:
                   name: romm-postgresql-app
                   key: password
             - name: ROMM_BASE_URL
-              value: https://romm.smadja.dev
+              value: https://jeux.smadja.dev
             - name: ROMM_SESSION_SECURE_COOKIE
               value: "true"
             - name: OIDC_ENABLED
@@ -73,7 +73,7 @@ spec:
             - name: OIDC_PROVIDER
               value: authentik
             - name: OIDC_REDIRECT_URI
-              value: https://romm.smadja.dev/api/oauth/openid
+              value: https://jeux.smadja.dev/api/oauth/openid
             - name: OIDC_SERVER_APPLICATION_URL
               value: https://auth.smadja.dev/application/o/romm/
             - name: OIDC_CLAIM_ROLES

@@ -43,6 +43,7 @@ min_replicas=0
 # app|namespace|Service|port du Service|host public|readiness
 apps=(
   "mealie|mealie|mealie|80|mealie.smadja.dev|120s"
+  "mealie|mealie|mealie|80|recettes.smadja.dev|120s"
   "stirling-pdf|stirling-pdf|stirling-pdf|80|pdf.smadja.dev|120s"
 )
 
@@ -114,11 +115,11 @@ for entry in "${apps[@]}"; do
 
   # 3. HTTPRoute --------------------------------------------------------------------------------
   check "$docs" "la HTTPRoute doit pointer le proxy d'interception KEDA (keda:$proxy_port)" \
-    '([.[] | select(.kind=="HTTPRoute" and .metadata.namespace==$ns)] | .[0]) as $r
+    '([.[] | select(.kind=="HTTPRoute" and .metadata.namespace==$ns and any(.spec.hostnames[]?; .==$host))] | .[0]) as $r
      | any($r.spec.rules[]?.backendRefs[]?;
            .name==$proxy and .namespace=="keda" and .port==$proxy_port)'
   check "$docs" "la HTTPRoute doit garder l'hote public $host" \
-    '([.[] | select(.kind=="HTTPRoute" and .metadata.namespace==$ns)] | .[0]) as $r
+    '([.[] | select(.kind=="HTTPRoute" and .metadata.namespace==$ns and any(.spec.hostnames[]?; .==$host))] | .[0]) as $r
      | any($r.spec.hostnames[]?; .==$host)'
 
   # 4. ReferenceGrant dans le controleur KEDA ----------------------------------------------------

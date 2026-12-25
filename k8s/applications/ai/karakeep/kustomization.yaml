@@ -5,7 +5,7 @@ namespace: karakeep
 
 configMapGenerator:
 - literals:
-  - NEXTAUTH_URL=https://karakeep.smadja.dev
+  - NEXTAUTH_URL=https://favoris.smadja.dev
   name: karakeep-configuration
 
 resources:

@@ -12,6 +12,7 @@ spec:
   rules:
     - hosts:
         - mealie.smadja.dev
+        - recettes.smadja.dev
   scalingMetric:
     concurrency:
       targetValue: 10

@@ -36,6 +36,12 @@ generatorOptions:
   disableNameSuffixHash: false
 
 configMapGenerator:
+  # PLT-1112 : modèles d'e-mail propres à la plateforme, montés sur /templates/email
+  # dans server (rendu) et worker (le blueprint valide le nom du modèle).
+  - name: authentik-email-templates
+    files:
+      - ./email-templates/accueil.html
+      - ./email-templates/accueil.txt
   - name: authentik-blueprints
     files:
       - ./blueprints/apps-opencode.yaml
@@ -66,6 +72,8 @@ configMapGenerator:
       # PLT-176: admin-link password setup for human accounts declared without
       # a password in groups.yaml (docs/operations/authentik-human-accounts.md).
       - ./blueprints/flows-password-setup.yaml
+      # PLT-1112: an administrator invites a relative (same page).
+      - ./blueprints/flows-accueil-proche.yaml
       - ./blueprints/qa-e2e-user.yaml
       - ./blueprints/qa-agent-e2e.yaml
       - ./blueprints/identity-maison.yaml

@@ -214,6 +214,46 @@ check_app "$work/romm.yaml" "$keda_dir" romm romm romm.smadja.dev romm 8080 8080
 # PLT-970 : grist (interne seulement) garde un replica, pour la meme raison.
 check_app "$work/grist.yaml" "$keda_dir" grist grist grist.smadja.dev grist 80 8484 "grist" 1 ||
   fail "grist : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
+
+# --- noms par fonction ----------------------------------------------------------------------
+# Chaque nouveau nom atteint son application (et la reveille si elle a une InterceptorRoute) ; l'ancien
+# garde son API et renvoie ses pages en 302 vers le nouveau. PinePods sert les deux noms sans renvoi.
+# <yaml rendu> <route ancienne> <ancien> <route nouvelle> <nouveau> <backend JSON [nom,namespace,port]> <InterceptorRoute: oui|non>
+# [<chemin de connexion, renvoye lui aussi> [<Exact|PathPrefix>]]
+check_names() {
+  local json="$work/names.json"
+  to_json "$1" >"$json"
+  jq -e --arg oroute "$2" --arg old "$3.smadja.dev" --arg nroute "$4" --arg new "$5.smadja.dev" \
+    --argjson backend "$6" --arg ir "$7" --arg login "${8:-}" --arg ltype "${9:-Exact}" '
+    def rt($n): [.[] | select(.kind == "HTTPRoute" and .metadata.name == $n)][0];
+    def redirige: .filters == [(.filters[0])] and .filters[0].type == "RequestRedirect"
+      and .filters[0].requestRedirect.hostname == $new and .filters[0].requestRedirect.statusCode == 302;
+    rt($nroute).spec.hostnames == [$new]
+    and ([rt($nroute).spec.rules[].backendRefs[] | [.name, .namespace, .port]] == [$backend])
+    and rt($oroute).spec.hostnames == [$old]
+    and ([rt($oroute).spec.rules[] | select(.matches == null or .matches == [{"path":{"type":"PathPrefix","value":"/"}}])
+          | select(redirige)] | length) == 1
+    and ([rt($oroute).spec.rules[] | .backendRefs[]? | [.name, .namespace, .port]] == [$backend])
+    and ($login == "" or ([rt($oroute).spec.rules[]
+          | select(.matches == [{"path":{"type":$ltype,"value":$login}}]) | select(redirige)] | length) == 1)
+    and ($ir == "non" or ([.[] | select(.kind == "InterceptorRoute") | .spec.rules[].hosts[]] | sort) == ([$old, $new] | sort))
+  ' "$json" >/dev/null 2>&1
+}
+for app in catalog/paperless catalog/mealie ai/karakeep web/pinepods; do
+  render_repo_root "k8s/applications/$app" >"$work/${app#*/}.yaml" || fail "rendu ${app#*/} impossible"
+done
+proxy_ref="[\"$proxy_service\",\"keda\",$proxy_port]"
+check_names "$work/sure.yaml" sure sure sure-budget budget "$proxy_ref" oui || fail "noms de sure"
+check_names "$work/romm.yaml" romm romm romm-jeux jeux "$proxy_ref" oui /api/login/openid || fail "noms de romm"
+check_names "$work/mealie.yaml" mealie mealie mealie-recettes recettes "$proxy_ref" oui /api/auth/oauth ||
+  fail "noms de mealie"
+check_names "$work/paperless.yaml" paperless paperless paperless-documents documents '["paperless",null,80]' non ||
+  fail "noms de paperless"
+check_names "$work/karakeep.yaml" karakeep-web karakeep karakeep-favoris favoris '["web",null,3000]' non /api/auth PathPrefix ||
+  fail "noms de karakeep"
+jq -e '[.[] | select(.kind == "HTTPRoute") | [.spec.hostnames, [.spec.rules[].backendRefs[].name]]]
+  == [[["pinepods.smadja.dev", "podcasts.smadja.dev"], ["pinepods"]]]' \
+  <(to_json "$work/pinepods.yaml") >/dev/null || fail "noms de pinepods"
 check_internal_caller "$work/gpt-researcher.yaml" ||
   fail "gpt-researcher : l appel en cluster a searxng ne passe pas par le proxy KEDA (une requete a froid echouerait)"
 

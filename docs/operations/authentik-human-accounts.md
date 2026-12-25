@@ -27,6 +27,32 @@ Renommer un login : `state: created` ne modifie jamais un compte. Pour un compte
 - La marque `authentik-default` reçoit `flow_recovery = password-setup`. Le lien public « mot de passe oublié » ne change pas.
 - Étape e-mail `password-setup-email` pour « Send recovery link ». La durée du lien vient du champ « durée » de l'action admin, sinon de la valeur par défaut du tenant (authentik 2026.8 : 1 jour). L'étape e-mail ne la fixe pas.
 
+## E-mail d'accueil d'un proche (PLT-1112)
+
+- Étape `accueil-email`, modèles `k8s/infrastructure/auth/authentik/extra/email-templates/accueil.{html,txt}`, montés sur `/templates/email`. `password-setup-email` garde le modèle neutre d'Authentik.
+- Variables : `user.name` (prénom), `url`, `expires`. Durée : `token_expiry` de l'étape dans le parcours `accueil-proche` ; choisie à l'envoi (`token_duration`) pour un envoi depuis la fiche du compte.
+- Toute modification d'un modèle redémarre server et worker.
+- Contrôle : `tests/harness/authentik-accueil-email-contract-test.sh`.
+
+## Accueillir un proche (PLT-1112)
+
+Parcours `accueil-proche` (`flows-accueil-proche.yaml`). Il crée le compte et envoie l'e-mail d'accueil. Rien sur la personne ne va dans Git. Pour un compte avec une boîte smadja.dev, garder l'ordre de la section suivante.
+
+1. Paul, connecté, ouvre `https://auth.smadja.dev/flows/-/cancel/?next=/if/flow/accueil-proche/`. Cette adresse commence toujours un nouveau parcours.
+2. Il saisit le prénom et l'adresse, puis valide. Rien n'est encore créé ni envoyé.
+3. La page suivante montre ce qui sera créé et envoyé : prénom, adresse, groupe (`family`), applications ouvertes. Il relit, continue, puis confirme avec sa passkey ou son code TOTP, à chaque fois. Les codes de secours ne servent pas ici. En cas d'erreur, il rouvre l'adresse de l'étape 1 sans confirmer.
+4. La personne ouvre le lien (durée réglée au seul `token_expiry` de `accueil-email` ; l'e-mail affiche la durée réelle), confirme, choisit son mot de passe et arrive sur https://ai.smadja.dev.
+
+- Compte créé : `internal`, chemin `users/internal/family`, groupe `family`, langue `fr`, attribut `accueil: true`. Identifiant : le prénom, avec un numéro s'il est pris.
+- Renvoyer un lien : refaire le parcours avec la même adresse. Le compte ne change pas. Après le choix du mot de passe, le parcours refuse : utiliser « Send recovery link ».
+- État d'un accueil : « invitée » (attribut `accueil: true`, pas de mot de passe), puis « mot de passe choisi ».
+- Deux validations en même temps pour la même adresse : un seul compte. L'autre page affiche un échec, ou renvoie l'e-mail.
+- Si l'adresse d'un compte d'accueil a été changée, l'ancienne adresse ne peut pas servir à un nouvel accueil.
+- Une page de lien déjà confirmée puis fermée demande un nouvel envoi.
+- Adresse d'un compte existant : refus, rien ne change.
+- « Étape refusée » pendant l'accueil : aucun e-mail n'est parti. Refaire le parcours ; si le refus se répète, lire les événements d'Authentik.
+- Contrôle : `tests/harness/authentik-accueil-parcours-contract-test.sh`.
+
 ## Ordre pour un nouveau compte
 
 1. Avec boîte seulement : boîte `prénom@smadja.dev` créée (homelab-infra, Migadu) et MX en place.

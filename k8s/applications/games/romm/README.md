@@ -16,7 +16,7 @@ Architecture:
 
 ## OIDC
 
-Callback: `https://romm.smadja.dev/api/oauth/openid`
+Callback: `https://jeux.smadja.dev/api/oauth/openid`
 
 RomM 5.x requires a verified email claim. The Authentik blueprint intentionally provides a RomM-specific `email` mapping with `email_verified: true`.
 
