@@ -61,7 +61,7 @@ WORKLOADS=(
 # Scale sets sans volume Longhorn : dossiers de travail en RAM (kube-ops#2708).
 # Leur absence de série est attendue, elle ne rend pas le total partiel. Le
 # contrat ci-writes-dashboard-test.sh vérifie cette liste contre Git.
-NO_VOLUME_WORKLOADS=(website)
+NO_VOLUME_WORKLOADS=(website homelab-infra-ci)
 
 usage() {
   sed -n '2,/^set -uo/{/^#/p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
