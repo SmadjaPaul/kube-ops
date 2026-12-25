@@ -645,7 +645,7 @@ data:
           "fieldConfig": {
             "defaults": {
               "unit": "percentunit",
-              "noValue": "No revert seen, or no fresh data"
+              "noValue": "Under 20 cases, no revert seen, or no fresh data"
             },
             "overrides": []
           },
