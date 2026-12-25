@@ -24,6 +24,11 @@
       "**/kustomization.yml.j2"
     ]
   },
+  "argocd": {
+    "managerFilePatterns": [
+      "/^k8s/optional/lasuite/office-app\\.yaml$/"
+    ]
+  },
   "helm-values": {
     "managerFilePatterns": [
       "k8s/**/values.yaml"
@@ -66,6 +71,29 @@
       "matchStrings": [
         "#\\s?renovate:\\s+datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s+tag:\\s+(?<currentValue>\\S+)\\s+digest:\\s+(?<currentDigest>sha256:[a-f0-9]{64})"
       ]
+    },
+    {
+      "description": "La Suite : version du chart Docs et Drive (source Git). Le gestionnaire argocd lirait git-tags, sans date de publication",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^k8s/optional/lasuite/apps\\.yaml$/"
+      ],
+      "matchStrings": [
+        "repoURL: https://github\\.com/(?<depName>suitenumerique/(?:docs|drive))\\.git\\s+targetRevision: (?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "La Suite et Collabora : images en carte {repository, tag} dans les valeurs en ligne",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^k8s/optional/lasuite/apps\\.yaml$/",
+        "/^k8s/optional/lasuite/office-app\\.yaml$/"
+      ],
+      "matchStrings": [
+        "\\{repository: (?<depName>[^,}\\s]+), tag: \"?(?<currentValue>[\\w.\\-]+)\"?[,}]"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
@@ -727,6 +755,101 @@
       "prBodyNotes": [
         "### Checklist avant merge (application à état)\n\n- [ ] Les quatre versions (tag Git et trois images) sont égales\n- [ ] Version de Node dans l'image relevée ; refuser 26.0.0 à 26.15.0 ; changement de majeure examiné\n- [ ] Migrations de base entre les deux versions lues\n- [ ] Sauvegarde récente de la base et des fichiers vérifiée\n- [ ] Retour arrière décrit (une migration jouée ne se défait pas toujours)"
       ]
+    },
+    {
+      "description": "La Suite docs : chart et images dans une PR sans automerge, une mineure à la fois (l'amont interdit d'en sauter). La borne suit la version en place.",
+      "matchPackageNames": [
+        "suitenumerique/docs",
+        "lasuite/impress-backend",
+        "lasuite/impress-frontend",
+        "lasuite/impress-yhub"
+      ],
+      "groupName": "lasuite-docs",
+      "allowedVersions": "/^v?({{major}}\\.({{minor}}|{{add minor 1}})|{{add major 1}}\\.0)\\./",
+      "schedule": [
+        "at any time"
+      ],
+      "pinDigests": false,
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (application à état)\n\n- [ ] Chart et images à la même version\n- [ ] Aucune mineure sautée (UPGRADE.md amont lu, y compris avant une majeure)\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité\n- [ ] Migrations de base lues ; sauvegarde récente des trois bases et des médias\n- [ ] Recette lasuite-e2e rejouée ; retour arrière décrit"
+      ]
+    },
+    {
+      "description": "La Suite drive : chart et images dans une PR sans automerge, une mineure à la fois (l'amont interdit d'en sauter). La borne suit la version en place.",
+      "matchPackageNames": [
+        "suitenumerique/drive",
+        "lasuite/drive-backend",
+        "lasuite/drive-frontend"
+      ],
+      "groupName": "lasuite-drive",
+      "allowedVersions": "/^v?({{major}}\\.({{minor}}|{{add minor 1}})|{{add major 1}}\\.0)\\./",
+      "schedule": [
+        "at any time"
+      ],
+      "pinDigests": false,
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (application à état)\n\n- [ ] Chart et images à la même version\n- [ ] Aucune mineure sautée (UPGRADE.md amont lu, y compris avant une majeure)\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité\n- [ ] Migrations de base lues ; sauvegarde récente des trois bases et des médias\n- [ ] Recette lasuite-e2e rejouée ; retour arrière décrit"
+      ]
+    },
+    {
+      "description": "La Suite docs : la montée majeure attend la case du tableau de bord (la borne ne sait pas si la dernière mineure de la ligne en place est atteinte).",
+      "matchPackageNames": [
+        "suitenumerique/docs",
+        "lasuite/impress-backend",
+        "lasuite/impress-frontend",
+        "lasuite/impress-yhub"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "La Suite drive : la montée majeure attend la case du tableau de bord (la borne ne sait pas si la dernière mineure de la ligne en place est atteinte).",
+      "matchPackageNames": [
+        "suitenumerique/drive",
+        "lasuite/drive-backend",
+        "lasuite/drive-frontend"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "La Suite docspec (import de Docs) : PR seule, sans automerge. ghcr.io ne donne pas de date de publication : sans `timestamp-optional`, la mise à jour reste en attente sans fin.",
+      "matchPackageNames": [
+        "ghcr.io/docspec/api"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "lasuite-docspec",
+      "schedule": [
+        "at any time"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "pinDigests": false,
+      "automerge": false,
+      "prBodyNotes": [
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Compatibilité avec la version de Docs en place ; import docx vérifié s'il est allumé"
+      ]
+    },
+    {
+      "description": "La Suite Collabora (édition dans Drive) : chart et image dans une PR, sans automerge.",
+      "matchPackageNames": [
+        "collabora-online",
+        "docker.io/collabora/code"
+      ],
+      "groupName": "lasuite-collabora",
+      "schedule": [
+        "at any time"
+      ],
+      "pinDigests": false,
+      "automerge": false
     },
     {
       "description": "Composant critique Cilium : PR individuelle, 7 jours, revue",
