@@ -191,7 +191,7 @@ Clients (chemins sous `k8s/`) :
 - Hermes (4) : `bootstrap/argocd-root/hermes-engineering-application.yaml`, `bootstrap/argocd-root/hermes-personal-tenants-applicationset.yaml`, et leurs sources `optional/hermes-engineering/values.json`, `optional/hermes-personal/applicationset.template.json` ;
 - autres fichiers de `optional/` (6) : `optional/lasuite/networkpolicy.yaml`, `optional/lasuite-e2e/networkpolicy.yaml`, `optional/orilue-api/networkpolicy.yaml`, `optional/personal-ai-2026/librechat/networkpolicy.yaml`, `optional/rustical/networkpolicy.yaml`, `optional/sparkyfitness/networkpolicy.yaml`.
 
-Côté Authentik (3) : `infrastructure/network/policies/auth/allow-authentik-access.yaml` (Authentik lui-même), `infrastructure/network/policies/database/allow-postgresql-access.yaml` (entrée vers la base), `infrastructure/monitoring/hubble/ciliumnetworkpolicy.yaml` (entrée depuis l'outpost). Previews (1) : `previews/guardrails/network-policy.yaml`.
+Côté Authentik (3) : `infrastructure/network/policies/auth/allow-authentik-access.yaml` (Authentik lui-même), `infrastructure/network/policies/database/allow-postgresql-access.yaml` (entrée vers la base ; jamais appliqué, retiré le 25/12/2026), `infrastructure/monitoring/hubble/ciliumnetworkpolicy.yaml` (entrée depuis l'outpost). Previews (1) : `previews/guardrails/network-policy.yaml`.
 
 Limites :
 
