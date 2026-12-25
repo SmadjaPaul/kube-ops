@@ -498,8 +498,8 @@ data:
             model: MiniMax-H3-Image
             apiKey: "$MINIMAX_API_KEY"
           # An image request is forwarded unparsed (route `detect`): `params.model` does not rename it.
-          # Postmill sends no `response_format` for this name and MiniMax then answers with URLs, which its SDK
-          # refuses: ask for base64.
+          # `response_format` is imposed as a safeguard, with the value the Postmill SDK already sends: MiniMax
+          # answers with URLs by default, which that SDK refuses.
           transformation:
             model: '"MiniMax-H3-Image"'
             response_format: '"b64_json"'
