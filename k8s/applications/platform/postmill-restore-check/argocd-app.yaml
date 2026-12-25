@@ -1,0 +1,4 @@
+name: postmill-restore-check
+namespace: postmill-restore-drill
+postMerge: notify
+preview: false
