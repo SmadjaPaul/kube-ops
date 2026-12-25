@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 python3 - <<'PY'
-import json, re, sys, yaml
+import glob, json, re, sys, textwrap, types, yaml
 
 class Loader(yaml.SafeLoader):
     pass
@@ -972,6 +972,49 @@ if len(audiences) != len(set(audiences)):
     errors.append("audience partagee entre profils")
 
 entries = blueprint["entries"]
+def apps_expression(source):
+    """L'expression jouee avec un Authentik factice : liste filtree et triee ; toute erreur donne une liste vide."""
+    seen = []
+
+    class Engine:
+        def __init__(self, objects, user, http_request):
+            seen[:] = [objects, user, http_request]
+
+        def build(self):
+            seen.append(self.empty_result)
+            if broken == "build":
+                raise RuntimeError
+            self.result = types.SimpleNamespace(values_list=lambda field, flat: ["b", "a"] if (field, flat) == ("slug", True) else None)
+
+    def flag():
+        if broken == "flag":
+            raise RuntimeError
+        return "drapeau"
+
+    def fake(name, **members):
+        sys.modules[name] = types.ModuleType(name)
+        sys.modules[name].__dict__.update(members)
+
+    for name in ("authentik", "authentik.core", "authentik.policies"):
+        fake(name)
+    fake("authentik.core.apps", AppAccessWithoutBindings=types.SimpleNamespace(get=flag))
+    fake("authentik.core.models", Application=types.SimpleNamespace(objects=types.SimpleNamespace(
+        exclude=lambda **hidden: "visibles" if hidden == {"meta_hide": True} else "autres")))
+    fake("authentik.policies.engine", ListPolicyEngine=Engine)
+    scope = {}
+    exec("def evaluate(request, user):\n" + textwrap.indent(source, "    "), scope)
+    request = types.SimpleNamespace(http_request="requete")
+    found = []
+    for broken, expected in ((None, ["a", "b"]), ("build", []), ("flag", []), ("import", [])):
+        if broken == "import":
+            del sys.modules["authentik.policies.engine"]
+        got = scope["evaluate"](request, "personne")
+        if got != {"apps": expected}:
+            found.append(f"expression « applications », cas {broken} : {got}")
+        if broken is None and seen != ["visibles", "personne", "requete", "drapeau"]:
+            found.append(f"expression « applications » : moteur appele avec {seen}")
+    return found
+
 for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
     providers = [e for e in entries if e["model"].endswith("oauth2provider") and e["attrs"].get("client_id") == client]
     apps = [e for e in entries if e["model"] == "authentik_core.application" and e["identifiers"].get("slug") == client]
@@ -994,6 +1037,25 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
+
+# « Mes applications » (PLT-1112) : la liste `apps` va aux deux clients qui la lisent, et a eux seuls.
+APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes"}
+default_openid = [["authentik_providers_oauth2.scopemapping", ["scope_name", "openid"]], "mcp_offline_access_scope"]
+for e in entries:
+    if e["model"].endswith("oauth2provider"):
+        client, wanted = e["attrs"]["client_id"], default_openid + ["mcp_apps_scope"]
+        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid) \
+                or e["attrs"].get("include_claims_in_id_token", True) is not True:
+            errors.append(f"{client}: correspondances du jeton differentes de celles admises")
+elsewhere = [f for f in glob.glob("k8s/infrastructure/auth/authentik/**/*.yaml", recursive=True)
+             if not f.endswith("apps-mcp-gateway.yaml") and re.search("mcp_apps_scope|applications of the person", open(f).read())]
+if elsewhere:
+    errors.append(f"correspondance « applications » reprise hors de la passerelle : {elsewhere}")
+mapping = [e for e in entries if e.get("id") == "mcp_apps_scope"]
+if len(mapping) != 1 or mapping[0]["attrs"].get("scope_name") != "offline_access":
+    errors.append("correspondance « applications » absente ou hors de la portee offline_access")
+else:
+    errors += apps_expression(mapping[0]["attrs"]["expression"])
 
 # Un proche : un groupe a son nom, sans pouvoir, avec elle pour seul membre, lie a sa seule application.
 for person in PROCHES:
