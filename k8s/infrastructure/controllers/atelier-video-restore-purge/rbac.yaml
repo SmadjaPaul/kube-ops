@@ -1,0 +1,91 @@
+# Des objets nommés seulement : ni list, ni create, ni joker, rien dans atelier-video.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: atelier-video-restore-purge
+  namespace: velero
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: atelier-video-restore-purge
+  namespace: restore-atelier-video
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [atelier-video-58678f7999-zxkk8]
+    verbs: [get, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    resourceNames: [atelier-video-donnees, atelier-video-modeles]
+    verbs: [get, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [atelier-video-init-5g2kc5g2fm, atelier-video-modele-v2]
+    verbs: [get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: atelier-video-restore-purge
+  namespace: restore-atelier-video
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: atelier-video-restore-purge
+subjects:
+  - kind: ServiceAccount
+    name: atelier-video-restore-purge
+    namespace: velero
+---
+# Lecture seule du seul volume Longhorn de la copie : attribution avant, disparition après.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: atelier-video-restore-purge
+  namespace: longhorn-system
+rules:
+  - apiGroups: [longhorn.io]
+    resources: [volumes]
+    resourceNames: [pvc-4896db0c-29be-469f-ba5b-5b4611dc9344]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: atelier-video-restore-purge
+  namespace: longhorn-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: atelier-video-restore-purge
+subjects:
+  - kind: ServiceAccount
+    name: atelier-video-restore-purge
+    namespace: velero
+---
+# Le seul PV de la copie (nom = pvc-<UID du PVC de l'îlot>). patch : Retain -> Delete.
+# Pas de delete : le PV et son volume partent par le provisioner, après la suppression du PVC.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: atelier-video-restore-purge
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumes]
+    resourceNames: [pvc-4896db0c-29be-469f-ba5b-5b4611dc9344]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: atelier-video-restore-purge
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: atelier-video-restore-purge
+subjects:
+  - kind: ServiceAccount
+    name: atelier-video-restore-purge
+    namespace: velero

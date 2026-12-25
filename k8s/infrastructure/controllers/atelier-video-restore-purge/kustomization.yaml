@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# PLT-1088 : suppression à usage unique de la copie laissée par l'essai atelier-video-essai-1 dans
+# restore-atelier-video. À RETIRER (revert) dès que PURGE=PASS est constaté : aucun de ces droits
+# n'est fait pour durer. Contrat : tests/harness/atelier-video-purge-test.sh.
+resources:
+  - rbac.yaml
+  - networkpolicy.yaml
+  - job.yaml
+
+configMapGenerator:
+  - name: atelier-video-restore-purge
+    namespace: velero
+    files:
+      - purge.py
+
+generatorOptions:
+  disableNameSuffixHash: true
