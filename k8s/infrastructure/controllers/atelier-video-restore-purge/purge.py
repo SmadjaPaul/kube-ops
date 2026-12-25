@@ -55,7 +55,8 @@ class Kube:
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json-patch+json" if method == "PATCH" else "application/json"
-        conn = http.client.HTTPSConnection(self.host, self.port, context=self._ctx, timeout=30)
+        # Python 3.14 (image épinglée), certificat vérifié contre la CA du cluster par self._ctx.
+        conn = http.client.HTTPSConnection(self.host, self.port, context=self._ctx, timeout=30)  # nosemgrep: httpsconnection-detected
         try:
             conn.request(method, path, body=data, headers=headers)
             response = conn.getresponse()
