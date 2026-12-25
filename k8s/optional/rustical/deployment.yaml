@@ -70,7 +70,8 @@ spec:
               cpu: 25m
               memory: 64Mi
             limits:
-              cpu: 300m
+              # PLT-995: 300m throttled 27 % of periods over 7 days (short bursts).
+              cpu: "1"
               memory: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
