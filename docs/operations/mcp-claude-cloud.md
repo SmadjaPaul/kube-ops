@@ -18,6 +18,11 @@ Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 19 outils, les
 `rakazo-plt-985.md`) ; un post se crée en brouillon seulement.
 `runContentPipeline` : après un délai dépassé (50 s sur cette route), ne pas relancer ; la génération continue et un
 nouvel essai paie deux fois.
+Les six outils ajoutés (`designerDesign`, `brandProfile`, `brandMemorySearch`, `campaignCreate`,
+`campaignDashboard`, `runContentPipeline`) ne sont **pas prouvés en réel** : `NOT_TESTED` au niveau `RUNTIME`. Seuls le
+contrat et le banc Postmill local et de CI les jouent. Preuve qui suivra, après fusion et synchronisation Argo CD : la
+liste des outils lue par le portail (19 outils Postmill), un `brandProfile` réussi, puis au premier usage un visuel créé
+par `designerDesign` (niveau `USER`).
 `uploadFromUrlTool` n'est plus servi : outil non nécessaire, droits réduits au besoin. Les vidéos entrent dans la
 médiathèque par `deposer_dans_postmill`, les images par `generateImageTool` ou par la page de Postmill.
 `NOT_TESTED` au moment de PLT-1075 : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.

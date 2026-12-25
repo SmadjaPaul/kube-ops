@@ -205,14 +205,15 @@ def compose(url, key):
         board, text = tool("campaignDashboard", {"id": campaign["id"]})
         if board.get("id") != campaign["id"]:
             failures.append(f"campaignDashboard: {text[:300]}")
-    # Sans modele ni memoire indexee sur le banc : l'appel atteint Postmill, sa reponse est une erreur.
-    for name, args in (
-        ("runContentPipeline", {"brief": "banc", "platforms": ["linkedin"]}),
-        ("brandMemorySearch", {"query": "banc"}),
+    # Sans modele ni memoire indexee sur le banc, Postmill repond une erreur d'outil connue. Seule cette
+    # reponse prouve que l'appel l'a atteint : un delai depasse ou un refus de la passerelle est un echec.
+    for name, args, reason in (
+        ("runContentPipeline", {"brief": "banc", "platforms": ["linkedin"]}, "rejected the API key (HTTP 401)"),
+        ("brandMemorySearch", {"query": "banc"}, "RAG is not enabled for this organization"),
     ):
         _, text = tool(name, args)
-        if "unknown resource" in text:
-            failures.append(f"{name} refuse par la passerelle")
+        if "TOOL_EXECUTION_FAILED" not in text or reason not in text:
+            failures.append(f"{name}: reponse de Postmill non prouvee: {text[:300]}")
 
     for args in ({"name": "utm", "utmEnabled": True}, {"inputData": {"name": "utm", "utmEnabled": True}}):
         _, text = tool("campaignCreate", args)

@@ -488,7 +488,8 @@ binds:
                     reject: only drafts are admitted, set type to draft on every post
                   # designerDesign creates only (PLT-1075). With designId it rewrites a person's design.
                   # Image addresses: only data:, /uploads/ and inline SVG pass. The
-                  # backslash patterns refuse arguments hidden inside a string.
+                  # backslash patterns refuse arguments hidden inside a string. Inline SVG stays admitted: the renderer
+                  # of the pinned image loads no reference from it (local test, 25/12/2026); test again on upgrade.
                   - &designer_guard
                     kind: expression
                     methods: {"tools/call": request}
