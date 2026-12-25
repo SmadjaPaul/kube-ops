@@ -43,16 +43,16 @@ if len(key) != 1 or key[0]["key"] != "$POSTMILL_AGENTGATEWAY_KEY" \
         or key[0]["budgets"] != [{"name": "postmill-daily-tokens", "limit": {"unit": "Tokens", "amount": 2000000},
                                   "window": {"rolling": "24h"}, "onBudgetExceeded": "Block"}]:
     errors.append("cle postmill : text/fast, text/strong et chatgpt-image-latest, 2000000 jetons par 24 h, Block")
-# PLT-1084 : images. Le modele est a la cle postmill seule, sur un seul chemin, et la reecriture de la reponse
+# PLT-1084 : images. Le modele est a la cle postmill et aux cles des personnes (PLT-1115), sur un seul chemin, et la reecriture de la reponse
 # reste sur son backend : sur la route commune, lire le corps retient tous les flux de texte.
 if any(m == "chatgpt-image-latest" or "*" in m
-       for k in auth["keys"] if k is not key[0] for m in k.get("allowedModels", ["*"])):
-    errors.append("chatgpt-image-latest : la cle postmill seule (aucune cle sans liste, aucun joker)")
+       for k in auth["keys"] if k is not key[0] and k["metadata"].get("owner") != "personne" for m in k.get("allowedModels", ["*"])):
+    errors.append("chatgpt-image-latest : la cle postmill et les personnes seulement (aucune cle sans liste, aucun joker)")
 image = next((m for m in config["llm"]["models"] if m["name"] == "chatgpt-image-latest"), {})
 rule = " ".join(str(r.get("require")) for r in image.get("authorization", {}).get("rules", []))
 # Chaque borne de cout est une clause de la regle : la retirer fait echouer le test.
 for clause, what in [
-    ('apiKey.name == "postmill" &&', "cle postmill"),
+    ('apiKey.owner in ["postmill", "personne"] &&', "cle postmill ou cle d'une personne"),
     ('request.path == "/v1/images/generations" &&', "chemin de generation"),
     ('json(request.body).all(k, k in ["model", "prompt", "n", "size", "response_format", "user"]) &&', "liste fermee de champs (stream refuse)"),
     ('(!has(json(request.body).n) || json(request.body).n == 1) &&', "une image"),
@@ -78,8 +78,10 @@ for magic, mime in [("/9j/", "jpeg"), ("iVBOR", "png"), ("UklGR", "webp")]:
 limits = [p for p in config.get("policies", []) if "localRateLimit" in p["policy"]]
 if [p["policy"]["localRateLimit"] for p in limits] != [{"conditional": [{
         "condition": 'request.path == "/v1/images/generations" && apiKey.name == "postmill"',
-        "type": "requests", "maxTokens": 100, "tokensPerFill": 100, "fillInterval": "24h"}]}]:
-    errors.append("images : 100 requetes par 24 h pour la cle postmill")
+        "type": "requests", "maxTokens": 100, "tokensPerFill": 100, "fillInterval": "24h"}, {
+        "condition": 'request.path == "/v1/images/generations" && apiKey.owner == "personne"', "key": "apiKey.name",
+        "type": "requests", "maxTokens": 20, "tokensPerFill": 20, "fillInterval": "24h"}]}]:
+    errors.append("images : 100 requetes par 24 h pour la cle postmill, 20 pour chaque personne")
 if len(image.get("authorization", {}).get("rules", [])) != 1 \
         or image.get("transformation") != {"model": '"MiniMax-H3-Image"', "response_format": '"b64_json"'}:
     errors.append("modele image : /v1/images/generations seulement, renomme en MiniMax-H3-Image, reponse en base64")
@@ -92,8 +94,8 @@ if [p["target"] for p in shapers] != [backend]:
 # PLT-1084 : le modele mettait sa reflexion dans content et Postmill la publiait. Separee pour sa cle seule, sans
 # desactiver la reflexion : la regle reste valable si le modele derriere text/strong change.
 strong = next(m for m in config["llm"]["models"] if m["name"] == "text/strong")
-if strong.get("finalTransformation") != {"reasoning_split": 'apiKey.name == "postmill" ? true : llmRequest.reasoning_split'}:
-    errors.append("text/strong : reflexion hors de content pour la cle postmill seule, les autres requetes inchangees")
+if strong.get("finalTransformation") != {"reasoning_split": 'apiKey.owner in ["postmill", "personne"] ? true : llmRequest.reasoning_split'}:
+    errors.append("text/strong : reflexion hors de content pour la cle postmill et les personnes, les autres requetes inchangees")
 research = next(m for m in config["llm"]["models"] if m["name"] == "text/research")
 if research.get("finalTransformation") != {"reasoning_split": "true"}:
     errors.append("text/research : reflexion hors de content")

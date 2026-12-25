@@ -1,0 +1,113 @@
+# Accès IA par personne
+
+PLT-1115. Une personne a une clé d'IA, un quota quotidien commun à ses services et une mesure de sa consommation.
+Version 1 : l'espace Postmill d'une première personne.
+
+```text
+compte Authentik ── sub ──> identifiant neutre p-… (empreinte, 12 caractères)
+                                   │
+resources.yaml (agentgateway) : la déclaration : clé, modèles, plafond du jour
+                                   │ clé générée dans le cluster
+        llm-agentgateway--p-… ─────┼──> passerelle : quota, plafond d'images, mesure api_key="p-…"
+                                   └──> llm-postmill--p-… ──> register-ai.cjs ──> l'espace Postmill de ce compte
+```
+
+## Choix
+
+- **La personne est la clé.** Dans Agentgateway v1.7.0, un budget appartient à une clé : son compteur est rangé sous
+  l'empreinte de la clé et le nom du budget (`crates/agentgateway/src/http/budget/mod.rs`, `budget_id`). Deux clés ne
+  partagent donc jamais un budget, même avec le même nom ou le même `owner`. Le quota commun s'obtient en donnant **la
+  même clé** à tous les services d'une personne. Le compteur est dans SQLite, écrit toutes les 5 secondes et à l'arrêt.
+- **Pas de second registre.** Authentik reste la liste des personnes. `identifiant = "p-" + sha256("ia-personne:" + sub)`,
+  12 premiers caractères. Le `sub` est le même pour toutes les applications (`oauth-scopes.yaml`). Il n'est jamais dans
+  Git, comme le nom, l'e-mail et l'organisation.
+- **Lien vérifié avec Postmill.** Postmill garde le `sub` reçu d'Authentik à la connexion (`User.providerId`, fournisseur
+  `GENERIC`). `register-ai.cjs` cherche ce compte, puis son espace. Il ne pose rien si le compte est absent, s'il a
+  plusieurs espaces, si l'espace a un autre membre ou s'il porte la clé du homelab.
+- **Une copie par service.** Un namespace ne peut lire que `llm-<namespace>--…`. La clé a une source,
+  `llm-agentgateway--<id>`, et une copie par service. Aucune règle de sécurité ne change.
+
+D-2026-12-25-02 demande une clé par service pour les **données** d'une personne. Ici, il s'agit de sa clé de **modèles**.
+
+## Niveaux
+
+| Niveau | Jetons par jour | Part du plafond `postmill` |
+|---|---|---|
+| découverte | 200 000 | 10 % |
+| normal | 500 000 | 25 % |
+| élevé | 1 000 000 | 50 % |
+
+Un appel d'agent prend environ 17 400 jetons ([mesure Rakazo](../operations/agentgateway-rakazo.md)) : « découverte »
+en permet une dizaine. Un texte Postmill est en principe plus court ; sa taille n'est pas mesurée. À ajuster après une
+semaine d'usage. Chaque personne a aussi 20 demandes d'images par 24 heures, quel que soit son niveau.
+
+Plus tard, Paul pourra choisir le niveau selon une contribution. Rien ici ne paie, ne facture ni ne lit un montant.
+
+## Gestes
+
+Chaque geste est une PR. `tests/harness/agentgateway-personne-test.sh` refuse une déclaration incomplète.
+
+- **Ajouter.** Calculer l'identifiant depuis le champ `uid` du compte Authentik, sans copier ce champ ailleurs. Recopier
+  les blocs `p-…` de `personnes-keys.yaml`, `eso-k8s-reader-rbac.yaml`, `resources.yaml` (clé et `envFrom`) et
+  `postmill/externalsecret.yaml`. Changer `checksum/agentgateway-runtime`. La personne peut se connecter avant ou après.
+- **Changer de niveau.** Une ligne : `amount` de la clé dans `resources.yaml`. La passerelle relit sa configuration sans
+  redémarrer et garde la consommation du jour.
+- **Révoquer.** Retirer les mêmes blocs. La passerelle répond 401 ; les autres clés ne changent pas. La ligne reste dans
+  Postmill, sans effet. Le Secret source reste dans le cluster : la même clé reviendrait avec la déclaration. Désactiver
+  le compte Authentik seul ne coupe pas la clé.
+- **Changer une clé.** Comme dans `postmill-key.yaml`, avec une source `--r2`. Le compteur du jour repart alors de zéro.
+
+## Limites
+
+- Des demandes simultanées peuvent dépasser un peu le plafond.
+- Une image sans compte de jetons ne débite pas le quota ; d'où le plafond de demandes. Ce plafond est en mémoire :
+  un redémarrage le remet à zéro.
+- Le quota limite une personne ; il ne lui réserve rien. Tous partagent la fenêtre de l'abonnement MiniMax.
+- Une fuite dans un service oblige à changer la clé dans tous les services de la personne.
+- La mesure donne la personne et le modèle, pas le service. Elle est dans le Prometheus local seulement.
+- Si `AUTHENTIK_SECRET_KEY` ou le compte change, le `sub` change et la personne n'est plus reconnue : aucune clé posée.
+
+## Quand le plafond est atteint
+
+`rolling: 24h` n'est pas glissant : la fenêtre est fixe et repart à 00:00 UTC (01:00 à Paris en hiver, 02:00 en été).
+Un plafond atteint à midi bloque donc **tous** les services de la personne jusqu'à minuit UTC. Un service bavard coupe
+les autres : une clé unique ne permet pas de réserver une part par service.
+
+- **Message.** La passerelle répond 429, « budget exceeded », avec `Retry-After` jusqu'à minuit UTC. Postmill affiche une
+  erreur de limite, sans dire quand réessayer. Rakazo a affiché « 429 budget exceeded » le 26/12/2026. Aucun service
+  ne donne une phrase claire en français.
+- **Débloquer.** Monter le niveau, une ligne : effet immédiat, sans attendre minuit.
+- **Prévenir à 80 %.** Fonction native, non posée : un second budget sur la même clé, à 80 % du niveau, avec
+  `onBudgetExceeded: Audit`. Il ne bloque rien ; la passerelle écrit un avertissement avec l'identifiant. Il reste à
+  choisir qui le reçoit : seules les alertes `critical` arrivent au téléphone de Paul, et rien n'écrit à la personne.
+- **Cache.** Pas de réglage en `Tokens` : la passerelle débite le total rendu par le fournisseur. Pour MiniMax, ce total
+  contient les lectures de cache. Un budget en `USD` compterait le cache à son tarif réduit, mais demande un
+  `modelCatalog`, absent ici. À étudier avant de brancher un agent, qui relit beaucoup de cache.
+
+## Un service partagé avec une seule clé
+
+La passerelle ne connaît alors que le service. Un en-tête `x-user` serait cru sur parole : refusé. Deux voies sûres :
+
+1. la clé de la personne est dans son propre compte du service. C'est la voie retenue, seule à donner le quota durable ;
+2. le service transmet le jeton signé d'Authentik. La passerelle sait le vérifier (`jwtAuth`) et compter par `jwt.sub`,
+   mais en mémoire seulement, car les budgets durables n'existent que pour les clés.
+
+**Rakazo, puis LibreChat** (non faits) :
+
+1. Poser l'alerte à 80 % et décider du comptage du cache. Ajouter à la clé l'alias du service (`personal/famille`, puis
+   `chat/fast` et `chat/strong`), et choisir un niveau adapté à un agent.
+2. Ajouter la copie `llm-rakazo--<id>`, puis `llm-librechat--<id>`.
+3. Rakazo : poser la clé dans la connexion de modèle personnelle du compte. `owner-model.mjs` le fait pour Paul, mais
+   avec son mot de passe d'application : impossible pour un proche. À trouver d'abord : une pose sans mot de passe, liée
+   au `sub`.
+4. LibreChat : `apiKey: user_provided` accepte une clé par compte, saisie par la personne. La poser sans saisie reste à
+   prouver ; sinon, garder la clé du service.
+5. Prouver avec deux comptes de test : un dépassement dans Postmill bloque le second service, pour cette personne seule.
+6. Seulement ensuite, retirer à cette personne la clé commune `rakazo-famille`.
+
+## Écarté
+
+- Budget commun à plusieurs clés : n'existe pas dans la v1.7.0. Le test garde un témoin, à revoir à chaque version.
+- `localRateLimit` en jetons par `apiKey.owner` : commun à plusieurs clés, mais remis à zéro à chaque redémarrage.
+- `remoteRateLimit` : durable, mais demande un service et une base de plus.
+- Générateur de manifestes : à revoir à la troisième personne (D-2026-12-25-02).

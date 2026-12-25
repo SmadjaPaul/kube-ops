@@ -296,6 +296,26 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
+            # PLT-1115: one key per person, common to all their services (docs/platform/acces-ia-par-personne.md).
+            # `name` = neutral id derived from the verified Authentik account. Level = the budget amount, one line:
+            # niveaux-jetons: decouverte=200000 normal=500000 eleve=1000000
+            # Keep the budget name: the usage of the day follows the key and this name.
+            - key: "$IA_P_38A9E05A83A2_KEY"
+              metadata:
+                name: p-38a9e05a83a2
+                owner: personne
+              allowedModels:
+                - text/fast
+                - text/strong
+                - chatgpt-image-latest
+              budgets:
+                - name: personne-daily-tokens
+                  limit:
+                    unit: Tokens
+                    amount: 200000 # decouverte
+                  window:
+                    rolling: 24h
+                  onBudgetExceeded: Block
       models:
         # PLT-496: capability aliases. Consumers call a capability, never a provider model name; the model
         # behind each alias lives only here. No factory/* alias remains (PLT-496).
@@ -335,8 +355,9 @@ data:
           # PLT-1084: Postmill publishes the text as is, and the model put its <think> block in `content`. For the
           # postmill key only, ask MiniMax to return the reasoning outside `content`. Thinking stays on, so the rule
           # does not depend on the model behind this alias (MiniMax-M4 refuses `thinking: disabled`).
+          # PLT-1115: same rule for the key of a person.
           finalTransformation:
-            reasoning_split: 'apiKey.name == "postmill" ? true : llmRequest.reasoning_split'
+            reasoning_split: 'apiKey.owner in ["postmill", "personne"] ? true : llmRequest.reasoning_split'
         # PLT-739: MiniMax-M4 (sorti le 03/12), route explicite ajoutee a l abonnement
         # MiniMax existant (M Plan / Token Plan) : meme credential ($MINIMAX_API_KEY),
         # aucune nouvelle cle, aucun achat, aucune activation PAYG. Complement de
@@ -488,7 +509,7 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
-        # PLT-1084: images of Postmill, admitted by the postmill key only. Postmill 2.0.0 asks for this name and
+        # PLT-1084: images of Postmill, admitted by the postmill key and the keys of persons only. Postmill 2.0.0 asks for this name and
         # has no setting for it; the gateway sends MiniMax-H3-Image. Same subscription credential: the images
         # consume the weekly MiniMax window shared with the agents.
         # Admission, alias, response rewrite and request limit are played on the pinned gateway image by
@@ -509,13 +530,13 @@ data:
           transformation:
             model: '"MiniMax-H3-Image"'
             response_format: '"b64_json"'
-          # postmill key, generation path only, and only what Postmill 2.0.0 sends: one image, three sizes. Any
+          # postmill key or key of a person (PLT-1115), generation path only, and only what Postmill 2.0.0 sends: one image, three sizes. Any
           # other field is refused (403): `stream`, `area`, `aspect_ratio` and larger sizes change the cost, and
           # MiniMax renders 4K when `size` is absent.
           authorization:
             rules:
               - require: >-
-                  apiKey.name == "postmill" && request.path == "/v1/images/generations" &&
+                  apiKey.owner in ["postmill", "personne"] && request.path == "/v1/images/generations" &&
                   json(request.body).all(k, k in ["model", "prompt", "n", "size", "response_format", "user"]) &&
                   (!has(json(request.body).n) || json(request.body).n == 1) &&
                   has(json(request.body).size) &&
@@ -552,6 +573,13 @@ data:
                 type: requests
                 maxTokens: 100
                 tokensPerFill: 100
+                fillInterval: 24h
+              # PLT-1115: 20 image requests per 24 h, one bucket per person (`key`).
+              - condition: 'request.path == "/v1/images/generations" && apiKey.owner == "personne"'
+                key: apiKey.name
+                type: requests
+                maxTokens: 20
+                tokensPerFill: 20
                 fillInterval: 24h
       # PLT-1084: Postmill 2.0.0 reads data[].b64_json as a URL and refuses bare base64. Attached to the backend
       # of the image model (`id: postmill-image`) only: on the shared route, reading the response body buffers
@@ -594,7 +622,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-1115-personnes-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -633,6 +661,8 @@ spec:
             - secretRef: {name: llm-rakazo--famille}
             # PLT-1075: generated key of Postmill (postmill-key.yaml).
             - secretRef: {name: llm-postmill}
+            # PLT-1115: generated keys of persons (personnes-keys.yaml).
+            - secretRef: {name: llm-agentgateway--p-38a9e05a83a2}
             # PLT-959: generated key of Karakeep (karakeep-key.yaml).
             - secretRef: {name: llm-karakeep}
             # PLT-768: generated key of the factory-review gate (review-llm-key.yaml).

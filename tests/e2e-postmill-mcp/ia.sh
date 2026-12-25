@@ -122,6 +122,7 @@ ia_scenario() {
   same_key 2
   [ "$(rows anthropic)" = "$avant" ] || { echo "FAIL fournisseur Anthropic modifie"; exit 1; }
   echo "OK Anthropic intact"
+  personnes_scenario
 
   api -X PUT -H "auth: $jwt" -o /dev/null "$pm/api/settings/ai/config/openai-compatible" \
     -d '{"credentials":{"apiKey":"saisie-a-la-main","baseURL":"https://example.com/v1"}}'

@@ -3,15 +3,18 @@
 // Ne touche pas aux autres fournisseurs, ne remplace qu'un modele par defaut mort, et ne met a jour que la
 // cle de la ligne qu'il a creee, tant que personne n'a change sa cle ou son adresse.
 // Images : pose le defaut text-to-image s'il est absent (patch-images.cjs declare la categorie).
+// PLT-1115 : pose aussi la cle de chaque personne declaree, dans son seul espace (registerPerson).
 // Journal : un code, jamais une valeur. Sort toujours en 0 : Postmill doit demarrer. Avec --attente
 // (conteneur register-ai-attente), sort en 1 si un nouvel essai peut reussir : le conteneur recommence.
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const { createRequire } = require('node:module');
 
-const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|PLUSIEURS_ORGANISATIONS|ORGANISATION_NON_RECONNUE|ILLISIBLE|ECHEC_IMAGE)/;
+const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|PLUSIEURS_ORGANISATIONS|ORGANISATION_NON_RECONNUE|ILLISIBLE|ECHEC_IMAGE|IDENTIFIANT_INVALIDE|ESPACE_)/;
+let retry = false; // une personne pas encore venue, ou une base muette : nouvel essai avec --attente
 const done = (code) => {
   console.log(`POSTMILL_IA=${code}`);
-  process.exit(process.argv.includes('--attente') && !DEFINITIF.test(code) ? 1 : 0);
+  process.exit(process.argv.includes('--attente') && (retry || !DEFINITIF.test(code)) ? 1 : 0);
 };
 // Image montee de version, module introuvable : meme la, Postmill doit demarrer.
 process.on('uncaughtException', () => done('ECHEC_IMAGE'));
@@ -30,11 +33,12 @@ const MODELS = { 'low-reasoning': 'text/fast', 'high-reasoning': 'text/strong', 
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
 // Marque des lignes posees par ce script. Un utilisateur peut ecrire extraConfig dans ses reglages : la marque est
 // donc signee avec ENCRYPTION_KEY, qu'il n'a pas, et liee a son organisation (une copie ne vaut rien ailleurs).
-const sign = (organizationId, keyHash) => crypto.createHmac('sha256', process.env.ENCRYPTION_KEY)
-  .update(`register-ai:${organizationId}:${keyHash}`).digest('hex');
-const markOf = (row) => { // empreinte de la cle posee, ou null si la marque manque ou est fausse
+// Elle nomme aussi la personne : la marque d'une personne ne designe jamais l'espace de la cle du homelab.
+const sign = (organizationId, keyHash, person) => crypto.createHmac('sha256', process.env.ENCRYPTION_KEY)
+  .update(`register-ai:${person ? `${person}:` : ''}${organizationId}:${keyHash}`).digest('hex');
+const markOf = (row, person) => { // empreinte de la cle posee, ou null si la marque manque ou est fausse
   const { kubeOpsKeySha256: keyHash, kubeOpsSignature: signature } = json(row.extraConfig);
-  return keyHash && signature === sign(row.organizationId, keyHash) ? keyHash : null;
+  return keyHash && signature === sign(row.organizationId, keyHash, person) ? keyHash : null;
 };
 const json = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
 
@@ -52,13 +56,12 @@ async function imageDefault(tx, organizationId) {
 
 async function register(apiKey) {
   const prisma = new PrismaClient();
-  const credentials = () => AuthService.fixedEncryption(JSON.stringify({ apiKey, baseURL: BASE_URL }));
   try {
     // Cette cle paie les modeles du homelab : jamais pour l'organisation d'un client. Celle qui l'a deja recue,
     // sinon la seule qui existe, si elle est nee avec le premier compte de l'installation (l'inscription cree les deux
     // ensemble). Une organisation plus recente, restee seule apres la suppression de la premiere, est refusee.
     const marked = (await prisma.aIOrgProviderConfig.findMany({ where: { identifier: IDENTIFIER } }))
-      .find(markOf);
+      .find((row) => markOf(row));
     const orgs = await prisma.organization.findMany({ take: 2, select: { id: true, createdAt: true } });
     if (!orgs.length) return 'SANS_ORGANISATION';
     if (!marked && orgs.length > 1) return 'PLUSIEURS_ORGANISATIONS';
@@ -66,11 +69,56 @@ async function register(apiKey) {
       const first = await prisma.user.findFirst({ orderBy: { createdAt: 'asc' }, select: { createdAt: true } });
       if (!first || Math.abs(orgs[0].createdAt - first.createdAt) > 60000) return 'ORGANISATION_NON_RECONNUE';
     }
-    const organizationId = marked ? marked.organizationId : orgs[0].id;
+    return await install(prisma, marked ? marked.organizationId : orgs[0].id, apiKey);
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+// PLT-1115. L'identifiant neutre est l'empreinte du `sub` qu'Authentik a donne a Postmill a la connexion
+// (User.providerId) : ni nom ni e-mail ne servent. L'espace doit etre a cette personne seule ; sinon, aucune cle.
+const personOf = (sub) => `p-${hash(`ia-personne:${sub}`).slice(0, 12)}`;
+async function registerPerson(prisma, person, apiKey) {
+  if (!/^p-[0-9a-f]{12}$/.test(person) || !apiKey) return 'IDENTIFIANT_INVALIDE';
+  const users = (await prisma.user.findMany({
+    where: { providerName: 'GENERIC', providerId: { not: null }, activated: true },
+    select: { providerId: true, organizations: { where: { disabled: false }, select: { organizationId: true } } },
+  })).filter((user) => personOf(user.providerId) === person);
+  if (users.length !== 1 || !users[0].organizations.length) return 'PERSONNE_ABSENTE';
+  if (users[0].organizations.length > 1) return 'ESPACE_MULTIPLE';
+  const [{ organizationId }] = users[0].organizations;
+  if (await prisma.userOrganization.count({ where: { organizationId } }) !== 1) return 'ESPACE_PARTAGE';
+  const rows = await prisma.aIOrgProviderConfig.findMany({ where: { organizationId, identifier: IDENTIFIER } });
+  if (rows.some((row) => markOf(row))) return 'ESPACE_DU_HOMELAB';
+  return install(prisma, organizationId, apiKey, person);
+}
+
+// Un fichier par personne, nomme par son identifiant (Secret postmill-llm-personnes).
+async function registerPersons(folder) {
+  const names = folder && fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => !name.startsWith('.')) : [];
+  if (!names.length) return;
+  const prisma = new PrismaClient();
+  try {
+    for (const name of names.sort()) {
+      let code;
+      try {
+        code = await registerPerson(prisma, name, fs.readFileSync(`${folder}/${name}`, 'utf8').trim());
+      } catch (error) { code = failure(error); }
+      console.log(`POSTMILL_IA_PERSONNE=${/^[\w-]{1,40}$/.test(name) ? name : 'invalide'}:${code}`);
+      if (!DEFINITIF.test(code)) retry = true;
+    }
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+// Pose ou met a jour la cle dans cette organisation, sans toucher a un reglage manuel.
+async function install(prisma, organizationId, apiKey, person) {
+    const credentials = () => AuthService.fixedEncryption(JSON.stringify({ apiKey, baseURL: BASE_URL }));
     const extraConfig = JSON.stringify({
-      kubeOpsKeySha256: hash(apiKey), kubeOpsSignature: sign(organizationId, hash(apiKey)),
+      kubeOpsKeySha256: hash(apiKey), kubeOpsSignature: sign(organizationId, hash(apiKey), person),
     });
-    return await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       // Meme verrou que l'activation d'un fournisseur par Postmill (provider-activation.lock.ts).
       await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
       const rows = await tx.aIOrgProviderConfig.findMany({ where: { organizationId, identifier: IDENTIFIER } });
@@ -104,7 +152,7 @@ async function register(apiKey) {
         return 'AJOUTE_PRINCIPAL';
       }
       for (const row of rows) {
-        const mark = markOf(row);
+        const mark = markOf(row, person);
         if (!mark) continue;
         let stored;
         try { stored = json(AuthService.fixedDecryption(row.credentials)); } catch { return 'ILLISIBLE'; }
@@ -116,16 +164,18 @@ async function register(apiKey) {
       }
       return 'REGLAGE_MANUEL';
     });
-  } finally {
-    await prisma.$disconnect();
-  }
 }
 
 // Une base muette ne doit pas retenir le demarrage.
 setTimeout(() => done('DELAI_DEPASSE'), 60000).unref();
-if (!process.env.LLM_API_KEY) done('CLE_ABSENTE');
-register(process.env.LLM_API_KEY).then(done, (error) => {
+const failure = (error) => {
   // P2021/P2022 : table ou colonne absente, la migration n'a pas encore tourne.
   const code = String(error?.code || error?.errorCode || '');
-  done(['P2021', 'P2022'].includes(code) ? 'BASE_NON_MIGREE' : `ECHEC_${PRISMA_CODE.test(code) ? code : 'INCONNU'}`);
-});
+  return ['P2021', 'P2022'].includes(code) ? 'BASE_NON_MIGREE' : `ECHEC_${PRISMA_CODE.test(code) ? code : 'INCONNU'}`;
+};
+// La cle du homelab d'abord : son espace est marque avant toute cle de personne.
+(async () => {
+  const code = process.env.LLM_API_KEY ? await register(process.env.LLM_API_KEY).catch(failure) : 'CLE_ABSENTE';
+  await registerPersons(process.env.PERSONS_DIR).catch(() => { retry = true; });
+  done(code);
+})();
