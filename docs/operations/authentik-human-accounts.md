@@ -27,6 +27,13 @@ Renommer un login : `state: created` ne modifie jamais un compte. Pour un compte
 - La marque `authentik-default` reçoit `flow_recovery = password-setup`. Le lien public « mot de passe oublié » ne change pas.
 - Étape e-mail `password-setup-email` pour « Send recovery link ». La durée du lien vient du champ « durée » de l'action admin, sinon de la valeur par défaut du tenant (authentik 2026.8 : 1 jour). L'étape e-mail ne la fixe pas.
 
+## E-mail d'accueil d'un proche (PLT-1112)
+
+- Étape `accueil-email`, modèles `k8s/infrastructure/auth/authentik/extra/email-templates/accueil.{html,txt}`, montés sur `/templates/email`. `password-setup-email` garde le modèle neutre d'Authentik.
+- Variables : `user.name` (prénom), `url`, `expires`. La durée se choisit à l'envoi (`token_duration`).
+- Toute modification d'un modèle redémarre server et worker.
+- Contrôle : `tests/harness/authentik-accueil-email-contract-test.sh`.
+
 ## Ordre pour un nouveau compte
 
 1. Avec boîte seulement : boîte `prénom@smadja.dev` créée (homelab-infra, Migadu) et MX en place.

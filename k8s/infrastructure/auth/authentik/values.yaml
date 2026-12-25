@@ -122,6 +122,9 @@ global:
       readOnly: true
     - name: shm
       mountPath: /dev/shm
+    - name: email-templates
+      mountPath: /templates/email
+      readOnly: true
 
   # -- Additional volumes to all deployed Deployments.
   # @default -- `[]` (See [values.yaml])
@@ -133,6 +136,9 @@ global:
       emptyDir:
         medium: Memory
         sizeLimit: 1Gi
+    - name: email-templates
+      configMap:
+        name: authentik-email-templates
 
 
 ## Authentik configuration
