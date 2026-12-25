@@ -27,7 +27,7 @@
 FROM ghcr.io/actions/actions-runner:2.338.0@sha256:4ffadc0002b2581327e06101fc8c06cd189232baf79fe561fac9caeb76f5e807
 
 ARG IMAGE_VERSION=tools1
-ARG MISE_VERSION=2026.12.14 # renovate: datasource=github-releases depName=jdx/mise
+ARG MISE_VERSION=2026.12.16 # renovate: datasource=github-releases depName=jdx/mise
 # PLT-925 : SHA complet de SmadjaPaul/dev-toolchain (source unique des outils, comme sur le Mac).
 ARG DEV_TOOLCHAIN_SHA=ac0f0d0e7150b1f3bf262335f88bc839701e03bc
 # security : semgrep et osv-scanner, sinon retéléchargés à chaque job (PLT-1074).
