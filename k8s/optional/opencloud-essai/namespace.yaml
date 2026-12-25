@@ -2,6 +2,9 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: opencloud-essai
+  annotations:
+    # Retrait Git sans effet sur le stockage : la suppression est un geste manuel (runbook).
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     kube-ops.dev/environment: e2e
     homelab/expires-at: "2027-01-15"
@@ -29,6 +32,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: opencloud-data
   namespace: opencloud-essai
+  annotations: {argocd.argoproj.io/sync-options: Prune=false}
   labels: {homelab/expires-at: "2027-01-15"}
 spec:
   accessModes: [ReadWriteOnce]
