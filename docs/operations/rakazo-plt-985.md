@@ -228,7 +228,7 @@ Secours, si le Job ne peut pas créer la connexion du propriétaire : dans Rakaz
 Choisir ensuite ce modèle comme modèle principal et comme modèle d'approbation du compte.
 
 Taille du défaut : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 16 000 jetons
-(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 138 requêtes pleines par 24 h pour la famille (plafond de 10 M de jetons ; la fenêtre repart à 00:00 UTC,
+(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 125 requêtes pleines par 24 h pour la famille (plafond de 10 M de jetons ; la fenêtre repart à 00:00 UTC,
 elle n'est pas glissante ; les jetons du cache comptent). Raison (mesure du 25/12/2026) : 17 400 jetons d'entrée par
 appel en moyenne, donc 2 M ne faisaient qu'environ 110 appels par jour pour toute la famille. Limite connue : le
 forfait MiniMax est partagé avec la Factory. Ces deux variables ne règlent
@@ -244,9 +244,9 @@ writing a response »). Mesure du 25/12/2026, même demande, contexte 96 000 : r
 6 987 avec 24 000. Cas voisin corrigé en amont : [rakazo#8102](https://github.com/elie222/rakazo/issues/8102). Un très
 gros résultat d'outil dans la même réponse peut encore atteindre la limite.
 
-Coût sur Claude, sans cache : environ 75 000 jetons d'entrée au plus (mesure), soit 0,15 USD, puis 0,08 USD par tranche de
+Coût sur Claude, sans cache : environ 75 000 jetons pour la plus grosse entrée mesurée, soit 0,15 USD, puis 0,08 USD par tranche de
 8 192 jetons de réponse écrits (0,24 USD pour 24 000).
-Entrée relue du cache : 0,01 USD. La clé `rakazo` permet environ 96 requêtes de cette taille par 24 h, repli compris.
+Entrée relue du cache : 0,01 USD. La clé `rakazo` permet environ 100 requêtes de cette taille (75 000 et 24 000) par 24 h, repli compris.
 Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota Claude est épuisé, elle rend l'erreur
 une fois et la suivante va à MiniMax.
 
