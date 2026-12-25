@@ -150,3 +150,6 @@ spec:
     - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: matrix, app.kubernetes.io/name: synapse-main}}], toPorts: [{ports: [{port: "8008", protocol: TCP}]}]}
     - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: matrix, app.kubernetes.io/name: matrix-authentication-service}}], toPorts: [{ports: [{port: "8081", protocol: TCP}]}]}
     - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: searxng, app.kubernetes.io/name: searxng}}], toPorts: [{ports: [{port: "8080", protocol: TCP}]}]}
+    - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: mealie, app.kubernetes.io/name: mealie}}], toPorts: [{ports: [{port: "9000", protocol: TCP}]}]}
+    - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: romm, app.kubernetes.io/name: romm}}], toPorts: [{ports: [{port: "8080", protocol: TCP}]}]}
+    - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: stirling-pdf, app.kubernetes.io/name: stirling-pdf}}], toPorts: [{ports: [{port: "8080", protocol: TCP}]}]}
