@@ -117,4 +117,14 @@ if ! grep -F '| media | polyfin-data |' "$coverage" | grep -Fq 'velero-daily-pol
   fail "the coverage table does not credit velero-daily-polyfin for media/polyfin-data"
 fi
 
+# 7. A render error is copied into the table: it must carry no local path.
+python3 - "$ROOT" <<'PY' || fail "a render error keeps a local path in the coverage table"
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location('cov', sys.argv[1] + '/scripts/backup-coverage-static.py')
+cov = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cov)
+_, _, err = cov.run(['sh', '-c', 'echo "open $HOME/Library/x $PWD/k8s/y" >&2; exit 1'])
+sys.exit(err != 'open ~/Library/x k8s/y\n')
+PY
+
 echo 'POLYFIN_BACKUP_COVERAGE=PASS'
