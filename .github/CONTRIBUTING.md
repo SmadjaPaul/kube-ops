@@ -20,7 +20,7 @@ Before opening a pull request, run the checks relevant to the files you changed:
 
 - **Repository checks:** `mise run check`.
 - **Kubernetes manifests:** render the modified Kustomize tree and verify schemas.
-- **Website/docs:** from `website/`, run `npm install`, `npm run typecheck`, and the configured lint checks.
+- **Website/docs:** from `website/`, run `npm install`, `npm run lint:links`, and the configured lint checks.
 - **Docker images:** validate or build only the image definitions you changed.
 
 Do not commit credentials or generated kubeconfigs. Runtime secrets are delivered through the repository's existing secret-management flow.

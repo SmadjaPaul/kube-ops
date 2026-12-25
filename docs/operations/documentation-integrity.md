@@ -11,10 +11,10 @@ runs negative fixtures for missing paths, private material, and active retired
 platform/IAM instructions. The checker is intentionally conservative: a
 historical statement remains a review finding and is not deleted by grep.
 
-## Public-site gate
+## Public documents gate
 
-The Docusaurus site is still the public documentation entry point. For a pull
-request, the documentation workflow passes added lines in changed
+`website/docs` is the public Markdown source, read on GitHub. No site is built from it: the
+Docusaurus engine was removed on 2026-12-26. For a pull request, the documentation workflow passes added lines in changed
 `website/docs/*.md` and `website/docs/*.mdx` files through the disclosure and
 retired-reference checks. It rejects private network addresses, workstation
 paths, kubeconfig fallback paths, credential material, and active references to
@@ -22,11 +22,9 @@ retired Flux/home-ops or Bitwarden mechanisms. Existing legacy pages are
 therefore visible as audit debt instead of being silently rewritten by a broad
 scanner.
 
-`website/docusaurus.config.ts` remains authoritative for link behavior:
-`onBrokenLinks` and `onBrokenMarkdownLinks` are both `throw`. The workflow
-installs the pinned Docusaurus major/minor dependencies from
-`website/package.json` and runs the native `npm run build`; this is the proof
-of internal link resolution, not the offline guard.
+`npm run lint:links` in `website/` rejects a link to a missing file, a missing heading and a
+root-relative link (`remark-validate-links`, offline). It replaces the site build, which rejected
+the same links. A link may omit the `.md` extension.
 
 ## Current audit findings
 
