@@ -15,6 +15,4 @@ resources:
 - velero
 - velero-ha-restore-drill
 - atelier-video-restore-island
-# PLT-1088 : purge à usage unique de la copie, à retirer après PURGE=PASS.
-- atelier-video-restore-purge
 - agent-sandbox
