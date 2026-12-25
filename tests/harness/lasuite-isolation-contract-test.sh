@@ -111,6 +111,19 @@ grep -Fq 'INVITATION_VALIDITY_DURATION: "3600"' "$apps" || fail "invitation vala
 collab="$(val ".spec.source.helm.valuesObject.yhub.envVars.COLLABORATION_BACKEND_BASE_URL | select(. != null)" "$apps")"
 [ "$collab" = "https://$(val ".spec.source.helm.valuesObject.backend.envVars.DJANGO_ALLOWED_HOSTS | select(. != null)" "$apps")" ] || fail "yhub : URL backend refusee par Django : $collab"
 
+# --------------------------------------------------------- conversion de Docs
+# y-provider : une replique, version de Docs (le chart pose `latest` et 3 repliques).
+docs='select(.metadata.name == "personal-docs") | .spec.source'
+[ "$(val "$docs | .helm.valuesObject.yProvider.replicas" "$apps")" = 1 ] || fail "y-provider : une replique"
+[ "$(val "$docs | .helm.valuesObject.yProvider.image.tag" "$apps")" = "$(val "$docs | .targetRevision" "$apps")" ] || fail "y-provider : image a la version de Docs"
+[ "$(val "$docs | .helm.valuesObject.yProvider.envVars.COLLABORATION_BACKEND_BASE_URL" "$apps")" = "$collab" ] || fail "y-provider : URL backend refusee par Django"
+for line in 'Y_PROVIDER_API_BASE_URL: http://personal-docs-y-provider:443/api/' \
+  'DOCSPEC_API_URL: http://personal-docs-docspec:4000/conversion' 'CONVERSION_UPLOAD_ENABLED: "True"'; do
+  grep -Fq "$line" "$apps" || fail "conversion : $line"
+done
+# Port du pod y-provider : entree et sortie entre composants Docs seulement.
+[ "$(grep -Fc '{port: "4444", protocol: TCP}' "$root/networkpolicy.yaml")" = 2 ] || fail "y-provider : port 4444 en entree et en sortie"
+
 # ------------------------------------------------------- routes privees, admin
 for f in "$root/routes.yaml" "$root/office-route.yaml"; do
   parents=$(yq -r '.spec.parentRefs[] | (.namespace // "") + "/" + .name' "$f" | grep -v -e '^---$' -e '^null$' | sort -u | tr '\n' ' ')

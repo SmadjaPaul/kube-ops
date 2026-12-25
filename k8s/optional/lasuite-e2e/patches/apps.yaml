@@ -11,6 +11,10 @@ spec:
           envVars:
             DJANGO_ALLOWED_HOSTS: docs-e2e.smadja.dev
             YHUB_API_BASE_URL: http://e2e-personal-docs-yhub:443
+            # Conversion non ouverte en recette : null retire la valeur de production.
+            Y_PROVIDER_API_BASE_URL: null
+            DOCSPEC_API_URL: null
+            CONVERSION_UPLOAD_ENABLED: null
             DJANGO_CSRF_TRUSTED_ORIGINS: https://docs-e2e.smadja.dev
             DJANGO_SECRET_KEY: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: DJANGO_SECRET_KEY}}
             OIDC_OP_JWKS_ENDPOINT: https://auth.smadja.dev/application/o/lasuite-docs-e2e/jwks/
@@ -29,6 +33,7 @@ spec:
             AWS_S3_SECRET_ACCESS_KEY: {secretKeyRef: {name: e2e-lasuite-docs-runtime, key: AWS_S3_SECRET_ACCESS_KEY}}
         frontend:
           envVars: {NEXT_PUBLIC_API_ORIGIN: https://docs-e2e.smadja.dev}
+        yProvider: {replicas: 0, envVars: null}
         yhub:
           envVars:
             POSTGRES: {secretKeyRef: {name: e2e-lasuite-yhub-db-app, key: uri}}
