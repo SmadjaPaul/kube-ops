@@ -294,6 +294,7 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
       change_failure_ratio: [], recovery_time_median_seconds: [], rework_ratio: [], ci_first_pass_ratio: [],
       cost_per_delivered_ticket_usd: ["basis", "label", "estimate"],
       tokens_per_factory_ticket: [],
+      estimated_cost_per_factory_ticket_usd: [], recovered_outages: [], open_outages: [],
       status: ["indicator", "status"],
       case: ["indicator", "repo", "pr", "result"]
     } as $emitted |
@@ -330,6 +331,16 @@ split_delivery_targets() { # <dashboard json> -> the dashboard without its admit
 
 split_delivery_targets "$factory_dashboard_json" >"$factory_prometheus_json" || exit 1
 check_no_invented_label "$factory_prometheus_json" 'optio_' 'Factory Optio' 'Optio 0.26.4'
+
+# The tariff that prices the Factory tokens in factory-dora is the versioned catalogue, every model and alias.
+diff <(yq -o=json k8s/applications/platform/agentgateway/cost-catalog.yaml | jq -S '[.catalog[]
+    | ([.usd_per_million_tokens | .input, .output, .cache_read | tonumber + 0]) as $price
+    | (.model, (.aliases // [])[]) | {key: ., value: $price}] | from_entries') \
+  <(yq -r '.spec.jobTemplate.spec.template.spec.containers[0].env[] | select(.name == "FACTORY_TARIFF") | .value' \
+    k8s/infrastructure/monitoring/factory-dora/cronjob.yaml | jq -S 'map_values(map(. + 0))') >&2 || {
+  echo "factory-dora FACTORY_TARIFF differs from agentgateway/cost-catalog.yaml" >&2
+  exit 1
+}
 
 # Negative cases: each change must be refused, or the exception above is too wide.
 refuse_delivery() { # <case> <jq change of the Factory Optio dashboard>
