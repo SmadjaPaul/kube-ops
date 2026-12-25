@@ -28,9 +28,9 @@ readonly DEV_TOOLCHAIN_SHA="ac0f0d0e7150b1f3bf262335f88bc839701e03bc"
 readonly DEV_TOOLCHAIN_MODULES=(base kube python node ci)
 
 # mise : version et sommes de controle de la release (SHASUMS256.txt de la release).
-readonly MISE_VERSION="2026.12.2"
-readonly MISE_SHA256_LINUX_X64="dac16fb5eb713f043378f016d1c0b62119e19023e6a469e56504f0f10cb1bab5"
-readonly MISE_SHA256_LINUX_ARM64="66c361edebb8c9d348db2772b6d585fbe1d8aaf28bf35786773a5fbe012420f7"
+readonly MISE_VERSION="2026.12.17"
+readonly MISE_SHA256_LINUX_X64="ac8c8d3859655706a4c3961d36371f81f6fed945150c87162c17050894783db8"
+readonly MISE_SHA256_LINUX_ARM64="c1a0fa92aa8002c79511d26115eefe2663451b315323ba7107631e388d30f9ec"
 
 # PyYAML : meme version que scripts/optio/preflight.sh ; un paquet precompile doit exister pour le Python du module (3.15).
 readonly PYYAML_PACKAGE="pyyaml"
