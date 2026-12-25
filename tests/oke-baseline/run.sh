@@ -14,7 +14,7 @@ kustomize build --enable-helm "$cluster/cilium" >"$out/cilium.yaml"
 kustomize build "$cluster/baseline" >"$out/baseline.yaml"
 kustomize build "$cluster/argocd-root" >"$out/argocd-root.yaml"
 kustomize build "$cluster/guardrails" >"$out/guardrails.yaml"
-kubeconform -summary -strict -ignore-missing-schemas "$out/cilium.yaml" "$out/baseline.yaml" "$out/guardrails.yaml"
+bash "$root/scripts/check-kube-schemas.sh" "$out/cilium.yaml" "$out/baseline.yaml" "$out/guardrails.yaml"
 
 bad=0
 cfg() { yq ea -r "select(.kind == \"ConfigMap\" and .metadata.name == \"cilium-config\") | .data[\"$1\"]" "$out/cilium.yaml"; }

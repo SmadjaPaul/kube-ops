@@ -442,8 +442,12 @@ data:
                 - type: completions
           params:
             baseUrl: https://api.minimax.io/v1
-            model: MiniMax-M3
+            model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
+          # gpt-researcher uses `content` as is: ask MiniMax to return the reasoning outside it, as for Postmill
+          # on text/strong. Only the gpt-researcher key admits this alias.
+          finalTransformation:
+            reasoning_split: "true"
         # PLT-985: the two targets of the virtual model personal/rakazo. `internal`: no key can call them.
         # Only an exhausted quota or budget evicts Claude: 429, 402, or the two documented 400 messages.
         # Any other 400, a 401 and a 5xx stay visible to the client.
@@ -590,7 +594,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1
     spec:
       automountServiceAccountToken: false
       securityContext:
