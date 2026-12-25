@@ -29,7 +29,7 @@ Exploitation générale : `docs/operations/optio.md`.
 
 | Alias | Fournisseur | Usage |
 |---|---|---|
-| `text/strong` | MiniMax-M3 (format Anthropic Messages) | tickets mécaniques, repli du builder |
+| `text/strong` | MiniMax-M4 (format Anthropic Messages) | tickets mécaniques, repli du builder |
 | `text/strongest` | MiniMax-M4 (même abonnement MiniMax) | route qualifiée (PLT-739) : admise, jamais choisie par défaut |
 | `code/standard` | DeepSeek-Flash (même abonnement MiniMax) | tâches de ticket Pi, par défaut (PLT-909), clé `optio-pi` |
 | `code/strong` | MiniMax-M4 (même abonnement MiniMax) | tâches de ticket Pi avec le label `agent:strong`, clé `optio-pi` |

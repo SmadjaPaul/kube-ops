@@ -437,7 +437,6 @@ jq -e '
     test("MiniMax") and
     test("4 USD/M \\| 20 USD/M \\| 0.20 USD/M") and
     test("2 USD/M \\| 10 USD/M \\| 0.10 USD/M") and
-    test("0.30 USD/M \\| 1.20 USD/M \\| 0.06 USD/M") and
     test("0.15 USD/M \\| 0.60 USD/M \\| 0.015 USD/M") and
     test("0.80 USD/M \\| 3.10 USD/M \\| 0.05 USD/M") and
     test("platform.minimax.io/docs/pricing/overview") and
@@ -466,7 +465,7 @@ done
 # and its contract test carry the detail.
 jq -e '
   [.panels[] | select(.title == "Estimated cost per model (estimation, not an invoice)") | .targets[].expr] as $exprs |
-  ($exprs | length == 21) and
+  ($exprs | length == 18) and
   ($exprs | any(test("\\* 4 / 1000000"))) and
   ($exprs | any(test("\\* 20 / 1000000"))) and
   ($exprs | any(test("\\* 0.20 / 1000000"))) and
@@ -476,11 +475,10 @@ jq -e '
   ($exprs | any(test("\\* 0.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.30 / 1000000"))) and
   ($exprs | any(test("\\* 1.20 / 1000000"))) and
-  ($exprs | any(test("\\* 0.06 / 1000000"))) and
   ($exprs | any(test("\\* 0.15 / 1000000"))) and
   ($exprs | any(test("\\* 0.60 / 1000000"))) and
   ($exprs | any(test("\\* 0.015 / 1000000"))) and
-  ($exprs | any(test("personal/default\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | any(test("personal/default\\|text/research\\|text/strong\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | any(test("\\* 0.80 / 1000000"))) and
   ($exprs | any(test("\\* 3.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.05 / 1000000"))) and
@@ -498,15 +496,13 @@ jq -e '
 jq -e '
   [.panels[] | select(.title == "Estimated cost over the selected period (estimation)") | .targets[].expr] as $exprs |
   ($exprs | length == 1) and
-  ($exprs | all(test("text/strong\\|MiniMax-M3"))) and
   ($exprs | all(test("text/fast\\|MiniMax-M3.1-Flash"))) and
   ($exprs | all(test("\\* 0.30 / 1000000"))) and
   ($exprs | all(test("\\* 1.20 / 1000000"))) and
-  ($exprs | all(test("\\* 0.06 / 1000000"))) and
   ($exprs | all(test("\\* 0.15 / 1000000"))) and
   ($exprs | all(test("\\* 0.60 / 1000000"))) and
   ($exprs | all(test("\\* 0.015 / 1000000"))) and
-  ($exprs | all(test("personal/default\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | all(test("personal/default\\|text/research\\|text/strong\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | all(test("\\* 0.80 / 1000000"))) and
   ($exprs | all(test("\\* 3.10 / 1000000"))) and
   ($exprs | all(test("\\* 0.05 / 1000000")))

@@ -49,7 +49,7 @@ admitted="$(jq -r --arg a "$alias_name" '[.policies.apiKey.keys[] | select(.allo
   || fail "optio-pi must admit exactly text/strong, code/standard and code/strong"
 [[ "$(jq -r '.policies.apiKey.keys[] | select(.metadata.name == "optio-pi") | .budgets[0].limit.amount' "$work/llm.json")" == 80000000 ]] \
   || fail "optio-pi token budget must stay unchanged"
-[[ "$(jq -r '.models[] | select(.name == "text/strong") | .params.model' "$work/llm.json")" == MiniMax-M3 ]] || fail "text/strong must stay MiniMax-M3"
+[[ "$(jq -r '.models[] | select(.name == "text/strong") | .params.model' "$work/llm.json")" == MiniMax-M4 ]] || fail "text/strong must stay MiniMax-M4"
 
 if ((${#errors[@]})); then
   echo "agentgateway code/standard route contract: FAIL" >&2

@@ -27,7 +27,7 @@ const SAFE_PATH = /^[\w./@+-]+$/;
 const PREFIX = "FACTORY_REVIEW_VERDICT=";
 // Le modèle du relecteur : deux alias admis, ceux de la clé `review-gate` de la passerelle, choisis
 // par la configuration de la porte (FACTORY_REVIEW_MODEL). Sans valeur admise, le défaut reste
-// text/strong (MiniMax-M3) : liste fermée, jamais un nom de fournisseur ni une valeur venue d'ailleurs.
+// text/strong : liste fermée, jamais un nom de fournisseur ni une valeur venue d'ailleurs.
 const REVIEW_MODELS = ["text/strong", "review/default"];
 const reviewModel = (value) => REVIEW_MODELS.includes(value) ? value : "text/strong";
 const PROMPT = [
