@@ -94,6 +94,9 @@ if [p["target"] for p in shapers] != [backend]:
 strong = next(m for m in config["llm"]["models"] if m["name"] == "text/strong")
 if strong.get("finalTransformation") != {"reasoning_split": 'apiKey.name == "postmill" ? true : llmRequest.reasoning_split'}:
     errors.append("text/strong : reflexion hors de content pour la cle postmill seule, les autres requetes inchangees")
+research = next(m for m in config["llm"]["models"] if m["name"] == "text/research")
+if research.get("finalTransformation") != {"reasoning_split": "true"}:
+    errors.append("text/research : reflexion hors de content")
 policy = next(d for d in resources if d["kind"] == "CiliumNetworkPolicy")
 entities = [r for r in policy["spec"]["ingress"] if "fromEntities" in r]
 if entities != [{"fromEntities": ["ingress"], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]}]:
