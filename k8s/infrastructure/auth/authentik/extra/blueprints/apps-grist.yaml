@@ -35,8 +35,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: grist}
     attrs:
-      name: Grist
+      name: Tableaux
       group: Personnel
+      meta_description: Tableaux et petites bases de données (Grist)
       meta_launch_url: https://grist.smadja.dev
       provider: !KeyOf grist_provider
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/grist.png

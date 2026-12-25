@@ -51,6 +51,7 @@ entries:
     attrs:
       name: Notes
       group: Personnel
+      meta_description: Carnets de notes (SilverBullet)
       meta_launch_url: https://notes.smadja.dev
       provider: !KeyOf silverbullet_provider
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/silverbullet.png

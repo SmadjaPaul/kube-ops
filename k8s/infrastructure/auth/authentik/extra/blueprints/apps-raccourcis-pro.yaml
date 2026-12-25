@@ -12,8 +12,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: rustical-pro}
     attrs:
-      name: RustiCal
+      name: Calendrier (pro)
       group: Professionnel
+      meta_description: Raccourci vers la même application que Calendrier
       meta_launch_url: https://calendar.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c5.png
       policy_engine_mode: any
@@ -24,8 +25,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: vikunja-pro}
     attrs:
-      name: Vikunja
+      name: Tâches (pro)
       group: Professionnel
+      meta_description: Raccourci vers la même application que Tâches
       meta_launch_url: https://tasks.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/vikunja.png
       policy_engine_mode: any
@@ -36,8 +38,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: paperless-pro}
     attrs:
-      name: Paperless
+      name: Documents (pro)
       group: Professionnel
+      meta_description: Raccourci vers la même application que Documents
       meta_launch_url: https://paperless.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/paperless-ngx.png
       policy_engine_mode: any
@@ -48,8 +51,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: lasuite-drive-pro}
     attrs:
-      name: La Suite Drive
+      name: Fichiers (pro)
       group: Professionnel
+      meta_description: Raccourci vers la même application que Fichiers
       meta_launch_url: https://drive.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c1.png
       policy_engine_mode: any

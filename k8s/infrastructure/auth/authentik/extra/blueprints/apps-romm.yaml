@@ -52,9 +52,9 @@ entries:
     identifiers:
       slug: romm
     attrs:
-      name: RomM
+      name: Jeux rétro
       group: Personnel
-      meta_description: ROM manager and browser-based games library
+      meta_description: Anciens jeux dans le navigateur (RomM)
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/romm.png
       provider: !KeyOf romm_provider
       policy_engine_mode: any

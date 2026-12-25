@@ -52,8 +52,9 @@ entries:
     identifiers:
       slug: home-assistant
     attrs:
-      name: Home assistant
+      name: Maison
       group: Domotique
+      meta_description: Lumières, musique et appareils (Home Assistant)
       description: Home automation
       meta_launch_url: https://hassio.smadja.dev
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/home-assistant.png
