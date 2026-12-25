@@ -72,6 +72,8 @@ configMapGenerator:
       # PLT-176: admin-link password setup for human accounts declared without
       # a password in groups.yaml (docs/operations/authentik-human-accounts.md).
       - ./blueprints/flows-password-setup.yaml
+      # PLT-1112: an administrator invites a relative (same page).
+      - ./blueprints/flows-accueil-proche.yaml
       - ./blueprints/qa-e2e-user.yaml
       - ./blueprints/qa-agent-e2e.yaml
       - ./blueprints/identity-maison.yaml
