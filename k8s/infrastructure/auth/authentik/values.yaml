@@ -145,8 +145,9 @@ authentik:
   secret_key: "env://AUTHENTIK_SECRET_KEY"
   # -- whether to create the authentik configuration secret
   enabled: true
-  # -- Log level for server and worker
-  log_level: info
+  # -- Log level for server and worker. Events stay in the database (Events > Logs).
+  # Contract: tests/harness/authentik-log-level-contract-test.sh.
+  log_level: warning
   # Git/Renovate own lifecycle updates; keep the IdP from making unnecessary
   # outbound version/analytics calls.
   disable_startup_analytics: true
