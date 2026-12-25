@@ -45,12 +45,32 @@ if len(key) != 1 or key[0]["key"] != "$POSTMILL_AGENTGATEWAY_KEY" \
     errors.append("cle postmill : text/fast, text/strong et chatgpt-image-latest, 2000000 jetons par 24 h, Block")
 # PLT-1084 : images. Le modele est a la cle postmill seule, sur un seul chemin, et la reecriture de la reponse
 # reste sur son backend : sur la route commune, lire le corps retient tous les flux de texte.
-if any("chatgpt-image-latest" in k.get("allowedModels", ["chatgpt-image-latest"]) for k in auth["keys"] if k is not key[0]):
-    errors.append("chatgpt-image-latest : la cle postmill seule (aucune cle sans liste)")
+if any(m == "chatgpt-image-latest" or "*" in m
+       for k in auth["keys"] if k is not key[0] for m in k.get("allowedModels", ["*"])):
+    errors.append("chatgpt-image-latest : la cle postmill seule (aucune cle sans liste, aucun joker)")
 image = next((m for m in config["llm"]["models"] if m["name"] == "chatgpt-image-latest"), {})
-if image.get("authorization") != {"rules": [{"require": 'request.path == "/v1/images/generations"'}]} \
-        or image.get("transformation") != {"model": '"MiniMax-H3-Image"'}:
-    errors.append("modele image : /v1/images/generations seulement, renomme en MiniMax-H3-Image")
+rule = " ".join(str(r.get("require")) for r in image.get("authorization", {}).get("rules", []))
+# Chaque borne de cout est une clause de la regle : la retirer fait echouer le test.
+for clause, what in [
+    ('apiKey.name == "postmill" &&', "cle postmill"),
+    ('request.path == "/v1/images/generations" &&', "chemin de generation"),
+    ('json(request.body).all(k, k in ["model", "prompt", "n", "size", "response_format", "user"]) &&', "liste fermee de champs (stream refuse)"),
+    ('(!has(json(request.body).n) || json(request.body).n == 1) &&', "une image"),
+    ('has(json(request.body).size) &&', "taille obligatoire"),
+    ('json(request.body).size in ["1024x1024", "1536x1024", "1024x1536"]', "trois tailles"),
+]:
+    if clause not in rule:
+        errors.append("modele image, regle d'admission : " + what)
+if "||" in rule.replace('(!has(json(request.body).n) || json(request.body).n == 1)', ""):
+    errors.append("modele image : aucune autre alternative dans la regle d'admission")
+limits = [p for p in config.get("policies", []) if "localRateLimit" in p["policy"]]
+if [p["policy"]["localRateLimit"] for p in limits] != [{"conditional": [{
+        "condition": 'request.path == "/v1/images/generations" && apiKey.name == "postmill"',
+        "type": "requests", "maxTokens": 100, "tokensPerFill": 100, "fillInterval": "24h"}]}]:
+    errors.append("images : 100 requetes par 24 h pour la cle postmill")
+if len(image.get("authorization", {}).get("rules", [])) != 1 \
+        or image.get("transformation") != {"model": '"MiniMax-H3-Image"', "response_format": '"b64_json"'}:
+    errors.append("modele image : /v1/images/generations seulement, renomme en MiniMax-H3-Image, reponse en base64")
 if "transformations" in config["llm"]["policies"]:
     errors.append("llm.policies.transformations : retient les flux de tous les modeles")
 shapers = [p for p in config.get("policies", []) if "transformations" in p["policy"]]

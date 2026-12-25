@@ -497,12 +497,22 @@ data:
             model: MiniMax-H3-Image
             apiKey: "$MINIMAX_API_KEY"
           # An image request is forwarded unparsed (route `detect`): `params.model` does not rename it.
+          # Postmill sends no `response_format` for this name and MiniMax then answers with URLs, which its SDK
+          # refuses: ask for base64.
           transformation:
             model: '"MiniMax-H3-Image"'
-          # This model answers on one path only: no image edit, no chat.
+            response_format: '"b64_json"'
+          # postmill key, generation path only, and only what Postmill 2.0.0 sends: one image, three sizes. Any
+          # other field is refused (403): `stream`, `area`, `aspect_ratio` and larger sizes change the cost, and
+          # MiniMax renders 4K when `size` is absent.
           authorization:
             rules:
-              - require: 'request.path == "/v1/images/generations"'
+              - require: >-
+                  apiKey.name == "postmill" && request.path == "/v1/images/generations" &&
+                  json(request.body).all(k, k in ["model", "prompt", "n", "size", "response_format", "user"]) &&
+                  (!has(json(request.body).n) || json(request.body).n == 1) &&
+                  has(json(request.body).size) &&
+                  json(request.body).size in ["1024x1024", "1536x1024", "1024x1536"]
       virtualModels:
         - name: personal/rakazo
           routing:
@@ -523,6 +533,19 @@ data:
             backoff: 100ms
             precondition: 'apiKey.name == "rakazo"'
             codes: [429, 402, 400]
+      # PLT-1084: at most 100 image requests per 24 h. The token budget does not count an answer without
+      # `usage` or a response that fails. In memory, per proxy instance: a restart resets the bucket, which
+      # refills 24 h after it was created, not at a fixed hour.
+      - name: {name: postmill-image-requests, namespace: internal}
+        target: {route: {name: "llm:request", namespace: internal}}
+        policy:
+          localRateLimit:
+            conditional:
+              - condition: 'request.path == "/v1/images/generations" && apiKey.name == "postmill"'
+                type: requests
+                maxTokens: 100
+                tokensPerFill: 100
+                fillInterval: 24h
       # PLT-1084: Postmill 2.0.0 reads data[].b64_json as a URL and refuses bare base64. Attached to the backend
       # of the image model (`id: postmill-image`) only: on the shared route, reading the response body buffers
       # every text stream, even behind a condition. Errors and unknown shapes pass as is.
@@ -532,7 +555,9 @@ data:
           transformations:
             response:
               body: |
-                response.code == 200 && response.headers["content-type"].startsWith("application/json") && has(json(response.body).data) ?
+                response.code == 200 && "content-type" in response.headers &&
+                response.headers["content-type"].startsWith("application/json") && size(response.body) > 0 &&
+                has(json(response.body).data) && type(json(response.body).data) == type([]) ?
                 toJson(json(response.body).merge({"data": json(response.body).data.map(d,
                 has(d.b64_json) ? d.merge({"b64_json": "data:image/jpeg;base64," + d.b64_json}) : d)})) :
                 response.body
