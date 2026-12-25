@@ -86,7 +86,7 @@ serviceMonitor:
         release: kube-prometheus-stack
         qa_level: l2
         v1_user_ready: "true"
-    - name: openwebui-ui
+    - name: element-web-ui
       url: https://chat.smadja.dev
       module: http_ui
       additionalMetricsRelabels:

@@ -22,7 +22,7 @@ Prometheus `blackbox_exporter` probes the four V1 user surfaces every five minut
 
 - Authentik
 - Argo CD
-- Open WebUI
+- Element Web
 - Home Assistant
 
 OIDC discovery endpoints are checked separately with an exact HTTP 200 expectation. UI probes accept the documented redirect class as well as HTTP 200 because a redirect to authentication is a valid protocol result.
