@@ -48,8 +48,12 @@ case "${1:-}" in
       { echo "ERROR: chemin inattendu dans l'archive des charts" >&2; exit 1; }
     tar -tvzf "$2" | awk '!/^[-d]/ {bad=1} END {exit bad}' || { echo "ERROR: lien ou type inattendu dans l'archive des charts" >&2; exit 1; }
     # Plafond avant extraction (valeurs du runner : 50 Mo extraits, 5000 entrees).
-    tar --numeric-owner -tvzf "$2" | awk -v b="${CHARTS_MAX_BYTES:-52428800}" -v n="${CHARTS_MAX_ENTRIES:-5000}" '{s += $3} s > b || NR > n {bad=1; exit} END {exit bad}' ||
-      { echo "ERROR: archive des charts trop grande" >&2; exit 1; }
+    # Octets du contenu, pas la colonne "taille" de `tar -tv` : elle change entre GNU tar et bsdtar. `head` coupe au
+    # plafond (tar recoit alors SIGPIPE, d'ou le `|| true`).
+    max=${CHARTS_MAX_BYTES:-52428800}
+    bytes=$({ tar -xzOf "$2" 2>/dev/null || true; } | head -c "$((max + 1))" | wc -c)
+    entries=$(tar -tzf "$2" | wc -l)
+    (( bytes <= max && entries <= ${CHARTS_MAX_ENTRIES:-5000} )) || { echo "ERROR: archive des charts trop grande" >&2; exit 1; }
     tar -xzf "$2" --no-same-owner; echo "CHARTS_UNPACKED=yes" ;;
   *) sed -n '9,12s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

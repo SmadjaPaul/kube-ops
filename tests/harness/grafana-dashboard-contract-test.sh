@@ -466,7 +466,7 @@ jq -e '
   ($exprs | any(test("\\* 0.15 / 1000000"))) and
   ($exprs | any(test("\\* 0.60 / 1000000"))) and
   ($exprs | any(test("\\* 0.015 / 1000000"))) and
-  ($exprs | any(test("personal/default\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | any(test("personal/default\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | any(test("\\* 0.80 / 1000000"))) and
   ($exprs | any(test("\\* 3.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.05 / 1000000"))) and
@@ -484,7 +484,7 @@ jq -e '
 jq -e '
   [.panels[] | select(.title == "Estimated cost over the selected period (estimation)") | .targets[].expr] as $exprs |
   ($exprs | length == 1) and
-  ($exprs | all(test("text/strong\\|text/research\\|MiniMax-M3"))) and
+  ($exprs | all(test("text/strong\\|MiniMax-M3"))) and
   ($exprs | all(test("text/fast\\|MiniMax-M3.1-Flash"))) and
   ($exprs | all(test("\\* 0.30 / 1000000"))) and
   ($exprs | all(test("\\* 1.20 / 1000000"))) and
@@ -492,7 +492,7 @@ jq -e '
   ($exprs | all(test("\\* 0.15 / 1000000"))) and
   ($exprs | all(test("\\* 0.60 / 1000000"))) and
   ($exprs | all(test("\\* 0.015 / 1000000"))) and
-  ($exprs | all(test("personal/default\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | all(test("personal/default\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | all(test("\\* 0.80 / 1000000"))) and
   ($exprs | all(test("\\* 3.10 / 1000000"))) and
   ($exprs | all(test("\\* 0.05 / 1000000")))

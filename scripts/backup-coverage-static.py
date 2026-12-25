@@ -151,7 +151,9 @@ def run(cmd):
     except FileNotFoundError:
         # A missing tool is a source that cannot be rendered, not a crash.
         return 127, '', '%s is not installed' % cmd[0]
-    return r.returncode, r.stdout, r.stderr
+    # stderr ends up in the committed table: no local path (the repository is public).
+    err = r.stderr.replace(str(ROOT) + os.sep, '').replace(os.path.expanduser('~'), '~')
+    return r.returncode, r.stdout, err
 
 
 def render_root(path):
