@@ -634,7 +634,7 @@ Statut : STATIC (lecture du code amont et manifestes). Déploiement NOT_TESTED. 
 
 | Sujet | Effet pour cette instance |
 |---|---|
-| Base | six migrations, ajouts seulement (colonnes, tables, un index, un déclencheur) ; aucune différée |
+| Base | six migrations, ajouts seulement (colonnes, tables, index, un déclencheur) ; aucune différée |
 | Environnement, ports, sondes | aucune variable obligatoire nouvelle ; ports et sondes inchangés |
 | OIDC, serveurs MCP | `packages/auth` et version de protocole MCP inchangés ; partage d'un client OAuth Google ajouté |
 | API du Job `rakazo-owner-model` | `models/connect`, `models/setRole`, `models/role`, `models/saveModelSettings` : contrats inchangés |
