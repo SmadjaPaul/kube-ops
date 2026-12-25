@@ -2440,25 +2440,154 @@ def play_notes(work, upstream):
 
 
 # Demandes de la famille : route entiere, authentification comprise (cle de signature locale), amont factice.
-def play_famille(work, upstream):
+def signer(work):
+    """Cle jetable : son JWKS et une signature de jetons, comme Authentik le ferait."""
     def b64(raw):
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
     def openssl(*args, data=None):
         return subprocess.run(["openssl", *args], input=data, check=True, capture_output=True, timeout=60).stdout
 
-    pem = os.path.join(work, "jwt.pem")
+    pem = os.path.join(work, f"jwt-{time.monotonic_ns()}.pem")
     openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", pem)
     modulus = openssl("rsa", "-in", pem, "-noout", "-modulus").decode().strip().split("=")[1]
     jwks = json.dumps({"keys": [{"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "k", "e": "AQAB",
                                  "n": b64(bytes.fromhex(modulus))}]})
+
+    def sign(claims):
+        signed = ".".join(b64(json.dumps(part).encode()) for part in (
+            {"alg": "RS256", "typ": "JWT", "kid": "k"}, {k: v for k, v in claims.items() if v is not None}))
+        return f"{signed}.{b64(openssl('dgst', '-sha256', '-sign', pem, data=signed.encode()))}"
+
+    return jwks, sign
+
+
+# Refus croises : toutes les routes OAuth ensemble, chacune avec son authentification et son chemin, amonts factices.
+def play_isolation(work, upstream):
+    jwks, sign = signer(work)
+    _, forge = signer(work)  # une autre cle
+    errors, port, key, hits = [], free_port(), os.path.join(work, "fake-key"), []
+    with open(key, "w") as f:
+        f.write("fake")
+
+    class Counted(Fake):
+        def parse_request(self):
+            parsed = super().parse_request()
+            if parsed:
+                hits.append({k.lower(): v for k, v in self.headers.items()})
+            return parsed
+
+    counted = ThreadingHTTPServer(("127.0.0.1", 0), Counted)
+    threading.Thread(target=counted.serve_forever, daemon=True).start()
+    oauth = {n: json.loads(json.dumps(r)) for n, r in routes.items() if "mcpAuthentication" in r["policies"]}
+    for name, route in oauth.items():
+        route["policies"]["mcpAuthentication"]["jwks"] = jwks
+        if name not in ("paul-agent", "maureen-agent"):  # la limite de ces deux routes est jouee plus bas
+            route["policies"].pop("localRateLimit", None)
+        for target in route["backends"][0]["mcp"]["targets"]:
+            kind = "openapi" if "openapi" in target else "mcp"
+            target[kind]["host"] = f"http://127.0.0.1:{counted.server_address[1]}/{target['name']}"
+            if kind == "openapi":
+                target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
+            auth = target.get("policies", {}).get("backendAuth", {}).get("key", {})
+            if isinstance(auth.get("value"), dict):
+                auth["value"] = {"file": key}
+    path = os.path.join(work, "isolation.json")
+    with open(path, "w") as f:
+        json.dump({"config": {"adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}", "logging": config["config"]["logging"]},
+                   "frontendPolicies": config["frontendPolicies"],
+                   "binds": [{"port": port, "listeners": [{"routes": list(oauth.values())}]}]}, f)
+
+    def claims(name, **more):
+        auth = oauth[name]["policies"]["mcpAuthentication"]
+        return {"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, "sub": "p", **more}
+
+    def post(name, bearer, method="tools/list", params=None, extra=None):
+        url = next(m["path"]["exact"] for m in oauth[name]["matches"] if m["path"].get("exact", "").endswith("/mcp")
+                   and not m["path"]["exact"].startswith("/.well-known"))
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}{url}", method="POST",
+            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode(),
+            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                     "MCP-Protocol-Version": "2025-06-18", **(extra or {}),
+                     **({"Authorization": f"Bearer {bearer}"} if bearer else {})})
+        try:
+            return urllib.request.urlopen(request, timeout=30).status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    def refused(name, bearer, case, status=(401,), extra=None):
+        before = len(hits)
+        got = post(name, bearer, extra=extra)
+        if got not in status or len(hits) != before:
+            errors.append(f"isolation: {case} sur {name} : {got}, {len(hits) - before} requete(s) en amont")
+
+    log = open(os.path.join(work, "isolation.log"), "w+")
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ))
+    try:
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                post("paul-agent", None)
+                break
+            except OSError:
+                pass
+        tokens = {name: sign(claims(name)) for name in oauth}
+        # Temoin positif : chaque agent personnel lit sa maison avec son jeton.
+        persons = [name for name in ("paul-agent", "maureen-agent") if name in oauth]
+        read = {"name": "ha_homeassistant__GetLiveContext", "arguments": {}}
+        for name in persons:
+            before = len(hits)
+            got = post(name, tokens[name], "tools/call", read,
+                       extra={"x-user": "autre", "remote-user": "autre", "x-api-key": "autre", "cookie": "a=b"})
+            seen = hits[before:]
+            if got != 200 or not seen or any(tokens[name] in json.dumps(h) or "cookie" in h for h in seen) \
+                    or any(h.get("authorization") != "Bearer fake" for h in seen):
+                errors.append(f"isolation: lecture de {name} avec son jeton : {got}, {seen}")
+        # Matrice complete : le jeton d'une route est refuse sur toutes les autres, sans rien en amont.
+        for owner, bearer in tokens.items():
+            for name in oauth:
+                if name != owner:
+                    refused(name, bearer, f"jeton de {owner}")
+                    refused(name, bearer, f"jeton de {owner} avec en-tetes d'identite",
+                            extra={"x-user": name, "remote-user": name, "x-api-key": "fake"})
+                    # Bonne audience, emetteur d'une autre route, et l'inverse.
+                    refused(name, sign(claims(name, iss=claims(owner)["iss"])), f"emetteur de {owner}")
+                    refused(name, sign(claims(name, aud=claims(owner)["aud"])), f"audience de {owner}")
+        for name in oauth:
+            refused(name, None, "sans jeton")
+            refused(name, sign(claims(name, exp=int(time.time()) - 600)), "jeton expire")
+            refused(name, sign(claims(name, sub=None)), "jeton sans sujet") if "sub" in \
+                oauth[name]["policies"]["mcpAuthentication"].get("jwtValidationOptions", {}).get("requiredClaims", []) else None
+            refused(name, forge(claims(name)), "jeton d'une autre cle")
+        if len(persons) == 2:
+            mine, other = persons
+            # Un jeton a deux audiences ne passe que sur la route de son emetteur.
+            both = sign(claims(mine, aud=[claims(mine)["aud"], claims(other)["aud"]]))
+            refused(other, both, "jeton a deux audiences")
+            if post(mine, both) != 200:
+                errors.append("isolation: jeton a deux audiences refuse par sa propre route")
+            # Une personne qui epuise sa limite ne prend rien a l'autre.
+            statuses = [post(other, tokens[other]) for _ in range(150)]
+            if 429 not in statuses or post(mine, tokens[mine]) != 200:
+                errors.append(f"isolation: limite de {other} partagee avec {mine} ou absente : {sorted(set(statuses))}")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=30)
+        counted.shutdown()
+    if errors:
+        log.seek(0)
+        print(log.read()[-3000:], file=sys.stderr)
+    return errors
+
+
+def play_famille(work, upstream):
+    jwks, sign = signer(work)
     issuer = "https://auth.smadja.dev/application/o/mcp-famille-demandes/"
 
     def token(sub, **claims):
-        body = {"iss": issuer, "aud": "mcp-famille-demandes", "exp": int(time.time()) + 600, "sub": sub, **claims}
-        signed = ".".join(b64(json.dumps(part).encode()) for part in (
-            {"alg": "RS256", "typ": "JWT", "kid": "k"}, {k: v for k, v in body.items() if v is not None}))
-        return f"{signed}.{b64(openssl('dgst', '-sha256', '-sign', pem, data=signed.encode()))}"
+        return sign({"iss": issuer, "aud": "mcp-famille-demandes", "exp": int(time.time()) + 600, "sub": sub, **claims})
 
     errors, port, ready = [], free_port(), free_port()
     route = json.loads(json.dumps(routes["famille-demandes"]))
@@ -2841,11 +2970,12 @@ with tempfile.TemporaryDirectory() as work:
     errors += play("paul-agent", work, fake.server_address[1], karakeep_token="")
     errors += play("paul-agent", work, fake.server_address[1], mealie_token="", miniflux_token="", web_token="")
     errors += play_famille(work, fake.server_address[1])
+    errors += play_isolation(work, fake.server_address[1])
     errors += play_notes(work, fake.server_address[1])
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 counts = " ".join(f"{name}={len(a)}_admis_{len(r)}_refuses" for name, (a, r) in CASES.items())
-print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} famille-demandes=avec_OAuth (amonts factices, autres routes sans OAuth ; amont muet saute)")
+print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} famille-demandes=avec_OAuth refus_croises=toutes_les_routes_OAuth (amonts factices ; amont muet saute)")
 sys.exit(1 if errors else 0)
 PY
