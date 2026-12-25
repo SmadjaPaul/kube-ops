@@ -154,6 +154,7 @@ test('La Suite : les charts et les images en place sont tous captures', async ()
     'docker lasuite/drive-frontend',
     'docker lasuite/impress-backend',
     'docker lasuite/impress-frontend',
+    'docker lasuite/impress-y-provider',
     'docker lasuite/impress-yhub',
     'github-releases suitenumerique/docs',
     'github-releases suitenumerique/drive',
