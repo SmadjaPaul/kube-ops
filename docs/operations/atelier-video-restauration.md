@@ -47,7 +47,7 @@ Une même copie ne s’installe qu’une fois par volume, mais un hook réussi �
 L'essai attend l'accord de Paul. Ne rien lancer sans lui.
 
 1. Avant : `velero-daily-atelier-video` a une sauvegarde `Completed` faite **après** la fusion du hook, de moins de 26 heures, sans init container `restauration` sur le pod ; l'atelier a au moins une production avec montage et export. Le namespace `restore-atelier-video` et sa politique `default-deny` existent (Argo les crée avec cette procédure ; le relire avant).
-2. **Îlot vide, obligatoire.** Dans Grafana Cloud (Explore, métriques), les deux requêtes doivent rendre `0` :
+2. **Îlot vide, obligatoire.** Dans Grafana Cloud (Explore, métriques), les trois requêtes doivent rendre `0` :
 
    ```promql
    count(kube_pod_status_phase{namespace="restore-atelier-video"}) or vector(0)
@@ -55,7 +55,15 @@ L'essai attend l'accord de Paul. Ne rien lancer sans lui.
    count(longhorn_volume_robustness{pvc_namespace="restore-atelier-video"}) or vector(0)
    ```
 
-   Témoin : les mêmes avec `namespace="atelier-video"` rendent plus que `0` (sinon la mesure ne dit rien). Si l'îlot n'est pas vide, ne pas lancer : `existingResourcePolicy: none` ignorerait le pod et le volume déjà là, et l'ancien verdict resterait. Vider l'îlot est un geste d'écriture hors Git, avec l'accord de Paul.
+   Témoins, qui rendent plus que `0` (sinon la mesure ne dit rien) :
+
+   ```promql
+   count(kube_pod_status_phase{namespace="atelier-video"}) or vector(0)
+   count(kube_persistentvolumeclaim_status_phase{namespace="atelier-video"}) or vector(0)
+   count(longhorn_volume_robustness{pvc_namespace="atelier-video"}) or vector(0)
+   ```
+
+   Si l'îlot n'est pas vide, ne pas lancer : `existingResourcePolicy: none` ignorerait le pod et le volume déjà là, et l'ancien verdict resterait. Vider l'îlot est un geste d'écriture hors Git, avec l'accord de Paul.
 3. PR d'une ligne : ajouter `- drills/atelier-video-restauration.yaml` aux `resources` de `k8s/infrastructure/controllers/velero/kustomization.yaml`. Argo crée le `Restore` ; il écrit dans `restore-atelier-video`, jamais dans `atelier-video`.
 4. Verdict (Grafana Cloud), qui nomme l'essai (le conteneur porte le nom du `Restore`) :
 
@@ -67,36 +75,13 @@ L'essai attend l'accord de Paul. Ne rien lancer sans lui.
    `phase="Succeeded"` = PASS, `phase="Failed"` = FAIL. Aucune série après 30 minutes : pas de verdict pour cet essai (pod bloqué, refusé, ou pod d'un autre essai), l'essai n'est pas réussi.
 5. Détail, dans le Grafana du homelab (Loki local) : `{namespace="restore-atelier-video", container="atelier-video-essai-1"}`. Ces lignes ne partent **pas** vers Grafana Cloud (namespace hors liste, niveau sous `warn`). La ligne porte `essai` (nom du `Restore`) et `sauvegarde` (sauvegarde source) : vérifier que la sauvegarde est la dernière `Completed`.
 6. Réussite : `"resultat": "PASS"`, `productions` et `versions` égaux à ce que rend l'atelier en production, `manquants` et `modifies` vides, `copie_perimee` à `false`. L'âge maximal est **26 heures** (une sauvegarde par jour, plus la marge du contrôle), dans la commande du fichier d'essai. Pour contrôler exprès une sauvegarde plus ancienne, changer ce nombre dans la même PR. Noter la durée entre la fusion et le verdict.
-7. Retour arrière : retirer la ligne. Le namespace `restore-atelier-video` est permanent (`k8s/infrastructure/controllers/atelier-video-restore-island`, homelab seulement, aucun trafic, Pod Security `restricted`). Retirer la ligne ne supprime rien de ce qui a été restauré : voir le nettoyage.
+7. Retour arrière : retirer la ligne. Le namespace `restore-atelier-video` est permanent (`k8s/infrastructure/controllers/atelier-video-restore-island`, homelab seulement, aucun trafic, Pod Security `restricted`). Retirer la ligne ne supprime rien de ce qui a été restauré : voir ci-dessous.
 
-#### Nettoyage de l'essai (suppression de données : accord de Paul)
+#### Après l'essai : ce qui reste
 
-L'îlot garde une copie du contenu de l'atelier : pod, PVC `atelier-video-donnees` et son volume, PVC `atelier-video-modeles` (`Pending`, attendu : aucun pod ne le monte, classe `WaitForFirstConsumer`), ConfigMaps. Le volume sort en `Retain` bien que sa classe d'essai soit en `Delete` : Velero 1.18.5 recopie la politique du volume d'origine ([`patchDynamicPVWithVolumeInfo`](https://github.com/vmware-tanzu/velero/blob/v1.18.5/pkg/controller/restore_finalizer_controller.go#L318), source lue). La fonction ne regarde aucun réglage du `Restore`. Supprimer le pod et le PVC seuls laisserait un PV et un volume Longhorn.
+L'îlot garde une copie du contenu de l'atelier : pod, PVC `atelier-video-donnees` et son volume, PVC `atelier-video-modeles` (`Pending`, attendu : aucun pod ne le monte, classe `WaitForFirstConsumer`), ConfigMaps. Le volume restauré reste en `Retain` bien que sa classe d'essai soit en `Delete` : Velero 1.18.5 recopie la politique du volume d'origine ([`patchDynamicPVWithVolumeInfo`](https://github.com/vmware-tanzu/velero/blob/v1.18.5/pkg/controller/restore_finalizer_controller.go#L318), source lue). Supprimer le pod et le PVC seuls laisserait un PV et un volume Longhorn.
 
-Ne **pas** faire ce nettoyage après l'étape B : la production utiliserait ce volume. Les noms des PVC sont les mêmes qu’en production : le script fixe le namespace de l’îlot et n’accepte pas d’autre cible.
-
-Un seul script fait le nettoyage : [`scripts/atelier-video-nettoyage-essai.sh`](../../scripts/atelier-video-nettoyage-essai.sh). Depuis le clone principal de kube-ops, à côté de `homelab-infra` (sinon définir `HOMELAB_INFRA`) :
-
-```bash
-# Apercu : lit, controle, affiche ce qui serait supprime. N'ecrit rien.
-bash scripts/atelier-video-nettoyage-essai.sh atelier-video-essai-1
-# Apres accord de Paul et lecture de l'apercu :
-bash scripts/atelier-video-nettoyage-essai.sh atelier-video-essai-1 --supprimer
-```
-
-Il passe par `just kubectl`. Il s'arrête avant toute écriture si le contexte ou les nœuds ne sont pas ceux du homelab, si une lecture échoue ou rend vide, s'il y a plus d'un PV dans l'îlot, si le volume est partagé avec un autre PV, si Longhorn n’attribue pas le volume à `restore-atelier-video`, ou si le PVC vient d'un autre essai. Il passe le PV en `Delete`, relit les PV et l’attribution du volume (arrêt si quelque chose a changé), puis supprime les PVC, le pod et les ConfigMaps de l'essai, et rien hors de `restore-atelier-video`. Avant chaque suppression, il relit l'objet : même UID et même étiquette `velero.io/restore-name`, sinon il s'arrête ; un objet déjà absent est accepté. **Ne pas lancer de restauration pendant un nettoyage.** S'il s'arrête après le passage en `Delete` et avant d'avoir demandé la suppression du PVC des données, il remet le PV en `Retain` et le relit ; s'il affiche `ATTENTION`, remettre `Retain` à la main avant toute autre action. Il s'arrête à la première erreur et peut être relancé. Il finit par `PREUVE : ...` quand une relecture ne trouve ni PV, ni volume Longhorn, ni PVC, ni pod, ni ConfigMap de l'essai. Sans cette ligne, le nettoyage n'est pas fait.
-
-Cas à traiter à la main : si le PVC des données est déjà parti et qu'un PV reste dans l'îlot, le script s'arrête sans rien écrire, car il ne peut plus savoir de quel essai vient ce PV. Si un nettoyage vient d'être coupé, attendre que Longhorn retire le PV, puis relancer.
-
-Preuve indépendante par Grafana Cloud, toutes à `0` :
-
-```promql
-count(longhorn_volume_robustness{pvc_namespace="restore-atelier-video"}) or vector(0)
-count(kube_pod_status_phase{namespace="restore-atelier-video"}) or vector(0)
-count(kube_persistentvolumeclaim_status_phase{namespace="restore-atelier-video"}) or vector(0)
-```
-
-Témoin : `count(longhorn_volume_robustness{pvc_namespace="atelier-video"})` reste au-dessus de `0`.
+Suppression = PR et accord de Paul séparés. L'accord donné pour l'essai ne la couvre pas. Après l'étape B, ne rien supprimer : la production utiliserait ce volume.
 
 Le pod restauré n'a plus d'`ownerReferences` : Velero 1.18.5 les retire avant de créer l'objet ([`resetMetadata`](https://github.com/vmware-tanzu/velero/blob/v1.18.5/pkg/restore/restore.go#L2416-L2439)). Le ReplicaSet absent ne le fait donc pas supprimer (source lue, pas encore vu sur le cluster).
 
@@ -108,7 +93,7 @@ Aucun essai n'a montré ce geste. Le qualifier à la suite de l'étape A, avant 
 
 1. Relever le nom du volume restauré : métrique `longhorn_volume_robustness{pvc_namespace="restore-atelier-video"}`, labels `pvc` et `volume`.
 2. PR : déclarer ce `PersistentVolume` avec `claimRef` vers `atelier-video/atelier-video-donnees-r1` et `persistentVolumeReclaimPolicy: Retain` ; ajouter le PVC `atelier-video-donnees-r1` (`volumeName`, classe `longhorn-drill`, mêmes labels de sauvegarde que `storage.yaml`) ; pointer `claimName` du Deployment dessus.
-3. L'ancien PVC reste en place : rien n'est supprimé, et un revert rebranche l'ancien volume. Après cette étape, ne plus faire le nettoyage de l'étape A.
+3. L'ancien PVC reste en place : rien n'est supprimé, et un revert rebranche l'ancien volume. Après cette étape, ne pas supprimer le volume restauré.
 4. Vérifier que le projet Argo de l'atelier admet un `PersistentVolume` ; sinon l'ajouter dans la même PR.
 
 ## Secours : Longhorn

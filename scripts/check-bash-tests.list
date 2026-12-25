@@ -320,8 +320,6 @@ tests/harness/flaky-jobs-report-test.sh
 tests/harness/paperless-allowed-hosts-test.sh
 # PLT-1088 : copie coherente, installation et controle du volume de l'atelier video.
 tests/harness/atelier-video-sauvegarde-test.sh
-# PLT-1088 : nettoyage de l'essai de restauration, sur un faux kubectl.
-tests/harness/atelier-video-nettoyage-essai-test.sh
 # PLT-1089 : la page du code source de Postmill suit la version et les correctifs (AGPL).
 tests/harness/postmill-code-source-test.sh
 # Validation des manifestes hors ligne : schemas natifs dans policy/, jamais telecharges en CI.
