@@ -35,3 +35,25 @@ spec:
             runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubequotafullyused
             summary: Namespace quota is fully used.
             description: Namespace {{ $labels.namespace }} is using {{ $value | humanizePercentage }} of its {{ $labels.resource }} quota.
+        # PLT-995: KubeCPUQuotaOvercommit of the chart without the ARC runner
+        # namespaces (same threshold). Their quota is a concurrency ceiling, not a
+        # reservation. Real requests stay watched by KubeCPUOvercommit.
+        - alert: KubeCPUQuotaOvercommit
+          expr: |-
+            sum by (cluster) (
+              min without (resource) (
+                kube_resourcequota{job="kube-state-metrics", resource=~"(cpu|requests.cpu)", type="hard", namespace!~"arc-runners.*"}
+              )
+            )
+            / sum by (cluster) (
+              kube_node_status_allocatable{job="kube-state-metrics", resource="cpu"}
+            )
+            > 1.5
+          for: 5m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubecpuquotaovercommit
+            summary: Cluster has overcommitted CPU resource quotas.
+            description: CPU quotas outside the CI runners are {{ $value | humanize }} times the allocatable CPU.

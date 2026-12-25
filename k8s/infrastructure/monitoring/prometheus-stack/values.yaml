@@ -113,6 +113,8 @@ defaultRules:
   # unchanged).
   disabled:
     KubeQuotaFullyUsed: true
+    # PLT-995: same file, arc-runners* excluded from the CPU quota sum.
+    KubeCPUQuotaOvercommit: true
     KubeJobFailed: true
     KubeJobNotCompleted: true
     KubePdbNotEnoughHealthyPods: true
