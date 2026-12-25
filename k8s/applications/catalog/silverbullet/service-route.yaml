@@ -13,7 +13,8 @@ metadata: { name: silverbullet, namespace: silverbullet }
 spec:
   parentRefs:
     - { name: internal, namespace: gateway }
-  hostnames: [notes.smadja.dev]
+  # Un nom par espace (deploiement et liaison dans website/docs/applications/silverbullet.md).
+  hostnames: [notes.smadja.dev, notes-perso.smadja.dev]
   rules:
     - backendRefs:
         - { name: silverbullet, port: 80 }

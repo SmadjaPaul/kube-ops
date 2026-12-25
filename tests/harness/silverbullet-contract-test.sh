@@ -29,6 +29,14 @@ CONF
 jq -e '.containers[] | select(.name == "silverbullet") | .env
   | any(.name == "SB_SHELL_BACKEND" and .value == "off")' <<<"$dep" >/dev/null || fail "shell serveur non coupé"
 
+# Un nom d'hôte par espace : nginx ne filtre aucun nom, les mêmes refus valent donc pour chacun.
+[ "$(grep -cE '^server[[:space:]]*\{' <<<"$conf")" = 1 ] || fail "default.conf : un seul bloc server attendu"
+if grep -qE '^server_name[[:space:]]|\$(host|http_host)[[:space:]]*(=|!=|~)' <<<"$conf"; then
+  fail "default.conf : règle propre à un nom d'hôte"
+fi
+[ "$(yq -o=json 'select(.kind == "HTTPRoute")' "$app/service-route.yaml" | jq -c '[.spec.hostnames, [.spec.parentRefs[].name]]')" = \
+  '[["notes.smadja.dev","notes-perso.smadja.dev"],["internal"]]' ] || fail "route : deux noms d'hôte, Gateway interne seule"
+
 # Script de provisionnement réel, exécuté sur des server.json fictifs : échec fermé.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

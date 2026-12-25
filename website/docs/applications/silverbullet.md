@@ -1,12 +1,19 @@
 ---
 title: SilverBullet (notes)
-description: Single Markdown space for people and agents, first setup, backup and rollback
+description: Markdown spaces for people and agents, first setup, backup and rollback
 ---
 
 # SilverBullet (notes)
 
-SilverBullet serves one Markdown space, `knowledge`, at `https://notes.smadja.dev`. The route is internal only (LAN and
-NetBird). People and agents read and write the same files on the `silverbullet-data` volume, without any sync step.
+SilverBullet serves Markdown spaces from the `silverbullet-data` volume. The route is internal only (LAN and NetBird).
+People and agents read and write the same files, without any sync step.
+
+| Space (folder) | Address | Members |
+| --- | --- | --- |
+| Shared, shown as `sweatHome` (`spaces/knowledge`) | `https://notes.smadja.dev` | Owner, Maureen, agent accounts |
+| Personal (`spaces/perso`) | `https://notes-perso.smadja.dev` | Owner and the owner's personal agent account only |
+
+Before the personal space exists, `notes-perso.smadja.dev` serves the shared space, with the same sign-in.
 
 ## Code in notes
 
@@ -18,7 +25,8 @@ opens the note, with the rights of that account. Agents also write notes, so use
 - nginx refuses HTML and JavaScript files from the space, except `.plug.js` files in `Library/`, and sandboxes the other
   `/.fs` and `/.revisions` responses. This doesn't limit what Space Lua does.
 
-Don't create a second space in the Dashboard: the nginx rules apply to the space at `/` only.
+Each space has its own hostname, at path `/`. The nginx rules apply to every hostname at the root. They don't cover a
+space under a path, so don't create one.
 
 ## Network
 
@@ -38,6 +46,19 @@ the private `10/8` range, which the cluster-wide policy would add. DNS stays ope
 6. **Users**: add a local account `agent`, not an administrator, `write` member of `knowledge`, Runtime API off. Its
    password is used only to approve the MCP connection. Agents never receive it.
 
+## Personal space (owner, once)
+
+Prerequisite: the route and the DNS name `notes-perso.smadja.dev` are deployed. Sign in to the Dashboard of the
+primary URL as an administrator.
+
+1. **New space**, **Blank space**. Name `perso`. **Hostname**: **New hostname**, `notes-perso.smadja.dev`. **Path**: `/`.
+   **Folder**: `spaces/perso`.
+2. **Who has access**: **Public (not signed in)** is **No access**. Make the owner's account and the owner's personal
+   agent account `write` members, Runtime API off. Add no other account.
+
+Keep the primary URL `https://notes.smadja.dev` and the Authentik redirect URI unchanged: in the current version, every
+space signs in through the primary URL, then returns to its own hostname.
+
 ## Add a person
 
 SilverBullet access doesn't need any Authentik administration role.
@@ -50,7 +71,7 @@ only. A member of `knowledge` reads the whole space, notes written by agents inc
    `k8s/infrastructure/auth/authentik/extra/blueprints/apps-silverbullet.yaml`, by pull request. Don't add the member in
    the Authentik interface: the next blueprint apply removes it. `maureen` is already declared.
 2. In the SilverBullet Dashboard, **Users**: add the SSO account (same email), not an administrator.
-3. Make the account a `write` or `read` member of `knowledge`.
+3. Make the account a `write` or `read` member of `knowledge`. Never add another person to `perso`.
 
 To remove access, disable the SilverBullet account, then remove the username from `users` by pull request. Keep
 `users: []` when no member is left: without the attribute, the apply keeps the current members.
