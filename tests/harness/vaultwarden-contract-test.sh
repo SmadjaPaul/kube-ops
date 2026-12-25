@@ -8,15 +8,16 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 kustomize build "$root/k8s/applications/tools/vaultwarden" | yq eval-all -o=json '[.]' >"$tmp/good.json"
 cat >"$tmp/rules.jq" <<'JQ'
-([.[] | select(.kind == "ConfigMap") | .data] | add) as $c
-| [.[] | select(.kind == "Deployment")] as $d | [$d[].spec.template.spec.containers[]] as $k
-| ([$k[].env[]?.name] + ($c | keys)) as $names
+[.[] | select(.kind == "Deployment")] as $d | [$d[].spec.template.spec.containers[]] as $k
+# `env` prime sur `envFrom` : meme ordre ici.
+| ([.[] | select(.kind == "ConfigMap") | .data] + [$k[].env[]? | {(.name): (.value // "secret")}] | add) as $c | ($c | keys) as $names
 | [ (if $c.SIGNUPS_ALLOWED == "false" and $c.INVITATIONS_ALLOWED == "false" and (($c.SIGNUPS_DOMAINS_WHITELIST // "") == "") then empty else "signup" end),
     (if $c.SSO_SIGNUPS_MATCH_EMAIL == "false" and $c.SSO_ALLOW_UNKNOWN_EMAIL_VERIFICATION == "false" then empty else "email-match" end),
+    (if $c.SSO_ENABLED == "true" and all($c["SSO_ONLY", "SSO_TRUSTED_DEVICE_ENCRYPTION"]; IN(null, "false")) then empty else "master-password" end),
     (if any($names[]; test("^(DISABLE_)?ADMIN_")) then "admin" else empty end),
     (if ($c.SENDS_ALLOWED == "false" and $c.USER_ATTACHMENT_LIMIT == "0" and $c.ORG_ATTACHMENT_LIMIT == "0") then empty else "files" end),
     (if ($c.IP_HEADER_TRUSTED_PROXIES | test("^10\\.")) then empty else "proxy" end),
-    (if ($d | length) == 1 and $d[0].spec.replicas == 1 and $d[0].spec.strategy.type == "Recreate" then empty else "single" end),
+    (if ($d | length) == 1 and ($d[0].spec.replicas | IN(0, 1)) and $d[0].spec.strategy.type == "Recreate" then empty else "single" end),
     (if all($k[]; (.image | test("@sha256:[0-9a-f]{64}$")) and .readinessProbe.httpGet.path == "/alive") then empty else "image-or-health" end),
     (if any(.[]; .kind == "Certificate" and .spec.privateKey.rotationPolicy == "Never") then empty else "signing-key" end),
     (if any(.[]; .kind | IN("HTTPRoute", "Ingress", "Gateway")) then "route" else empty end) ] | join(" ")
@@ -31,6 +32,10 @@ done <<EOT
 signup~$conf.SIGNUPS_ALLOWED = "true"
 signup~$conf.SIGNUPS_DOMAINS_WHITELIST = "example.org"
 email-match~del($conf.SSO_SIGNUPS_MATCH_EMAIL)
+master-password~$conf.SSO_TRUSTED_DEVICE_ENCRYPTION = "true"
+master-password~$pod.env += [{"name": "SSO_TRUSTED_DEVICE_ENCRYPTION", "value": "true"}]
+master-password~$conf.SSO_ONLY = "true"
+master-password~$conf.SSO_ENABLED = "false"
 admin~$pod.env += [{"name": "ADMIN_TOKEN", "value": "x"}]
 admin~$conf.DISABLE_ADMIN_TOKEN = "true"
 files~del($conf.USER_ATTACHMENT_LIMIT)
