@@ -1,5 +1,5 @@
 # Partie arretee de la recette (README, « Recette : marche et arret »). Git declare l'etat reel,
-# hibernation des bases comprise. Docs est en marche pour sa montee de version ; Drive reste a 0.
+# hibernation des bases comprise. Docs et Drive sont a 0 ; les bases de Docs restent eveillees (arret, premier temps).
 # Collabora est deja a 0 dans la base.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -22,3 +22,26 @@ spec:
       valuesObject:
         backend: {replicas: 0, celeryBeat: {replicas: 0}}
         frontend: {replicas: 0}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-media, namespace: lasuite}
+spec: {replicas: 0}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-valkey, namespace: lasuite}
+spec: {replicas: 0}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-docs, namespace: argocd}
+spec:
+  source:
+    helm:
+      valuesObject:
+        backend: {replicas: 0, celery: {replicas: 0}}
+        frontend: {replicas: 0}
+        yhub: {replicas: 0, worker: {replicas: 0}}
+        yProvider: {replicas: 0}
+        docSpec: {replicas: 0}

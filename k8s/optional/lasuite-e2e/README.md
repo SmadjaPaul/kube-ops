@@ -18,7 +18,7 @@ Les clients OIDC E2E sont actifs dans Authentik : l'Application `authentik` se s
 
 ## Recette : marche et arrêt
 
-Git déclare l'état de la recette, bases comprises : `patches/stopped.yaml` et un patch de `../kustomization.yaml` mettent à 0 ce qui est arrêté, et `patches/stopped.yaml` porte `cnpg.io/hibernation` pour les trois clusters CNPG. Aujourd'hui Docs est en marche pour sa montée de version (v6.1.1) ; Drive et Collabora sont arrêtés.
+Git déclare l'état de la recette, bases comprises : `patches/stopped.yaml` et un patch de `../kustomization.yaml` mettent à 0 ce qui est arrêté, et `patches/stopped.yaml` porte `cnpg.io/hibernation` pour les trois clusters CNPG. Aujourd'hui Docs (v6.1.1, recette jouée le 25/12/2026), Drive et Collabora sont arrêtés ; les bases de Docs restent éveillées (premier temps de l'arrêt).
 
 - Relance : retirer l'arrêt de l'application voulue, passer l'hibernation de ses bases à `"off"`, fusionner, puis synchroniser `lasuite-e2e` et l'Application enfant.
 - Arrêt, en deux temps. D'abord les répliques à 0 (`lasuite-media` et `lasuite-valkey` compris), fusionner, synchroniser `lasuite-e2e` puis l'Application enfant. Ensuite l'hibernation à `"on"`, fusionner, synchroniser `lasuite-e2e` seule. Bases déjà endormies, le Job `migrate` de l'enfant attendrait sans fin.
