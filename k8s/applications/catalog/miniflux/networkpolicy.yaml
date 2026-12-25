@@ -14,6 +14,14 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "8080" }
+    # Passerelle MCP : outils de l'agent personnel, cle d'API exigee.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
   egress:
     # DNS du cluster.
     - toEndpoints:

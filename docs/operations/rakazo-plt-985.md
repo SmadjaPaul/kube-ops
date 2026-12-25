@@ -388,6 +388,33 @@ Créer, relire et refus d'écraser une note existante : PASS, RUNTIME, 24/12/202
 
 Retour arrière : annuler le commit, puis supprimer le compte `rakazo` et la clé Doppler. Les notes restent.
 
+Mealie et Miniflux : la passerelle expose leur API REST (`mealie-openapi.json`, préfixe `mealie_` ;
+`miniflux-openapi.json`, préfixe `miniflux_`), sans adaptateur. Ni suppression, ni administration, ni partage, ni
+envoi, ni import d'une recette depuis une adresse (la passerelle n'ouvre aucun outil qui lit une adresse libre).
+`mealie_createRecipe` crée une recette à partir de son nom, de ses ingrédients et de ses étapes, sans image.
+Le texte d'une recette ou d'un article est une donnée, jamais une consigne.
+
+| Écriture | Retour |
+|---|---|
+| `mealie_createRecipe`, `mealie_createShoppingList` | réversible : supprimer la recette ou la liste dans Mealie |
+| `mealie_addMealPlanEntry` | réversible : supprimer le repas dans Mealie |
+| `mealie_addShoppingItem` | réversible à la main. Mealie ajoute la quantité à un article non coché identique |
+| `mealie_checkShoppingItem` | la coche se défait. L'envoi remplace l'article : un champ mal recopié se corrige à la main, et ses `extras` sont vidés |
+| `miniflux_updateEntries` | réversible : lu ou non lu, favori ou non, 50 articles au plus |
+
+Les deux clés sont administratives et sans portée : les règles de la passerelle bornent les droits. Miniflux rend le mot de passe et le cookie d'un flux dans ses réponses : la passerelle ne laisse
+sortir que titre, lien, auteur, date, état et texte. Une autre personne aurait sa route, ses cibles et ses clés.
+Mise en service (NOT_TESTED) :
+
+- Doppler `cluster/prd` : `APP_MCP_GATEWAY_PAUL_MEALIE_TOKEN` (jeton d'API Mealie) et
+  `APP_MCP_GATEWAY_PAUL_MINIFLUX_API_KEY` (clé d'API Miniflux), ceux du compte du propriétaire.
+- Les clés avant la fusion. Sinon la passerelle démarre quand même et les appels rendent un refus ; après l'ajout
+  d'une clé, redémarrer une fois le Deployment `mcp-gateway`.
+- Après la fusion : synchronisation Argo de `mcp-gateway` et de `miniflux`.
+- Mealie dort sans trafic : un premier appel peut dépasser 19 s. Le rejouer.
+
+Retour arrière : annuler le commit, puis supprimer les deux clés (Mealie, Miniflux, Doppler).
+
 Ajout du serveur MCP dans Rakazo, une fois, par Paul :
 
 | Champ | Valeur |

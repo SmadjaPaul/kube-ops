@@ -452,6 +452,45 @@ KARAKEEP_ENV = "${KARAKEEP_MCP_TOKEN:-absent}"
 KARAKEEP_URL = "openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-openapi.json"
 NOTES_ENV = "${SILVERBULLET_MCP_TOKEN:-absent}"
 NOTES_URL = "openapi http://silverbullet.silverbullet.svc.cluster.local:80 /config/silverbullet-openapi.json"
+MEALIE_ENV = "${MEALIE_MCP_TOKEN:-absent}"
+MEALIE_URL = "openapi https://mealie.smadja.dev /config/mealie-openapi.json"
+MINIFLUX_ENV = "${MINIFLUX_MCP_API_KEY:-absent}"
+MINIFLUX_URL = "openapi http://miniflux.miniflux.svc.cluster.local:80 /config/miniflux-openapi.json"
+MEALIE_TOOLS = ("searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList "
+                "addMealPlanEntry addShoppingItem checkShoppingItem createRecipe createShoppingList")
+MINIFLUX_TOOLS = "listFeeds listCategories searchEntries readEntry updateEntries"
+# Mealie et Miniflux : arguments declares seulement. Un article coche garde quantite >= 0, sinon Mealie le supprime.
+GUARDRAILS += [" ".join(g.split()) for g in (
+    r'''mcp.params.name.endsWith("searchRecipes") && has(mcp.params.arguments) && !(mcp.params.arguments.all(k, k == "query") && (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["search", "page", "perPage"]) && (!has(mcp.params.arguments.query.search) || (type(mcp.params.arguments.query.search) == string && size(mcp.params.arguments.query.search) <= 200)) && (!has(mcp.params.arguments.query.page) || (type(mcp.params.arguments.query.page) == uint && mcp.params.arguments.query.page >= 1u)) && (!has(mcp.params.arguments.query.perPage) || (type(mcp.params.arguments.query.perPage) == uint && mcp.params.arguments.query.perPage >= 1u && mcp.params.arguments.query.perPage <= 20u)))))''',
+    r'''mcp.params.name.endsWith("readRecipe") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") && has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "slug") && has(mcp.params.arguments.path.slug) && mcp.params.arguments.path.slug.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$"))''',
+    r'''mcp.params.name.endsWith("listMealPlan") && has(mcp.params.arguments) && !(mcp.params.arguments.all(k, k == "query") && (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["start_date", "end_date", "page", "perPage"]) && (!has(mcp.params.arguments.query.start_date) || (type(mcp.params.arguments.query.start_date) == string && mcp.params.arguments.query.start_date.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) && (!has(mcp.params.arguments.query.end_date) || (type(mcp.params.arguments.query.end_date) == string && mcp.params.arguments.query.end_date.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) && (!has(mcp.params.arguments.query.page) || (type(mcp.params.arguments.query.page) == uint && mcp.params.arguments.query.page >= 1u)) && (!has(mcp.params.arguments.query.perPage) || (type(mcp.params.arguments.query.perPage) == uint && mcp.params.arguments.query.perPage >= 1u && mcp.params.arguments.query.perPage <= 20u)))))''',
+    r'''mcp.params.name.endsWith("listShoppingLists") && has(mcp.params.arguments) && !(mcp.params.arguments.all(k, k == "query") && (!has(mcp.params.arguments.query) || (mcp.params.arguments.query.all(k, k in ["page", "perPage"]) && (!has(mcp.params.arguments.query.page) || (type(mcp.params.arguments.query.page) == uint && mcp.params.arguments.query.page >= 1u)) && (!has(mcp.params.arguments.query.perPage) || (type(mcp.params.arguments.query.perPage) == uint && mcp.params.arguments.query.perPage >= 1u && mcp.params.arguments.query.perPage <= 20u)))))''',
+    r'''mcp.params.name.endsWith("readShoppingList") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") && has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "listId") && has(mcp.params.arguments.path.listId) && mcp.params.arguments.path.listId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))''',
+    r'''mcp.params.name.endsWith("addMealPlanEntry") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && mcp.params.arguments.body.all(k, k in ["date", "entryType", "recipeId", "title", "text"]) && has(mcp.params.arguments.body.date) && type(mcp.params.arguments.body.date) == string && size(mcp.params.arguments.body.date) <= 10 && mcp.params.arguments.body.date.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$") && has(mcp.params.arguments.body.entryType) && mcp.params.arguments.body.entryType in ["breakfast", "lunch", "dinner", "side", "snack", "drink", "dessert"] && (!has(mcp.params.arguments.body.recipeId) || (type(mcp.params.arguments.body.recipeId) == string && size(mcp.params.arguments.body.recipeId) <= 36 && mcp.params.arguments.body.recipeId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) && (!has(mcp.params.arguments.body.title) || (type(mcp.params.arguments.body.title) == string && size(mcp.params.arguments.body.title) <= 200)) && (!has(mcp.params.arguments.body.text) || (type(mcp.params.arguments.body.text) == string && size(mcp.params.arguments.body.text) <= 2000)))''',
+    r'''mcp.params.name.endsWith("addShoppingItem") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && mcp.params.arguments.body.all(k, k in ["shoppingListId", "note", "quantity"]) && has(mcp.params.arguments.body.shoppingListId) && type(mcp.params.arguments.body.shoppingListId) == string && size(mcp.params.arguments.body.shoppingListId) <= 36 && mcp.params.arguments.body.shoppingListId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") && has(mcp.params.arguments.body.note) && type(mcp.params.arguments.body.note) == string && size(mcp.params.arguments.body.note) <= 500 && mcp.params.arguments.body.note.matches(r"\S") && (!has(mcp.params.arguments.body.quantity) || ((type(mcp.params.arguments.body.quantity) == int || type(mcp.params.arguments.body.quantity) == uint || type(mcp.params.arguments.body.quantity) == double) && double(mcp.params.arguments.body.quantity) > 0.0 && double(mcp.params.arguments.body.quantity) <= 1000.0)))''',
+    r'''mcp.params.name.endsWith("checkShoppingItem") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) && has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "itemId") && has(mcp.params.arguments.path.itemId) && mcp.params.arguments.path.itemId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") && has(mcp.params.arguments.body) && mcp.params.arguments.body.all(k, k in ["shoppingListId", "checked", "quantity", "note", "position", "foodId", "unitId", "labelId"]) && has(mcp.params.arguments.body.shoppingListId) && type(mcp.params.arguments.body.shoppingListId) == string && size(mcp.params.arguments.body.shoppingListId) <= 36 && mcp.params.arguments.body.shoppingListId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") && has(mcp.params.arguments.body.checked) && mcp.params.arguments.body.checked == true && has(mcp.params.arguments.body.quantity) && (type(mcp.params.arguments.body.quantity) == int || type(mcp.params.arguments.body.quantity) == uint || type(mcp.params.arguments.body.quantity) == double) && double(mcp.params.arguments.body.quantity) >= 0.0 && double(mcp.params.arguments.body.quantity) <= 1000.0 && has(mcp.params.arguments.body.note) && (mcp.params.arguments.body.note == null || (type(mcp.params.arguments.body.note) == string && size(mcp.params.arguments.body.note) <= 1000)) && has(mcp.params.arguments.body.position) && (type(mcp.params.arguments.body.position) == int || type(mcp.params.arguments.body.position) == uint) && has(mcp.params.arguments.body.foodId) && (mcp.params.arguments.body.foodId == null || (type(mcp.params.arguments.body.foodId) == string && size(mcp.params.arguments.body.foodId) <= 36 && mcp.params.arguments.body.foodId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) && has(mcp.params.arguments.body.unitId) && (mcp.params.arguments.body.unitId == null || (type(mcp.params.arguments.body.unitId) == string && size(mcp.params.arguments.body.unitId) <= 36 && mcp.params.arguments.body.unitId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) && has(mcp.params.arguments.body.labelId) && (mcp.params.arguments.body.labelId == null || (type(mcp.params.arguments.body.labelId) == string && size(mcp.params.arguments.body.labelId) <= 36 && mcp.params.arguments.body.labelId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))))''',
+    r'''mcp.params.name.endsWith("searchEntries") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && mcp.params.arguments.query.all(k, k in ["status", "starred", "search", "feed_id", "category_id", "published_after", "order", "direction", "limit", "offset"]) && has(mcp.params.arguments.query.limit) && type(mcp.params.arguments.query.limit) == uint && mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)''',
+    r'''(mcp.params.name.endsWith("listFeeds") || mcp.params.name.endsWith("listCategories")) && has(mcp.params.arguments) && size(mcp.params.arguments) > 0''',
+    r'''mcp.params.name.endsWith("readEntry") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") && has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "entryID") && has(mcp.params.arguments.path.entryID) && type(mcp.params.arguments.path.entryID) == uint)''',
+    r'''mcp.params.name.endsWith("updateEntries") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && mcp.params.arguments.body.all(k, k in ["entry_ids", "status", "starred"]) && has(mcp.params.arguments.body.entry_ids) && size(mcp.params.arguments.body.entry_ids) >= 1 && size(mcp.params.arguments.body.entry_ids) <= 50 && mcp.params.arguments.body.entry_ids.all(i, type(i) == uint) && (has(mcp.params.arguments.body.status) || has(mcp.params.arguments.body.starred)) && (!has(mcp.params.arguments.body.status) || mcp.params.arguments.body.status in ["read", "unread"]) && (!has(mcp.params.arguments.body.starred) || type(mcp.params.arguments.body.starred) == bool))''',
+)]
+GUARDRAILS[-4:-4] = [" ".join(g.split()) for g in (
+    r'''mcp.params.name.endsWith("createRecipe") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && mcp.params.arguments.body.all(k, k in ["name", "description", "recipeYield", "recipeIngredient", "recipeInstructions"]) && has(mcp.params.arguments.body.name) && type(mcp.params.arguments.body.name) == string && size(mcp.params.arguments.body.name) <= 200 && !mcp.params.arguments.body.name.contains("<") && mcp.params.arguments.body.name.matches(r"\S") && (!has(mcp.params.arguments.body.description) || (type(mcp.params.arguments.body.description) == string && size(mcp.params.arguments.body.description) <= 2000 && !mcp.params.arguments.body.description.contains("<"))) && (!has(mcp.params.arguments.body.recipeYield) || (type(mcp.params.arguments.body.recipeYield) == string && size(mcp.params.arguments.body.recipeYield) <= 100 && !mcp.params.arguments.body.recipeYield.contains("<"))) && has(mcp.params.arguments.body.recipeIngredient) && size(mcp.params.arguments.body.recipeIngredient) >= 1 && size(mcp.params.arguments.body.recipeIngredient) <= 100 && mcp.params.arguments.body.recipeIngredient.all(i, type(i) == string && size(i) <= 300 && !i.contains("<")) && has(mcp.params.arguments.body.recipeInstructions) && size(mcp.params.arguments.body.recipeInstructions) >= 1 && size(mcp.params.arguments.body.recipeInstructions) <= 100 && mcp.params.arguments.body.recipeInstructions.all(i, type(i) == string && size(i) <= 2000 && !i.contains("<")))''',
+    r'''mcp.params.name.endsWith("createShoppingList") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && mcp.params.arguments.body.all(k, k in ["name"]) && has(mcp.params.arguments.body.name) && type(mcp.params.arguments.body.name) == string && size(mcp.params.arguments.body.name) <= 100 && mcp.params.arguments.body.name.matches(r"\S"))''',
+)]
+# Apres les gardes, la passerelle ecrit elle-meme l'objet schema.org : ni adresse ni image de l'agent.
+MEALIE_RECIPE = ("expression", {"tools/call": "request"}, 'mcp.params.name.endsWith("createRecipe")',
+                 'mcp.params.merge({"arguments": {"body": {"data": toJson(mcp.params.arguments.body.merge( '
+                 '{"@context": "https://schema.org", "@type": "Recipe"}))}}})', False)
+# Miniflux rend les identifiants d'un flux dans chaque flux et article : seuls ces champs sortent.
+MINIFLUX_PROJECTIONS = [("expression", {"tools/call": "response"}, c, " ".join(t.split()), False) for c, t in (
+    (r'''mcp.tool.target == "miniflux" && mcp.tool.name == "listFeeds"''',
+     r'''{"isError": false, "content": [{"type": "text", "text": toJson(json(mcp.result.content[0].text).data.map(f, {"id": f.id, "title": f.title, "category": f.category.title}))}]}'''),
+    (r'''mcp.tool.target == "miniflux" && mcp.tool.name == "searchEntries"''',
+     r'''{"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(r, {"total": r.total, "entries": r.entries.map(e, {"id": e.id, "title": e.title, "url": e.url, "author": e.author, "published_at": e.published_at, "status": e.status, "starred": e.starred, "feed": {"id": e.feed.id, "title": e.feed.title}})})[0])}]}'''),
+    (r'''mcp.tool.target == "miniflux" && mcp.tool.name == "readEntry"''',
+     r'''{"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(e, {"id": e.id, "title": e.title, "url": e.url, "author": e.author, "published_at": e.published_at, "status": e.status, "starred": e.starred, "feed": {"id": e.feed.id, "title": e.feed.title}, "content": e.content.substring(0, e.content.size() > 50000 ? 50000 : e.content.size())})[0])}]}'''),
+)]
 # La liste des notes ne rend que les noms sous Agent/ (reponse des trois routes de Paul, cible presente sur une seule).
 NOTES_LIST = ("expression", {"tools/call": "response"}, 'mcp.tool.target == "notes" && mcp.tool.name == "listNotes"',
               '{"isError": false, "content": [{"type": "text", "text": '
@@ -467,6 +506,7 @@ ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms 
 FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; valeur refusee par Linear si vide
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
             ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV,
+            ("paul-agent", "mealie"): MEALIE_ENV, ("paul-agent", "miniflux"): MINIFLUX_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
 RAKAZO = {
     "paul-agent": ("paul-agent", "mcp-paul-agent", {
@@ -496,7 +536,9 @@ RAKAZO = {
                   "https://grist.smadja.dev/api/mcp", GRIST_ENV),
         # Karakeep (PLT-806) : lecture seule, quatre GET d'un fichier OpenAPI reduit.
         "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV),
-        "notes": ("createNote readNote listNotes", NOTES_URL, NOTES_ENV)}),
+        "notes": ("createNote readNote listNotes", NOTES_URL, NOTES_ENV),
+        "mealie": (MEALIE_TOOLS, MEALIE_URL, MEALIE_ENV),
+        "miniflux": (MINIFLUX_TOOLS, MINIFLUX_URL, MINIFLUX_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
@@ -693,6 +735,14 @@ for route in routes:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
         processors = []
     if name in ("paul-claude-code", "paul-hermes", "paul-agent"):
+        *processors, recipe = processors
+        if (recipe.get("kind"), recipe.get("methods"), " ".join(recipe.get("condition", "").split()),
+                " ".join(recipe.get("transform", "").split()), bool(recipe.get("reject"))) != MEALIE_RECIPE:
+            errors.append(f"{name}: ecriture de la recette par la passerelle absente ou modifiee")
+        processors, projections = processors[:-3], processors[-3:]
+        if [(g.get("kind"), g.get("methods"), " ".join(g.get("condition", "").split()),
+             " ".join(g.get("transform", "").split()), bool(g.get("reject"))) for g in projections] != MINIFLUX_PROJECTIONS:
+            errors.append(f"{name}: filtre des reponses de Miniflux absent ou modifie")
         *processors, last = processors
         if (last.get("kind"), last.get("methods"), " ".join(last.get("condition", "").split()),
                 " ".join(last.get("transform", "").split()), bool(last.get("reject"))) != NOTES_LIST:
@@ -1100,6 +1150,42 @@ if load("k8s/applications/catalog/silverbullet/networkpolicy.yaml")[0]["spec"]["
         {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}],
          "toPorts": [{"ports": [{"protocol": "TCP", "port": "8080"}]}]}]:
     errors.append("notes: entree de la passerelle, seule autre entree de SilverBullet, absente ou elargie")
+# Mealie et Miniflux : fichiers OpenAPI fermes, cle par service et par personne, secrets facultatifs, reseau exact.
+for service, env, key, operations in (
+        ("mealie", "MEALIE_MCP_TOKEN", "APP_MCP_GATEWAY_PAUL_MEALIE_TOKEN", {
+            ("/recipes", "get", "searchRecipes"), ("/recipes/create/html-or-json", "post", "createRecipe"),
+            ("/households/shopping/lists", "post", "createShoppingList"), ("/recipes/{slug}", "get", "readRecipe"),
+            ("/households/mealplans", "get", "listMealPlan"), ("/households/mealplans", "post", "addMealPlanEntry"),
+            ("/households/shopping/lists", "get", "listShoppingLists"),
+            ("/households/shopping/lists/{listId}", "get", "readShoppingList"),
+            ("/households/shopping/items", "post", "addShoppingItem"),
+            ("/households/shopping/items/{itemId}", "put", "checkShoppingItem")}),
+        ("miniflux", "MINIFLUX_MCP_API_KEY", "APP_MCP_GATEWAY_PAUL_MINIFLUX_API_KEY", {
+            ("/feeds", "get", "listFeeds"), ("/categories", "get", "listCategories"), ("/entries", "get", "searchEntries"),
+            ("/entries", "put", "updateEntries"), ("/entries/{entryID}", "get", "readEntry")})):
+    spec = json.load(open(f"{app}/{service}-openapi.json"))
+    if spec["servers"] != [{"url": {"mealie": "/api", "miniflux": "/v1"}[service]}]:
+        errors.append(f"{service}: prefixe de l'API different")
+    if {(p, m, op["operationId"]) for p, item in spec["paths"].items() for m, op in item.items()} != operations:
+        errors.append(f"{service}: le fichier OpenAPI doit porter les operations revues, et rien d'autre")
+    if f"{service}-openapi.json" not in load(f"{app}/kustomization.yaml")[0]["configMapGenerator"][0]["files"]:
+        errors.append(f"{service}: fichier OpenAPI absent de la configuration montee")
+    if doppler_keys(f"{app}/external-secrets.yaml", f"mcp-gateway-{service}") != {"token": key}:
+        errors.append(f"{service}: cle Doppler differente")
+    if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get(env) != {
+            "name": f"mcp-gateway-{service}", "key": "token", "optional": True}:
+        errors.append(f"{service}: {env} doit venir d'un secret facultatif")
+miniflux_target = [t for r in routes for b in r["backends"] for t in b["mcp"]["targets"] if t["name"] == "miniflux"]
+if [(t["policies"]["backendAuth"]["key"].get("location"), t["policies"].get("requestHeaderModifier")) for t in miniflux_target] != [
+        ({"header": {"name": "x-auth-token"}}, {"remove": ["authorization"]})]:
+    errors.append("miniflux: la cle part dans X-Auth-Token, sans le jeton de l'agent")
+if {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "miniflux", "app.kubernetes.io/name": "miniflux"}}],
+        "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]} not in gateway_egress:
+    errors.append("miniflux: egress exact de la passerelle absent")
+if load("k8s/applications/catalog/miniflux/networkpolicy.yaml")[0]["spec"]["ingress"][1:] != [
+        {"fromEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "mcp-gateway", "app": "mcp-gateway"}}],
+         "toPorts": [{"ports": [{"protocol": "TCP", "port": "8080"}]}]}]:
+    errors.append("miniflux: entree de la passerelle, seule autre entree, absente ou elargie")
 for service in ("sure", "grist"):
     # Une cible endormie coupe tous les outils de l'agent personnel, meme avec un delai court (24/12/2026).
     for scaler in (d for d in load(f"k8s/applications/catalog/{service}/interceptorroute.yaml") if d and d["kind"] == "ScaledObject"):
@@ -1521,6 +1607,100 @@ MEMOIRE_KO = [(f"memoire_{tool}", {}) for tool in (
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
 DATED = "2026-12-24-a"
 light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
+# Mealie et Miniflux : operations reconnues par l'amont factice (comme pour Karakeep, l'hote factice porte un chemin
+# qui remplace celui de `servers`, verifie plus haut), et reponses avec des champs a ne pas laisser sortir.
+REST = {"mealie": [("GET", r"/recipes", "searchRecipes", ()), ("GET", r"/recipes/([^/]+)", "readRecipe", ("slug",)),
+                   ("POST", r"/recipes/create/html-or-json", "createRecipe", ()),
+                   ("POST", r"/households/shopping/lists", "createShoppingList", ()),
+                   ("GET", r"/households/mealplans", "listMealPlan", ()),
+                   ("POST", r"/households/mealplans", "addMealPlanEntry", ()),
+                   ("GET", r"/households/shopping/lists", "listShoppingLists", ()),
+                   ("GET", r"/households/shopping/lists/([^/]+)", "readShoppingList", ("listId",)),
+                   ("POST", r"/households/shopping/items", "addShoppingItem", ()),
+                   ("PUT", r"/households/shopping/items/([^/]+)", "checkShoppingItem", ("itemId",))],
+        "miniflux": [("GET", r"/feeds", "listFeeds", ()), ("GET", r"/categories", "listCategories", ()),
+                     ("GET", r"/entries", "searchEntries", ()), ("PUT", r"/entries", "updateEntries", ()),
+                     ("GET", r"/entries/([^/]+)", "readEntry", ("entryID",))]}
+FEED = {"id": 2, "title": "Flux", "category": {"id": 3, "title": "Tech", "user_id": 1}, "feed_url": "SECRET",
+        "password": "SECRET", "username": "SECRET", "cookie": "SECRET", "webhook_url": "SECRET", "proxy_url": "SECRET"}
+ENTRY = {"id": 1, "title": "Titre", "url": "https://example.org/a", "author": "A", "published_at": "2026-12-25T00:00:00Z",
+         "status": "unread", "starred": False, "content": "é" * 60000, "share_code": "SECRET", "feed": FEED}
+SHOWN = {**{k: ENTRY[k] for k in ("id", "title", "url", "author", "published_at", "status", "starred")},
+         "feed": {"id": 2, "title": "Flux"}}
+REST_ANSWERS = {"listFeeds": json.dumps([FEED]), "searchEntries": json.dumps({"total": 1, "entries": [ENTRY]}),
+                "readEntry": json.dumps(ENTRY)}
+SHOWN_ANSWERS = [("miniflux_listFeeds", {}, [{"id": 2, "title": "Flux", "category": "Tech"}]),
+                 ("miniflux_searchEntries", {"query": {"limit": 5}}, {"total": 1, "entries": [SHOWN]}),
+                 ("miniflux_readEntry", {"path": {"entryID": 1}}, {**SHOWN, "content": "é" * 50000})]
+ID = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+RECIPE = {"name": "Soupe", "description": "d", "recipeYield": "4", "recipeIngredient": ["1 kg de carottes"],
+          "recipeInstructions": ["Cuire.", "Mixer."]}
+ITEM = {"shoppingListId": ID, "checked": True, "quantity": 2, "note": "lait", "position": 0, "foodId": None,
+        "unitId": None, "labelId": None}
+MEAL = {"date": "2026-12-26", "entryType": "dinner", "recipeId": ID}
+REST_OK = [("mealie_searchRecipes", {"query": {"search": "x", "page": 1, "perPage": 20}}),
+           ("mealie_readRecipe", {"path": {"slug": "tarte-aux-pommes"}}),
+           ("mealie_listMealPlan", {"query": {"start_date": "2026-12-25", "end_date": "2026-12-31"}}),
+           ("mealie_listShoppingLists", {}), ("mealie_readShoppingList", {"path": {"listId": ID}}),
+           ("mealie_addMealPlanEntry", {"body": MEAL}),
+           ("mealie_addMealPlanEntry", {"body": {"date": "2026-12-26", "entryType": "lunch", "title": "Restes"}}),
+           ("mealie_addShoppingItem", {"body": {"shoppingListId": ID, "note": "lait", "quantity": 2}}),
+           ("mealie_checkShoppingItem", {"path": {"itemId": ID}, "body": ITEM}),
+           ("mealie_createRecipe", {"body": RECIPE}), ("mealie_createShoppingList", {"body": {"name": "Courses"}}),
+           ("miniflux_listFeeds", {}), ("miniflux_listCategories", {}),
+           ("miniflux_searchEntries", {"query": {"status": "unread", "search": "x", "limit": 20}}),
+           ("miniflux_readEntry", {"path": {"entryID": 1}}),
+           ("miniflux_updateEntries", {"body": {"entry_ids": [1, 2], "status": "read"}}),
+           ("miniflux_updateEntries", {"body": {"entry_ids": [1], "starred": True}})]
+REST_KO = [("mealie_searchRecipes", {"query": {"perPage": -1}}), ("mealie_searchRecipes", {"query": {"perPage": 100}}),
+           ("mealie_searchRecipes", {"query": {"queryFilter": "x"}}), ("mealie_readRecipe", {"path": {"slug": "../users"}}),
+           ("mealie_readRecipe", {"path": {"slug": "shared/x"}}), ("mealie_listMealPlan", {"query": {"start_date": "x"}}),
+           ("mealie_readShoppingList", {"path": {"listId": "x"}}),
+           ("mealie_addMealPlanEntry", {"body": {**MEAL, "userId": ID}}),
+           ("mealie_addShoppingItem", {"body": {"shoppingListId": ID, "note": "lait", "quantity": -1}}),
+           ("mealie_addShoppingItem", {"body": {"shoppingListId": ID, "note": "lait", "id": ID}}),
+           ("mealie_addShoppingItem", {"body": [{"shoppingListId": ID, "note": "lait"}]}),
+           ("mealie_checkShoppingItem", {"path": {"itemId": ID}, "body": {**ITEM, "quantity": -1}}),
+           ("mealie_checkShoppingItem", {"path": {"itemId": ID}, "body": {**ITEM, "checked": False}}),
+           ("mealie_checkShoppingItem", {"path": {"itemId": ID}, "body": {k: v for k, v in ITEM.items() if k != "foodId"}}),
+           ("mealie_checkShoppingItem", {"path": {"itemId": ID}, "body": {**ITEM, "recipeReferences": []}}),
+           ("mealie_importRecipe", {"body": {"url": "https://example.org"}}), ("mealie_deleteRecipe", {"path": {"slug": "x"}}),
+           ("mealie_deleteShoppingItem", {"path": {"itemId": ID}}), ("mealie_createApiToken", {"body": {"name": "x"}}),
+           ("miniflux_searchEntries", {}), ("miniflux_searchEntries", {"query": {"limit": 100}}),
+           ("miniflux_searchEntries", {"query": {"limit": 5, "globally_visible": "true"}}),
+           ("miniflux_listFeeds", {"query": {"x": "y"}}), ("miniflux_readEntry", {"path": {"entryID": "1/share"}}),
+           ("miniflux_updateEntries", {"body": {"entry_ids": [1]}}),
+           ("miniflux_updateEntries", {"body": {"entry_ids": [1], "status": "removed"}}),
+           ("miniflux_updateEntries", {"body": {"entry_ids": [], "status": "read"}}),
+           ("miniflux_updateEntries", {"body": {"entry_ids": ["1"], "status": "read"}}),
+           ("miniflux_createFeed", {"body": {}}), ("miniflux_deleteFeed", {"path": {"feedID": 2}}),
+           ("miniflux_shareEntry", {"path": {"entryID": 1}}), ("miniflux_saveEntry", {"path": {"entryID": 1}}),
+           ("miniflux_createApiKey", {"body": {}})]
+# Les deux cles sont celles d'administrateurs : la passerelle est la seule borne. Administration, utilisateurs,
+# sauvegardes, jetons, suppression et partage : ni par un nom d'outil, ni par le chemin, ni par un parametre.
+for tool in ("getUsers", "createUser", "updateUser", "deleteUser", "resetPassword", "createBackup", "listBackups",
+             "restoreBackup", "deleteBackup", "createApiToken", "deleteApiToken", "getAdminAbout", "updateSettings",
+             "deleteRecipe", "updateRecipe", "deleteMealPlanEntry", "deleteShoppingList", "shareRecipe", "createWebhook"):
+    REST_KO.append((f"mealie_{tool}", {}))
+for tool in ("listUsers", "createUser", "updateUser", "removeUser", "me", "createApiKey", "listApiKeys", "deleteApiKey",
+             "exportFeeds", "importFeeds", "createFeed", "updateFeed", "removeFeed", "removeCategory", "flushHistory",
+             "shareEntry", "saveEntry", "fetchContent"):
+    REST_KO.append((f"miniflux_{tool}", {}))
+SEGMENTS = ("..", "../admin/users", "..%2fadmin", "%2e%2e%2fadmin%2fbackups", "%2e%2e", "a/b", "a\\b", "users?x=1",
+            "x#y", "x;y", " x", "x\n", "")
+REST_KO += [(tool, {"path": {key: value}}) for tool, key in (
+    ("mealie_readRecipe", "slug"), ("mealie_readShoppingList", "listId"), ("miniflux_readEntry", "entryID"))
+    for value in SEGMENTS]
+# Aucun en-tete, chemin ou corps ajoute a un appel admis (surcharge de methode, jeton, chemin).
+EXTRA = ({"header": {"X-HTTP-Method-Override": "DELETE"}}, {"header": {"Authorization": "x"}}, {"server": "/admin"})
+REST_KO += [(tool, {**arguments, **extra}) for tool, arguments in list(REST_OK) for extra in EXTRA]
+REST_KO += [(tool, {**arguments, "path": {**arguments.get("path", {}), "x": "../admin"}}) for tool, arguments in list(REST_OK)]
+# Creation d'une recette : ni adresse, ni image, ni balise, ni autre champ.
+REST_KO += [("mealie_createRecipe", {"body": {**RECIPE, **extra}}) for extra in (
+    {"url": "https://example.org"}, {"image": "https://example.org/i.jpg"}, {"data": "<html>"}, {"@type": "Recipe"},
+    {"name": "</script><meta>"}, {"recipeInstructions": ["</script><img src=x>"]}, {"recipeIngredient": [{"image": "x"}]},
+    {"recipeInstructions": []})]
+REST_KO += [("mealie_createShoppingList", {"body": {"name": "a", "userId": ID}})]
 CASES = {
     "paul-agent": ([
         ("ha_homeassistant__GetLiveContext", {}), ("ha_calendar__get_events", {}), ("ha_intent__HassTurnOn", light),
@@ -1742,6 +1922,8 @@ CASES = {
 }
 if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
     CASES["paul-agent"][0].extend((f"mail_imap_{tool}", {}) for tool in ("list_mailboxes", "search_messages", "get_message"))
+CASES["paul-agent"][0].extend(REST_OK)
+CASES["paul-agent"][1].extend(REST_KO)
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
@@ -1786,6 +1968,8 @@ class Fake(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/notes/"):
             return self.notes(b"")
+        if self.path.startswith(("/mealie/", "/miniflux/")):
+            return self.rest(None)
         url = urllib.parse.urlsplit(self.path)
         query = dict(urllib.parse.parse_qsl(url.query))
         found = re.fullmatch(r"/karakeep/(?:(lists)|bookmarks/(search)|lists/([^/]+)/bookmarks|bookmarks/([^/]+)/content)",
@@ -1838,10 +2022,47 @@ class Fake(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(answer)
 
+    # Mealie et Miniflux : meme principe que Karakeep, la cle dans l'en-tete propre a chaque service.
+    def rest(self, body):
+        url = urllib.parse.urlsplit(self.path)
+        target, path = url.path[1:].split("/", 1)
+        bearer, token = self.headers.get("Authorization"), self.headers.get("X-Auth-Token")
+        keyed = (bearer, token) == ("Bearer fake", None) if target == "mealie" else (bearer, token) == (None, "fake")
+        for method, pattern, tool, names in REST[target]:
+            found = re.fullmatch(pattern, "/" + path)
+            if method == self.command and found:
+                break
+        else:
+            found, tool, names = None, None, ()
+        status, answer = 401 if not keyed else 404, b""
+        if not (found and keyed):
+            RECEIVED.append((target, "?", f"{self.command} {self.path}"))
+        else:
+            query = {k: int(v) if v.isdigit() else v for k, v in urllib.parse.parse_qsl(url.query)}
+            arguments = {**({"path": {k: int(v) if v.isdigit() else v for k, v in zip(names, found.groups())}} if names else {}),
+                         **({"query": query} if query else {}), **({"body": json.loads(body)} if body else {})}
+            if tool == "createRecipe":  # la passerelle a ecrit l'objet : on rend les champs de l'agent
+                sent = json.loads(arguments["body"]["data"])
+                if set(arguments["body"]) == {"data"} and sent.pop("@context", "") == "https://schema.org" \
+                        and sent.pop("@type", "") == "Recipe":
+                    arguments = {"body": sent}
+            RECEIVED.append((target, tool, arguments))
+            status, answer = (204, b"") if tool == "updateEntries" else (200, REST_ANSWERS.get(tool, "{}").encode())
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
     def do_PUT(self):
-        self.notes(self.rfile.read(int(self.headers["Content-Length"])))
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path.startswith(("/mealie/", "/miniflux/")):
+            return self.rest(body)
+        self.notes(body)
 
     def do_POST(self):
+        if self.path.startswith("/mealie/"):
+            return self.rest(self.rfile.read(int(self.headers["Content-Length"])))
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/mute":  # accepte la requete et ne repond jamais
             time.sleep(75)
@@ -1974,7 +2195,7 @@ def rpc(port, method, params, version="2025-06-18", timeout=10):
         return {"error": raw}
 
 
-def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake", notes_token="fake", scenario=None):
+def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake", notes_token="fake", mealie_token="fake", miniflux_token="fake", scenario=None):
     """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
     sure_token="" ou grist_token="" : secret absent, la passerelle demarre et seule cette cible manque."""
     errors, (accepted, refused) = [], CASES[name]
@@ -1992,7 +2213,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
         if kind == "openapi":
             target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes"):
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "mealie", "miniflux"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"
@@ -2005,7 +2226,10 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
                    "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
     log = open(os.path.join(work, f"{name}.log"), "w+")
     gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
-                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN", "KARAKEEP_MCP_TOKEN", "SILVERBULLET_MCP_TOKEN")},
+                               env={**{k: v for k, v in os.environ.items() if k not in ("SURE_MCP_TOKEN", "GRIST_MCP_TOKEN", "KARAKEEP_MCP_TOKEN", "SILVERBULLET_MCP_TOKEN",
+                                                                                  "MEALIE_MCP_TOKEN", "MINIFLUX_MCP_API_KEY")},
+                                    **({"MEALIE_MCP_TOKEN": mealie_token} if mealie_token else {}),
+                                    **({"MINIFLUX_MCP_API_KEY": miniflux_token} if miniflux_token else {}),
                                     **({"SILVERBULLET_MCP_TOKEN": notes_token} if notes_token else {}),
                                     **({"KARAKEEP_MCP_TOKEN": karakeep_token} if karakeep_token else {}),
                                     **({"GRIST_MCP_TOKEN": grist_token} if grist_token else {}),
@@ -2026,6 +2250,14 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
         # Karakeep muet, ou sans cle : sa liste vient du fichier OpenAPI et reste entiere ; les autres repondent,
         # et aucune lecture de Karakeep n'aboutit.
         # La passerelle rend le corps d'un refus amont tel quel (vide ici), sans isError.
+        # Sans cle : la passerelle demarre, la liste reste entiere et aucun appel du service n'aboutit.
+        if not (mealie_token and miniflux_token):
+            before = len(RECEIVED)
+            answers = [rpc(port, "tools/call", {"name": tool, "arguments": {}})
+                       for tool in ("mealie_listShoppingLists", "miniflux_listFeeds")]
+            refused = all("error" in a or a["result"].get("isError") is True or not a["result"].get("content") for a in answers)
+            return [] if names == allowed(name) and refused and all(r[1] == "?" for r in RECEIVED[before:]) \
+                else [f"{name}: mealie ou miniflux sans cle : {sorted(names ^ allowed(name))} {answers}"[:600]]
         if mute == "karakeep" or not karakeep_token:
             before = len(RECEIVED)
             other = rpc(port, "tools/call", {"name": "pl_search_documents", "arguments": {"query": "x"}})
@@ -2058,6 +2290,12 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             rejected = "error" in answer or answer.get("result", {}).get("isError") is True  # garde : isError
             if len(RECEIVED) != before or not rejected:
                 errors.append(f"{name}: appel non refuse : {tool} {arguments}")
+        # Miniflux : seuls les champs admis sortent ; un refus de l'amont ne rend aucune donnee.
+        for tool, arguments, expected in SHOWN_ANSWERS if name == "paul-agent" else []:
+            answer = rpc(port, "tools/call", {"name": tool, "arguments": arguments})
+            texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
+            if "SECRET" in json.dumps(answer) or [json.loads(x) for x in texts] != [expected]:
+                errors.append(f"{name}: reponse de {tool} non filtree : {str(answer)[:400]}")
         for tool, given, expected in RESPONSES if name == "plateforme-rakazo" else []:
             ANSWER[0] = given if isinstance(given, str) else json.dumps(given, separators=(",", ":"), ensure_ascii=False)
             answer = rpc(port, "tools/call", {"name": tool, "arguments": {}})
@@ -2532,6 +2770,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play("paul-agent", work, fake.server_address[1], sure_token="")
     errors += play("paul-agent", work, fake.server_address[1], grist_token="")
     errors += play("paul-agent", work, fake.server_address[1], karakeep_token="")
+    errors += play("paul-agent", work, fake.server_address[1], mealie_token="", miniflux_token="")
     errors += play_famille(work, fake.server_address[1])
     errors += play_notes(work, fake.server_address[1])
 fake.shutdown()

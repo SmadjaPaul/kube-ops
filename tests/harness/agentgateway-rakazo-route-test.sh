@@ -48,7 +48,9 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["sure", "https://sure.smadja.dev/mcp"],
        ["grist", "https://grist.smadja.dev/api/mcp"],
        ["karakeep", "http://web.karakeep.svc.cluster.local:3000"],
-       ["notes", "http://silverbullet.silverbullet.svc.cluster.local:80"]]},
+       ["notes", "http://silverbullet.silverbullet.svc.cluster.local:80"],
+       ["mealie", "https://mealie.smadja.dev"],
+       ["miniflux", "http://miniflux.miniflux.svc.cluster.local:80"]]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
