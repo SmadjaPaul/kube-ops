@@ -534,7 +534,7 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false,
       "prBodyNotes": [
-        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit\n- [ ] Tags du bloc `images:` égaux à ceux du values.yaml du chart"
+        "### Checklist avant merge (image sans date de publication)\n\n- [ ] Version publiée depuis au moins 3 jours, sauf correctif de sécurité (Renovate ne peut pas le vérifier sur ce registre)\n- [ ] Notes de version lues : changements incompatibles, migrations de base\n- [ ] Application à état : sauvegarde récente vérifiée\n- [ ] Retour arrière décrit"
       ]
     },
     {
@@ -550,6 +550,15 @@
         "oci.element.io/synapse"
       ],
       "enabled": false
+    },
+    {
+      "description": "Matrix : rappel sur toute montee du chart, majeure comprise (les images ne le suivent pas seules)",
+      "matchPackageNames": [
+        "ghcr.io/element-hq/ess-helm/matrix-stack"
+      ],
+      "prBodyNotes": [
+        "- [ ] Tags du bloc `images:` égaux à ceux du values.yaml du chart (reprendre aussi les digests)"
+      ]
     },
     {
       "description": "Lot étalé Runners ARC : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",

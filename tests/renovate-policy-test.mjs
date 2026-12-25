@@ -275,3 +275,14 @@ test('SparkyFitness : le chart et les trois images sont lus par les gestionnaire
     'codewithcj/sparkyfitness_server',
   ]);
 });
+
+test('Matrix : toute montee du chart, minor ou major, rappelle d aligner images:', () => {
+  for (const type of ['minor', 'major']) {
+    // prBodyNotes est cumulable chez Renovate : les notes de toutes les regles qui visent le paquet s additionnent.
+    const notes = cfg.packageRules
+      .filter((r) => r.matchPackageNames?.includes('ghcr.io/element-hq/ess-helm/matrix-stack'))
+      .filter((r) => !r.matchUpdateTypes || r.matchUpdateTypes.includes(type))
+      .flatMap((r) => r.prBodyNotes ?? []);
+    assert.match(notes.join('\n'), /Tags du bloc `images:`.*digests/, type);
+  }
+});
