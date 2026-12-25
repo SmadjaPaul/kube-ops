@@ -95,6 +95,7 @@ echo "== Postmill direct"; BENCH_KEY=$pmkey python3 $here/check.py direct "$pm/a
 start_gateway strict "$work/secrets" --strict
 echo "== Passerelle, Postmill seul, pannes visibles"; BENCH_KEY=$entry python3 $here/check.py gateway "$gw" || rc=1
 echo "== Gardes"; BENCH_KEY=$entry python3 $here/check.py guards "$gw" || rc=1
+echo "== Visuel, campagne et refus (PLT-1075)"; BENCH_KEY=$entry PM_URL=$pm python3 $here/check.py compose "$gw" || rc=1
 start_gateway depot "$work/secrets"
 echo "== Passerelle, configuration du depot"; BENCH_KEY=$entry python3 $here/check.py gateway "$gw" || rc=1
 start_gateway faux "$work/faux" --strict

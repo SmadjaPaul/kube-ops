@@ -247,10 +247,11 @@ PAUL_AGENT_HA.add("calendar__get_events")
 # reponse aux commentaires, ni sous-agent `ask_*` (il detient ces outils) ; publication en brouillon.
 POSTMILL = set(("integrationList integrationSchema listPosts getPost analyticsOverview analyticsPost bestTime "
                 "recommendations watchlist filesSearch generatePostContent generateImageTool "
-                "integrationSchedulePostTool").split())
+                "integrationSchedulePostTool brandProfile brandMemorySearch campaignDashboard campaignCreate "
+                "runContentPipeline designerDesign campaignTag").split())
 for tool in sorted(POSTMILL):
     if tool.startswith("ask_") or tool in {"deletePost", "approveDraft", "reschedulePost", "commentReply", "triggerTool",
-                                           "uploadFromUrlTool"}:
+                                           "uploadFromUrlTool", "campaignUpdate", "stockSearch"}:
         errors.append(f"postmill: outil interdit admis ({tool})")
 # PLT-1085 : atelier video, lecture et brouillon. Jamais publier ni preparer une publication.
 ATELIER = set(("lister_productions lire_montage lister_versions creer_production importer monter corriger "
@@ -260,7 +261,17 @@ POSTMILL_GUARDS = [" ".join(g.split()) for g in (
     """mcp.params.name.endsWith("chedulePostTool") &&
       !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
       size(mcp.params.arguments.socialPost) > 0 &&
-      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))""",)]
+      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))""",
+    # designerDesign : creation seule (designId ecrase le visuel d'une personne), aucune image chargee par adresse.
+    r"""mcp.params.name.endsWith("designerDesign") && has(mcp.params.arguments) &&
+      toJson(mcp.params.arguments).matches(r'designId|\\u|([sS]rc|url)\\+"|"(src|originalSrc|maskSrc|url)":"([^d/<"]|d[^a]|/[^u])')""",
+    # campaignTag : rattacher un post, rien d'autre (ni untag, ni autre entite).
+    """mcp.params.name.endsWith("campaignTag") &&
+      !(has(mcp.params.arguments) && has(mcp.params.arguments.action) &&
+      mcp.params.arguments.action == "tag" && has(mcp.params.arguments.entityType) &&
+      mcp.params.arguments.entityType == "post")""",
+    r"""mcp.params.name.endsWith("campaignCreate") && has(mcp.params.arguments) &&
+      toJson(mcp.params.arguments).matches(r'utmEnabled|\\u')""")]
 # Argo CD : noms d'application et de projet (routes engineering et claude-cloud).
 # Portail Cloudflare : lecture Argo CD. Jamais `get_application_workload_logs` (D-2026-12-21-03, aucun journal
 # applicatif), ni `get_resources` et `get_application_managed_resources` (manifestes vivants).
@@ -1696,7 +1707,23 @@ CASES = {
     "optio": ([*LINEAR_OK, RECALL], [*LINEAR_KO, *MEMOIRE_KO, (save, ticket), (note, comment), ("mail_imap_search_messages", {})]),
     "paul-agent-postmill": ([
         ("postmill_listPosts", {}), ("postmill_integrationSchedulePostTool", {"socialPost": [{"type": "draft"}]}),
+        ("postmill_designerDesign", {}), ("postmill_designerDesign", {"doc": {"src": "/uploads/a.png"}}),
+        ("postmill_designerDesign", {"doc": {"src": "data:image/png;base64,//8="}}),
+        ("postmill_campaignTag", {"campaignId": "c", "action": "tag", "entityType": "post", "entityId": "p"}),
+        ("postmill_campaignCreate", {"name": "c"}),
     ], [
+        # Visuel : creation seule, aucune image chargee par adresse.
+        *[("postmill_designerDesign", arguments) for arguments in (
+            {"designId": "x"}, {"designId": None}, {"doc": {"src": "https://images.example.com/a.png"}},
+            {"doc": {"maskSrc": "//images.example.com/a.png"}}, {"doc": {"originalSrc": " http://example.com/a"}},
+            {"ops": [{"patch": {"src": "HTTP://example.com/a.png"}}]}, {"doc": '{"src":"/uploads/a.png"}'},
+            {"doc": '{"\\u0073rc":"x"}'})],
+        # Campagne : rattacher un post seulement, sans reecriture des liens.
+        *[("postmill_campaignTag", arguments) for arguments in (
+            {}, {"action": "untag", "entityType": "post"}, {"action": "tag", "entityType": "file"},
+            {"action": "Tag", "entityType": "post"}, {"action": "tag"})],
+        ("postmill_campaignCreate", {"name": "c", "utmEnabled": True}),
+        ("postmill_campaignUpdate", {}), ("postmill_stockSearch", {}),
         # Brouillon seulement : ni publication, ni programmation, ni melange.
         *[("postmill_integrationSchedulePostTool", {"socialPost": posts}) for posts in (
             [{"type": "now"}], [{"type": "schedule"}], [{}], [], [{"type": "draft"}, {"type": "now"}])],

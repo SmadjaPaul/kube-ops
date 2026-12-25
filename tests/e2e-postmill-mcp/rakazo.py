@@ -45,8 +45,15 @@ ADMITTED = {
             "filesSearch",
             "generatePostContent",
             "generateImageTool",
+            "brandProfile",
+            "brandMemorySearch",
+            "campaignDashboard",
+            "campaignCreate",
+            "runContentPipeline",
+            "designerDesign",
         ]
     },
+    "campaignTag": {"action": "tag", "entityType": "post"},
     "integrationSchedulePostTool": DRAFT,
 }
 EXCLUDED = [
@@ -56,11 +63,20 @@ EXCLUDED = [
     "reschedulePost",
     "commentReply",
     "triggerTool",
+    "campaignUpdate",
+    "stockSearch",
     "ask_postmill",
     "uploadFromUrlTool",
 ]
 # (outil, arguments, motif du refus attendu) : les refus de la garde des brouillons.
 GUARDED = [
+    *(
+        ("designerDesign", arguments, "creates a new design only")
+        for arguments in ({"designId": "x"}, {"doc": {"src": PUBLIC_URL}}, {"doc": '{"src":"x"}'})
+    ),
+    ("campaignTag", {"action": "untag", "entityType": "post"}, "only attaches a post"),
+    ("campaignTag", {"action": "tag", "entityType": "file"}, "only attaches a post"),
+    ("campaignCreate", {"utmEnabled": True}, "does not take utmEnabled"),
     ("integrationSchedulePostTool", {"socialPost": [{"type": "now"}]}, "only drafts"),
     (
         "integrationSchedulePostTool",
