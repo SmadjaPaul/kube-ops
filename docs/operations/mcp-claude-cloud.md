@@ -14,7 +14,15 @@ passerelle, pod `mcp-gateway-7f4c48d584-5lbsn`) :
 - une lecture réussie sur chacun des trois amonts ;
 - `list_applications` sans `limit` refusé (« needs a limit between 1 and 10 »).
 
-Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 13 outils, les mêmes que pour Rakazo ; un post se crée en brouillon seulement.
+Depuis PLT-1075, la route sert aussi Postmill (D-2026-12-23-04) : 19 outils, les mêmes que pour Rakazo (effets dans
+`rakazo-plt-985.md`) ; un post se crée en brouillon seulement.
+`runContentPipeline` : après un délai dépassé (50 s sur cette route), ne pas relancer ; la génération continue et un
+nouvel essai paie deux fois.
+Les six outils ajoutés (`designerDesign`, `brandProfile`, `brandMemorySearch`, `campaignCreate`,
+`campaignDashboard`, `runContentPipeline`) ne sont **pas prouvés en réel** : `NOT_TESTED` au niveau `RUNTIME`. Seuls le
+contrat et le banc Postmill local et de CI les jouent. Preuve qui suivra, après fusion et synchronisation Argo CD : la
+liste des outils lue par le portail (19 outils Postmill), un `brandProfile` réussi, puis au premier usage un visuel créé
+par `designerDesign` (niveau `USER`).
 `uploadFromUrlTool` n'est plus servi : outil non nécessaire, droits réduits au besoin. Les vidéos entrent dans la
 médiathèque par `deposer_dans_postmill`, les images par `generateImageTool` ou par la page de Postmill.
 `NOT_TESTED` au moment de PLT-1075 : liste des outils, session MCP de Postmill derrière une passerelle sans session, refus d'un type autre que `draft`.
@@ -77,9 +85,9 @@ En production (23/12/2026, 22:45 UTC, par le portail) : `argocdBaseUrl` refusé 
 | Sujet | Valeur |
 |---|---|
 | Authentification | clé statique du portail, `keyHash` SHA-256 seul dans Git, mode `strict` ; l'identité de Paul est vérifiée avant, par Access |
-| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (14) : lecture, génération, média par URL publique, brouillon seulement ; ni publication, ni suppression, ni approbation. Atelier vidéo (15) : lecture, montage, rendu, voix off, import depuis Postmill, dépôt dans la médiathèque Postmill |
+| Outils | Argo CD (6), Optio (3), RHDH (5), lecture seulement ; `list_applications` exige `limit` de 1 à 10. Postmill (19) : lecture, génération, visuel du Designer, marque, campagne, brouillon seulement ; ni publication, ni suppression, ni approbation. Atelier vidéo (15) : lecture, montage, rendu, voix off, import depuis Postmill, dépôt dans la médiathèque Postmill |
 | Réseau | entrée depuis les pods `cloudflared` du homelab, port 3000 ; aucun hostname public ; Service port 80 vers le même port |
-| Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH, la clé API de Postmill (`APP_POSTMILL_MCP_KEY`, compte admin) et le jeton de l'atelier (`APP_CONTENT_FACTORY_PAUL_TOKEN`) |
+| Identifiants amont | ceux en lecture déjà montés pour la route `engineering`, le jeton RHDH, la clé API de Postmill (`APP_POSTMILL_MCP_KEY`) et le jeton de l'atelier (`APP_CONTENT_FACTORY_PAUL_TOKEN`) |
 | Listes vides | `prompts/list`, `resources/list` et `resources/templates/list` répondent une liste vide (voir ci-dessous) |
 
 agentgateway 1.8.1 annonce toujours `prompts` et `resources`, même si aucun amont n'en a. La synchronisation du

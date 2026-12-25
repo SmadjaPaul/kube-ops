@@ -437,10 +437,11 @@ binds:
               timeout: *timeouts
             backends: *paul_backends
           # PLT-1075: Postmill for Paul's personal agent (Rakazo), its own identity and its own route,
-          # the claude-cloud list and draft guard; this one reaches nothing else. Postmill refuses nothing to its
-          # key (role admin, needed to write), so this closed list is the only limit. Never listed:
-          # deletion, approveDraft, reschedulePost, comments, campaigns, paid media studio, and the
-          # `ask_*` sub-agents, which hold those tools and would bypass the list.
+          # the claude-cloud list and draft guard; this one reaches nothing else. This closed list and its guards
+          # bound what this agent does in Postmill.
+          # Never listed: deletion, approveDraft, reschedulePost, comments, campaignTag, campaignUpdate (both
+          # change what already exists), stockSearch (can call a paid pack), paid media studio, and
+          # the `ask_*` sub-agents, which hold those tools and would bypass the list.
           - name: paul-agent-postmill
             matches:
               - path: {exact: /paul-agent-postmill/mcp}
@@ -461,17 +462,18 @@ binds:
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
-                  # Read: channels, posts, statistics, media library.
+                  # Read: channels, posts, statistics, media library, brand, campaign dashboard.
                   - allow: >-
                       mcp.tool.target == "postmill" && mcp.tool.name in [
                       "integrationList", "integrationSchema", "listPosts", "getPost",
                       "analyticsOverview", "analyticsPost", "bestTime", "recommendations",
-                      "watchlist", "filesSearch"]
-                  # Write: generate, create a post (draft only, guard below).
+                      "watchlist", "filesSearch", "brandProfile", "brandMemorySearch", "campaignDashboard"]
+                  # Write: generate text and images, compose a new visual, create a campaign folder, create
+                  # a post (draft only). Guards below.
                   - allow: >-
                       mcp.tool.target == "postmill" && mcp.tool.name in [
-                      "generatePostContent", "generateImageTool",
-                      "integrationSchedulePostTool"]
+                      "generatePostContent", "runContentPipeline", "generateImageTool",
+                      "designerDesign", "campaignCreate", "integrationSchedulePostTool"]
               mcpGuardrails:
                 processors:
                   # Draft only. A draft starts no publishing workflow (posts.service.ts, v2.0.0).
@@ -484,6 +486,34 @@ binds:
                       size(mcp.params.arguments.socialPost) > 0 &&
                       mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))
                     reject: only drafts are admitted, set type to draft on every post
+                  # designerDesign creates only (PLT-1075). With designId it rewrites a person's design.
+                  # Image addresses: only data:, /uploads/ and inline SVG pass. The
+                  # backslash patterns refuse arguments hidden inside a string. Inline SVG stays admitted: tests/e2e-postmill-mcp
+                  # (run.sh, witness `temoin`) renders one on the pinned Postmill and requires no request to reach it.
+                  - &designer_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("designerDesign") && has(mcp.params.arguments) &&
+                      toJson(mcp.params.arguments).matches(r'designId|\\u|([sS]rc|url)\\+"|"(src|originalSrc|maskSrc|url)":"([^d/<"]|d[^a]|/[^u])')
+                    reject: "designerDesign creates a new design only: no designId, and image src as data:, /uploads/ or inline SVG"
+                  # utmEnabled rewrites the links of every post attached to the campaign when it is published.
+                  - &campaign_utm_guard
+                    kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("campaignCreate") && has(mcp.params.arguments) &&
+                      toJson(mcp.params.arguments).matches(r'utmEnabled|\\u')
+                    reject: campaignCreate does not take utmEnabled
+                  # A timeout does not stop the generation in Postmill: the agent is told not to call again.
+                  - &pipeline_note
+                    kind: expression
+                    methods: {"tools/list": response}
+                    transform: >-
+                      mcp.result.merge({"tools": mcp.result.tools.map(t,
+                      t.name.endsWith("runContentPipeline") ? t.merge({"description":
+                      (has(t.description) ? t.description + " " : "") +
+                      "Ne pas relancer après un délai dépassé : la génération continue et un nouvel essai paie deux fois."}) : t)})
               localRateLimit: *limits
               requestHeaderModifier: *headers
               # Image generation is slower than a read.
@@ -494,7 +524,7 @@ binds:
                   prefixMode: always
                   targets:
                     # Native MCP of Postmill (nginx strips /api). Service port 80, pod port 5000.
-                    # Same admin API key as the claude-cloud route.
+                    # Same API key as the claude-cloud route.
                     - name: postmill
                       mcp:
                         host: http://postmill.postmill.svc.cluster.local/api/mcp
@@ -1071,16 +1101,19 @@ binds:
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_list_work", "optio_get_work", "optio_list_runs"]
                   - allow: >-
                       mcp.tool.target == "rhdh" && mcp.tool.name in ["software-catalog-mcp-extras.query-catalog-entities", "techdocs-mcp-extras.fetch-techdocs", "techdocs-mcp-extras.retrieve-techdocs-content", "techdocs-mcp-extras.analyze-techdocs-coverage", "search.query"]
-                  # Postmill (PLT-1075), read: channels, posts, statistics, media library.
+                  # Postmill (PLT-1075), read: channels, posts, statistics, media library, brand, campaign
+                  # dashboard.
                   - allow: >-
                       mcp.tool.target == "postmill" && mcp.tool.name in [
                       "integrationList", "integrationSchema", "listPosts", "getPost",
                       "analyticsOverview", "analyticsPost", "bestTime", "recommendations",
-                      "watchlist", "filesSearch"]
-                  # Postmill, write: generate, create a post (draft only, guard below).
+                      "watchlist", "filesSearch", "brandProfile", "brandMemorySearch", "campaignDashboard"]
+                  # Postmill, write: generate, compose a new visual, create a campaign folder, create a post
+                  # (draft only). Guards below.
                   - allow: >-
                       mcp.tool.target == "postmill" && mcp.tool.name in [
-                      "generatePostContent", "generateImageTool", "integrationSchedulePostTool"]
+                      "generatePostContent", "runContentPipeline", "generateImageTool",
+                      "designerDesign", "campaignCreate", "integrationSchedulePostTool"]
                   # Atelier video (PLT-1085): read and prepare a draft. Never listed: `publier` (also
                   # refused by the server for an agent), `preparer_publication`, `etat_publication` and
                   # `demander_approbation` (Postiz path, unused by the image).
@@ -1113,6 +1146,8 @@ binds:
                       size(mcp.params.arguments.socialPost) > 0 &&
                       mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))
                     reject: only drafts are admitted, set type to draft on every post
+                  - *designer_guard
+                  - *campaign_utm_guard
                   # Argo CD arguments: application and project names have the Kubernetes form, 253 characters at most.
                   - &argo_names_guard
                     kind: expression
@@ -1131,6 +1166,7 @@ binds:
                     condition: >-
                       has(mcp.params.arguments) && has(mcp.params.arguments.argocdBaseUrl)
                     reject: argocdBaseUrl is not admitted
+                  - *pipeline_note
               # agentgateway 1.8.1 always advertises prompts and resources, but no upstream here has any:
               # it then relays their "Method not found" (-32601), and the portal sync fails with 0 tools.
               # Answer these three listings with an empty list; any other answer stays unchanged.
@@ -1182,11 +1218,8 @@ binds:
                             value: {file: /secrets/rhdh/token}
                         http:
                           requestTimeout: 30s
-                    # Native MCP of Postmill (nginx strips /api). Service port 80, pod port 5000. Postmill
-                    # refuses nothing to its key (role admin, needed to write): the closed list above and
-                    # the two guards are the only limit. Never listed: deletion, approveDraft,
-                    # reschedulePost, comments, campaigns, paid media studio, and the `ask_*` sub-agents,
-                    # which hold those tools and would bypass the list.
+                    # Native MCP of Postmill (nginx strips /api). Service port 80, pod port 5000.
+                    # Never listed: see paul-agent-postmill.
                     - name: postmill
                       mcp:
                         host: http://postmill.postmill.svc.cluster.local/api/mcp

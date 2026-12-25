@@ -1,0 +1,28 @@
+{
+  "version": 18,
+  "mode": "image",
+  "outputs": [
+    {
+      "id": "page",
+      "formatId": "instagram-portrait",
+      "name": "Portrait 4:5",
+      "width": 1080,
+      "height": 1350,
+      "background": "#14324A",
+      "children": [
+        {
+          "id": "title", "type": "text", "text": "Titre de la publication",
+          "x": 90, "y": 420, "width": 900, "height": 300,
+          "rotation": 0, "opacity": 1, "locked": false, "hidden": false,
+          "fontFamily": "Montserrat", "fontSize": 96, "fontWeight": 800, "fill": "#FFFFFF", "align": "center"
+        },
+        {
+          "id": "subtitle", "type": "text", "text": "Un sous-titre court",
+          "x": 90, "y": 780, "width": 900, "height": 120,
+          "rotation": 0, "opacity": 1, "locked": false, "hidden": false,
+          "fontFamily": "Inter", "fontSize": 44, "fontWeight": 400, "fill": "#FFD166", "align": "center"
+        }
+      ]
+    }
+  ]
+}
