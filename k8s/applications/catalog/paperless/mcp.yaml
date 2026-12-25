@@ -30,7 +30,7 @@ spec:
           command: [sh, -c, "exec node build/index.js --http --port 3000 >/dev/null 2>&1"]
           env:
             - {name: PAPERLESS_URL, value: "http://paperless.paperless.svc.cluster.local"}
-            - {name: PAPERLESS_PUBLIC_URL, value: "https://paperless.smadja.dev"}
+            - {name: PAPERLESS_PUBLIC_URL, value: "https://documents.smadja.dev"}
           ports: [{name: mcp, containerPort: 3000}]
           readinessProbe:
             tcpSocket: {port: mcp}

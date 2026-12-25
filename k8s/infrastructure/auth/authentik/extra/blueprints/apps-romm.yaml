@@ -58,6 +58,7 @@ entries:
       group: Personnel
       meta_description: Anciens jeux dans le navigateur (RomM)
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/romm.png
+      meta_launch_url: https://jeux.smadja.dev
       provider: !KeyOf romm_provider
       policy_engine_mode: any
 

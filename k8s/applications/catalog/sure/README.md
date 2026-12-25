@@ -1,6 +1,6 @@
 # Sure
 
-Deployed by the catalog root. Route: `sure.smadja.dev`, Gateways `external` and `internal`.
+Deployed by the catalog root. Routes: `budget.smadja.dev`, and `sure.smadja.dev` (API and MCP, pages redirect), Gateways `external` and `internal`.
 
 Accounts:
 

@@ -1,6 +1,30 @@
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
+  name: karakeep-favoris
+  namespace: karakeep
+spec:
+  parentRefs:
+    - name: external
+      namespace: gateway
+    - name: internal
+      namespace: gateway
+  hostnames:
+    - 'favoris.smadja.dev'
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 3000
+---
+# Ancien nom, memes Gateways : l'API (application mobile, extension, Miniflux) y reste servie ; les pages
+# renvoient vers favoris, adresse publique de l'application (NEXTAUTH_URL).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
   name: karakeep-web
   namespace: karakeep
 spec:
@@ -15,7 +39,22 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: /
+            value: /api
       backendRefs:
         - name: web
           port: 3000
+    # La connexion (/api/auth) et les pages renvoient vers favoris.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/auth
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            hostname: favoris.smadja.dev
+            statusCode: 302
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            hostname: favoris.smadja.dev
+            statusCode: 302

@@ -21,6 +21,8 @@ spec:
       annotations:
         # Downloads and generated backups are reproducible from the feed data.
         backup.velero.io/backup-volumes-excludes: downloads,backups
+        # HOSTNAME vient de pinepods-config, lu au demarrage : changer cette valeur avec lui relance le pod.
+        smadja.dev/hostname: podcasts.smadja.dev
     spec:
       hostIPC: false
       hostPID: false

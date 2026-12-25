@@ -11,6 +11,7 @@ spec:
       namespace: gateway
   hostnames:
     - pinepods.smadja.dev
+    - podcasts.smadja.dev
   rules:
     - matches:
         - path:
