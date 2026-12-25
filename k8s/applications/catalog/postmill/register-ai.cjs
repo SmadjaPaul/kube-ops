@@ -104,7 +104,8 @@ async function registerPersons(folder) {
       try {
         code = await registerPerson(prisma, name, fs.readFileSync(`${folder}/${name}`, 'utf8').trim());
       } catch (error) { code = failure(error); }
-      console.log(`POSTMILL_IA_PERSONNE=${/^[\w-]{1,40}$/.test(name) ? name : 'invalide'}:${code}`);
+      const label = /^[\w-]+$/.test(name) ? name : 'invalide';
+      console.log(`POSTMILL_IA_PERSONNE=${label}:${code}`);
       if (!DEFINITIF.test(code)) retry = true;
     }
   } finally {

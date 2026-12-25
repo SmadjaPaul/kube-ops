@@ -8,8 +8,8 @@ compte Authentik ── sub ──> identifiant neutre p-… (empreinte, 12 cara
                                    │
 resources.yaml (agentgateway) : la déclaration : clé, modèles, plafond du jour
                                    │ clé générée dans le cluster
-        llm-agentgateway--p-… ─────┼──> passerelle : quota, plafond d'images, mesure api_key="p-…"
-                                   └──> llm-postmill--p-… ──> register-ai.cjs ──> l'espace Postmill de ce compte
+            llm-postmill--p-… ─────┼──> passerelle : quota, plafond d'images, mesure api_key="p-…"
+                                   └──> register-ai.cjs ──> l'espace Postmill de ce compte
 ```
 
 ## Choix
@@ -24,8 +24,9 @@ resources.yaml (agentgateway) : la déclaration : clé, modèles, plafond du jou
 - **Lien vérifié avec Postmill.** Postmill garde le `sub` reçu d'Authentik à la connexion (`User.providerId`, fournisseur
   `GENERIC`). `register-ai.cjs` cherche ce compte, puis son espace. Il ne pose rien si le compte est absent, s'il a
   plusieurs espaces, si l'espace a un autre membre ou s'il porte la clé du homelab.
-- **Une copie par service.** Un namespace ne peut lire que `llm-<namespace>--…`. La clé a une source,
-  `llm-agentgateway--<id>`, et une copie par service. Aucune règle de sécurité ne change.
+- **La source porte le nom du seul service qui la lit**, `llm-postmill--<id>` : un namespace ne lit que
+  `llm-<namespace>--…`. Aucune règle de sécurité ne change. Un second service demandera une copie, donc une évolution
+  relue de `eso-generated-secrets-contract-test.sh`, qui refuse aujourd'hui une clé sans générateur direct.
 
 D-2026-12-25-02 demande une clé par service pour les **données** d'une personne. Ici, il s'agit de sa clé de **modèles**.
 
@@ -96,7 +97,7 @@ La passerelle ne connaît alors que le service. Un en-tête `x-user` serait cru 
 
 1. Poser l'alerte à 80 % et décider du comptage du cache. Ajouter à la clé l'alias du service (`personal/famille`, puis
    `chat/fast` et `chat/strong`), et choisir un niveau adapté à un agent.
-2. Ajouter la copie `llm-rakazo--<id>`, puis `llm-librechat--<id>`.
+2. Admettre dans le contrat la copie d'une clé générée, puis ajouter `llm-rakazo--<id>` et `llm-librechat--<id>`.
 3. Rakazo : poser la clé dans la connexion de modèle personnelle du compte. `owner-model.mjs` le fait pour Paul, mais
    avec son mot de passe d'application : impossible pour un proche. À trouver d'abord : une pose sans mot de passe, liée
    au `sub`.

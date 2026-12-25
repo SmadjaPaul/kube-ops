@@ -662,7 +662,7 @@ spec:
             # PLT-1075: generated key of Postmill (postmill-key.yaml).
             - secretRef: {name: llm-postmill}
             # PLT-1115: generated keys of persons (personnes-keys.yaml).
-            - secretRef: {name: llm-agentgateway--p-38a9e05a83a2}
+            - secretRef: {name: llm-postmill--p-38a9e05a83a2}
             # PLT-959: generated key of Karakeep (karakeep-key.yaml).
             - secretRef: {name: llm-karakeep}
             # PLT-768: generated key of the factory-review gate (review-llm-key.yaml).

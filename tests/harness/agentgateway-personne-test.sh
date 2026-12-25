@@ -55,27 +55,24 @@ for key in persons:
 generated = docs(f"{app}/personnes-keys.yaml")
 named = lambda kind, prefix: sorted(d["metadata"]["name"].removeprefix(prefix) for d in generated
                                     if d["kind"] == kind and d["metadata"]["name"].startswith(prefix))
-own, mill = "llm-agentgateway--", "llm-postmill--"
+own = "llm-postmill--"
 rbac = next(d for d in docs(f"{app}/eso-k8s-reader-rbac.yaml") if d["kind"] == "Role")["rules"][0]["resourceNames"]
-mounted = [e["secretRef"] for e in pod["envFrom"] if e["secretRef"]["name"].startswith(own)]
+mounted = [e["secretRef"] for e in pod["envFrom"] if e["secretRef"]["name"].startswith(own + "p-")]
 postmill = next(d for d in docs("k8s/applications/catalog/postmill/externalsecret.yaml")
                 if d["metadata"]["name"] == "postmill-llm-personnes")["spec"]["data"]
 for what, found in {
-        "generateur": named("Password", own), "source": named("ExternalSecret", own), "copie Postmill": named("ExternalSecret", mill),
+        "generateur": named("Password", own), "source": named("ExternalSecret", own),
         "envFrom": sorted(m["name"].removeprefix(own) for m in mounted),
-        "droit de lecture (source)": sorted(n.removeprefix(own) for n in rbac if n.startswith(own)),
-        "droit de lecture (copie)": sorted(n.removeprefix(mill) for n in rbac if n.startswith(mill)),
+        "droit de lecture": sorted(n.removeprefix(own) for n in rbac if n.startswith(own + "p-")),
         "ExternalSecret de Postmill": sorted(d["secretKey"] for d in postmill)}.items():
     check(found == sorted(ids), f"{what} : {found} au lieu de {sorted(ids)}")
 for d in generated:
     i, spec = d["metadata"]["name"].split("--")[1], d["spec"]
-    if d["metadata"]["name"].startswith(mill):
-        check(spec["data"] == [{"secretKey": env(i), "remoteRef": {"key": own + i, "property": env(i)}}], f"{i} : copie d'une autre cle")
-    elif d["kind"] == "ExternalSecret":
+    if d["kind"] == "ExternalSecret":
         check(list(spec["target"]["template"]["data"]) == [env(i)] and spec["refreshPolicy"] == "CreatedOnce"
               and spec["dataFrom"][0]["sourceRef"]["generatorRef"]["name"] == own + i, f"{i} : cle generee une seule fois")
 for d in postmill:
-    check(d["remoteRef"] == {"key": mill + d["secretKey"], "property": env(d["secretKey"])}, f"{d['secretKey']} : cle d'une autre personne")
+    check(d["remoteRef"] == {"key": own + d["secretKey"], "property": env(d["secretKey"])}, f"{d['secretKey']} : cle d'une autre personne")
 if errors:
     sys.exit("PERSONNE_GUARD=FAIL " + "; ".join(errors))
 
