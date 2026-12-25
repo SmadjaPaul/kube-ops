@@ -85,7 +85,7 @@ fi
 # Lu meme sans PV : la preuve finale en depend.
 attribution
 
-# Objets de l'essai, et eux seuls : « genre nom ».
+# Objets de l'essai, et eux seuls : « genre nom uid ».
 objets() {
   local genre noms
   OBJETS=""
@@ -93,7 +93,7 @@ objets() {
     lire_liste get "$genre" -n "$ESPACE" -l "velero.io/restore-name=$essai"
     jq -e --arg e "$ESPACE" '.items | all(.metadata.namespace == $e)' >/dev/null <<<"$LU" ||
       stop "objet hors de $ESPACE"
-    noms="$(jq -r --arg g "$genre" '.items[] | $g + " " + .metadata.name' <<<"$LU")"
+    noms="$(jq -r --arg g "$genre" '.items[] | $g + " " + .metadata.name + " " + (.metadata.uid // "")' <<<"$LU")"
     [ -z "$noms" ] || OBJETS="$OBJETS$noms"$'\n'
   done
 }
@@ -115,7 +115,7 @@ fi
 
 echo "Essai $essai, espace $ESPACE, contexte $CONTEXTE."
 [ -z "$pv" ] || echo "PV $pv (volume $volume) : passer en Delete"
-while read -r genre nom; do
+while read -r genre nom uid; do
   [ -z "$genre" ] || echo "supprimer $genre/$nom"
 done <<<"$A_SUPPRIMER"
 [ -n "$pv$A_SUPPRIMER" ] || echo "Rien a supprimer."
@@ -125,7 +125,23 @@ if [ "$agir" != 1 ]; then
 fi
 
 # --- Ecritures : la premiere erreur arrete ------------------------------------------------------
+# Arret apres le passage en Delete et avant la suppression du PVC des donnees : le PV revient en Retain.
+remettre_retain() {
+  trap - EXIT
+  set +e
+  local relu
+  k patch pv "$pv" --type merge -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+  relu="$(k get pv "$pv" -o json)"
+  if jq -e '.spec.persistentVolumeReclaimPolicy == "Retain"' >/dev/null 2>&1 <<<"$relu"; then
+    echo "PV $pv remis en Retain (relu)." >&2
+  else
+    echo "ATTENTION : PV $pv PAS confirme en Retain, il peut etre reste en Delete. A remettre a la main." >&2
+  fi
+  exit 1
+}
+
 if [ -n "$pv" ]; then
+  trap remettre_retain EXIT
   k patch pv "$pv" --type merge -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}' ||
     stop "le PV $pv n'est pas passe en Delete"
   lire get pv "$pv" -o json
@@ -142,8 +158,17 @@ jq -e --arg e "$ESPACE" --arg n "$pv" --arg v "$volume" '
 attribution
 # PVC d'abord (l'ordre de la liste), puis pods et ConfigMaps. --wait=false : un pod encore la
 # retient le PVC, il part juste apres.
-while read -r genre nom; do
+while read -r genre nom uid; do
   [ -z "$genre" ] && continue
+  # Relu juste avant : le nom seul ne dit pas que c'est toujours l'objet liste.
+  lire_liste get "$genre" -n "$ESPACE"
+  objet="$(jq -c --arg n "$nom" '.items[] | select(.metadata.name == $n)' <<<"$LU")"
+  [ -z "$objet" ] || jq -e --arg u "$uid" --arg s "$essai" \
+    '$u != "" and .metadata.uid == $u and .metadata.labels["velero.io/restore-name"] == $s' >/dev/null <<<"$objet" ||
+    stop "$genre/$nom a change depuis la liste (UID ou essai) : pas supprime"
+  # A partir d'ici le volume doit partir : plus de retour en Retain.
+  [ "$genre/$nom" != "persistentvolumeclaim/$PVC_DONNEES" ] || trap - EXIT
+  [ -n "$objet" ] || continue
   k delete "$genre" "$nom" -n "$ESPACE" --ignore-not-found --wait=false || stop "suppression de $genre/$nom"
 done <<<"$A_SUPPRIMER"
 

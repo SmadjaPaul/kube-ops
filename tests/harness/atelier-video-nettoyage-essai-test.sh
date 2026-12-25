@@ -34,8 +34,18 @@ case "$appel" in
   "get volumes.longhorn.io "*) cat "$e/volumes.json" ;;
   "get persistentvolumeclaim "* | "get pod "* | "get configmap "*)
     jq --arg s "$selecteur" '.items |= map(select($s == "" or .metadata.labels["velero.io/restore-name"] == $s))' "$e/$2.json" ;;
+  "patch pv "*'"Retain"'*)
+    echo "$appel" >>"$e/ecritures"
+    [ -n "${FAUX_RETAIN_SANS_EFFET:-}" ] ||
+      muter pv "(.items[] | select(.metadata.name == \"$3\") | .spec.persistentVolumeReclaimPolicy) = \"Retain\"" ;;
   "patch pv "*)
     echo "$appel" >>"$e/ecritures"
+    # Objet remplace ou reetiquete entre la liste et la suppression.
+    [ -z "${FAUX_UID_APRES:-}" ] ||
+      muter persistentvolumeclaim "(.items[] | select(.metadata.name == \"$FAUX_UID_APRES\") | .metadata.uid) = \"autre\""
+    [ -z "${FAUX_LABEL_APRES:-}" ] ||
+      muter configmap '.items[1].metadata.labels["velero.io/restore-name"] = "atelier-video-essai-9"'
+    [ -z "${FAUX_ABSENT_APRES:-}" ] || muter pod '.items = []'
     [ -n "${FAUX_PATCH_SANS_EFFET:-}" ] ||
       muter pv "(.items[] | select(.metadata.name == \"$3\") | .spec.persistentVolumeReclaimPolicy) = \"Delete\""
     [ -z "${FAUX_CLAIM_CHANGE:-}" ] ||
@@ -62,7 +72,7 @@ FAUX
 chmod +x "$work/bin/just"
 
 objet() { # nom essai [volumeName]
-  printf '{"metadata":{"name":"%s","namespace":"restore-atelier-video","labels":{"velero.io/restore-name":"%s"}},"spec":{"volumeName":"%s"}}' "$1" "$2" "${3:-}"
+  printf '{"metadata":{"name":"%s","uid":"uid-%s","namespace":"restore-atelier-video","labels":{"velero.io/restore-name":"%s"}},"spec":{"volumeName":"%s"}}' "$1" "$1" "$2" "${3:-}"
 }
 pv() { # nom espace claim volume
   printf '{"metadata":{"name":"%s"},"spec":{"claimRef":{"namespace":"%s","name":"%s"},"csi":{"volumeHandle":"%s"},"persistentVolumeReclaimPolicy":"Retain"}}' "$@"
@@ -158,6 +168,39 @@ for panne in FAUX_PARTAGE_APRES=1 FAUX_ATTRIBUTION_APRES=1; do
   if grep -q '^delete' "$ETAT/ecritures"; then rate "$panne : une suppression est partie"; fi
   cas=$((cas + 1))
 done
+
+politique() { jq -r '.items[] | select(.metadata.name == "pv-essai") | .spec.persistentVolumeReclaimPolicy' "$ETAT/pv.json"; }
+
+# Constat 1 : arret entre le passage en Delete et la premiere suppression : Retain remis et relu.
+neuf
+if FAUX_ATTRIBUTION_APRES=1 lancer $N --supprimer; then rate "retour Retain : aurait du s'arreter"; fi
+[ "$(politique)" = Retain ] || rate "le PV reste en Delete apres un arret"
+grep -q "remis en Retain (relu)" "$work/sortie" || rate "retour en Retain non dit"
+cas=$((cas + 1))
+neuf
+if FAUX_ATTRIBUTION_APRES=1 FAUX_RETAIN_SANS_EFFET=1 lancer $N --supprimer; then rate "Retain sans effet : aurait du s'arreter"; fi
+grep -q "PAS confirme en Retain" "$work/sortie" || rate "remise en Retain ratee non dite"
+cas=$((cas + 1))
+# PVC des donnees demande a la suppression : plus de retour en Retain.
+neuf
+if FAUX_ECHEC="delete persistentvolumeclaim atelier-video-donnees" lancer $N --supprimer; then rate "apres la demande : aurait du s'arreter"; fi
+if grep -q '"Retain"' "$ETAT/ecritures"; then rate "Retain remis apres la demande de suppression"; fi
+cas=$((cas + 1))
+
+# Constat 2 : objet remplace ou reetiquete depuis la liste : pas supprime.
+for couple in "FAUX_UID_APRES=atelier-video-donnees persistentvolumeclaim atelier-video-donnees" \
+  "FAUX_LABEL_APRES=1 configmap atelier-video-modele-v2"; do
+  read -r panne genre nom <<<"$couple"
+  neuf
+  if (export "${panne?}"; lancer $N --supprimer); then rate "$panne : aurait du s'arreter"; fi
+  if grep -q "^delete $genre $nom " "$ETAT/ecritures"; then rate "$panne : objet change supprime"; fi
+  grep -q "a change depuis la liste" "$work/sortie" || rate "$panne : motif non dit"
+  cas=$((cas + 1))
+done
+# Objet deja parti : accepte, et pas de suppression par son nom.
+neuf
+FAUX_ABSENT_APRES=1 lancer $N --supprimer || rate "objet deja absent"
+if grep -q '^delete pod' "$ETAT/ecritures"; then rate "suppression par nom d'un objet absent"; fi
 
 # Cas normal : ordre PV, PVC, reste ; preuve ; la production est intacte.
 neuf
