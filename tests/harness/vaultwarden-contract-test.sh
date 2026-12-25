@@ -20,11 +20,17 @@ cat >"$tmp/rules.jq" <<'JQ'
     (if ($d | length) == 1 and ($d[0].spec.replicas | IN(0, 1)) and $d[0].spec.strategy.type == "Recreate" then empty else "single" end),
     (if all($k[]; (.image | test("@sha256:[0-9a-f]{64}$")) and .readinessProbe.httpGet.path == "/alive") then empty else "image-or-health" end),
     (if any(.[]; .kind == "Certificate" and .spec.privateKey.rotationPolicy == "Never") then empty else "signing-key" end),
-    (if any(.[]; .kind | IN("HTTPRoute", "Ingress", "Gateway")) then "route" else empty end) ] | join(" ")
+    (if any(.[]; .kind | IN("HTTPRoute", "Ingress", "Gateway")) then "route" else empty end),
+    # Entree du coffre : cloudflared seul, port 8080. Toute politique qui ne vise pas la base seule compte.
+    ([.[] | select(.kind | test("NetworkPolicy$")) | (.spec, .specs[]?) | values
+      | select((.endpointSelector.matchLabels["cnpg.io/cluster"] // "") != "vaultwarden-db") | .ingress[]? | select(. != {})] as $in
+     | if $in == [{fromEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": "cloudflared", "app.kubernetes.io/name": "cloudflared"}}],
+                   toPorts: [{ports: [{port: "8080", protocol: "TCP"}]}]}] then empty else "entry" end) ] | join(" ")
 JQ
 got="$(jq -r -f "$tmp/rules.jq" "$tmp/good.json")"
 [[ -z $got ]] || fail "contract broken: $got"
 conf='(.[] | select(.kind == "ConfigMap") | .data)' pod='(.[] | select(.kind == "Deployment") | .spec.template.spec.containers[0])'
+tunnel='(.[] | select(.metadata.name == "vaultwarden-tunnel") | .spec.ingress[0])'
 while IFS='~' read -r want mutation; do
   got="$(jq "$mutation" "$tmp/good.json" | jq -r -f "$tmp/rules.jq")"
   [[ $got == "$want" ]] || fail "mutation '$mutation': expected '$want', got '$got'"
@@ -45,5 +51,11 @@ image-or-health~$pod.image = "ghcr.io/dani-garcia/vaultwarden:latest"
 image-or-health~$pod.readinessProbe.httpGet.path = "/"
 signing-key~del(.[] | select(.kind == "Certificate"))
 route~. += [{"kind": "HTTPRoute"}]
+entry~del(.[] | select(.metadata.name == "vaultwarden-tunnel"))
+entry~del($tunnel.fromEndpoints[0].matchLabels["app.kubernetes.io/name"])
+entry~del($tunnel.toPorts)
+entry~$tunnel.fromEndpoints += [{}]
+entry~(.[] | select(.metadata.name == "default-deny") | .spec.ingress) = [{"fromEntities": ["world"]}]
+entry~. += [{"kind": "NetworkPolicy", "spec": {"podSelector": {}, "ingress": [{"from": []}]}}]
 EOT
 echo "VAULTWARDEN_CONTRACT=PASS"

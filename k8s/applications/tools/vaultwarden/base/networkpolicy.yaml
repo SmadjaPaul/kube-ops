@@ -1,5 +1,5 @@
 # Personne n'entre : `ingress: [{}]` ferme l'entree (les sondes du kubelet viennent du noeud, toujours admis).
-# L'ouverture au tunnel viendra avec la route, apres la preuve de restauration.
+# L'ouverture au tunnel depend de l'emplacement : `oke/networkpolicy.yaml`.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: default-deny, namespace: vaultwarden}
