@@ -1,0 +1,2 @@
+{"openapi": "3.0.3", "info": {"title": "etat", "version": "1"},
+ "paths": {"/api/v1/query": {"get": {"operationId": "get_etat_applications", "summary": "Dit, pour les applications de la personne, si elles marchent : marche, en panne ou inconnu, depuis quand (vide si l'historique est trop court) et l'heure de la mesure (UTC). Sans argument. « inconnu » ne veut pas dire « marche ». Si l'outil répond par une erreur, l'état est inconnu, pas en panne.", "responses": {"200": {"description": "ok"}}}}}}
