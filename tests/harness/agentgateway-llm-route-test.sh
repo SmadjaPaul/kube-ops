@@ -77,10 +77,11 @@ shapers = [p for p in config.get("policies", []) if "transformations" in p["poli
 backend = {"backend": {"backend": {"name": "llm:model:" + str(image.get("id")), "namespace": ""}}}
 if [p["target"] for p in shapers] != [backend]:
     errors.append("transformation de reponse : sur le backend du modele image seulement")
-# PLT-1084 : MiniMax-M3 mettait sa reflexion dans content et Postmill la publiait. Desactivee pour sa cle seule.
+# PLT-1084 : le modele mettait sa reflexion dans content et Postmill la publiait. Separee pour sa cle seule, sans
+# desactiver la reflexion : la regle reste valable si le modele derriere text/strong change.
 strong = next(m for m in config["llm"]["models"] if m["name"] == "text/strong")
-if strong.get("finalTransformation") != {"thinking": 'apiKey.name == "postmill" ? {"type": "disabled"} : llmRequest.thinking'}:
-    errors.append("text/strong : reflexion desactivee pour la cle postmill seule, les autres requetes inchangees")
+if strong.get("finalTransformation") != {"reasoning_split": 'apiKey.name == "postmill" ? true : llmRequest.reasoning_split'}:
+    errors.append("text/strong : reflexion hors de content pour la cle postmill seule, les autres requetes inchangees")
 policy = next(d for d in resources if d["kind"] == "CiliumNetworkPolicy")
 entities = [r for r in policy["spec"]["ingress"] if "fromEntities" in r]
 if entities != [{"fromEntities": ["ingress"], "toPorts": [{"ports": [{"port": "4000", "protocol": "TCP"}]}]}]:
