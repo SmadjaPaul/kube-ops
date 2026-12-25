@@ -520,11 +520,7 @@
     {
       "description": "Lot étalé Matrix : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",
       "matchPackageNames": [
-        "ghcr.io/element-hq/ess-helm/matrix-stack",
-        "ghcr.io/element-hq/ess-helm/matrix-tools",
-        "oci.element.io/element-web",
-        "oci.element.io/matrix-authentication-service",
-        "oci.element.io/synapse"
+        "ghcr.io/element-hq/ess-helm/matrix-stack"
       ],
       "matchUpdateTypes": [
         "minor",
@@ -542,22 +538,18 @@
       ]
     },
     {
-      "description": "Matrix : haproxy du chart (Docker Hub, date de publication connue) dans le lot Matrix",
+      "description": "Matrix : les images du bloc images: suivent le chart (values.yaml), jamais seules. A la montee du chart, reprendre ses tags et digests a la main dans la meme PR.",
       "matchFileNames": [
         "k8s/applications/platform/matrix/kustomization.yaml"
       ],
       "matchPackageNames": [
-        "docker.io/library/haproxy"
+        "docker.io/library/haproxy",
+        "ghcr.io/element-hq/ess-helm/matrix-tools",
+        "oci.element.io/element-web",
+        "oci.element.io/matrix-authentication-service",
+        "oci.element.io/synapse"
       ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "groupName": "Matrix",
-      "schedule": [
-        "* 0-5 * * 5"
-      ],
-      "automerge": false
+      "enabled": false
     },
     {
       "description": "Lot étalé Runners ARC : au plus deux nouveaux lots ghcr ou quay par nuit, mise à jour de la branche dans la même fenêtre.",

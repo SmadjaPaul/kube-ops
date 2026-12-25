@@ -29,8 +29,7 @@ test('Polyfin reste en revue manuelle', () => {
 });
 
 test('ghcr.io et quay.io : lots etales, sans automerge, le reste visible en attente', () => {
-  // oci.element.io : registre Element, sans date de publication non plus (lot Matrix).
-  const noDate = /^((ghcr|quay)\.io|oci\.element\.io)\//;
+  const noDate = /^(ghcr|quay)\.io\//;
   const optional = cfg.packageRules.filter((r) => r.minimumReleaseAgeBehaviour === 'timestamp-optional');
   assert.equal(cfg.minimumReleaseAgeBehaviour, undefined, 'jamais en reglage general');
   assert.ok(optional.length >= 13);
