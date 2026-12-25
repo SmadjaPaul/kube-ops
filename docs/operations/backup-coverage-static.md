@@ -5,13 +5,16 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 75
-- PVC couverts vers R2 : 57
+- PVC déclarés : 83
+- PVC couverts vers R2 : 61
 - PVC irremplaçables non couverts : 2
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
 |---|---|---|---:|---|---|---|---|
 | agentgateway | agentgateway-state | longhorn-fast | 1Gi | agentgateway | Velero(velero-daily-agentgateway) + Longhorn(persistent-offsite-backup) | - | USEFUL — SQLite gateway state, rebuildable from Git with effort |
+| arc-runners | homelab-infra-ci-tf-plugin-cache | longhorn-fast | 10Gi | github-actions-arc-homelab-infra | **aucune** | Velero: no pod mounts it; Longhorn: no default-group backup job | REBUILDABLE — OpenTofu provider cache for CI, refilled by the next job (PLT-881) |
+| atelier-video | atelier-video-donnees | longhorn-bulk | 20Gi | atelier-video | Velero(velero-daily-atelier-video) + Longhorn(persistent-offsite-backup) | - | USEFUL — SQLite database, source videos and renders; consistent DB copy by Velero pre-hook; cluster restore not proven |
+| atelier-video | atelier-video-modeles | longhorn-fast | 2Gi | atelier-video | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Transcription model, downloaded again with a pinned SHA-256 |
 | auth | authentik-postgresql-restored-1 | longhorn-fast | 40Gi | auth | CNPG(R2) | - | IRREPLACEABLE — Authentik identity database |
 | auth | authentik-postgresql-restored-1-wal | longhorn-fast | 30Gi | auth | CNPG(R2) | - | IRREPLACEABLE — Authentik identity database WAL |
 | databases | pg-shared-homelab-1 | longhorn-fast | 20Gi | database | CNPG(R2) | - | USEFUL — Shared database (Optio, Miniflux) |
@@ -23,6 +26,9 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | gpt-researcher | gpt-researcher-logs | longhorn-fast | 5Gi | gpt-researcher | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Logs |
 | gpt-researcher | gpt-researcher-my-docs | longhorn-fast | 10Gi | gpt-researcher | Velero(velero-daily-gpt-researcher) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — User research documents |
 | gpt-researcher | gpt-researcher-outputs | longhorn-fast | 10Gi | gpt-researcher | Velero(velero-daily-gpt-researcher) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Generated reports |
+| grist | grist-data | longhorn-fast | 10Gi | grist | Velero(velero-daily-grist) + Longhorn(persistent-offsite-backup,persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Documents personnels Grist (SQLite dans /persist/docs) et base d'instance, non reconstruibles |
+| headwind-mdm | headwind-mdm-data | longhorn-fast | 2Gi | headwind-mdm | Velero(velero-daily-headwind-mdm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — MDM agent APKs and plugin files; database in pg-shared-homelab |
+| hermes-engineering | hermes-data | longhorn-fast | 5Gi | Application/hermes-engineering | **aucune** | Velero: workload replicas=0; Longhorn(persistent-offsite-backup) only while attached; workload replicas=0 | UNCLASSIFIED |
 | hindsight-personal | hindsight-db-1 | longhorn-bulk | 10Gi | personal-hindsight | CNPG(R2) | - | IRREPLACEABLE — Agent memory database |
 | hindsight-personal | hindsight-db-1-wal | longhorn-bulk | 5Gi | personal-hindsight | CNPG(R2) | - | IRREPLACEABLE — Agent memory database WAL |
 | home-assistant | home-assistant-home-assistant-0 | longhorn-fast | 5Gi | hassio | Velero(velero-daily-home-assistant) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Home Assistant configuration and history |
@@ -39,8 +45,8 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | lasuite | lasuite-docs-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
 | lasuite | lasuite-drive-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
 | lasuite | lasuite-yhub-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
-| librechat | librechat-librechat-images | longhorn-bulk | 10Gi | Application/personal-librechat | Velero(velero-daily-librechat) | Longhorn: no default-group backup job | USEFUL — User uploaded files |
-| librechat | librechat-mongodb | longhorn-bulk | 10Gi | Application/personal-librechat | Velero(velero-daily-librechat) | Longhorn: no default-group backup job | USEFUL — Conversations and agent settings |
+| librechat | librechat-librechat-images | longhorn-bulk | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — User uploaded files |
+| librechat | librechat-mongodb | longhorn-fast | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — Conversations and agent settings |
 | matrix | matrix-mas-postgresql-fast-1 | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database |
 | matrix | matrix-mas-postgresql-fast-1-wal | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database WAL |
 | matrix | matrix-synapse-media-fast | longhorn-fast | 10Gi | matrix | Velero(velero-daily-matrix) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Matrix uploaded media |
@@ -65,10 +71,12 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | paperless | paperless-media | longhorn-fast | 20Gi | paperless | Velero(velero-daily-paperless) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Original scanned documents |
 | paperless | paperless-postgresql-1 | longhorn-fast | 10Gi | paperless | CNPG(R2) | - | IRREPLACEABLE — Document metadata database |
 | pg-shared-oke-drill | pg-shared-offsite-1 | longhorn-fast | 10Gi | pg-shared-oke-drill | **aucune** | CNPG WAL=- base=none | DRILL — Restore proof copy |
-| pg-shared-restore-drill | pg-shared-restore-1 | longhorn-fast | 20Gi | pg-shared-restore-drill | **aucune** | CNPG WAL=- base=none | DRILL — Restore proof copy |
 | pinepods | pinepods-backups | longhorn-fast | 3Gi | pinepods | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Application export copies, DB on CNPG |
 | pinepods | pinepods-db-1 | longhorn-fast | 60Gi | pinepods | CNPG(R2) | - | USEFUL — Podcast subscriptions and progress |
 | pinepods | pinepods-downloads | longhorn-fast | 30Gi | pinepods | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Re-downloadable episodes |
+| postmill | postmill-uploads | longhorn-fast | 10Gi | postmill | Velero(velero-daily-postmill) + Longhorn(persistent-offsite-backup) | - | USEFUL — Media uploaded to Postmill before the move to R2; this volume keeps its backup |
+| postmill | postmill-valkey | longhorn-fast | 2Gi | postmill | Velero(velero-daily-postmill) + Longhorn(persistent-offsite-backup) | - | USEFUL — Inngest queue with scheduled posts |
+| rakazo | rakazo-data | longhorn-fast | 30Gi | rakazo | Velero(velero-daily-rakazo) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Memoire et fichiers de l agent Rakazo (PLT-985) |
 | romm | romm-assets | longhorn-fast | 20Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Saves, states and screenshots |
 | romm | romm-library | longhorn-bulk | 100Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — ROM library, hard to rebuild |
 | romm | romm-postgresql-1 | longhorn-fast | 10Gi | romm | CNPG(R2) | - | USEFUL — RomM metadata database |
@@ -97,6 +105,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 - ApplicationSet/previews-guardrails: generated apps not rendered
 - Application/infra-monitoring-alloy (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/infra-monitoring-blackbox (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
+- Application/infra-monitoring-factory-dora (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/infra-monitoring-hubble (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/infra-monitoring-loki (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/infra-monitoring-prometheus-stack (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none

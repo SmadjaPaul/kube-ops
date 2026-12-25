@@ -237,6 +237,13 @@ grep -qF 'charts/../../' <<<"$(tar -tPzf "$tmp/dotdot.tgz")" || { echo "FAIL: do
 # Plafonds : la bonne archive est refusee des qu'elle depasse la taille ou le nombre d'entrees.
 if CHARTS_MAX_BYTES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: size cap ignored"; exit 1; fi
 if CHARTS_MAX_ENTRIES=2 bash scripts/post-merge-charts.sh unpack "$tmp/good.tgz" >/dev/null 2>&1; then echo "FAIL: entry cap ignored"; exit 1; fi
+# La taille comptee est celle du contenu, quel que soit le format de `tar -tv` (GNU ou bsdtar).
+head -c 100000 /dev/zero >"$a/k8s/applications/media/withchart/sub/charts/x-1/x/blob"
+tar -czf "$tmp/big.tgz" -C "$a" k8s/applications/media/withchart/sub/charts
+if CHARTS_MAX_BYTES=50000 bash scripts/post-merge-charts.sh unpack "$tmp/big.tgz" >/dev/null 2>&1; then echo "FAIL: size cap reads the wrong column"; exit 1; fi
+[[ ! -e k8s/applications/media/withchart/sub/charts ]] || { echo "FAIL: oversized archive extracted"; exit 1; }
+CHARTS_MAX_BYTES=100003 bash scripts/post-merge-charts.sh unpack "$tmp/big.tgz" >/dev/null || { echo "FAIL: archive at the size cap refused"; exit 1; }
+rm -rf k8s/applications/media/withchart/sub/charts "$a/k8s/applications/media/withchart/sub/charts/x-1/x/blob"
 for bad in bad:chemin link:lien dotdot:chemin; do
   why=${bad#*:}; bad=${bad%%:*}
   if out=$(bash scripts/post-merge-charts.sh unpack "$tmp/$bad.tgz" 2>&1); then echo "FAIL: archive $bad accepted"; exit 1; fi

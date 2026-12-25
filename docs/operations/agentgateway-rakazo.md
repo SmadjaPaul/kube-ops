@@ -62,8 +62,8 @@ MiniMax. The `retry` policy sends the refused request again, so the client does 
 - **Claude**: the monthly spend limit of the Claude console (50 USD) is the only cap of Claude alone. It covers
   every use of the same console organization, not Rakazo only. A dedicated workspace with its own limit would
   isolate Rakazo.
-- **Key `rakazo`**: 10,000,000 tokens per rolling 24 h, Claude and MiniMax together. Above it, the gateway blocks
-  the key, fallback included. Agentgateway has no budget per provider. The count includes cache reads,
+- **Key `rakazo`**: 10,000,000 tokens per 24 h, Claude and MiniMax together. The window is fixed and restarts at
+  00:00 UTC. Above the cap, the gateway blocks the key, fallback included. Agentgateway has no budget per provider. The count includes cache reads,
   which cost 20 times less than input on Claude: 5.25 M tokens cost about 4 USD on 2026-12-24.
 - 50 USD buys about 15 M uncached input tokens (30 USD) and 2 M output tokens (20 USD) per month, at 2 and
   10 USD/M ([prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-12-23). The token budget

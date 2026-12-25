@@ -104,9 +104,8 @@ patches:
         value: "10"
 
 # Images epinglees par digest (PLT-392) : le transformateur images s'applique aussi a la sortie
-# du chart Helm. Tags = ceux que publie le chart 26.12.4 (values.yaml du chart) ; a la montee
-# du chart, reprendre ces tags. Forme `tag@digest` dans newTag : Renovate ignore une entree
-# qui porte newTag ET digest.
+# du chart Helm. Tags = ceux que publie le chart 26.12.4 (values.yaml du chart). Renovate ne monte
+# pas ces images seules (renovate.json) : a la montee du chart, reprendre ses tags et digests.
 images:
   - name: docker.io/library/haproxy
     newTag: 3.4.9-alpine@sha256:8f7c50f006092838b784e8a959072202bcff7b79291074134d46d12859b5e66b
