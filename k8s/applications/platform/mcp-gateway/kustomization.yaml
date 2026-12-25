@@ -20,3 +20,4 @@ configMapGenerator:
       - silverbullet-openapi.json
       - mealie-openapi.json
       - miniflux-openapi.json
+      - tavily-openapi.json

@@ -521,6 +521,36 @@ binds:
                       (!has(mcp.params.arguments.body.status) || mcp.params.arguments.body.status in ["read", "unread"]) &&
                       (!has(mcp.params.arguments.body.starred) || type(mcp.params.arguments.body.starred) == bool))
                     reject: only read, unread or favorite, on 50 article ids at most
+                  # Web search (Tavily, PLT-1106): declared arguments only, the gateway does not apply the schema. Extraction is
+                  # not offered (arbitrary URL, see the header), and no address goes into a query. Credits: see the descriptions.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("startResearch") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) &&
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["input", "model"]) &&
+                      has(mcp.params.arguments.body.input) && type(mcp.params.arguments.body.input) == string && size(mcp.params.arguments.body.input) <= 1500 && !mcp.params.arguments.body.input.contains("://") && mcp.params.arguments.body.input.matches(r"[^\s\p{Z}\p{Cc}]") && !mcp.params.arguments.body.input.matches(r"(?i)(^|[^\p{L}\p{N}-])www\.[\p{L}\p{N}]") && !mcp.params.arguments.body.input.matches(r"(?i)[\p{L}\p{N}-]+\.(xn--[a-z0-9-]+|\p{L}{2,}|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(:[0-9]+)?/") &&
+                      has(mcp.params.arguments.body.model) && mcp.params.arguments.body.model in ["mini", "pro"])
+                    reject: startResearch takes input (1500 characters, no address) and model mini or pro only
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("webSearch") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) &&
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["query", "search_depth", "max_results", "topic"]) &&
+                      has(mcp.params.arguments.body.query) && type(mcp.params.arguments.body.query) == string && size(mcp.params.arguments.body.query) <= 400 && !mcp.params.arguments.body.query.contains("://") && mcp.params.arguments.body.query.matches(r"[^\s\p{Z}\p{Cc}]") && !mcp.params.arguments.body.query.matches(r"(?i)(^|[^\p{L}\p{N}-])www\.[\p{L}\p{N}]") && !mcp.params.arguments.body.query.matches(r"(?i)[\p{L}\p{N}-]+\.(xn--[a-z0-9-]+|\p{L}{2,}|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(:[0-9]+)?/") &&
+                      (!has(mcp.params.arguments.body.search_depth) || mcp.params.arguments.body.search_depth in ["basic", "advanced"]) &&
+                      (!has(mcp.params.arguments.body.max_results) || (type(mcp.params.arguments.body.max_results) == uint && mcp.params.arguments.body.max_results >= 1u && mcp.params.arguments.body.max_results <= 10u)) &&
+                      (!has(mcp.params.arguments.body.topic) || mcp.params.arguments.body.topic in ["general", "news", "finance"]))
+                    reject: webSearch takes query (400 characters, no address), search_depth, max_results and topic only
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("getResearch") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") && has(mcp.params.arguments.path) &&
+                      type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "request_id") && has(mcp.params.arguments.path.request_id) &&
+                      mcp.params.arguments.path.request_id.matches(r"^[0-9a-f-]{36}$"))
+                    reject: request_id is the identifier returned by startResearch
                   # The file API lists the whole space: only the names under Agent/ leave the gateway.
                   # An evaluation error rejects the answer.
                   - kind: expression
@@ -817,6 +847,9 @@ binds:
                   - allow: >-
                       mcp.tool.target == "miniflux" && mcp.tool.name in ["listFeeds", "listCategories", "searchEntries",
                       "readEntry", "updateEntries"]
+                  # Web search (PLT-1106): search, start a research, read it. No page extraction (arbitrary URL).
+                  - allow: >-
+                      mcp.tool.target == "web" && mcp.tool.name in ["webSearch", "startResearch", "getResearch"]
               mcpGuardrails: *paul_guardrails
               localRateLimit: *limits
               requestHeaderModifier: *headers
@@ -951,6 +984,17 @@ binds:
                             location: {header: {name: x-auth-token}}
                         requestHeaderModifier:
                           remove: [authorization]
+                        http:
+                          requestTimeout: 15s
+                    # Tavily (REST API as tools). A research is started, then read: no long call.
+                    - name: web
+                      openapi:
+                        host: https://api.tavily.com
+                        schema: {file: /config/tavily-openapi.json}
+                      policies:
+                        backendAuth:
+                          key:
+                            value: "${TAVILY_MCP_KEY:-absent}"
                         http:
                           requestTimeout: 15s
           # Requests of the family to Paul: one tool creates one Linear ticket held for him, one lists the state of

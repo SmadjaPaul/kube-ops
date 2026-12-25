@@ -31,7 +31,7 @@ spec:
           args: ["-f", "/config/config.yaml"]
           workingDir: /tmp
           env:
-            # Optional: without it the gateway starts and only the sure, grist, karakeep, notes, mealie or miniflux target answers 401.
+            # Optional: without it the gateway starts and only the sure, grist, karakeep, notes, mealie, miniflux or web target answers 401.
             - name: SURE_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-sure, key: token, optional: true}}
             - name: GRIST_MCP_TOKEN
@@ -44,6 +44,8 @@ spec:
               valueFrom: {secretKeyRef: {name: mcp-gateway-mealie, key: token, optional: true}}
             - name: MINIFLUX_MCP_API_KEY
               valueFrom: {secretKeyRef: {name: mcp-gateway-miniflux, key: token, optional: true}}
+            - name: TAVILY_MCP_KEY
+              valueFrom: {secretKeyRef: {name: mcp-gateway-tavily, key: token, optional: true}}
             # Not optional (famille-demandes-secret.yaml): without the key the new pod waits and the running one serves.
             - name: FAMILY_LINEAR_API_KEY
               valueFrom: {secretKeyRef: {name: mcp-gateway-famille-linear, key: api-key}}

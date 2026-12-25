@@ -50,7 +50,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["karakeep", "http://web.karakeep.svc.cluster.local:3000"],
        ["notes", "http://silverbullet.silverbullet.svc.cluster.local:80"],
        ["mealie", "https://mealie.smadja.dev"],
-       ["miniflux", "http://miniflux.miniflux.svc.cluster.local:80"]]},
+       ["miniflux", "http://miniflux.miniflux.svc.cluster.local:80"],
+       ["web", "https://api.tavily.com"]]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
