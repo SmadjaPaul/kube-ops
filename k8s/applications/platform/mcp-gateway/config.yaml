@@ -358,7 +358,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("searchRecipes") && has(mcp.params.arguments) &&
                       !(mcp.params.arguments.all(k, k == "query") && (!has(mcp.params.arguments.query) ||
-                      (mcp.params.arguments.query.all(k, k in ["search", "page", "perPage"]) &&
+                      (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["search", "page", "perPage"]) &&
                       (!has(mcp.params.arguments.query.search) || (type(mcp.params.arguments.query.search) == string &&
                       size(mcp.params.arguments.query.search) <= 200)) &&
                       (!has(mcp.params.arguments.query.page) || (type(mcp.params.arguments.query.page) == uint &&
@@ -371,7 +371,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("readRecipe") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") &&
-                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "slug") &&
+                      has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "slug") &&
                       has(mcp.params.arguments.path.slug) && mcp.params.arguments.path.slug.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$"))
                     reject: only a recipe slug
                   - kind: expression
@@ -379,7 +379,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("listMealPlan") && has(mcp.params.arguments) &&
                       !(mcp.params.arguments.all(k, k == "query") && (!has(mcp.params.arguments.query) ||
-                      (mcp.params.arguments.query.all(k, k in ["start_date", "end_date", "page", "perPage"]) &&
+                      (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["start_date", "end_date", "page", "perPage"]) &&
                       (!has(mcp.params.arguments.query.start_date) || (type(mcp.params.arguments.query.start_date) == string &&
                       mcp.params.arguments.query.start_date.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) &&
                       (!has(mcp.params.arguments.query.end_date) || (type(mcp.params.arguments.query.end_date) == string &&
@@ -394,7 +394,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("listShoppingLists") && has(mcp.params.arguments) &&
                       !(mcp.params.arguments.all(k, k == "query") && (!has(mcp.params.arguments.query) ||
-                      (mcp.params.arguments.query.all(k, k in ["page", "perPage"]) &&
+                      (type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["page", "perPage"]) &&
                       (!has(mcp.params.arguments.query.page) || (type(mcp.params.arguments.query.page) == uint &&
                       mcp.params.arguments.query.page >= 1u)) &&
                       (!has(mcp.params.arguments.query.perPage) || (type(mcp.params.arguments.query.perPage) == uint &&
@@ -405,7 +405,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("readShoppingList") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") &&
-                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "listId") &&
+                      has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "listId") &&
                       has(mcp.params.arguments.path.listId) && mcp.params.arguments.path.listId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))
                     reject: only a list id
                   - kind: expression
@@ -413,7 +413,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("addMealPlanEntry") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) &&
-                      mcp.params.arguments.body.all(k, k in ["date", "entryType", "recipeId", "title", "text"]) &&
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["date", "entryType", "recipeId", "title", "text"]) &&
                       has(mcp.params.arguments.body.date) && type(mcp.params.arguments.body.date) == string && size(mcp.params.arguments.body.date) <= 10 && mcp.params.arguments.body.date.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$") &&
                       has(mcp.params.arguments.body.entryType) && mcp.params.arguments.body.entryType in ["breakfast", "lunch", "dinner", "side", "snack", "drink", "dessert"] &&
                       (!has(mcp.params.arguments.body.recipeId) || (type(mcp.params.arguments.body.recipeId) == string && size(mcp.params.arguments.body.recipeId) <= 36 && mcp.params.arguments.body.recipeId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) &&
@@ -425,7 +425,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("addShoppingItem") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) &&
-                      mcp.params.arguments.body.all(k, k in ["shoppingListId", "note", "quantity"]) &&
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["shoppingListId", "note", "quantity"]) &&
                       has(mcp.params.arguments.body.shoppingListId) && type(mcp.params.arguments.body.shoppingListId) == string && size(mcp.params.arguments.body.shoppingListId) <= 36 && mcp.params.arguments.body.shoppingListId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") &&
                       has(mcp.params.arguments.body.note) && type(mcp.params.arguments.body.note) == string && size(mcp.params.arguments.body.note) <= 500 && mcp.params.arguments.body.note.matches(r"\S") &&
                       (!has(mcp.params.arguments.body.quantity) || ((type(mcp.params.arguments.body.quantity) == int || type(mcp.params.arguments.body.quantity) == uint || type(mcp.params.arguments.body.quantity) == double) && double(mcp.params.arguments.body.quantity) > 0.0 && double(mcp.params.arguments.body.quantity) <= 1000.0)))
@@ -437,10 +437,10 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("checkShoppingItem") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
-                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "itemId") &&
+                      has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "itemId") &&
                       has(mcp.params.arguments.path.itemId) && mcp.params.arguments.path.itemId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") &&
                       has(mcp.params.arguments.body) &&
-                      mcp.params.arguments.body.all(k, k in ["shoppingListId", "checked", "quantity", "note", "position", "foodId",
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["shoppingListId", "checked", "quantity", "note", "position", "foodId",
                       "unitId", "labelId"]) &&
                       has(mcp.params.arguments.body.shoppingListId) && type(mcp.params.arguments.body.shoppingListId) == string && size(mcp.params.arguments.body.shoppingListId) <= 36 && mcp.params.arguments.body.shoppingListId.matches(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") &&
                       has(mcp.params.arguments.body.checked) && mcp.params.arguments.body.checked == true &&
@@ -458,13 +458,13 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("createRecipe") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) &&
-                      mcp.params.arguments.body.all(k, k in ["name", "description", "recipeYield", "recipeIngredient", "recipeInstructions"]) &&
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["name", "description", "recipeYield", "recipeIngredient", "recipeInstructions"]) &&
                       has(mcp.params.arguments.body.name) && type(mcp.params.arguments.body.name) == string && size(mcp.params.arguments.body.name) <= 200 && !mcp.params.arguments.body.name.contains("<") && mcp.params.arguments.body.name.matches(r"\S") &&
                       (!has(mcp.params.arguments.body.description) || (type(mcp.params.arguments.body.description) == string && size(mcp.params.arguments.body.description) <= 2000 && !mcp.params.arguments.body.description.contains("<"))) &&
                       (!has(mcp.params.arguments.body.recipeYield) || (type(mcp.params.arguments.body.recipeYield) == string && size(mcp.params.arguments.body.recipeYield) <= 100 && !mcp.params.arguments.body.recipeYield.contains("<"))) &&
-                      has(mcp.params.arguments.body.recipeIngredient) && size(mcp.params.arguments.body.recipeIngredient) >= 1 && size(mcp.params.arguments.body.recipeIngredient) <= 100 &&
+                      has(mcp.params.arguments.body.recipeIngredient) && type(mcp.params.arguments.body.recipeIngredient) == list && size(mcp.params.arguments.body.recipeIngredient) >= 1 && size(mcp.params.arguments.body.recipeIngredient) <= 100 &&
                       mcp.params.arguments.body.recipeIngredient.all(i, type(i) == string && size(i) <= 300 && !i.contains("<")) &&
-                      has(mcp.params.arguments.body.recipeInstructions) && size(mcp.params.arguments.body.recipeInstructions) >= 1 && size(mcp.params.arguments.body.recipeInstructions) <= 100 &&
+                      has(mcp.params.arguments.body.recipeInstructions) && type(mcp.params.arguments.body.recipeInstructions) == list && size(mcp.params.arguments.body.recipeInstructions) >= 1 && size(mcp.params.arguments.body.recipeInstructions) <= 100 &&
                       mcp.params.arguments.body.recipeInstructions.all(i, type(i) == string && size(i) <= 2000 && !i.contains("<")))
                     reject: only a name, ingredients and steps in plain text
                   - kind: expression
@@ -472,7 +472,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("createShoppingList") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) &&
-                      mcp.params.arguments.body.all(k, k in ["name"]) &&
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["name"]) &&
                       has(mcp.params.arguments.body.name) && type(mcp.params.arguments.body.name) == string && size(mcp.params.arguments.body.name) <= 100 && mcp.params.arguments.body.name.matches(r"\S"))
                     reject: only a list name
                   # Miniflux: declared arguments only, twenty articles at most.
@@ -481,10 +481,19 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("searchEntries") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) &&
-                      mcp.params.arguments.query.all(k, k in ["status", "starred", "search", "feed_id", "category_id",
+                      type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["status", "starred", "search", "feed_id", "category_id",
                       "published_after", "order", "direction", "limit", "offset"]) &&
                       has(mcp.params.arguments.query.limit) && type(mcp.params.arguments.query.limit) == uint &&
-                      mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u)
+                      mcp.params.arguments.query.limit >= 1u && mcp.params.arguments.query.limit <= 20u &&
+                      (!has(mcp.params.arguments.query.status) || (type(mcp.params.arguments.query.status) == string && mcp.params.arguments.query.status in ["unread", "read"])) &&
+                      (!has(mcp.params.arguments.query.search) || (type(mcp.params.arguments.query.search) == string && size(mcp.params.arguments.query.search) <= 200)) &&
+                      (!has(mcp.params.arguments.query.offset) || (type(mcp.params.arguments.query.offset) == uint && mcp.params.arguments.query.offset >= 0u)) &&
+                      (!has(mcp.params.arguments.query.starred) || type(mcp.params.arguments.query.starred) == bool) &&
+                      (!has(mcp.params.arguments.query.feed_id) || type(mcp.params.arguments.query.feed_id) == uint) &&
+                      (!has(mcp.params.arguments.query.category_id) || type(mcp.params.arguments.query.category_id) == uint) &&
+                      (!has(mcp.params.arguments.query.published_after) || type(mcp.params.arguments.query.published_after) == uint) &&
+                      (!has(mcp.params.arguments.query.order) || (type(mcp.params.arguments.query.order) == string && mcp.params.arguments.query.order in ["published_at", "id"])) &&
+                      (!has(mcp.params.arguments.query.direction) || (type(mcp.params.arguments.query.direction) == string && mcp.params.arguments.query.direction in ["asc", "desc"])))
                     reject: only the declared search arguments, with a limit of 20 at most
                   - kind: expression
                     methods: {"tools/call": request}
@@ -497,7 +506,7 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("readEntry") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") &&
-                      has(mcp.params.arguments.path) && mcp.params.arguments.path.all(k, k == "entryID") &&
+                      has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "entryID") &&
                       has(mcp.params.arguments.path.entryID) && type(mcp.params.arguments.path.entryID) == uint)
                     reject: only an article id
                   - kind: expression
@@ -505,8 +514,8 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("updateEntries") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) &&
-                      mcp.params.arguments.body.all(k, k in ["entry_ids", "status", "starred"]) &&
-                      has(mcp.params.arguments.body.entry_ids) && size(mcp.params.arguments.body.entry_ids) >= 1 && size(mcp.params.arguments.body.entry_ids) <= 50 &&
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["entry_ids", "status", "starred"]) &&
+                      has(mcp.params.arguments.body.entry_ids) && type(mcp.params.arguments.body.entry_ids) == list && size(mcp.params.arguments.body.entry_ids) >= 1 && size(mcp.params.arguments.body.entry_ids) <= 50 &&
                       mcp.params.arguments.body.entry_ids.all(i, type(i) == uint) &&
                       (has(mcp.params.arguments.body.status) || has(mcp.params.arguments.body.starred)) &&
                       (!has(mcp.params.arguments.body.status) || mcp.params.arguments.body.status in ["read", "unread"]) &&
@@ -520,8 +529,7 @@ binds:
                     transform: >-
                       {"isError": false, "content": [{"type": "text", "text":
                       toJson(json(mcp.result.content[0].text).data.filter(f, f.name.startsWith("Agent/")).map(f, f.name))}]}
-                  # Miniflux returns the credentials of a feed (password, cookie, feed address) inside every feed and
-                  # article: only these fields leave the gateway. An evaluation error rejects the answer.
+                  # Miniflux: only these fields leave the gateway. An evaluation error rejects the answer.
                   - kind: expression
                     methods: {"tools/call": response}
                     condition: 'mcp.tool.target == "miniflux" && mcp.tool.name == "listFeeds"'
