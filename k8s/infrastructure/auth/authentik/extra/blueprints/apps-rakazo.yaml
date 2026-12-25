@@ -39,6 +39,7 @@ entries:
     attrs:
       name: Rakazo
       group: IA
+      meta_icon: https://ai.smadja.dev/apple-touch-icon.png
       meta_launch_url: https://ai.smadja.dev
       provider: !KeyOf rakazo_provider
       policy_engine_mode: any
