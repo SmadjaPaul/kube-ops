@@ -91,4 +91,13 @@ fi
 # PLT-264: opt-in selection must match docs/operations/backup-coverage-classes.tsv.
 python3 "$repo_root/scripts/backup-offsite-contract.py"
 
+# PLT-1074 : à deux instances -1 et -2 (CNPG réutilise le premier numéro libre), à une seule -2.
+python3 - "$repo_root/scripts/backup-offsite-contract.py" <<'PY'
+import runpy, sys
+serials = runpy.run_path(sys.argv[1])['cnpg_serials']
+for n, want in ((2, [1, 2]), (1, [2])):
+    got = list(serials('wellness', 'sparkyfitness-db', n))
+    assert got == want, f'sparkyfitness-db, {n} instance(s): {got}, expected {want}'
+PY
+
 printf '%s\n' 'LONGHORN_OFFSITE_PVC_CONTRACT=PASS'

@@ -27,6 +27,17 @@ OUTSIDE = {
 }
 
 
+# Numéro de la seule instance restante quand ce n'est pas -1 (PLT-1074). CNPG réutilise le
+# premier numéro libre : à deux instances, les volumes sont de nouveau -1 et -2.
+FIRST_SERIAL = {('wellness', 'sparkyfitness-db'): 2}
+
+
+def cnpg_serials(namespace, name, n):
+    """Instance numbers of the volumes a CNPG Cluster of n instances owns."""
+    first = FIRST_SERIAL.get((namespace, name), 1) if n == 1 else 1
+    return range(first, first + n)
+
+
 def classes():
     rows = {}
     for line in (ROOT / 'docs/operations/backup-coverage-classes.tsv').read_text(encoding='utf-8').splitlines():
@@ -61,7 +72,7 @@ def manifests():
             elif kind == 'Cluster' and spec.get('storage') \
                     and str(doc.get('apiVersion')).startswith('postgresql.cnpg.io/'):
                 labels = (spec.get('inheritedMetadata') or {}).get('labels') or {}
-                for i in range(1, spec.get('instances', 1) + 1):  # un volume par instance
+                for i in cnpg_serials(namespace, meta['name'], spec.get('instances', 1)):  # un volume par instance
                     yield namespace, f"{meta['name']}-{i}", labels
                     if spec.get('walStorage'):
                         yield namespace, f"{meta['name']}-{i}-wal", labels

@@ -85,7 +85,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | trivy-system | data-trivy-server-0 | longhorn-fast | 5Gi | security | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Vulnerability database |
 | vikunja | vikunja-files | longhorn-fast | 2Gi | vikunja | Velero(velero-daily-vikunja) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Task attachments |
 | vikunja | vikunja-postgresql-1 | longhorn-fast | 5Gi | vikunja | CNPG(R2) | - | IRREPLACEABLE — Tasks database |
-| wellness | sparkyfitness-db-1 | longhorn-bulk | 5Gi | sparkyfitness | CNPG(R2) | - | IRREPLACEABLE — Sport and health data |
+| wellness | sparkyfitness-db-2 | longhorn-fast | 5Gi | sparkyfitness | CNPG(R2) | - | IRREPLACEABLE — Sport and health data |
 
 ## Sources non rendues
 
