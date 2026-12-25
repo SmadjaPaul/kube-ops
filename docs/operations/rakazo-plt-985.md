@@ -227,26 +227,33 @@ Secours, si le Job ne peut pas créer la connexion du propriétaire : dans Rakaz
 
 Choisir ensuite ce modèle comme modèle principal et comme modèle d'approbation du compte.
 
-Taille du défaut : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 8 192 jetons
-(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 138 requêtes pleines par 24 h pour la famille (plafond de 10 M de jetons ; la fenêtre repart à 00:00 UTC,
+Taille du défaut : contexte 64 000 jetons (`RAKAZO_LOCAL_CONTEXT_WINDOW`), réponse 16 000 jetons
+(`RAKAZO_LOCAL_MAX_TOKENS`), soit environ 125 requêtes pleines par 24 h pour la famille (plafond de 10 M de jetons ; la fenêtre repart à 00:00 UTC,
 elle n'est pas glissante ; les jetons du cache comptent). Raison (mesure du 25/12/2026) : 17 400 jetons d'entrée par
 appel en moyenne, donc 2 M ne faisaient qu'environ 110 appels par jour pour toute la famille. Limite connue : le
 forfait MiniMax est partagé avec la Factory. Ces deux variables ne règlent
-pas la connexion personnelle : y saisir 96 000 (« Limite de contexte ») et 8 192 (sortie), puis « Enregistrer ». Avec
-64 000, une longue conversation ne laissait plus de place à la réponse (« output limit », 25/12/2026). La description des 125 outils de l'agent
+pas la connexion personnelle : y saisir 96 000 (« Limite de contexte ») et 24 000 (sortie), puis « Enregistrer ». La description des 125 outils de l'agent
 personnel prend près de 29 000 jetons. [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
 accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
 contexte (réponse maximale non publiée sur cette page).
 
-Coût sur Claude, sans cache, pour 96 000 jetons d'entrée et 8 192 de réponse : 0,19 USD et 0,08 USD, soit 0,27 USD.
-Entrée relue du cache : 0,01 USD. La clé `rakazo` permet environ 96 requêtes de cette taille par 24 h, repli compris.
+**La réponse vaut un quart du contexte, pas moins.** Rakazo retire l'ancien de la conversation quand l'entrée dépasse
+« contexte moins réponse ». La bibliothèque `pi-ai` 1.7.0 garde alors la taille du dernier appel, mesurée avant ce
+retrait : elle croit la fenêtre pleine et demande une réponse d'un seul jeton (« The model hit its output limit before
+writing a response »). Mesure du 25/12/2026, même demande, contexte 96 000 : réponse limitée à 1 jeton avec 8 192, à
+6 987 avec 24 000. Cas voisin corrigé en amont : [rakazo#8102](https://github.com/elie222/rakazo/issues/8102). Un très
+gros résultat d'outil dans la même réponse peut encore atteindre la limite.
+
+Coût sur Claude, sans cache : environ 75 000 jetons pour la plus grosse entrée mesurée, soit 0,15 USD, puis 0,08 USD par tranche de
+8 192 jetons de réponse écrits (0,24 USD pour 24 000).
+Entrée relue du cache : 0,01 USD. La clé `rakazo` permet environ 100 requêtes de cette taille (75 000 et 24 000) par 24 h, repli compris.
 Une requête de plus de 64 Kio n'est pas rejouée par la passerelle : quand le quota Claude est épuisé, elle rend l'erreur
 une fois et la suivante va à MiniMax.
 
 ## Connexion de modèle du compte propriétaire (PLT-1057)
 
 Le Job PostSync `rakazo-owner-model` donne au compte `OWNER_EMAIL` sa propre connexion de modèle : fournisseur
-compatible OpenAI, adresse interne de la passerelle, modèle `personal/rakazo`, contexte 96 000, réponse 8 192, nom
+compatible OpenAI, adresse interne de la passerelle, modèle `personal/rakazo`, contexte 96 000, réponse 24 000, nom
 « Claude (passerelle) ». Elle devient son modèle principal et son modèle d'approbation, au niveau du compte. Ses agents
 restent ainsi sur `personal/rakazo` quand le modèle par défaut de l'instance change. Le Job passe par l'API de
 l'application, avec le mot de passe du Secret `rakazo-owner`. Il copie la clé de `rakazo-llm` dans le stockage chiffré

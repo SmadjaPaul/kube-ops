@@ -24,8 +24,9 @@ data:
   RAKAZO_LOCAL_MODELS: personal/famille
   RAKAZO_LOCAL_MODELS_URL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
   # Fenetre utile et longueur de reponse, sous les limites de Claude et du repli MiniMax. Cout : runbook.
+  # Reponse = un quart de la fenetre : moins, et un long echange rend « output limit » (runbook).
   RAKAZO_LOCAL_CONTEXT_WINDOW: "64000"
-  RAKAZO_LOCAL_MAX_TOKENS: "8192"
+  RAKAZO_LOCAL_MAX_TOKENS: "16000"
   API_HOST: 0.0.0.0
   API_PORT: "3100"
   API_PROXY_TARGET: http://rakazo-api:3100
