@@ -162,7 +162,8 @@ porte pas sur 24 h.
 - Après la création de `kubeops:ci_longhorn_write_bytes:rate`, la fenêtre de 24 h se
   remplit en 24 h : les alertes et le tableau sous-estiment pendant ce temps. Le script
   lit la jauge brute et n'a pas cette limite.
-- website n'a plus de volume : son absence de série Longhorn est normale. Le rapport
+- website et homelab-infra-ci n'ont plus de volume par job (dossiers en RAM) : leur
+  absence de série Longhorn est normale. Le rapport
   affiche « sans volume (RAM) » et ne rend pas le total partiel pour autant.
 - Le cache `homelab-infra-ci-tf-plugin-cache` est un PVC partagé, pas celui d'un
   runner : il compte dans son namespace, pas dans le workload, et ne déclenche pas

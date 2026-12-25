@@ -177,13 +177,15 @@ cat >"$work/partial.json" <<'JSON'
 JSON
 bash "$script" --input "$work/partial.json" --sortie "$work/partial.md" >/dev/null 2>&1 ||
   fail "reason=partial_script_failed"
-grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | aucune série |' "$work/partial.md" ||
+grep -qF '| agent-harness | `agent-harness-ci-arc` | `arc-runners-agent-harness` | aucune série |' "$work/partial.md" ||
   fail "reason=missing_no_series"
+grep -qF '| homelab-infra-ci | `homelab-infra-ci-arc` | `arc-runners` | sans volume (RAM) |' "$work/partial.md" ||
+  fail "reason=infra_ram_row"
 
 # Total partiel : il ne conclut pas « sous » une base pour les cinq workloads.
-grep -qF 'Total CI Longhorn partiel (1/5 workloads avec série) : 2,00 Go/jour' "$work/partial.md" ||
+grep -qF 'Total CI Longhorn partiel (1/4 workloads avec série) : 2,00 Go/jour' "$work/partial.md" ||
   fail "reason=partial_total_not_flagged"
-grep -qF '| Plafond, total CI | 290 Go/jour | total : 2,00 | -99,3 % | sous le plafond pour 1/5 workloads, non conclusif (les autres sans série) |' \
+grep -qF '| Plafond, total CI | 290 Go/jour | total : 2,00 | -99,3 % | sous le plafond pour 1/4 workloads, non conclusif (les autres sans série) |' \
   "$work/partial.md" || fail "reason=partial_verdict_conclusive"
 grep -qF 'Total CI Longhorn (5 workloads)' "$work/partial.md" && fail "reason=partial_total_claims_five"
 

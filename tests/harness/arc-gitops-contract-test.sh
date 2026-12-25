@@ -60,8 +60,8 @@ scratch_contract() {
     exit 1
   }
 }
-# Every scale set uses scratch volumes (PLT-417), except website: bounded tmpfs
-# (PLT-876, asserted with the website checks below). Lot 1 moved the ones that do not run
+# Every scale set uses scratch volumes (PLT-417), except website (PLT-876) and
+# homelab-infra: bounded tmpfs, asserted with their own checks below. Lot 1 moved the ones that do not run
 # this repository's CI; lot 2 the rest, once a real run had passed on lot 1.
 scratch_scale_sets=(
   github-actions-arc-ha-config/runner-application.yaml
@@ -70,7 +70,6 @@ scratch_scale_sets=(
   github-actions-arc-agent-harness/runner-application-sentinel.yaml
   github-actions-arc-atlas/runner-application.yaml
   github-actions-arc-homelab-iac-pilot/runner-application.yaml
-  github-actions-arc-homelab-infra/runner-application.yaml
   github-actions-arc-kube-ops/runner-application.yaml
   github-actions-arc-kube-ops-pr/runner-application.yaml
 )
@@ -144,6 +143,12 @@ assert_yq "$homelab_runner_values | .template.spec.securityContext.runAsUser" '1
 assert_yq "$homelab_runner_values | .template.spec.securityContext.runAsGroup" '1001'
 assert_yq "$homelab_runner_values | .template.spec.securityContext.fsGroup" '1001'
 assert_yq "$homelab_runner_values | .template.spec.containers | length" '1'
+# Scratch in bounded tmpfs, never the container layer or a disk emptyDir (the Talos system
+# disk holds etcd). tmpfs counts against the memory limit: the caps (3Gi) leave 1Gi to the
+# processes. A new volume, a missing cap or a higher cap fails here.
+assert_yq "$homelab_runner_values | [.template.spec.volumes[] | select(has(\"persistentVolumeClaim\") | not) | .name + \"=\" + .emptyDir.medium + \":\" + .emptyDir.sizeLimit] | join(\",\")" 'work=Memory:1Gi,local=Memory:1Gi,tmp=Memory:1Gi'
+assert_yq "$homelab_runner_values | [.template.spec.containers[0].volumeMounts[] | .name + \"=\" + .mountPath] | join(\",\")" 'work=/home/runner/_work,local=/home/runner/.local,tmp=/tmp,tf-plugin-cache=/opt/tf-plugin-cache'
+assert_yq "$homelab_runner_values | .template.spec.containers[0].resources.limits.memory" '4Gi'
 # PLT-881: the OpenTofu provider cache is one shared persistent volume on the fast
 # tier (written once per provider version), mounted by the homelab-infra runners only.
 homelab_cache_pvc='select(.kind == "PersistentVolumeClaim" and .metadata.name == "homelab-infra-ci-tf-plugin-cache")'
