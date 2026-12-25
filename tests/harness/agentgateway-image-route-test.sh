@@ -45,6 +45,10 @@ class Fake(BaseHTTPRequestHandler):
         if self.path.endswith("/images/generations"):
             return self.reply("application/json", json.dumps({"created": 1, "data": [{"b64_json": body["prompt"]}]}).encode())
         answer = {"id": "c1", "created": 1, "model": body["model"]}
+        if self.path.endswith("/messages"):
+            return self.reply("application/json", json.dumps(dict(id="m1", type="message", role="assistant",
+                model=body["model"], content=[{"type": "text", "text": "ok"}], stop_reason="end_turn",
+                usage={"input_tokens": 1, "output_tokens": 1})).encode())
         if not body.get("stream"):
             # `data` : ce que la réécriture d'image toucherait si elle s'appliquait à un modèle texte.
             return self.reply("application/json", json.dumps(dict(answer, object="chat.completion", data=[{"b64_json": JPEG}],
@@ -199,6 +203,28 @@ try:
             status, _ = post(port, "/v1/chat/completions", dict(strong, **extra), key)
             sent = {k: v for k, v in calls[-1].items() if k == "reasoning_split"}
             check(status == 200 and sent == extra, f"clé {key} touchée : {status} {sent} au lieu de {extra}")
+    # PLT-1101 : MiniMax-M4 refuse `thinking: disabled` (réécrit en `adaptive`) et raisonne à `max` sans effort
+    # (`low` par défaut). Un effort explicite reste. Les autres alias ne sont pas touchés.
+    fields = ("thinking", "reasoning_effort", "output_config", "reasoning_split")
+    low = {"effort": "low"}
+    for path, alias, extra, expected in (
+            ("/v1/chat/completions", "text/strong", {}, {"reasoning_effort": "low"}),
+            ("/v1/chat/completions", "text/strong", {"thinking": {"type": "disabled"}},
+             {"thinking": {"type": "adaptive"}, "reasoning_effort": "low", "reasoning_split": True}),
+            ("/v1/chat/completions", "text/strong", {"reasoning_effort": "high"}, {"reasoning_effort": "high"}),
+            ("/v1/chat/completions", "text/strong", {"reasoning_effort": "none"}, {"reasoning_effort": "low"}),
+            ("/v1/messages", "text/strong", {}, {"output_config": low}),
+            ("/v1/messages", "text/strong", {"thinking": {"type": "disabled"}},
+             {"thinking": {"type": "adaptive"}, "output_config": low}),
+            ("/v1/messages", "text/strong", {"output_config": {"effort": "medium"}},
+             {"output_config": {"effort": "medium"}}),
+            ("/v1/chat/completions", "text/fast", {"thinking": {"type": "disabled"}},
+             {"thinking": {"type": "disabled"}})):
+        body = dict(TEXT, model=alias, max_tokens=64, **extra)
+        before = len(calls)
+        status, _ = post(port, path, body, "optio")
+        sent = {k: v for k, v in calls[-1].items() if k in fields} if len(calls) > before else None
+        check(status == 200 and sent == expected, f"{path} {alias} {extra} : {status} {sent} au lieu de {expected}")
     # Plafond : 3 demandes dans la copie de test. Un refus en consomme une.
     port = start(limit=3)
     statuses = [picture(port)[0], picture(port, n=2)[0], picture(port)[0]]

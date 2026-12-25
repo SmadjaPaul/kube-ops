@@ -105,7 +105,7 @@ if grep -qE 'factory/(fast|code|research|embedding)|factory-canary|AGENTGATEWAY_
 fi
 # The capability aliases exist and point to the pinned models (the only place a provider name lives).
 awk '/- name: text\/fast/{f=1} f&&/model:/{print $2; exit}' "$ag" | grep -qx 'MiniMax-M3.1-Flash'
-awk '/- name: text\/strong/{f=1} f&&/model:/{print $2; exit}' "$ag" | grep -qx 'MiniMax-M3'
+awk '/- name: text\/strong/{f=1} f&&/model:/{print $2; exit}' "$ag" | grep -qx 'MiniMax-M4'
 if grep -qE '^-[[:space:]]*(litellm|openwebui|qdrant|openclaw(-talos-.*)?)$' k8s/applications/ai/kustomization.yaml; then
   echo 'ERROR: legacy AI workloads must not be rendered by apps-ai' >&2
   exit 1

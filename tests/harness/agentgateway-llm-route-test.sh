@@ -92,8 +92,14 @@ if [p["target"] for p in shapers] != [backend]:
 # PLT-1084 : le modele mettait sa reflexion dans content et Postmill la publiait. Separee pour sa cle seule, sans
 # desactiver la reflexion : la regle reste valable si le modele derriere text/strong change.
 strong = next(m for m in config["llm"]["models"] if m["name"] == "text/strong")
-if strong.get("finalTransformation") != {"reasoning_split": 'apiKey.name == "postmill" ? true : llmRequest.reasoning_split'}:
-    errors.append("text/strong : reflexion hors de content pour la cle postmill seule, les autres requetes inchangees")
+split = str(strong.get("finalTransformation", {}).get("reasoning_split"))
+if split != ('apiKey.name == "postmill" || (!request.path.startsWith("/v1/messages") && has(llmRequest.thinking) && '
+             'llmRequest.thinking.type == "disabled") ? true : llmRequest.reasoning_split'):
+    errors.append("text/strong : reflexion hors de content pour la cle postmill et les completions sans reflexion demandee")
+# PLT-1101 : MiniMax-M4 refuse `thinking: disabled` et raisonne a `max` sans effort. Le comportement est joue sur la
+# passerelle par agentgateway-image-route-test.sh.
+if sorted(strong.get("finalTransformation", {})) != ["output_config", "reasoning_effort", "reasoning_split", "thinking"]:
+    errors.append("text/strong : reecritures attendues thinking, reasoning_effort, output_config et reasoning_split")
 research = next(m for m in config["llm"]["models"] if m["name"] == "text/research")
 if research.get("finalTransformation") != {"reasoning_split": "true"}:
     errors.append("text/research : reflexion hors de content")
