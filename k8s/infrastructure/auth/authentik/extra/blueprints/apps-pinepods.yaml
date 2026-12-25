@@ -41,6 +41,8 @@ entries:
       redirect_uris:
         - url: https://pinepods.smadja.dev/api/auth/callback
           matching_mode: strict
+        - url: https://podcasts.smadja.dev/api/auth/callback
+          matching_mode: strict
 
       access_code_validity: minutes=1
       access_token_validity: hours=1
