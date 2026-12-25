@@ -1,6 +1,6 @@
 # Atelier vidéo : sauvegarde et restauration (PLT-1088)
 
-Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copie, l'installation et le contrôle ont été joués sur un Mac avec le vrai code de l'atelier ([sortie datée](#preuve-sans-cluster)). **Aucune sauvegarde ni restauration n'a été jouée sur le cluster** : hook Velero, Kopia, `Restore` et pod vérificateur ne sont pas prouvés.
+Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copie, l'installation et le contrôle ont été joués sur un Mac avec le vrai code de l'atelier ([sortie datée](#preuve-sans-cluster)). Statut au 25/12/2026 : **étape A jouée sur le cluster, PASS** (`atelier-video-essai-1`, [kube-ops#3122](https://github.com/SmadjaPaul/kube-ops/pull/3122), fusionnée à 17:14 UTC, verdict lu à 17:20 UTC ; sauvegarde du 25/12 à 05:41 UTC). Lu par la métrique de fin du pod ; le détail (nombre de productions et de versions) reste dans le Loki du homelab, non lu. Étape B et restauration Longhorn : pas essayées.
 
 ## Ce qui sauvegarde le volume `atelier-video-donnees`
 

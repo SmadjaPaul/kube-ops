@@ -8,7 +8,6 @@ resources:
   - restore-pvc-isolation.yaml
   - schedules/
   - drills/plt222-ntfy-r2-backup.yaml
-  - drills/atelier-video-restauration.yaml
   - repository-config.yaml
   - maintenance-job-config.yaml
   - node-agent-config.yaml
