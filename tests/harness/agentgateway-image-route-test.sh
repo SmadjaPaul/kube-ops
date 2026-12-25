@@ -2,7 +2,8 @@
 # PLT-1084 : la route image de Postmill sur la VRAIE passerelle, à l'image lue dans le Deployment (version et
 # digest), avec la configuration livrée, un faux MiniMax local et des clés jetables. Aucun appel à MiniMax.
 # Prouve sur cette image : admission CEL du modèle image, réécriture sur le seul backend image (flux texte non
-# retenu), type du data: selon le base64, plafond de requêtes, alias transmis en amont. Docker ou l'image
+# retenu), type du data: selon le base64, plafond de requêtes, alias transmis en amont, et `reasoning_split` sur
+# text/strong pour la seule clé postmill. Docker ou l'image
 # absents = échec, jamais un saut. CI : job `contrats` (scripts/check-contrats-ci.sh).
 #   bash tests/harness/agentgateway-image-route-test.sh   (GATEWAY_RESOURCES=<copie modifiée> pour une mutation)
 set -euo pipefail
@@ -47,11 +48,14 @@ class Fake(BaseHTTPRequestHandler):
         if not body.get("stream"):
             # `data` : ce que la réécriture d'image toucherait si elle s'appliquait à un modèle texte.
             return self.reply("application/json", json.dumps(dict(answer, object="chat.completion", data=[{"b64_json": JPEG}],
-                choices=[{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
+                choices=[{"index": 0, "finish_reason": "stop", "message": {"role": "assistant",
+                    "content": ("" if body.get("reasoning_split") is True else "<think>x</think>") + "ok"}}],
                 usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})).encode())
+        # Comme observé sur le vrai modèle : la réflexion reste dans `content` sans `reasoning_split`.
+        think = "" if body.get("reasoning_split") is True else "<think>x</think>"
         chunk = lambda text: ("data: " + json.dumps(dict(answer, object="chat.completion.chunk",
             choices=[{"index": 0, "delta": {"content": text}, "finish_reason": None}])) + "\n\n").encode()
-        self.reply("text/event-stream", chunk("un"))
+        self.reply("text/event-stream", chunk(think + "un"))
         self.wfile.flush()
         # Le second morceau part après que le client a lu le premier. Une passerelle qui retient le flux fait
         # expirer cette attente.
@@ -105,11 +109,9 @@ def start(limit=None):
                    check=True, stdout=subprocess.DEVNULL, timeout=300)
     for _ in range(100):
         try:
-            urllib.request.urlopen(f"http://127.0.0.1:{ready}", timeout=1)
+            urllib.request.urlopen(f"http://127.0.0.1:{ready}/healthz/ready", timeout=1)
             return llm
-        except urllib.error.HTTPError:
-            return llm
-        except OSError:
+        except OSError:  # HTTPError comprise : la passerelle répond mais n’est pas encore prête.
             time.sleep(0.2)
     sys.exit("IMAGE_ROUTE_GUARD=FAIL la passerelle ne démarre pas : "
              + subprocess.run(["docker", "logs", "--tail", "15", name], capture_output=True, text=True).stderr)
@@ -166,6 +168,37 @@ try:
         response.read()
     time.sleep(0.2)
     check(held == [False], "flux texte retenu jusqu'à la fin de la réponse amont")
+    # Réflexion hors de `content` : text/strong, clé postmill seule, flux compris.
+    strong = dict(TEXT, model="text/strong")
+    status, answer = post(port, "/v1/chat/completions", strong)
+    content = status == 200 and answer["choices"][0]["message"]["content"]
+    check(content == "ok" and calls[-1].get("reasoning_split") is True and "thinking" not in calls[-1],
+          f"text/strong postmill : {status} {content!r}, amont {calls[-1]}")
+    status, answer = post(port, "/v1/responses", {"model": "text/strong", "input": "hi"})
+    check(status == 200 and "<think>" not in json.dumps(answer) and calls[-1].get("reasoning_split") is True,
+          f"text/strong postmill /v1/responses : {status} {answer}")
+    first_chunk_read.clear()
+    del held[:]
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
+        json.dumps(dict(strong, stream=True)).encode(),
+        {"authorization": f"Bearer {run}-postmill", "content-type": "application/json"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        stream = response.readline()
+        first_chunk_read.set()
+        stream += response.read()
+    time.sleep(0.2)
+    check(held == [False] and b'"un"' in stream and b'"deux"' in stream and b"<think>" not in stream,
+          f"flux text/strong postmill : retenu={held} {stream[:300]}")
+    status, _ = post(port, "/v1/chat/completions", TEXT)
+    check(status == 200 and "reasoning_split" not in calls[-1], f"text/fast postmill touché : {calls[-1]}")
+    strong_keys = [k["metadata"]["name"] for k in delivered["llm"]["policies"]["apiKey"]["keys"]
+                   if k["metadata"]["name"] != "postmill" and "text/strong" in k.get("allowedModels", ["text/strong"])]
+    check(strong_keys, "aucune autre clé sur text/strong : le contrôle ne prouve rien")
+    for key in strong_keys:
+        for extra in ({}, {"reasoning_split": False}):
+            status, _ = post(port, "/v1/chat/completions", dict(strong, **extra), key)
+            sent = {k: v for k, v in calls[-1].items() if k == "reasoning_split"}
+            check(status == 200 and sent == extra, f"clé {key} touchée : {status} {sent} au lieu de {extra}")
     # Plafond : 3 demandes dans la copie de test. Un refus en consomme une.
     port = start(limit=3)
     statuses = [picture(port)[0], picture(port, n=2)[0], picture(port)[0]]
@@ -178,5 +211,5 @@ finally:
 if errors:
     print("IMAGE_ROUTE_GUARD=FAIL " + "; ".join(errors), file=sys.stderr)
     sys.exit(1)
-print(f"IMAGE_ROUTE_GUARD=PASS keys_refused={len(others)} image={image}")
+print(f"IMAGE_ROUTE_GUARD=PASS keys_refused={len(others)} strong_keys_untouched={len(strong_keys)} image={image}")
 PY
