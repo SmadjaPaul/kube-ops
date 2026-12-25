@@ -129,8 +129,9 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
-    # PLT-1113: health endpoint of each application of the guide (Services, not the Gateway).
-    # Matching ingress: network/policies/clusterwide/allow-blackbox-guide-probes.yaml.
+    # PLT-1113: health endpoint of each application of the guide (rakazo-web and miniflux: Gateway hairpin).
+    # Matching ingress: network/policies/clusterwide/allow-blackbox-guide-probes.yaml
+    # (rakazo-api: applications/ai/rakazo/networkpolicy.yaml).
     - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: rakazo, app: rakazo-api}}], toPorts: [{ports: [{port: "3100", protocol: TCP}]}]}
     - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: rakazo, app: rakazo-web}}], toPorts: [{ports: [{port: "5173", protocol: TCP}]}]}
     - {toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: paperless, app.kubernetes.io/name: paperless}}], toPorts: [{ports: [{port: "8000", protocol: TCP}]}]}

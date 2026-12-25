@@ -55,8 +55,8 @@ config:
         tls_config:
           insecure_skip_verify: true
 
-    # PLT-1113 : sante de chaque application du guide, sur son Service (ni Gateway, ni page de
-    # connexion). Code exact, sans redirection ; le corps prouve l'application quand elle en a un.
+    # PLT-1113 : sante de chaque application du guide, sur son Service (sans page de
+    # connexion ; rakazo-web et miniflux : Gateway interne, leur politique n'admet qu'elle). Code exact, sans redirection ; le corps prouve l'application quand elle en a un.
     http_app:
       prober: http
       timeout: 10s
@@ -72,14 +72,6 @@ config:
         follow_redirects: false
         preferred_ip_protocol: ip4
         fail_if_body_not_matches_regexp: ['"ok":true']
-    http_app_rakazo_web:
-      prober: http
-      timeout: 10s
-      http:
-        valid_status_codes: [200]
-        follow_redirects: false
-        preferred_ip_protocol: ip4
-        headers: {Host: ai.smadja.dev}
     http_app_immich:
       prober: http
       timeout: 10s
@@ -280,8 +272,8 @@ serviceMonitor:
       additionalMetricsRelabels: {app: rakazo}
       labels: {release: kube-prometheus-stack, qa_level: l2}
     - name: guide-rakazo-web
-      url: http://rakazo-web.rakazo.svc:5173/
-      module: http_app_rakazo_web
+      url: https://ai.smadja.dev/
+      module: http_app
       additionalMetricsRelabels: {app: rakazo}
       labels: {release: kube-prometheus-stack, qa_level: l2}
     - name: guide-immich
@@ -345,7 +337,7 @@ serviceMonitor:
       additionalMetricsRelabels: {app: bookorbit}
       labels: {release: kube-prometheus-stack, qa_level: l2}
     - name: guide-miniflux
-      url: http://miniflux.miniflux.svc/readyz
+      url: https://rss.smadja.dev/readyz
       module: http_app_ok
       additionalMetricsRelabels: {app: miniflux}
       labels: {release: kube-prometheus-stack, qa_level: l2}
