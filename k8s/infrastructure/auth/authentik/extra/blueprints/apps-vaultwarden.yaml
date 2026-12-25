@@ -35,8 +35,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: vaultwarden}
     attrs:
-      name: Coffre
+      name: Mots de passe
       group: Foyer
+      meta_description: Coffre de mots de passe (Vaultwarden)
       meta_launch_url: https://coffre.smadja.dev
       provider: !KeyOf vaultwarden_provider
       policy_engine_mode: any
