@@ -153,7 +153,8 @@ Demande de Paul, 24/12/2026, mot pour mot : « active acess pour rakazo ». Règ
 | Route `rakazo-external` sur `Gateway/external` (`http-route-external.yaml`) | STATIC |
 | Même preuve depuis Internet, après le déploiement | NOT_TESTED |
 | Connexion Access, puis SSO Authentik, dans un navigateur | NOT_TESTED |
-| Application mobile de Rakazo derrière Access, hors LAN et NetBird | NOT_TESTED : Paul l'essaie |
+| Application mobile de Rakazo sur le téléphone de Paul | PASS, USER, 24/12/2026 |
+| Application mobile derrière Access, hors LAN et NetBird | NOT_PROVEN : réseau de l'essai non relevé |
 
 - **Réseau** : les deux Gateways ont la même identité Cilium `ingress`. La règle de `rakazo-web` l'admettait déjà, sur le
   port 5173 seul : aucune source ajoutée. Garde : `tests/harness/rakazo-route-contract-test.sh`.
@@ -258,8 +259,8 @@ Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur sec
 alors au modèle, sans ordinateur ni sandbox. Une connexion nouvelle le porte dès sa création. Sur une connexion déjà là,
 le Job pose ce seul réglage du modèle, garde les limites en service et journalise `RAKAZO_MODELE_IMAGES=POSEES`. Git
 fait foi : une case décochée dans l'interface est recochée à la synchronisation suivante. Claude et le repli MiniMax-M4
-acceptent tous deux les images. L'envoi d'une image par la passerelle est NOT_TESTED. Sur Claude Sonnet 5.6, une photo
-de 1600 x 1200 compte environ 2 500 jetons d'entrée.
+acceptent tous deux les images. Photo jointe : PASS, RUNTIME, 24/12/2026 (kube-ops#3142) ; modèle qui a répondu
+(Claude ou repli) : NOT_PROVEN. Sur Claude Sonnet 5.6, une photo de 1600 x 1200 compte environ 2 500 jetons d'entrée.
 
 **La synchronisation Argo reste verte après un `ECHEC`** : le script sort en 0 pour ne rien bloquer. Lire `CREE` ou
 `DEJA_PRESENT` avant de changer le modèle par défaut. Un essai de connexion par synchronisation, sans reprise
@@ -372,7 +373,7 @@ La passerelle impose `If-None-Match: *` : une note existante n'est ni remplacée
 s'appelle `AAAA-MM-JJ-sujet` (lettres, chiffres, `-` et `_` après la date, 80 au plus en tout) ; le texte est limité à
 20 000 octets. La note est enregistrée dans un bloc de texte : elle s'affiche telle quelle, sans lien, image ni code
 exécuté. Les autres notes ne sont pas lisibles par l'agent ; déplacer une note dans `Agent/` la lui rend lisible.
-Mise en service (NOT_TESTED) :
+Créer, relire et refus d'écraser une note existante : PASS, RUNTIME, 24/12/2026 (kube-ops#3134). Mise en service :
 
 - Dans le Dashboard de `notes.smadja.dev`, en administrateur : **Users**, compte local `rakazo`, non administrateur,
   membre `write` de `knowledge`, Runtime API coupée ; puis **API tokens**, créer un jeton `mcp-gateway`.
@@ -478,7 +479,7 @@ Contrôle : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN
 
 La route `famille-demandes` laisse l'agent d'un membre du groupe `family` transmettre à Paul un bug ou une demande. Elle a
 deux outils : créer un ticket Linear, et lire l'état des demandes de la même personne. Statut : création RUNTIME
-(24/12/2026, 19 h 06 UTC), détail en fin de section ; lecture de l'état NOT_TESTED en service.
+(24/12/2026, 19 h 06 UTC) ; lecture de l'état RUNTIME avec deux comptes (24/12/2026). Détail en fin de section.
 
 L'agent donne un titre (200 caractères) et un texte (4 000). La passerelle écrit le reste :
 
@@ -531,7 +532,7 @@ Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son
 | URL | `https://mcp.smadja.dev/famille/demandes/mcp` |
 | OAuth client ID | `mcp-famille-demandes` (client public avec PKCE, aucun secret) |
 
-Preuves RUNTIME au 24/12/2026, 19 h 06 UTC :
+Preuves RUNTIME (24/12/2026, 19 h 06 UTC, sauf date dans la ligne) :
 
 | Essai | Résultat |
 |---|---|
@@ -540,7 +541,8 @@ Preuves RUNTIME au 24/12/2026, 19 h 06 UTC :
 | Refus de Linear | PASS |
 | Second compte refusé sur les routes de Paul | PASS |
 | Délai dépassé | NOT_TESTED |
-| Lecture de l'état, avec deux comptes | NOT_TESTED |
+| Lecture de l'état, avec deux comptes | PASS (24/12/2026) |
+| Texte piégé avec le modèle de secours (MiniMax-M4) | PASS (25/12/2026) |
 | Ticket laissé de côté par la file de la Factory | NOT_PROVEN en service : le passage relevé était bridé par le quota |
 
 Retour arrière : annuler le commit de la route, puis révoquer la clé.
