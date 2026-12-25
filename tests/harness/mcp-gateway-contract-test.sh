@@ -668,6 +668,13 @@ for route in routes:
                 ("expression", {"tools/call": "response"}, c, " ".join((t or "").split()), t is None)
                 for c, t in PLATFORM_RESPONSES]:
             errors.append(f"{name}: filtre des reponses de Grafana absent ou modifie")
+    if name in ("claude-cloud", "paul-agent-postmill"):
+        # L'avertissement est le dernier processeur ; les gardes restent dans `processors`, comparees a expected_guards.
+        note = processors[-1] if processors else {}
+        processors = processors[:-1]
+        if (note.get("kind"), note.get("methods"), " ".join(note.get("condition", "").split()),
+                " ".join(note.get("transform", "").split()), bool(note.get("reject"))) != PIPELINE_NOTE:
+            errors.append(f"{name}: avertissement de runContentPipeline absent ou modifie")
     if name == "famille-demandes":
         steps = [(g.get("kind"), g.get("methods"), " ".join(g.get("condition", "").split()), bool(g.get("reject")),
                   " ".join(g.get("transform", "").split())) for g in processors]
@@ -685,12 +692,6 @@ for route in routes:
                 or steps[7][4] != FAMILLE_ANSWER or not steps[1][4].startswith(FAMILLE_QUERY) or steps[8][4].count(FAMILLE_OWN) != 1:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
         processors = []
-    if name in ("claude-cloud", "paul-agent-postmill"):
-        # Dernier processeur de mcpGuardrails. Les listes vides de claude-cloud sont dans `transformations`, une autre cle.
-        *processors, last = processors or [{}]
-        if (last.get("kind"), last.get("methods"), " ".join(last.get("condition", "").split()),
-                " ".join(last.get("transform", "").split()), bool(last.get("reject"))) != PIPELINE_NOTE:
-            errors.append(f"{name}: avertissement de runContentPipeline absent ou modifie")
     if name in ("paul-claude-code", "paul-hermes", "paul-agent"):
         *processors, last = processors
         if (last.get("kind"), last.get("methods"), " ".join(last.get("condition", "").split()),
