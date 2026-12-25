@@ -58,7 +58,7 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Action** : corriger la cause dans le dépôt (image, commande, droits, base). Chaque CronJob ne garde qu'un échec (`failedJobsHistoryLimit: 1`) et son Job finit supprimé après 24 h (`ttlSecondsAfterFinished`), sauf les CronJob qui conservent leurs journaux (drill Velero, fumées Home Assistant).
 
 ### KubeJobNotCompleted
-- **Signal** : un Job est actif depuis plus de 12 h, et moins de 24 h. Au-delà, c'est un objet à nettoyer, pas une alerte à garder allumée (PLT-664).
+- **Signal** : un Job est actif depuis plus de 12 h, et moins de 24 h. Au-delà, c'est un objet à nettoyer, pas une alerte à garder allumée (PLT-664). Les Jobs `optio/optio-wf-*` sont écartés : leur conteneur est permanent.
 - **Première vérification** : `bash scripts/kubectl-ro.sh get jobs -A` puis `describe` du Job (`activeDeadlineSeconds`, conditions) et `logs` de son pod.
 - **Action** : tous les CronJob du dépôt ont une `activeDeadlineSeconds` : un Job bloqué doit être tué par le contrôleur. Si le Job n'appartient à aucun CronJob du dépôt (créé par une application), le supprimer après lecture de ses journaux.
 

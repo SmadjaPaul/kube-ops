@@ -14,7 +14,9 @@
 #   (21600 s) : le temps d'investiquer, pas le temps de l'oubli.
 # - KubeJobNotCompleted : le seuil du chart (12 h) est conserve, mais au-dela de
 #   24 h (86400 s) le Job est un zombie a nettoyer (geste operateur), pas une
-#   alerte qui doit rester allumee.
+#   alerte qui doit rester allumee. Les Jobs optio-wf-* (namespace optio) portent
+#   un conteneur permanent d'Optio pour les passages planifies : ils ne se
+#   terminent jamais, ce motif seul est ecarte.
 # - KubePdbNotEnoughHealthyPods : une PDB d'un seul pod (coredns, webhooks
 #   external-secrets) ne peut pas etre violee : minAvailable: 1 sur une seule
 #   replica rend l'alerte sans action. Les PDB de plus d'un pod restent
@@ -55,6 +57,8 @@ spec:
               and kube_job_status_active{job="kube-state-metrics"} > 0) > 43200
             and on (namespace, job_name, cluster)
             (time() - max by (namespace, job_name, cluster) (kube_job_status_start_time{job="kube-state-metrics"}) < 86400)
+            unless on (namespace, job_name, cluster)
+            kube_job_status_active{job="kube-state-metrics", namespace="optio", job_name=~"optio-wf-[0-9a-f]{24}-[0-9]+"}
           labels:
             severity: warning
             automation: investigate

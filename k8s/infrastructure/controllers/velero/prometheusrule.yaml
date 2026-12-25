@@ -117,6 +117,8 @@ spec:
               pas été sauvegardés (pod absent au moment du backup, volume non demandé).
           # PLT-737 : invoice-ninja est retiré (zéro pod) ; son planning ne sauvegarde plus que les objets.
           # PLT-995 : auth n'a aucun volume à copier (emptyDir shm et media exclus, base dans CNPG) ; prouvé sur le rendu par le test.
+          # D-2026-12-24-03 : LibreChat est arrêté (zéro pod) ; son planning ne sauvegarde plus que
+          # les objets. Si LibreChat redémarre, retirer son exclusion (le test de contrat l'exige).
           # PLT-666 : un backup réussi d'un Schedule qui attend des volumes, sans
           # aucun PodVolumeBackup terminé. Deux compteurs Velero 1.18.2 :
           #   - velero_backup_success_total{schedule} : serveur Velero, la série
@@ -136,7 +138,7 @@ spec:
           expr: |-
             (
               sum by (schedule) (
-                increase(velero_backup_success_total{schedule=~"velero-daily-.+", schedule!="velero-daily-databases", schedule!="velero-daily-invoice-ninja", schedule!="velero-daily-auth"}[1h])
+                increase(velero_backup_success_total{schedule=~"velero-daily-.+", schedule!="velero-daily-databases", schedule!="velero-daily-invoice-ninja", schedule!="velero-daily-auth", schedule!="velero-daily-librechat"}[1h])
               ) > 0
             )
             unless on (schedule)
