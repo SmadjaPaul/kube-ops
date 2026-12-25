@@ -1,8 +1,8 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
 **Conclusion : Rakazo v0.39.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
-désactivés). Niveau de preuve : STATIC.** Depuis le 24/12/2026, une route Internet derrière Cloudflare Access s'y ajoute
-(voir « Exposition publique »). Les computers restent hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
+désactivés). Niveau de preuve : STATIC.** Depuis le 24/12/2026, une route Internet s'y ajoute, sans Cloudflare Access
+depuis D-2026-12-25-03 (voir « Exposition publique »). Les computers restent hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
 
 ## Voie Kubernetes amont
 
@@ -71,8 +71,8 @@ SSO ; un autre compte admis est créé à sa première connexion OIDC.
 ## Ouverture à `family` (PLT-1057)
 
 Statut RUNTIME et USER : NOT_TESTED. Accès : LAN ou NetBird par `Gateway/internal`, Internet par
-`Gateway/external` derrière Cloudflare Access, qui admet la famille et les amis (homelab-infra#1197). Dans Rakazo, la liaison
-Authentik reste limitée à `family` et `authentik-admins`.
+`Gateway/external`, sans Cloudflare Access (D-2026-12-25-03). La liaison Authentik, limitée à `family` et
+`authentik-admins`, est la barrière d'entrée.
 
 | Réglage de `rakazo-config` | Effet (code v0.39.0) |
 |---|---|
@@ -142,29 +142,47 @@ Les points 1 à 3 ferment l'ouverture. Le point 4 rend le retour complet.
    (`rakazo-access-contract-test.sh`, `rakazo-owner-model-test.sh`, `agentgateway-rakazo-route-test.sh`) et
    `agentgateway-rakazo.md`.
 
-## Exposition publique : derrière Cloudflare Access
+## Exposition publique : sans Cloudflare Access
 
-Demande de Paul, 24/12/2026, mot pour mot : « active acess pour rakazo ». Règle : D-2026-12-24-06 (homelab-infra).
+Décision D-2026-12-25-03 (homelab-infra) : l'application mobile de la famille ne passe pas la connexion Access, et
+l'application Access `family-rakazo` est retirée. Elle remplace la publication derrière Access du 24/12/2026.
 
 | Étape | État |
 |---|---|
-| Application Cloudflare Access sur `ai.smadja.dev`, famille et amis (homelab-infra#1197) | en service |
-| Preuve depuis Internet, avant la route : `https://ai.smadja.dev/` renvoie 302 vers la connexion Access | PASS, RUNTIME, 24/12/2026 |
-| Route `rakazo-external` sur `Gateway/external` (`http-route-external.yaml`) | STATIC |
-| Même preuve depuis Internet, après le déploiement | NOT_TESTED |
-| Connexion Access, puis SSO Authentik, dans un navigateur | NOT_TESTED |
-| Application mobile de Rakazo sur le téléphone de Paul | PASS, USER, 24/12/2026 |
-| Application mobile derrière Access, hors LAN et NetBird | NOT_PROVEN : réseau de l'essai non relevé |
+| Route `rakazo-external` sur `Gateway/external` (`http-route-external.yaml`) | en service depuis le 24/12/2026 |
+| Avant retrait, depuis Internet : `/`, `/rpc`, `/api/v1/models`, `/api/auth/get-session` en 302 vers Access | PASS, RUNTIME, 25/12/2026 |
+| Retrait de l'application Access (apply ARC de la racine `cloudflare`) | STATIC |
+| Réponses sans Access depuis Internet, après l'apply | NOT_TESTED |
+| Application mobile hors LAN et NetBird | NOT_TESTED |
 
-- **Réseau** : les deux Gateways ont la même identité Cilium `ingress`. La règle de `rakazo-web` l'admettait déjà, sur le
-  port 5173 seul : aucune source ajoutée. Garde : `tests/harness/rakazo-route-contract-test.sh`.
-- **Route interne** : inchangée. Sur le LAN ou par NetBird, l'application mobile ne passe pas par Access.
-- **Preuve après le déploiement**, hors LAN et NetBird : `curl -sI https://ai.smadja.dev/` et
-  `curl -sI https://ai.smadja.dev/api/v1/models` renvoient 302 vers `smadja.cloudflareaccess.com`.
-- **Retour arrière** : retirer `http-route-external.yaml` de `kustomization.yaml` d'abord ; Access ensuite, si besoin.
-- **Inventaire** : après la fusion, mettre à jour l'inventaire des routes publiques de homelab-infra
-  (`harness-core:inventory-guard`).
-- **Computers (phase 2)** : l'accès à `/novnc/session/*` à travers Access est à décider avec eux.
+### Ce qui protège la page (lu dans v0.39.0, non essayé en service)
+
+| Contrôle | Effet |
+|---|---|
+| Règle de zone Cloudflare « France seulement » | hors de France, l'hôte est bloqué |
+| SSO Authentik | seul chemin qui crée un compte ; liaisons `family` et `authentik-admins` |
+| Inscription par mot de passe | refusée : adresse hors liste, et adresse de la liste faute d'envoi de courriel |
+| Code par courriel, appairage de téléphone, premier compte | coupés par la configuration |
+| Connexion par mot de passe | seul le compte propriétaire reçoit un mot de passe à sa création, long et généré dans le cluster |
+| Limite d'essais (Better Auth, en base) | 10 essais par 15 min sur les connexions par mot de passe et les inscriptions |
+| `/api/v1/plugin-submissions` | bloqué à la Gateway |
+
+### Points ouverts
+
+- **Limite d'essais commune** (`NOT_PROVEN`) : `TRUSTED_PROXIES` n'est pas réglé. L'API ne fait alors confiance qu'aux
+  réseaux de son propre pod, pas au pod web. Tous les visiteurs partageraient la même adresse, donc le même compteur :
+  un inconnu peut bloquer la connexion des autres.
+- **Enregistrement de clients OAuth MCP ouvert** : l'amont accepte un client sans compte (15 par 15 min). L'accès à un
+  bot exige ensuite le consentement d'un utilisateur connecté : risque de lien piégé envoyé à un proche.
+- **Surface** : l'API et le serveur `vite preview` reçoivent maintenant le trafic sans connexion préalable.
+
+- **Réseau** : les deux Gateways ont la même identité Cilium `ingress`. La règle de `rakazo-web` l'admet, sur le
+  port 5173 seul. Garde : `tests/harness/rakazo-route-contract-test.sh`.
+- **Preuve après l'apply**, hors LAN et NetBird : `curl -sI https://ai.smadja.dev/api/auth/capabilities` renvoie 200,
+  sans `cloudflareaccess.com`.
+- **Retour arrière** : retirer `http-route-external.yaml` de `kustomization.yaml` ferme l'hôte. Pour remettre Access :
+  homelab-infra (D-2026-12-25-03).
+- **Computers (phase 2)** : l'accès à `/novnc/session/*` depuis Internet est à décider avec eux.
 
 ## Computers : BLOCKED en phase 1
 
@@ -622,4 +640,4 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 
   L'expression régulière doit donc correspondre au chemin complet, et elle est prioritaire sur le `PathPrefix`.
 - À prouver après le déploiement, sur `ai.smadja.dev` : les expressions propres à Rakazo, formes non normalisées
-  comprises (NOT_TESTED). La route externe exige en plus Cloudflare Access sur tout le nom d'hôte.
+  comprises (NOT_TESTED). La route externe n'a pas de Cloudflare Access (D-2026-12-25-03).

@@ -1,7 +1,6 @@
-# PLT-985 : Rakazo (qualification). Route interne et route Internet derriere Cloudflare Access ; connexion
-# locale du proprietaire et OIDC Authentik natif (groupes authentik-admins et family).
-# Plus de `admin: true` : Paul a demande la publication derriere Access le 24/12/2026
-# (docs/operations/rakazo-plt-985.md). Sonde : /api/v1/models exige un appelant authentifie (code v0.39.0).
+# PLT-985 : Rakazo (qualification). Route interne et route Internet sans Cloudflare Access (D-2026-12-25-03) ;
+# connexion locale du proprietaire et OIDC Authentik natif (groupes authentik-admins et family).
+# Sonde : /api/v1/models exige un appelant authentifie (code v0.39.0).
 auth: oidc
 auth_probe: /api/v1/models
 exceptions:
