@@ -2263,7 +2263,7 @@ def free_port():
         return s.getsockname()[1]
 
 
-RAKAZO_VERSION = "2026-07-28"  # MCP_REQUEST_VERSION de Rakazo v0.41.0
+RAKAZO_VERSION = "2026-07-28"  # MCP_REQUEST_VERSION de Rakazo v0.43.0
 
 
 def rpc(port, method, params, version="2025-06-18", timeout=10):

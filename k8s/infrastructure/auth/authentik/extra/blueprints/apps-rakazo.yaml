@@ -5,7 +5,7 @@ version: 1
 metadata:
   name: Apps - Rakazo
 entries:
-  # Rakazo (v0.39.0 et v0.41.0) exige cette valeur pour « Link Authentik », demande depuis une session ouverte (packages/auth/src/index.ts).
+  # Rakazo (v0.39.0 à v0.43.0) exige cette valeur pour « Link Authentik », demande depuis une session ouverte (packages/auth/src/index.ts).
   # La connexion seule ne rattache pas un compte existant par adresse. PLT-1057 : une premiere connexion OIDC cree le
   # compte ; les liaisons ci-dessous decident qui entre. Meme motif : apps-grist.yaml, apps-romm.yaml, apps-silverbullet.yaml.
   - id: rakazo_verified_email

@@ -1,5 +1,5 @@
 # PLT-985 : API Rakazo. Image officielle unique (app) epinglee par tag ET digest d'index
-# (ghcr.io/elie222/rakazo/app:v0.41.0, linux/amd64 + arm64, resolu sur le registre le 2026-12-25).
+# (ghcr.io/elie222/rakazo/app:v0.43.0, linux/amd64 + arm64, resolu sur le registre le 2026-12-25).
 # Une replique, strategie Recreate : l'API et le worker partagent un volume RWO.
 apiVersion: apps/v1
 kind: Deployment
@@ -43,7 +43,7 @@ spec:
                 matchLabels: {smadja.dev/rakazo-data: "true"}
       containers:
         - name: api
-          image: ghcr.io/elie222/rakazo/app:v0.41.0@sha256:719dab260f2daedb7b13a84ba0129549f9bf4dbd7ad633f97d119fe02a2d2de2
+          image: ghcr.io/elie222/rakazo/app:v0.43.0@sha256:f6f76d8557fa9bf9bd6d02cbedc5ae6e302e8b911cd64e3071fade16a4feb2d0
           command: [node, --enable-source-maps, dist/index.js]
           workingDir: /app/apps/api
           envFrom:
