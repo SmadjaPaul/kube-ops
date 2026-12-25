@@ -184,7 +184,8 @@ while IFS= read -r of; do
   if [ "$(jq '.logs | length' "$work_dir/log.json")" -ge "$LOG_LIMIT" ]; then full=$((full + 1)); fi
 done < <(jq -c '.tasks[]' "$work_dir/selection.json")
 
-# Un rejeu du même run porte le même event_id : la ligne la plus récente gagne. La tâche
+# Un event_id et un usage par passage de Pi : une reprise ajoute une ligne. Seul un même
+# event_id lu deux fois est dédoublonné (la ligne la plus récente gagne). La tâche
 # est dans la clé pour qu'une tâche ne puisse pas remplacer l'événement d'une autre.
 jq -cs --slurpfile s "$work_dir/selection.json" '
   ($s[0].tasks | map({(.id): .pr}) | add // {}) as $pr

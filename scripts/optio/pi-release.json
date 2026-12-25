@@ -59,16 +59,16 @@
   ],
   "pi": {
     "optio": "0.30.0",
-    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:3d30e744e5b48535607e78c08e2081fab13adda1601794d8d1ad640636d320a2",
+    "image": "ghcr.io/smadjapaul/factory-optio-pi@sha256:d229b495f440c4f0e90022922d4ef237c4595e12f01adfad9fbadd9171bcfe74",
     "bundles": {
-      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:d69a4d7d69dfb61cdb024fff742eacc1b2ef844015532434fe39856761a541eb",
-      "atlas": "ghcr.io/smadjapaul/factory-bundles@sha256:d69a4d7d69dfb61cdb024fff742eacc1b2ef844015532434fe39856761a541eb",
-      "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:d69a4d7d69dfb61cdb024fff742eacc1b2ef844015532434fe39856761a541eb",
-      "web": "ghcr.io/smadjapaul/factory-bundles@sha256:d69a4d7d69dfb61cdb024fff742eacc1b2ef844015532434fe39856761a541eb",
-      "iac": "ghcr.io/smadjapaul/factory-bundles@sha256:d69a4d7d69dfb61cdb024fff742eacc1b2ef844015532434fe39856761a541eb",
-      "home-assistant": "ghcr.io/smadjapaul/factory-bundles@sha256:d69a4d7d69dfb61cdb024fff742eacc1b2ef844015532434fe39856761a541eb",
-      "go-provider": "ghcr.io/smadjapaul/factory-bundles@sha256:d69a4d7d69dfb61cdb024fff742eacc1b2ef844015532434fe39856761a541eb",
-      "content": "ghcr.io/smadjapaul/factory-bundles@sha256:d69a4d7d69dfb61cdb024fff742eacc1b2ef844015532434fe39856761a541eb"
+      "harness": "ghcr.io/smadjapaul/factory-bundles@sha256:f3c523e3265fdc15eb0a08a1f59a27166ded64b0f839a50bf3a790667d596e33",
+      "atlas": "ghcr.io/smadjapaul/factory-bundles@sha256:f3c523e3265fdc15eb0a08a1f59a27166ded64b0f839a50bf3a790667d596e33",
+      "gitops": "ghcr.io/smadjapaul/factory-bundles@sha256:f3c523e3265fdc15eb0a08a1f59a27166ded64b0f839a50bf3a790667d596e33",
+      "web": "ghcr.io/smadjapaul/factory-bundles@sha256:f3c523e3265fdc15eb0a08a1f59a27166ded64b0f839a50bf3a790667d596e33",
+      "iac": "ghcr.io/smadjapaul/factory-bundles@sha256:f3c523e3265fdc15eb0a08a1f59a27166ded64b0f839a50bf3a790667d596e33",
+      "home-assistant": "ghcr.io/smadjapaul/factory-bundles@sha256:f3c523e3265fdc15eb0a08a1f59a27166ded64b0f839a50bf3a790667d596e33",
+      "go-provider": "ghcr.io/smadjapaul/factory-bundles@sha256:f3c523e3265fdc15eb0a08a1f59a27166ded64b0f839a50bf3a790667d596e33",
+      "content": "ghcr.io/smadjapaul/factory-bundles@sha256:f3c523e3265fdc15eb0a08a1f59a27166ded64b0f839a50bf3a790667d596e33"
     },
     "models": [
       "text/strong",
