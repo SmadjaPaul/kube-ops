@@ -668,3 +668,25 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
   L'expression régulière doit donc correspondre au chemin complet, et elle est prioritaire sur le `PathPrefix`.
 - À prouver après le déploiement, sur `ai.smadja.dev` : les expressions propres à Rakazo, formes non normalisées
   comprises (NOT_TESTED). La route externe exige en plus Cloudflare Access sur tout le nom d'hôte.
+
+## Agent d'un proche (PLT-1107, D-2026-12-25-02)
+
+Une personne, une identité (`mcp-<prénom>-agent`, groupe `agent-<prénom>-owner`) et une route
+(`/<prénom>-agent/mcp`). Première personne : Maureen. Outils : Home Assistant seul, par le compte commun
+`agent-maison`, avec les mêmes gardes que l'agent de Paul, sans agenda. Aucune clé à créer.
+
+Ajouter une personne, en deux fusions :
+
+1. Identité : copier le bloc de la personne dans `apps-mcp-gateway.yaml` (son compte, seul membre du groupe, doit
+   exister dans Authentik), ajouter deux lignes à `authentik-objects.inventory.tsv` et son prénom à `PROCHES` dans
+   `mcp-gateway-contract-test.sh`. Fusionner, synchroniser Authentik. Avant l'étape 2,
+   `https://auth.smadja.dev/application/o/mcp-<prénom>-agent/jwks/` répond 200 avec un JSON de clés, vu du cluster.
+2. Route : copier le bloc de la route dans `config.yaml` et la ligne de `agentgateway-rakazo-route-test.sh`.
+
+À la main, ensuite :
+
+| Qui | Geste |
+|---|---|
+| La personne, dans son Rakazo | ajouter le serveur `https://mcp.smadja.dev/<prénom>-agent/mcp`, client `mcp-<prénom>-agent` (public, PKCE, sans secret) |
+
+Retour arrière : retirer la route, puis l'identité. La route de Paul ne change pas.

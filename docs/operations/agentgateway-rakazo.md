@@ -12,6 +12,9 @@ The personal agent (`mcp-paul-agent`, route `paul-agent`) may receive the person
 platform tool (D-2026-12-23-05). This replaces the earlier rule, which admitted Home Assistant only.
 `tests/harness/agentgateway-rakazo-route-test.sh` lists the upstreams of each route: add a new one there first.
 
+The agent of a relative (`mcp-<name>-agent`, route `<name>-agent`, D-2026-12-25-02) is a separate identity too. It
+receives Home Assistant only; a personal service is added with that person's own key, never the owner's.
+
 The platform agent (`mcp-plateforme-rakazo`, route `plateforme-rakazo`) is a separate identity. It receives the
 observation of the platform and no personal service. The same test refuses an upstream of one domain on the other.
 
