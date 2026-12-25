@@ -27,6 +27,11 @@ OUTSIDE = {
 }
 
 
+# CNPG ne réutilise pas un numéro d'instance : après retrait d'une instance, les volumes
+# déclarés commencent au numéro survivant (PLT-1074 : sparkyfitness-db-2).
+FIRST_SERIAL = {('wellness', 'sparkyfitness-db'): 2}
+
+
 def classes():
     rows = {}
     for line in (ROOT / 'docs/operations/backup-coverage-classes.tsv').read_text(encoding='utf-8').splitlines():
@@ -61,7 +66,8 @@ def manifests():
             elif kind == 'Cluster' and spec.get('storage') \
                     and str(doc.get('apiVersion')).startswith('postgresql.cnpg.io/'):
                 labels = (spec.get('inheritedMetadata') or {}).get('labels') or {}
-                for i in range(1, spec.get('instances', 1) + 1):  # un volume par instance
+                first = FIRST_SERIAL.get((namespace, meta['name']), 1)
+                for i in range(first, first + spec.get('instances', 1)):  # un volume par instance
                     yield namespace, f"{meta['name']}-{i}", labels
                     if spec.get('walStorage'):
                         yield namespace, f"{meta['name']}-{i}-wal", labels
