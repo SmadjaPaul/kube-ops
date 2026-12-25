@@ -24,7 +24,7 @@ The homelab is local-first: a WAN outage must not make self-managed applications
 
 User-facing self-managed applications should normally attach to the `internal` Gateway. Attaching to `external` is an explicit additional capability, not the default.
 
-Internal-only services such as databases, Redis, and vector stores should use Kubernetes Services directly unless an operator-facing route has a demonstrated need.
+Cluster-only services (no HTTPRoute) such as databases, Redis, and vector stores should use Kubernetes Services directly unless an operator-facing route has a demonstrated need.
 
 ## Private DNS, existing implementation and simplification target
 

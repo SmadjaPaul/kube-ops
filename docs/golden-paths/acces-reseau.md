@@ -23,7 +23,7 @@ Suivre cet ordre (D-2026-12-23-02, D-2026-12-24-06). LAN et NetBird seulement : 
 |---|---|---|---|
 | 1 | homelab-infra | `access_family_apps` et `enable_access_family_apps` (`terraform/cloudflare/variables.tf`), apply ARC `cloudflare` | `route-proof.sh access <hôte>/ <hôte>/<api>` : 302 vers Access |
 | 2 | kube-ops | retour OIDC dans le blueprint de l'app, fusion, puis 12 min ([convergence](../operations/authentik-access-model.md)) | `route-proof.sh oidc <client_id> <retour>` ; 400 = pas encore appliqué |
-| 3 | kube-ops | même PR : `parentRefs` `internal` + `external` (namespace `gateway`), et le nom dans les cinq blocs du [résolveur](../../k8s/infrastructure/network/dns-exact-resolver/README.md) | `route-proof.sh lan <hôte>/`, puis `access` de nouveau ; sans 302, retirer `external` |
+| 3 | kube-ops | une seule PR pour la route et le résolveur, après la preuve OIDC : `parentRefs` `internal` + `external` (namespace `gateway`), et le nom dans les cinq blocs du [résolveur](../../k8s/infrastructure/network/dns-exact-resolver/README.md) | `route-proof.sh lan <hôte>/`, puis `access` de nouveau ; sans 302, retirer `external` |
 | 4 | homelab-infra, aussitôt | `split_dns_forward` (`terraform/unifi/variables.tf`), `scripts/plt149/expected_records.json` et son compte ; `public-routes-decisions.json` et `mise run public-routes` ; apply ARC `unifi` | `python3 scripts/plt149/check_resolver_nodata.py --via-unifi --names <hôte>` (kube-ops, depuis le LAN) |
 
 - ExternalDNS écrit seul l'enregistrement A. Le résolveur et la délégation UniFi sont deux listes à la main. NetBird : rien par application ([runbook](../operations/netbird-homelab-router.md)).
