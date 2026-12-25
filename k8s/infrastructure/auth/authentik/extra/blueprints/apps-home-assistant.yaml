@@ -53,7 +53,7 @@ entries:
       slug: home-assistant
     attrs:
       name: Home assistant
-      group: Home Automation
+      group: Domotique
       description: Home automation
       meta_launch_url: https://hassio.smadja.dev
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/home-assistant.png

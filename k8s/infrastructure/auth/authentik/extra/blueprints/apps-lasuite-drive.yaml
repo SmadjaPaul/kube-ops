@@ -32,7 +32,7 @@ entries:
     identifiers: {slug: lasuite-drive}
     attrs:
       name: La Suite Drive
-      group: Personal
+      group: Personnel
       meta_launch_url: https://drive.smadja.dev
       provider: !KeyOf lasuite_drive_provider
       policy_engine_mode: any

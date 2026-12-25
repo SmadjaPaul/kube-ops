@@ -36,7 +36,7 @@ entries:
     identifiers: {slug: postmill}
     attrs:
       name: Postmill
-      group: Personal
+      group: Professionnel
       meta_launch_url: https://postmill.smadja.dev
       provider: !KeyOf postmill_provider
       policy_engine_mode: any

@@ -34,8 +34,8 @@ entries:
     identifiers: {slug: hermes-t-6e91c2a8}
     attrs:
       name: Hermes Personal — first tenant
-      group: Personal Agents
-      meta_launch_url: https://hermes-t-6e91c2a8.smadja.dev
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf hermes_personal_provider
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/hermes-agent.png
       policy_engine_mode: any

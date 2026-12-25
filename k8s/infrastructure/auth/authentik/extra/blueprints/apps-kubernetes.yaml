@@ -53,7 +53,8 @@ entries:
       slug: kubectl
     attrs:
       name: Kubernetes API
-      group: Infrastructure
+      group: Plateforme
+      meta_launch_url: blank://blank  # tuile masquee du portail
       description: Cluster access via kubectl
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/kubernetes.png
       provider: !KeyOf kubectl_provider

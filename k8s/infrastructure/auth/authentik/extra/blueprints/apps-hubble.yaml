@@ -36,7 +36,7 @@ entries:
       slug: hubble
     attrs:
       name: Hubble
-      group: Platform
+      group: Plateforme
       meta_description: Flux reseau du cluster
       meta_launch_url: https://hubble.smadja.dev
       provider: !KeyOf hubble_proxy_provider

@@ -31,7 +31,7 @@ entries:
     identifiers: {slug: optio}
     attrs:
       name: Optio
-      group: Platform
+      group: IA
       meta_launch_url: https://optio.smadja.dev
       provider: !KeyOf optio_provider
       policy_engine_mode: any

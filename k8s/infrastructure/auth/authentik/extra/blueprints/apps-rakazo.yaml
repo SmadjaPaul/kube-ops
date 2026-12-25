@@ -38,7 +38,7 @@ entries:
     identifiers: {slug: rakazo}
     attrs:
       name: Rakazo
-      group: Personal
+      group: IA
       meta_launch_url: https://ai.smadja.dev
       provider: !KeyOf rakazo_provider
       policy_engine_mode: any

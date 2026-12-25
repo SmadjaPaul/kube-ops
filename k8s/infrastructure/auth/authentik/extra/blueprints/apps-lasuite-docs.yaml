@@ -32,7 +32,7 @@ entries:
     identifiers: {slug: lasuite-docs}
     attrs:
       name: La Suite Docs
-      group: Personal
+      group: Personnel
       meta_launch_url: https://docs.smadja.dev
       provider: !KeyOf lasuite_docs_provider
       policy_engine_mode: any

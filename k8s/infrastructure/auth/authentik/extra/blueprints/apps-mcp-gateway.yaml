@@ -51,7 +51,8 @@ entries:
     identifiers: {slug: mcp-paul-claude-code}
     attrs:
       name: Agent Claude Code (Paul)
-      group: Personal Agents
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_paul_claude_code_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
@@ -82,7 +83,8 @@ entries:
     identifiers: {slug: mcp-paul-hermes}
     attrs:
       name: Agent Hermes (Paul)
-      group: Personal Agents
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_paul_hermes_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
@@ -114,7 +116,8 @@ entries:
     identifiers: {slug: mcp-paul-agent-postmill}
     attrs:
       name: Agent personnel (Paul) - Postmill
-      group: Personal Agents
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_paul_agent_postmill_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
@@ -146,7 +149,8 @@ entries:
     identifiers: {slug: mcp-paul-agent}
     attrs:
       name: Agent personnel (Paul)
-      group: Personal Agents
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_paul_agent_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
@@ -178,7 +182,8 @@ entries:
     identifiers: {slug: mcp-plateforme-rakazo}
     attrs:
       name: Agent plateforme (Rakazo)
-      group: Personal Agents
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_plateforme_rakazo_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
@@ -210,7 +215,8 @@ entries:
     identifiers: {slug: mcp-famille-demandes}
     attrs:
       name: Demandes de la famille
-      group: Personal Agents
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_famille_demandes_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
@@ -244,7 +250,8 @@ entries:
     identifiers: {slug: mcp-engineering}
     attrs:
       name: Hermes Engineering MCP
-      group: Engineering Agents
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_engineering_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
