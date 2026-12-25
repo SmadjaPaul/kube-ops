@@ -40,7 +40,7 @@ spec:
             and etcd_mvcc_db_total_size_in_bytes{job="kube-etcd"} > 5e8
           for: 1h
           labels:
-            severity: info
+            severity: warning
             automation: human
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#etcddatabasefragmented

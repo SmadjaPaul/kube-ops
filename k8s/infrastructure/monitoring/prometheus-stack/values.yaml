@@ -119,6 +119,10 @@ defaultRules:
     KubeJobNotCompleted: true
     KubePdbNotEnoughHealthyPods: true
     InfoInhibitor: true
+    # Même fait que EtcdDatabaseFragmented (control-plane-rules.yaml) : la règle
+    # du dépôt reste (warning, donc digest du téléphone ; plancher 500 Mo ; geste
+    # humain). Quota et croissance etcd du chart restent actifs.
+    etcdDatabaseHighFragmentationRatio: true
     # PLT-995: info-only, sent to no receiver, limits are deliberately tight.
     # Throttling metrics stay scraped and visible in dashboards.
     CPUThrottlingHigh: true
