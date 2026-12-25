@@ -117,6 +117,8 @@ neuf; echo "{\"items\":[$PROD,$(pv pv-essai restore-atelier-video autre vol-essa
 neuf; echo "{\"items\":[$PROD,$(pv pv-essai restore-atelier-video atelier-video-donnees "")]}" >"$ETAT/pv.json"; arret "volume vide" "n'a pas de volume"
 neuf; echo "{\"items\":[$(objet atelier-video-donnees atelier-video-essai-9 pv-essai)]}" >"$ETAT/persistentvolumeclaim.json"
 arret "PVC d'un autre essai" "autre essai"
+neuf; echo "{\"items\":[$(objet atelier-video-modeles $N)]}" >"$ETAT/persistentvolumeclaim.json"
+arret "PV sans PVC de donnees" "essai d'origine inconnu"
 neuf; echo "{\"items\":[$PROD]}" >"$ETAT/pv.json"; arret "PVC lie sans PV dans l'ilot" "pas dans la liste"
 
 # Attribution Longhorn du volume choisi : autre espace, vide, illisible, volume absent.

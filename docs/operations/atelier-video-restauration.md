@@ -86,7 +86,7 @@ bash scripts/atelier-video-nettoyage-essai.sh atelier-video-essai-1 --supprimer
 
 Il passe par `just kubectl`. Il s'arrête avant toute écriture si le contexte ou les nœuds ne sont pas ceux du homelab, si une lecture échoue ou rend vide, s'il y a plus d'un PV dans l'îlot, si le volume est partagé avec un autre PV, si Longhorn n’attribue pas le volume à `restore-atelier-video`, ou si le PVC vient d'un autre essai. Il passe le PV en `Delete`, relit les PV et l’attribution du volume (arrêt si quelque chose a changé), puis supprime les PVC, le pod et les ConfigMaps de l'essai, et rien hors de `restore-atelier-video`. Il s'arrête à la première erreur et peut être relancé. Il finit par `PREUVE : ...` quand une relecture ne trouve ni PV, ni volume Longhorn, ni PVC, ni pod, ni ConfigMap de l'essai. Sans cette ligne, le nettoyage n'est pas fait.
 
-Cas à regarder à la main : si le PVC des données est déjà parti, le script ne rattache plus le PV restant de l'îlot au nom d'essai donné. Vérifier de quel essai vient ce PV avant `--supprimer`.
+Cas à traiter à la main : si le PVC des données est déjà parti et qu'un PV reste dans l'îlot, le script s'arrête sans rien écrire, car il ne peut plus savoir de quel essai vient ce PV. Si un nettoyage vient d'être coupé, attendre que Longhorn retire le PV, puis relancer.
 
 Preuve indépendante par Grafana Cloud, toutes à `0` :
 

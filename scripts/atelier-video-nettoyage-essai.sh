@@ -108,6 +108,9 @@ if [ -n "$pvc" ]; then
     stop "$PVC_DONNEES vient d'un autre essai que $essai"
   jq -e --arg n "$pv" '(.spec.volumeName // "") == $n' >/dev/null <<<"$pvc" ||
     stop "$PVC_DONNEES est lie a un PV qui n'est pas dans la liste de l'ilot"
+elif [ -n "$pv" ]; then
+  # Sans PVC, rien ne dit de quel essai vient ce PV : ne jamais le passer en Delete.
+  stop "le PV $pv n'a plus son PVC $PVC_DONNEES : essai d'origine inconnu, a traiter a la main"
 fi
 
 echo "Essai $essai, espace $ESPACE, contexte $CONTEXTE."
