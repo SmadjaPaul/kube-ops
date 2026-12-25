@@ -109,9 +109,9 @@ patches:
 # qui porte newTag ET digest.
 images:
   - name: docker.io/library/haproxy
-    newTag: 3.4.9-alpine@sha256:8f7c50f006092838b784e8a959072202bcff7b79291074134d46d12859b5e66b
+    newTag: 3.5.1-alpine@sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4
   - name: ghcr.io/element-hq/ess-helm/matrix-tools
-    newTag: 0.10.10@sha256:2bea0dbe908b141bfc22aeca195c9e74227f1e36eeba5a147d397a8b76a96562
+    newTag: 0.10.11@sha256:df9d410d1ab1d5eb7518e953e4210d384ea20dba9e5238596a143f4a8336abdb
   - name: oci.element.io/element-web
     newTag: v1.12.38@sha256:12705b22eedb9345ea42b882e6296730b4c335e4dc02b7831ca2abeb79a9b99f
   - name: oci.element.io/matrix-authentication-service
