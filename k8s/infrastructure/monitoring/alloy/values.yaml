@@ -117,6 +117,14 @@ alloy:
           selector = `{namespace="mcp-gateway", pod=~"mail-mcp-.*"}`
           action   = "drop"
         }
+        // Authentik mail task: the task name and its error are ingested.
+        stage.match {
+          selector = `{namespace="auth", container="worker"} |= "authentik.stages.email.tasks.send_mail("`
+          stage.replace {
+            expression = `authentik\.stages\.email\.tasks\.send_mail(\(.*\)) with `
+            replace    = "(...)"
+          }
+        }
         // Sure (PLT-985): finance application, no container stream of the namespace is ingested.
         stage.match {
           selector = `{namespace="sure"}`
