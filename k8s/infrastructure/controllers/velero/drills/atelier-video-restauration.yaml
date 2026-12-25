@@ -1,7 +1,7 @@
 # PLT-1088 : essai de restauration de l'atelier video dans le namespace isole restore-atelier-video
 # (refus total du reseau : k8s/infrastructure/controllers/atelier-video-restore-island, deja en place).
-# BRANCHE par la kustomization de velero : la fusion lance la restauration. Elle demande l'accord de
-# Paul (docs/operations/atelier-video-restauration.md). Retirer la ligne apres le verdict.
+# NON BRANCHE : aucune kustomization ne liste ce fichier. L'ajouter a celle de velero lance la
+# restauration ; il faut l'accord de Paul (docs/operations/atelier-video-restauration.md).
 # Ce fichier ne porte que des objets du namespace velero (la kustomization impose ce namespace).
 # Le pod restaure n'a pas d'ownerReference vers le ReplicaSet absent : Velero 1.18.5 les retire de tout
 # objet avant de le creer (pkg/restore/restore.go, resetMetadata). Rien a ajouter ici.
