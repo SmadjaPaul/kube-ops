@@ -15,24 +15,39 @@ Admin et maison : jamais `external`. Déclarer `admin: true` dans `app-test.yaml
 
 Attention : le DNS public a un joker vers le tunnel. Une route `external` est publique dès sa fusion.
 
-## Privé (LAN et NetBird)
+## Publier une adresse
 
-- Route de l'app : `parentRefs` = `{ name: internal, namespace: gateway }`.
-- DNS : ExternalDNS privé dérive le nom de la route. Aucune saisie par application.
-- NetBird : rien par application. Routeur : `k8s/clusters/homelab/netbird-router` ([runbook](../operations/netbird-homelab-router.md)).
-- Exemple : `k8s/applications/tools/it-tools/http-route.yaml` (backend KEDA : à omettre sans scale-to-zero).
+Suivre cet ordre (D-2026-12-23-02, D-2026-12-24-06). LAN et NetBird seulement : sans l'étape 1, sans `external` ni inventaire. `route-proof.sh` = `bash scripts/route-proof.sh`.
 
-## Internet derrière Cloudflare Access
+| # | Dépôt | À faire | Preuve avant l'étape suivante |
+|---|---|---|---|
+| 1 | homelab-infra | `access_family_apps` et `enable_access_family_apps` (`terraform/cloudflare/variables.tf`), apply ARC `cloudflare` | `route-proof.sh access <hôte>/ <hôte>/<api>` : 302 vers Access |
+| 2 | kube-ops | retour OIDC dans le blueprint de l'app, fusion, puis 12 min ([convergence](../operations/authentik-access-model.md)) | `route-proof.sh oidc <client_id> <retour>` ; 400 = pas encore appliqué |
+| 3 | kube-ops | même PR : `parentRefs` `internal` + `external` (namespace `gateway`), et le nom dans les cinq blocs du [résolveur](../../k8s/infrastructure/network/dns-exact-resolver/README.md) | `route-proof.sh lan <hôte>/`, puis `access` de nouveau ; sans 302, retirer `external` |
+| 4 | homelab-infra, aussitôt | `split_dns_forward` (`terraform/unifi/variables.tf`), `scripts/plt149/expected_records.json` et son compte ; `public-routes-decisions.json` et `mise run public-routes` ; apply ARC `unifi` | `python3 scripts/plt149/check_resolver_nodata.py --via-unifi --names <hôte>` (kube-ops, depuis le LAN) |
 
-Ordre obligatoire (D-2026-12-23-02) :
-1. PR homelab-infra : ajouter l'app à `access_family_apps` et `enable_access_family_apps` (`terraform/cloudflare/variables.tf`), puis apply ARC.
-2. Prouver depuis Internet que `https://<hôte>/` répond `302` vers `smadja.cloudflareaccess.com`.
-3. Seulement ensuite, PR kube-ops : ajouter le parent `external`. Refaire le même test ; sans redirection, retirer la route.
-
+- ExternalDNS écrit seul l'enregistrement A. Le résolveur et la délégation UniFi sont deux listes à la main. NetBird : rien par application ([runbook](../operations/netbird-homelab-router.md)).
 - Groupes admis : [modèle d'accès](../operations/authentik-access-model.md) (`local-only` est exclu). L'app garde son propre login.
-- Exemple : `k8s/applications/catalog/postmill/service-route.yaml` (PR #2993).
+- Exemples : `k8s/applications/tools/it-tools/http-route.yaml` (LAN ; backend KEDA à omettre sans scale-to-zero), `k8s/applications/catalog/grist` (Access et ancien nom, PR #3202).
 - Qui fusionne : [factory-merge](../operations/factory-merge.md) « Qui merge quoi ».
-- Retour arrière : revert de la PR kube-ops d'abord. L'application Access reste (`prevent_destroy`).
+
+## Renommer
+
+Publier le nouveau nom par la suite ci-dessus. L'ancien garde sa route et son retour OIDC, sans nouvelle exposition.
+- Étape 3, en plus : adresse publique de l'app, tuile, hôtes KEDA, sondes. Sur l'ancien nom, les pages renvoient (302) vers le nouveau ; les API et la synchronisation y restent servies, sans renvoi.
+- Applications natives : elles ne passent pas la page Access. Les laisser sur l'ancien nom, ou changer le serveur sur chaque appareil.
+- Passkeys : liées au nom d'hôte. Celles d'Authentik ne changent pas ; si l'app a les siennes, ne pas la renommer avant d'avoir vérifié qu'il n'en existe aucune.
+- MCP : la cible de la passerelle garde l'ancien nom tant qu'il est servi.
+- Chaque utilisateur se reconnecte une fois. Ancien nom interne : `route-proof.sh access <ancien>/=404`.
+
+## Retirer, ou revenir en arrière
+
+Ordre inverse : un nom délégué par UniFi mais absent du résolveur fait une boucle DNS.
+1. homelab-infra : retirer le nom de `split_dns_forward` et des attendus, apply ARC `unifi`. La commande de l'étape 4 répond alors `name not delegated`.
+2. kube-ops : retirer la route et le nom du résolveur, puis le retour OIDC, la sonde et la cible MCP.
+3. homelab-infra, aussitôt : inventaire public. L'application Access reste (`prevent_destroy`).
+
+Fermer Internet seulement : retirer le parent `external`, puis l'entrée d'inventaire ; l'adresse locale reste.
 
 ## Politique Cilium
 
