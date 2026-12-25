@@ -19,9 +19,18 @@ grep -qF '{namespace="auth", container="worker"}' <<<"$stage" || fail "mail task
 expression=$(sed -n 's/.*expression = `\(.*\)`$/\1/p' <<<"$stage")
 [ -n "$expression" ] || fail "mail task expression not found"
 
-# The expression runs here on a line shaped like the worker's.
-line='{"event": "Failed to process message authentik.stages.email.tasks.send_mail({'"'body'"': '"'"'text (with) content'"'"'}, '"'x'"') with unhandled exception.", "exception": [{"exc_value": "(451, temporary)"}], "level": "error"}'
-found=$(EXPR="$expression" perl -ne 'print $1 if /$ENV{EXPR}/' <<<"$line")
-[ "$found" = "({'body': 'text (with) content'}, 'x')" ] || fail "arguments not matched as a whole: $found"
+# The expression runs here on each line that the worker's task library writes with the arguments.
+arguments="({'body': 'text (with) content'}, 'x')"
+task="authentik.stages.email.tasks.send_mail"
+while IFS='|' read -r before after; do
+  line="{\"event\": \"$before$task$arguments$after\", \"level\": \"error\"}"
+  kept=$(EXPR="$expression" perl -pe 's/$ENV{EXPR}/my $m = $&; my $a = $1; $m =~ s{\Q$a\E}{(...)}; $m/e' <<<"$line")
+  [[ "$kept" != *content* && "$kept" == *"$before$task(...)${after#)}"* ]] || fail "arguments kept: $before"
+done <<'FORMS'
+Failed to process message | with unhandled exception.
+Message | was skipped.
+Failed to post_process_message(|) due to a connection error: closed
+Unhandled error during post_process_message(|).  You've found a bug in Dramatiq.
+FORMS
 
 echo "AUTHENTIK_LOG_LEVEL=PASS STATIC"

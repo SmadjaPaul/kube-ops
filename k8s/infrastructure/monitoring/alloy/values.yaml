@@ -121,7 +121,7 @@ alloy:
         stage.match {
           selector = `{namespace="auth", container="worker"} |= "authentik.stages.email.tasks.send_mail("`
           stage.replace {
-            expression = `authentik\.stages\.email\.tasks\.send_mail(\(.*\)) with `
+            expression = `authentik\.stages\.email\.tasks\.send_mail(\(.*\))(?: with | was skipped| due to |\.  You)`
             replace    = "(...)"
           }
         }
