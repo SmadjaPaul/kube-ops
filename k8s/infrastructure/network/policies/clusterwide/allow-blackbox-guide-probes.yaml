@@ -1,0 +1,65 @@
+# PLT-1113 : entree des sondes blackbox vers la sante de chaque application du guide. Additive :
+# enableDefaultDeny a false, aucun pod ne passe en refus par defaut a cause de ce fichier.
+# Sortie correspondante : monitoring/blackbox/networkpolicy.yaml (controle guide-probes-test.sh).
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: clusterwide-blackbox-guide-probes
+specs:
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: rakazo, app: rakazo-api}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "3100", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: rakazo, app: rakazo-web}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "5173", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: immich, app.kubernetes.io/name: server, app.kubernetes.io/instance: immich}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "2283", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: paperless, app.kubernetes.io/name: paperless}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8000", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: drive, app.kubernetes.io/component: backend}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8000", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: drive, app.kubernetes.io/component: frontend}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8080", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: docs, app.kubernetes.io/component: backend}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8000", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: lasuite, app.kubernetes.io/name: docs, app.kubernetes.io/component: frontend}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8080", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: rustical-pilot, app.kubernetes.io/name: rustical}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "4000", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: vikunja, app.kubernetes.io/name: vikunja}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "3456", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: sure, app.kubernetes.io/name: sure, app.kubernetes.io/component: web}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "3000", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: grist, app.kubernetes.io/name: grist}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8484", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: media, app.kubernetes.io/name: polyfin}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8096", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: media, app.kubernetes.io/name: bookorbit}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "3000", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: miniflux, app.kubernetes.io/name: miniflux}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8080", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: wellness, app.kubernetes.io/name: sparkyfitness, app.kubernetes.io/component: frontend}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "80", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: matrix, app.kubernetes.io/name: synapse-main}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8008", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: matrix, app.kubernetes.io/name: matrix-authentication-service}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8081", protocol: TCP}]}]}]
+  - endpointSelector: {matchLabels: {k8s:io.kubernetes.pod.namespace: searxng, app.kubernetes.io/name: searxng}}
+    enableDefaultDeny: {ingress: false, egress: false}
+    ingress: [{fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}}], toPorts: [{ports: [{port: "8080", protocol: TCP}]}]}]

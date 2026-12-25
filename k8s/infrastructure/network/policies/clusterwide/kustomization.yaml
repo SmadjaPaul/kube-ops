@@ -5,6 +5,7 @@ resources:
 - allow-cluster-essentials.yaml
 - allow-gateway-http.yaml
 - allow-matrix-mas-oidc-egress.yaml
+- allow-blackbox-guide-probes.yaml
 labels:
 - pairs:
     policy-type: audit-baseline
