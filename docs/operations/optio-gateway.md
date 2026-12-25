@@ -30,8 +30,8 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
   `review-gate` seule. Les deux alias partagent le budget de cette clé (10 M jetons / 24 h, Block). La mesure
   se lance par agent-harness `factory/scripts/measure-review.sh`.
 - **PLT-903 : la porte de revue demande `review/default`** (`FACTORY_REVIEW_MODEL`, dans
-  `k8s/optional/factory-review/gate-cronjob.yaml`) : le relecteur est MiniMax-M4, le modèle qui écrit le code
-  reste MiniMax-M3 (`text/strong`), la revue est donc adverse. Le code n'admet que les deux alias de la clé
+  `k8s/optional/factory-review/gate-cronjob.yaml`) : le relecteur est MiniMax-M4. Le dispatch ne crée dans
+  kube-ops que des tâches dont le modèle diffère de celui-ci ([optio-dispatch.md](optio-dispatch.md)). Le code n'admet que les deux alias de la clé
   `review-gate` (`text/strong`, `review/default`) ; `text/strong` reste le défaut (un alias hors liste est
   refusé) : aucun verrou réduit. Le harnais doit admettre cet alias (enveloppe de rôle et contrôle de verdict,
   agent-harness) : sans lui la porte ne tire aucun verdict. Le code de la porte est épinglé (`GATE_COMMIT`) :
