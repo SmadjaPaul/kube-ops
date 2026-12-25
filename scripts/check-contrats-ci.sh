@@ -31,6 +31,8 @@ bash tests/harness/authentik-friends-contract-test.sh
 bash tests/harness/authentik-populations-contract-test.sh
 bash tests/agent-guard/agent-operator-identity-test.sh
 bash tests/harness/argo-project-namespaces-contract-test.sh
+# PRD-98 : parsers.py de la version Music Assistant deployee (reseau) sans api_key dans les url.
+bash tests/harness/ma-api-key-leak-test.sh
 bash tests/harness/controller-leases-contract-test.sh
 LIST
 node scripts/run-checks-parallel.mjs --bash-list "$list"

@@ -11,7 +11,7 @@ Music Assistant (MA 2.11.1, version épinglée dans ce dépôt ; déploiement ru
 | Compte Polyfin `svc-music-assistant` | homelab-infra, racine `polyfin` ; mot de passe dans Doppler `cluster/prd` (`APP_MA_POLYFIN_PASSWORD`) | non administrateur, masqué ; pas d'OIDC ni de Quick Connect côté MA |
 | Jetons MA | Secrets natifs `ma-reconcile-token`, `ma-home-assistant-token` | aucun jeton dans Git ni dans Doppler ; registre sans valeur : `docs/operations/maison-token-registry.md` |
 | Entrée HA `music_assistant` | Home Assistant, hors OpenTofu | HA garde son propre jeton MA : ne pas révoquer le jeton « Home Assistant » dans MA |
-| Patch Jellyfin (`CanDownload`) | `patches/jellyfin-parsers.py` | garde `tests/harness/ma-jellyfin-patch-test.sh` |
+| Disponibilité des titres (`CanDownload`) | Polyfin, droit « Can download » du compte `svc-music-assistant` (homelab-infra) | aucun fichier de MA remplacé ; diagnostic : `docs/runbooks/music-assistant-polyfin.md` |
 | Fuite de la clé Polyfin (`api_key`) | version de l'image (`deployment.yaml`) | MA 2.11.1 n'écrit plus la clé dans `provider_mappings[].url` (les lignes stockées par 2.10.x restent, voir le runbook) ; plancher de version : `tests/harness/ma-stable-version-contract-test.sh` ; exposition passée qualifiée dans `docs/runbooks/music-assistant-polyfin.md`, renouvellement de la clé décidé par Paul |
 
 ## Runbooks
