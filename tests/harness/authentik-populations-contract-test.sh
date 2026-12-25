@@ -163,6 +163,10 @@ assert any(e.get("model") == "authentik_policies.policybinding" and e.get("state
            and group_ref((e.get("identifiers") or {}).get("group")) == "professional"
            for e in postmill), "the former professional binding of postmill must stay state: absent"
 
+tile = [e for e in entries("apps-cloudflare.yaml")
+        if e.get("model") == "authentik_core.application" and e["identifiers"]["slug"] == "cloudflare"]
+if len(tile) != 1 or tile[0]["attrs"].get("meta_hide") is not True:
+    raise SystemExit("cloudflare: the Access identity provider must stay hidden from the dashboard")
 cloudflare = bindings("apps-cloudflare.yaml").get("cloudflare", set())
 assert "professional" in cloudflare, "Cloudflare Access must admit professional users"
 assert "local-only" not in cloudflare, "local-only must not be admitted by the external Cloudflare Access IdP"

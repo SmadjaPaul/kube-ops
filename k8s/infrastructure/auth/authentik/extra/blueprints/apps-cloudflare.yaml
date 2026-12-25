@@ -50,6 +50,9 @@ entries:
       policy_engine_mode: any
       open_in_new_tab: true
       meta_launch_url: https://one.dash.cloudflare.com/
+      # Identity provider of Access, not a destination: no tile. Since 2026.5 `meta_hide`
+      # hides it; bindings and sign-in are unchanged.
+      meta_hide: true
       meta_icon: https://www.cloudflare.com/favicon.ico
       meta_description: Cloudflare Zero Trust SSO Integration
       meta_publisher: Cloudflare
