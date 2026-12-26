@@ -31,7 +31,8 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
 | Backstage (portail RHDH) | `authentik-admins` | Documentation technique (D-2026-12-04-01). Les informations génériques sur les applications passent par l'outil `accueil` de mcp-gateway. Une PR qui remet une liaison retire aussi `state: absent`. |
 | Postmill | `postmill`, `authentik-admins` | Content factory, groupe dédié (PLT-1087). Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. Depuis Internet, Cloudflare Access passe avant (D-2026-12-23-02) et n'admet pas le groupe `postmill` : voir « Accès à Postmill ». |
-| Argo CD, Kubernetes API, Grafana | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
+| Argo CD, Kubernetes API | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
+| Grafana | `authentik-admins`, `Grafana Admins` | Administrateurs seulement, avec le rôle `Admin` de Grafana. Une PR qui remet une liaison retire aussi `state: absent`. Prometheus et Alertmanager n'ont pas d'adresse à eux : ils se lisent dans Grafana, ou par `scripts/kubectl-ro.sh get --raw`. |
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
 | Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
