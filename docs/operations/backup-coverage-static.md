@@ -5,8 +5,8 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 86
-- PVC couverts vers R2 : 50
+- PVC déclarés : 87
+- PVC couverts vers R2 : 51
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -92,6 +92,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | stirling-pdf | stirling-config | longhorn-fast | 2Gi | stirling-pdf | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Tool configuration |
 | sure | sure-postgresql-1 | longhorn-fast | 10Gi | sure | CNPG(R2) | - | IRREPLACEABLE — Personal finance database |
 | sure | sure-storage | longhorn-fast | 5Gi | sure | Velero(velero-daily-sure) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Finance attachments |
+| trek | trek-data | longhorn-fast | 5Gi | trek | Velero(velero-daily-trek) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Family trips, bookings and uploaded files (SQLite) |
 | trilium | trilium-data | longhorn-fast | 5Gi | trilium | Velero(velero-daily-trilium) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Personal notes |
 | trivy-system | data-trivy-server-0 | longhorn-fast | 5Gi | security | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Vulnerability database |
 | vikunja | vikunja-files | longhorn-fast | 2Gi | vikunja | **aucune** | Velero: workload replicas=0; Longhorn(persistent-offsite-backup-default-group) only while attached; workload replicas=0 | IRREPLACEABLE — Task attachments |

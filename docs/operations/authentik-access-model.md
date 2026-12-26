@@ -38,6 +38,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
 | Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
 | Veille (changedetection.io) | `authentik-admins` | Un seul mot de passe commun et aucune séparation entre comptes : l'accès passe par l'outpost embarqué d'Authentik, route interne seulement. |
+| Voyages (TREK) | `authentik-admins` | Un compte par personne ; le propriétaire d'un voyage choisit ses invités. `family` et `friends` s'ajoutent avec l'accès extérieur. |
 | Rakazo | `family`, `authentik-admins` | Route interne, et route Internet derrière Cloudflare Access. La première connexion OIDC crée le compte et sa propre organisation ; la liaison de groupe est la barrière d'entrée. Ni `friends` ni `professional`. Preuve et retour arrière : `docs/operations/rakazo-plt-985.md`. |
 | Coffre (Vaultwarden) | `family`, `friends`, `professional`, `authentik-admins` | Toute personne des groupes `family`, `friends`, `professional` et administrateurs, avec ou sans agent (Paul, 26/12/2026, PRD-231). Aucun membre à ajouter à la main ; un compte de service ou d'agent n'entre dans aucun de ces groupes. La première connexion OIDC crée le compte : ces liaisons sont la barrière. `local-only` n'est pas lié : ses deux membres entrent par un autre groupe. Le groupe `coffre` est supprimé par `apps-vaultwarden.yaml`. |
 

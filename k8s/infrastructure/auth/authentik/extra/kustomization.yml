@@ -31,6 +31,7 @@ resources:
   # LibreChat activation PR: this reference is intentionally present only on
   # the Draft activation branch until APP_LIBRECHAT_OIDC_CLIENT_SECRET exists.
   - librechat-oidc-externalsecret.dormant.yaml
+  - oidc-trek.yaml
 
 generatorOptions:
   disableNameSuffixHash: false
@@ -57,6 +58,7 @@ configMapGenerator:
       - ./blueprints/apps-pinepods.yaml
       - ./blueprints/apps-romm.yaml
       - ./blueprints/apps-mealie.yaml
+      - ./blueprints/apps-trek.yaml
       - ./blueprints/apps-vikunja.yaml
       - ./blueprints/apps-paperless.yaml
       - ./blueprints/apps-hermes-personal.yaml
