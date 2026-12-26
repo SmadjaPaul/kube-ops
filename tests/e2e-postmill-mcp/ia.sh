@@ -28,6 +28,11 @@ attente() { # le conteneur register-ai-attente du Deployment, lance avant l'insc
     -e DATABASE_URL -e ENCRYPTION_KEY -e LLM_API_KEY -v "$PWD/k8s/applications/catalog/postmill:/patch:ro" \
     --entrypoint sh "$postmill" -c "$boucle"
   attendre SANS_ORGANISATION
+  # Rythme de la boucle livree, sans attendre : 29 essais espaces d'une minute, puis dix minutes.
+  local rythme
+  rythme=$(timeout 5 sh -c "sleep() { echo \$1; }; ${boucle//node \/patch\/register-ai.cjs --attente/false}" 2>/dev/null | head -32 | uniq -c | xargs || true)
+  [ "$rythme" = "29 60 3 600" ] || { echo "FAIL rythme de l'attente : $rythme"; exit 1; }
+  echo "OK rythme de l'attente : chaque minute, puis toutes les dix minutes"
   # Arret pendant une tentative bloquee : le signal doit etre suivi sans attendre la fin de node.
   local debut fin
   docker run -d --name "$net-arret" --entrypoint sh "$postmill" \
@@ -122,6 +127,7 @@ ia_scenario() {
   same_key 2
   [ "$(rows anthropic)" = "$avant" ] || { echo "FAIL fournisseur Anthropic modifie"; exit 1; }
   echo "OK Anthropic intact"
+  personnes_scenario
 
   api -X PUT -H "auth: $jwt" -o /dev/null "$pm/api/settings/ai/config/openai-compatible" \
     -d '{"credentials":{"apiKey":"saisie-a-la-main","baseURL":"https://example.com/v1"}}'

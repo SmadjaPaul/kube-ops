@@ -33,6 +33,8 @@ for _ in $(seq 60); do docker exec "$net-pg" pg_isready -q -h 127.0.0.1 -d postm
 enckey=$(openssl rand -hex 32)
 # shellcheck source=tests/e2e-postmill-mcp/ia.sh
 . $here/ia.sh
+# shellcheck source=tests/e2e-postmill-mcp/personnes.sh
+. $here/personnes.sh
 # shellcheck source=tests/e2e-postmill-mcp/modeles.sh
 . $here/modeles.sh
 ia 1 BASE_NON_MIGREE # avant le premier demarrage de Postmill
