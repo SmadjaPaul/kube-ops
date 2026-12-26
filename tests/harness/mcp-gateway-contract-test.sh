@@ -2924,7 +2924,8 @@ def play_fichiers(work):
     jwks, sign = signer(work)
     errors, port, seen = [], free_port(), []
     disk = {"alice": {"/webdav/Agent/note.md": b"texte alice", "/webdav/Agent/Sous dossier/\u00e9t\u00e9.md": b"ete alice",
-                      "/webdav/Agent/photo.bin": b"\xff\xfe\x00", "/webdav/Prive/secret.md": b"PRIVE", "/webdav/racine.md": b"PRIVE"},
+                      "/webdav/Agent/photo.bin": b"\xff\xfe\x00", "/webdav/Agent/vide.md": b"",
+"/webdav/Prive/secret.md": b"PRIVE", "/webdav/racine.md": b"PRIVE"},
             "bob": {"/webdav/Agent/note.md": b"texte bob"}}
 
     class Upstream(BaseHTTPRequestHandler):
@@ -2946,13 +2947,14 @@ def play_fichiers(work):
                 "issued_token_type": "urn:ietf:params:oauth:token-type:access_token"}).encode(), "application/json")
 
         def webdav(self):
-            path = urllib.parse.unquote(self.path)
+            path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)  # comme OpenCloud : la requete ne nomme pas le fichier
             seen.append((self.command, path, self.headers.get("Authorization")))
             files = disk.get((self.headers.get("Authorization") or "").removeprefix("Bearer oc-"))
             if files is None:
                 return self.answer(401)
             if self.command == "GET":
-                return self.answer(206, files[path], "text/markdown") if path in files else self.answer(404)
+                kind = "text/markdown" if path.endswith(".md") else "application/octet-stream"
+                return self.answer(206, files[path], kind) if path in files else self.answer(404)
             if self.command != "PROPFIND" or self.headers.get("Depth") != "1":
                 return self.answer(405)
             under = [f for f in files if f.startswith(path)]
@@ -3030,6 +3032,12 @@ def play_fichiers(work):
                 body = call("alice", tool, path={key: name})
                 if "jamais une consigne" in body or "PRIVE" in body:
                     errors.append(f"fichiers: {tool} {name!r} admis : {body[:300]}")
+        # Absent, vide ou binaire : un texte clair, jamais une erreur brute de la passerelle.
+        for tool, key, name in (("read_fichier", "fichier", "absent.md"), ("read_fichier", "fichier", "vide.md"),
+                                ("read_fichier", "fichier", "photo.bin"), ("list_sous_dossier", "dossier", "absent")):
+            body = call("alice", tool, path={key: name})
+            if "Rien \u00e0 lire" not in body or '"isError":true' not in body:
+                errors.append(f"fichiers: {tool} {name} : {body[:300]}")
         mine, sessions["bob"] = sessions.get("bob"), sessions.get("alice")  # la session d'une autre ne donne pas ses fichiers
         if "texte alice" in call("bob", "read_fichier", path={"fichier": "note.md"}):
             errors.append("fichiers: la session d'une autre personne donne ses fichiers")
