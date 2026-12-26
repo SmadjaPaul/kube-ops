@@ -87,6 +87,10 @@ spec:
           # the LAN nor the Kubernetes API. Guarded by tests/harness/optio-clusterwide-exclusion-test.sh.
           - rakazo
           - rakazo-sandboxes
+          # PLT-1031: these runners get their whole egress, DNS included, from their own policy
+          # (k8s/optional/github-actions-arc-kube-ops-pr/egress-networkpolicy.yaml).
+          # Guarded by tests/harness/arc-runners-network-contract-test.sh.
+          - arc-runners-kube-ops-pr
   enableDefaultDeny:
     ingress: false
     egress: false
