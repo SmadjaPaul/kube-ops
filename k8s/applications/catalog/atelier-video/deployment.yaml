@@ -46,6 +46,7 @@ spec:
       initContainers:
         - name: modele
           # Publiee par content-factory (publish-image.yml). L'ancre sert les trois conteneurs.
+          # Contenu, origine et compatibilite de l'image : docs/operations/atelier-video-acces.md.
           image: &image ghcr.io/smadjapaul/content-factory:27dadcd0b4d063c045cf035e10349c3e9e25798d@sha256:4b30e8cacb6e162be0853765393ff6ff7e2209226e465c7e5baca2219517cb83
           command: [python3, /modele/modele.py, verifier]
           resources:
