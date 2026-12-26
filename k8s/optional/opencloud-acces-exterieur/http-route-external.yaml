@@ -1,0 +1,22 @@
+# Internet, sans Cloudflare Access : les applications natives ne passent pas sa page (D-2026-12-26-08).
+# Depuis Internet : connexion par Authentik seulement. Mots de passe d'application et liens publics protégés :
+# chez soi ou par NetBird. Fermer Internet : docs/operations/opencloud.md.
+apiVersion: v1
+kind: Service
+metadata: {name: opencloud-deny, namespace: opencloud}
+spec: # sans pod : la Gateway répond 503
+  ports: [{name: http, port: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: opencloud-external, namespace: opencloud}
+spec:
+  parentRefs: [{name: external, namespace: gateway}]
+  hostnames: [fichiers.smadja.dev]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /auth-app}
+        - path: {type: PathPrefix, value: /}
+          headers: [{type: RegularExpression, name: Authorization, value: '(?i)(.*[,\s])?basic(\s.*)?'}]
+      backendRefs: [{name: opencloud-deny, port: 80}]
+    - backendRefs: [{name: opencloud, port: 80}]

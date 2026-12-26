@@ -18,8 +18,18 @@ eq 'un seul namespace' opencloud "$(q 'select(.kind != "Namespace") | .metadata.
 eq 'aucun Secret dans Git' '' "$(q 'select(.kind == "Secret") | .metadata.name')"
 eq 'images sans digest' '' "$(q '.. | select(has("image")) | .image | select(test("@sha256:[0-9a-f]{64}$") | not)')"
 eq 'PSA' restricted "$(q 'select(.kind == "Namespace") | .metadata.labels | to_entries[] | select(.key | test("^pod-security")) | .value')"
+# La route Internet a son Application : la synchro d'`opencloud` ne peut pas l'ouvrir.
 eq 'routes' 'opencloud=internal:fichiers.smadja.dev' \
   "$(q 'select(.kind == "HTTPRoute") | .metadata.name + "=" + ([.spec.parentRefs[].name] | join(",")) + ":" + ([.spec.hostnames[]] | join(","))')"
+x="$tmp/x.yaml"; ax="$repo/k8s/bootstrap/argocd-root/opencloud-acces-exterieur-application.yaml"
+kustomize build "$repo/k8s/optional/opencloud-acces-exterieur" >"$x"
+eq 'accès extérieur seul' 'HTTPRoute/opencloud-external Service/opencloud-deny' "$(q '.kind + "/" + .metadata.name' "$x")"
+eq 'route Internet' external:fichiers.smadja.dev "$(q 'select(.kind == "HTTPRoute") | .spec.parentRefs[].name + ":" + .spec.hostnames[]' "$x")"
+eq 'accès extérieur à part' 'false k8s/optional/opencloud-acces-exterieur' "$(q '(.spec.syncPolicy | has("automated") | tostring) + " " + .spec.source.path' "$ax")"
+ext='select(.kind == "HTTPRoute") | .spec.rules'
+eq 'refus depuis Internet' '{"name":"opencloud-deny","port":80}' "$(j "$ext | .[0].backendRefs[]" "$x")"
+eq 'refus sans pod' false "$(q 'select(.kind == "Service" and .metadata.name == "opencloud-deny") | .spec | has("selector")' "$x")"
+eq 'chemins refusés' '[{"path":{"type":"PathPrefix","value":"/auth-app"}},{"headers":[{"name":"Authorization","type":"RegularExpression","value":"(?i)(.*[,\\s])?basic(\\s.*)?"}],"path":{"type":"PathPrefix","value":"/"}}]' "$(j "$ext | .[0].matches" "$x")"
 eq 'synchro manuelle' false "$(q '.spec.syncPolicy | has("automated")' "$repo/k8s/bootstrap/argocd-root/opencloud-application.yaml")"
 
 # Volume : gardé par Argo et par sa classe, copié par Longhorn hors site au début, jamais par Velero.
@@ -101,8 +111,8 @@ eq 'essai sans volume de production' '' "$(q "$(cj opencloud-restauration) | $po
 eq 'maintenance sans base' 0 "$(q "$(cj opencloud-restic-maintenance) | $pod.containers[].env[] | select(.name == \"DB_DRYRUN\") | .value")"
 eq 'dépôt' '/homelab-backup-restic/opencloud' "$(q 'select(.kind == "ExternalSecret") | .spec.target.template.data.RESTIC_REPOSITORY' | sed 's/.*}}//')"
 
-# Authentik : population ET PKCE. Tuile masquée jusqu'à l'ouverture : elle ne double pas la précédente.
-eq 'tuile' blank://blank "$(yq -r '.entries[] | select(.model == "authentik_core.application") | .attrs.meta_launch_url' "$bp")"
+# Authentik : population ET PKCE.
+eq 'tuile' https://fichiers.smadja.dev "$(yq -r '.entries[] | select(.model == "authentik_core.application") | .attrs.meta_launch_url' "$bp")"
 provider='.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs'
 eq 'client' 'opencloud public hashed_user_id' "$(yq -r "$provider | .client_id + \" \" + .client_type + \" \" + .sub_mode" "$bp")"
 eq 'redirections' 'http://127\.0\.0\.1:[0-9]+=regex https://fichiers.smadja.dev/=strict https://fichiers.smadja.dev/oidc-callback.html=strict https://fichiers.smadja.dev/oidc-silent-redirect.html=strict oc://android.opencloud.eu=strict oc://ios.opencloud.eu=strict' \

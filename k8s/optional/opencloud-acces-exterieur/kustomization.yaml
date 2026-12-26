@@ -1,0 +1,5 @@
+# Accès Internet de l'espace Fichiers, à part : synchroniser `opencloud` n'ouvre jamais Internet.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - http-route-external.yaml
