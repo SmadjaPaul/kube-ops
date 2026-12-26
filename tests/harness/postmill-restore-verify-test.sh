@@ -173,7 +173,7 @@ exec "$bindir/$2" "\$@"
 SHIM
   chmod +x "$shim/$2"
   sed "1i PATH=$shim:\$PATH" "$5" >"$work/job.replaced.sh"
-  WAIT_S=60 run "$work/job.replaced.sh" &
+  WAIT_S=${PAUSE_WAIT_S:-60} run "$work/job.replaced.sh" &
   pid=$!
   for _ in $(seq 150); do [ ! -e "$shim/paused" ] || break; sleep 0.2; done
   [ -e "$shim/paused" ] || fail "reason=$1_never_paused"
@@ -226,7 +226,8 @@ if wait "$pid"; then fail "reason=nodrop_mutation_not_detected"; fi
 expect sans_drop 'FAIL reason=create_database_postmill'
 
 # Copie qui ne revient pas : la connexion perdue reste le verdict.
-paused perdue psql query_to_xml more_rows "$work/job.sh"
+# Délais courts et distincts du délai total (120 s) : la reprise abandonne avant lui, même sur une machine lente.
+PAUSE_WAIT_S=20 RETRY_S=5 paused perdue psql query_to_xml more_rows "$work/job.sh"
 stop
 : >"$work/shim-perdue/go"
 if wait "$pid"; then fail "reason=perdue_accepted"; fi
