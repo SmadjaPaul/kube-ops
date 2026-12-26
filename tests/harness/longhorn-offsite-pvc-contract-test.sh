@@ -88,6 +88,9 @@ if rg -n 'atlantis-servicemonitor|atlantis-observability|atlantis-pilot' \
   exit 1
 fi
 
+# PLT-1099: the class of the Longhorn chart selects no job either.
+[[ "$(yq -r '.persistence.recurringJobSelector.enable // false' "$values")" == 'false' ]]
+
 # PLT-264: opt-in selection must match docs/operations/backup-coverage-classes.tsv.
 python3 "$repo_root/scripts/backup-offsite-contract.py"
 
@@ -98,11 +101,16 @@ oke_case() { # <attendu> <classe> <mutation yq> [descripteur homelab]
   local want="$1" class="$2" mutation="$3" got=PASS app="$fixture/k8s/applications/tools/coffre"
   rm -rf "${fixture:?}/"*
   mkdir -p "$fixture/scripts" "$fixture/docs/operations" "$app/database"
-  cp "$repo_root/scripts/backup-offsite-contract.py" "$fixture/scripts/"
+  cp "$repo_root/scripts/backup-offsite-contract.py" "$repo_root/scripts/backup-coverage-static.py" "$fixture/scripts/"
   touch "$app/argocd-app.oracle-a1.yaml"
   [[ -z "${4:-}" ]] || touch "$app/$4"
   [[ -z "$class" ]] || printf 'coffre\tcoffre-db-1\t%s\tfixture\n' "$class" >"$fixture/docs/operations/backup-coverage-classes.tsv"
   touch "$fixture/docs/operations/backup-coverage-classes.tsv"
+  # Le contrôle refuse de conclure sans planification ni tâche à lire.
+  printf 'apiVersion: velero.io/v1\nkind: Schedule\nmetadata: {name: daily}\nspec: {template: {includedNamespaces: [autre]}}\n' \
+    >"$fixture/k8s/schedule.yaml"
+  printf 'apiVersion: longhorn.io/v1beta2\nkind: RecurringJob\nmetadata: {name: persistent-offsite-backup-default-group}\nspec: {task: backup, groups: [offsite]}\n' \
+    >"$fixture/k8s/job.yaml"
   yq "$mutation" >"$app/database/cluster.yaml" <<'YAML'
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -149,6 +157,212 @@ mkdir -p "$homelab"
 touch "$homelab/argocd-app.yaml"
 printf 'resources:\n  - ../coffre/database\n' >"$homelab/kustomization.yml"
 refus 'k8s/applications/tools/coffre-homelab/kustomization.yml: includes ../coffre/database'
+
+# PLT-1099 : jamais sauvegardé. Chaque voie de retour, dans Longhorn ou dans Velero, est un échec nommé.
+jamais() { # <classe> <mutation du volume et du pod> <mutation du Schedule> <mutation de la StorageClass> <mutation du job>
+  rm -rf "${fixture:?}/"*
+  mkdir -p "$fixture/scripts" "$fixture/docs/operations" "$fixture/k8s/app"
+  cp "$repo_root/scripts/backup-offsite-contract.py" "$repo_root/scripts/backup-coverage-static.py" "$fixture/scripts/"
+  printf 'stirling-pdf\tstirling-config\t%s\tfixture\n' "$1" >"$fixture/docs/operations/backup-coverage-classes.tsv"
+  printf 'namespace: stirling-pdf\n' >"$fixture/k8s/app/kustomization.yaml"
+  yq "$2" >"$fixture/k8s/app/app.yaml" <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: stirling-config, labels: {}}
+spec: {accessModes: [ReadWriteOnce]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: stirling-pdf}
+spec:
+  replicas: 0
+  template:
+    metadata: {annotations: {backup.velero.io/backup-volumes-excludes: config}}
+    spec: {volumes: [{name: config, persistentVolumeClaim: {claimName: stirling-config}}]}
+YAML
+  yq "$3" >"$fixture/k8s/schedule.yaml" <<'YAML'
+apiVersion: velero.io/v1
+kind: Schedule
+metadata: {name: daily, namespace: velero}
+spec: {template: {includedNamespaces: [stirling-pdf], defaultVolumesToFsBackup: true, storageLocation: r2}}
+YAML
+  yq "$4" >"$fixture/k8s/class.yaml" <<'YAML'
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: longhorn-bulk-scratch}
+provisioner: driver.longhorn.io
+parameters: {}
+YAML
+  yq "$5" >"$fixture/k8s/job.yaml" <<'YAML'
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata: {name: persistent-offsite-backup-default-group, namespace: longhorn-system}
+spec: {task: backup, groups: [offsite]}
+YAML
+}
+jamais REBUILDABLE . . . .
+python3 "$fixture/scripts/backup-offsite-contract.py" >/dev/null
+label='recurring-job.longhorn.io/source": "enabled", "recurring-job-group.longhorn.io/offsite": "enabled'
+jamais REBUILDABLE "select(.kind == \"PersistentVolumeClaim\").metadata.labels = {\"$label\"}" . . .
+refus 'stirling-pdf/stirling-config: REBUILDABLE but selected for Longhorn backup'
+jamais USEFUL "select(.kind == \"PersistentVolumeClaim\").metadata.labels = {\"$label\"}" . . .
+refus 'stirling-pdf/stirling-config: USEFUL, but this volume is never backed up'
+jamais REBUILDABLE 'del(.spec.template.metadata.annotations)' . . .
+refus 'stirling-pdf/stirling-config: rebuildable, but copied by Velero (daily)'
+jamais REBUILDABLE 'del(.spec.template.metadata.annotations)' '.spec.paused = true' . .
+refus 'stirling-pdf/stirling-config: rebuildable, but copied by Velero (daily)'
+jamais REBUILDABLE 'del(.spec.template.spec.volumes)' . . .
+refus 'stirling-pdf/stirling-config: no pod of Git mounts it'
+jamais REBUILDABLE . 'del(.spec.template.includedNamespaces)' . .
+refus 'Schedule/daily: includedNamespaces must name each namespace'
+for namespace in optio monitoring trivy-system arc-runners arc-runners-atlas; do
+  jamais REBUILDABLE . ".spec.template.includedNamespaces += [\"$namespace\"]" . .
+  refus "Schedule/daily: namespace $namespace is never backed up"
+done
+jamais REBUILDABLE . . '.parameters.recurringJobSelector = "[{\"name\":\"offsite\",\"isGroup\":true}]"' .
+refus 'StorageClass/longhorn-bulk-scratch: selects the backup job or group offsite'
+jamais REBUILDABLE . . . '.spec.groups += ["default"]'
+refus 'RecurringJob: a backup job selects the implicit'
+# Labels : le nom de chaque tâche et chaque groupe, pas seulement les deux d'aujourd'hui.
+pvc='select(.kind == "PersistentVolumeClaim").metadata.labels'
+jamais REBUILDABLE "${pvc}[\"recurring-job.longhorn.io/persistent-offsite-backup-default-group\"] = \"enabled\"" . . .
+refus '?/stirling-config: not kept, but labelled for a Longhorn backup'
+jamais REBUILDABLE "${pvc}[\"recurring-job-group.longhorn.io/nouveau\"] = \"enabled\"" . . '.spec.groups += ["nouveau"]'
+refus '?/stirling-config: not kept, but labelled for a Longhorn backup'
+# Velero développe aussi ces motifs ; un Backup versionné copie autant qu'un Schedule.
+for motif in 'opti?' 'opt[i]o' 'opt*'; do
+  jamais REBUILDABLE . ".spec.template.includedNamespaces = [\"$motif\"]" . .
+  refus 'Schedule/daily: includedNamespaces must name each namespace'
+done
+backup='.kind = "Backup" | .spec = .spec.template'
+jamais REBUILDABLE . "$backup | .spec.includedNamespaces = [\"optio\"]" . .
+refus 'Backup/daily: namespace optio is never backed up'
+jamais REBUILDABLE 'del(.spec.template.metadata.annotations)' "$backup" . .
+refus 'stirling-pdf/stirling-config: rebuildable, but copied by Velero (daily)'
+# Rien à lire n'est pas une réussite.
+jamais REBUILDABLE . . . .
+rm "$fixture/k8s/schedule.yaml"
+refus 'no Velero Schedule in Git: nothing was checked'
+jamais REBUILDABLE . . . '.spec.task = "snapshot"'
+refus 'no Longhorn backup RecurringJob in Git: nothing was checked'
+# Formes non lues : un réglage de sauvegarde y est refusé.
+forme() { # <fichier> <forme attendue> ; contenu sur l'entrée standard
+  jamais REBUILDABLE . . . .
+  mkdir -p "$(dirname "$fixture/k8s/$1")"
+  cat >"$fixture/k8s/$1"
+  refus "k8s/$1: "
+  refus "($2)"
+}
+printf 'apiVersion: velero.io/v1\nkind: Schedule\nmetadata: {name: autre}\n' | forme autre.yml .yml
+printf 'apiVersion: v1\nkind: List\nitems:\n  - apiVersion: velero.io/v1\n    kind: Schedule\n' | forme liste.yaml List
+printf 'kind: Kustomization\npatches:\n  - patch: |-\n      - {op: add, path: /metadata/labels/recurring-job-group.longhorn.io~1offsite, value: enabled}\n' \
+  | forme patch/kustomization.yaml Kustomization
+printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: x, labels: {recurring-job-group.longhorn.io/offsite: enabled}}\n' \
+  | forme patch/pvc.yaml 'partial PersistentVolumeClaim'
+printf 'persistence:\n  labels: {recurring-job-group.longhorn.io/offsite: enabled}\n' | forme valeurs/values.yaml 'no kind'
+printf 'schedules:\n  tout: {schedule: "0 1 * * *"}\n' \
+  | forme infrastructure/controllers/velero/values.yaml 'schedules of the Velero chart'
+
+# PLT-1099 : Polyfin et BookOrbit ne sont copiés par rien, bases comprises. Un cas par voie.
+media() { # <application> <volume> <base> <mutation du volume, du pod et de la base>
+  jamais REBUILDABLE . '.spec.template.orLabelSelectors = [{"matchLabels": {"app": "autre"}}] | .spec.template.includedNamespaces += ["media"]' . .
+  # Le contrôle exige les deux applications : celle qui n'est pas en cause reste saine.
+  une_app polyfin polyfin-data polyfin-db .
+  une_app bookorbit bookorbit-data bookorbit-postgresql .
+  printf 'media\t%s\tREBUILDABLE\tfixture\n' polyfin-cache polyfin-data polyfin-db-1 bookorbit-data bookorbit-postgresql-1 \
+    >>"$fixture/docs/operations/backup-coverage-classes.tsv"
+  une_app "$@"
+}
+une_app() {
+  mkdir -p "$fixture/k8s/$1"
+  printf 'namespace: media\n' >"$fixture/k8s/$1/kustomization.yaml"
+  APP="$1" VOLUME="$2" BASE="$3" yq "(.. | select(tag == \"!!str\")) |= envsubst | $4" >"$fixture/k8s/$1/app.yaml" <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: "${VOLUME}", namespace: media, labels: {}}
+spec: {accessModes: [ReadWriteOnce]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: polyfin-cache, namespace: media}
+spec: {accessModes: [ReadWriteOnce]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "${APP}", namespace: media}
+spec:
+  template:
+    metadata: {labels: {app: "${APP}"}}
+    spec: {volumes: [{name: data, persistentVolumeClaim: {claimName: "${VOLUME}"}}, {name: cache, persistentVolumeClaim: {claimName: polyfin-cache}}]}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: "${BASE}", namespace: media}
+spec: {instances: 1, storage: {size: 5Gi}, inheritedMetadata: {labels: {recurring-job-group.longhorn.io/offsite: disabled}}}
+YAML
+}
+ajout() { cat >"$fixture/k8s/ajout.yaml"; } # objet ajouté, sur l'entrée standard
+for triplet in 'polyfin polyfin-data polyfin-db' 'bookorbit bookorbit-data bookorbit-postgresql'; do
+  read -r app volume base <<<"$triplet"
+  media "$app" "$volume" "$base" .
+  python3 "$fixture/scripts/backup-offsite-contract.py" >/dev/null
+  media "$app" "$volume" "$base" "select(.kind == \"PersistentVolumeClaim\").metadata.labels = {\"$label\"}"
+  refus "media/$volume: REBUILDABLE but selected for Longhorn backup"
+  media "$app" "$volume" "$base" "select(.kind == \"Cluster\").spec.inheritedMetadata.labels = {\"$label\"}"
+  refus "media/$base-1: REBUILDABLE but selected for Longhorn backup"
+  media "$app" "$volume" "$base" .
+  sed -i.bak $'s/\tREBUILDABLE\t/\tUSEFUL\t/' "$fixture/docs/operations/backup-coverage-classes.tsv"
+  refus "media/$volume: USEFUL, but this volume is never backed up"
+  refus "media/$base-1: USEFUL, but this volume is never backed up"
+  # Velero : un Schedule du namespace qui prend le pod de l'application ou celui de la base.
+  media "$app" "$volume" "$base" .
+  yq -i 'del(.spec.template.orLabelSelectors)' "$fixture/k8s/schedule.yaml"
+  refus "media/$volume: rebuildable, but copied by Velero (daily)"
+  refus "media/$base-1: rebuildable, but copied by Velero (daily)"
+  media "$app" "$volume" "$base" 'select(.kind == "Deployment").spec.template.metadata.annotations["backup.velero.io/backup-volumes"] = "data"'
+  yq -i "del(.spec.template.orLabelSelectors) | .spec.template.defaultVolumesToFsBackup = false" "$fixture/k8s/schedule.yaml"
+  refus "media/$volume: rebuildable, but copied by Velero (daily)"
+  media "$app" "$volume" "$base" 'select(.kind == "Cluster").spec.inheritedMetadata.annotations["backup.velero.io/backup-volumes"] = "pgdata"'
+  refus "Cluster/$base: Velero annotation on a database that is never backed up"
+  # CNPG : archive WAL, sauvegarde native, planifiée ou ponctuelle, magasin d'objets.
+  media "$app" "$volume" "$base" 'select(.kind == "Cluster").spec.plugins = [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true}]'
+  refus "Cluster/$base: WAL archive or backup of a database that is never backed up"
+  media "$app" "$volume" "$base" 'select(.kind == "Cluster").spec.backup.barmanObjectStore.destinationPath = "s3://x"'
+  refus "Cluster/$base: WAL archive or backup of a database that is never backed up"
+  for kind in ScheduledBackup Backup; do
+    media "$app" "$volume" "$base" .
+    ajout <<<"{apiVersion: postgresql.cnpg.io/v1, kind: $kind, metadata: {name: copie, namespace: media}, spec: {cluster: {name: $base}}}"
+    refus "$kind/copie: copies a database that is never backed up"
+  done
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: barmancloud.cnpg.io/v1, kind: ObjectStore, metadata: {name: copie, namespace: media}, spec: {configuration: {destinationPath: s3://x/$app}}}"
+  refus 'ObjectStore/copie: backup store of an application that is never backed up'
+  # Restic, dump et snapshot : une tâche qui lit le volume ou la base.
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: restic, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {volumes: [{name: d, persistentVolumeClaim: {claimName: $volume}}]}}}}}}"
+  refus 'CronJob/restic: reads data that is never backed up'
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: dump, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {containers: [{name: d, command: [pg_dump, -h, $base-rw]}]}}}}}}"
+  refus 'CronJob/dump: reads data that is never backed up'
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: snapshot.storage.k8s.io/v1, kind: VolumeSnapshot, metadata: {name: s, namespace: media}, spec: {source: {persistentVolumeClaimName: $volume}}}"
+  refus 'VolumeSnapshot/s: reads data that is never backed up'
+  # Patch kustomize qui remet l'archive : forme non lue, donc refusée.
+  media "$app" "$volume" "$base" .
+  printf 'kind: Kustomization\nnamespace: media\npatches:\n  - patch: |-\n      - {op: add, path: /spec/plugins, value: [{isWALArchiver: true}]}\n' \
+    >"$fixture/k8s/$app/kustomization.yaml"
+  refus 'database backup of Polyfin or BookOrbit, Kustomization'
+done
+
+# Une erreur de rendu recopiée dans la table de couverture ne porte aucun chemin local.
+python3 - "$repo_root" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('cov', sys.argv[1] + '/scripts/backup-coverage-static.py')
+cov = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cov)
+_, _, err = cov.run(['sh', '-c', 'echo "open $HOME/Library/x $PWD/k8s/y" >&2; exit 1'])
+sys.exit(err != 'open ~/Library/x k8s/y\n')
+PY
 
 # PLT-1074 : à deux instances -1 et -2 (CNPG réutilise le premier numéro libre), à une seule -2.
 python3 - "$repo_root/scripts/backup-offsite-contract.py" <<'PY'

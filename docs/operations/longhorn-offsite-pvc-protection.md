@@ -54,14 +54,42 @@ Only volumes in the `offsite` group (or with a named job) are backed up. A new
 PVC is not backed up until it carries `recurring-job.longhorn.io/source: enabled`
 and `recurring-job-group.longhorn.io/offsite: enabled` (CNPG:
 `spec.inheritedMetadata.labels`). Give it `recurring-job-group.longhorn.io/default:
-enabled` too: no job selects `default` today, and the label keeps the volume
-covered if the switch is rolled back. Existing backups of excluded volumes stay on
-R2 and are no longer pruned; deleting them needs Paul's approval.
+enabled` too: no job selects `default`. Existing backups of excluded volumes stay
+on R2 and are no longer pruned; deleting them needs Paul's approval (given on
+2026-12-26 for the volumes below).
 
-Rollback: revert the switch change only (PR #2492). Then check that
-`persistent-offsite-backup-default-group` has `groups: [default]` and that the
-RecurringJob `immich-redis-offsite` exists again. Keep the PVC and CNPG labels
-(#2488, #2490, #2491): they contain `default`.
+No rollback to the `default` group (PR #2492 stays): it would back up again every
+unlabelled volume, the Optio workspaces included. To protect a volume, label it.
+
+### Never backed up (PLT-1099)
+
+Paul's decision of 2026-12-26: these volumes are never backed up again, by Longhorn
+or by Velero. `scripts/backup-offsite-contract.py` holds the list (`NEVER_NAMESPACES`:
+`optio`, `monitoring`, `trivy-system`, `arc-runners`; `NEVER`: caches, logs and
+re-downloadable data of the other applications, all of Polyfin and BookOrbit) and fails in CI when:
+
+- a volume of the list, or any `REBUILDABLE` volume, carries the label of a backup job or
+  group, or gets a kept class;
+- a backup RecurringJob selects `default`, or a StorageClass selects a backup job
+  (the Optio volumes get no label, only their class `longhorn-bulk-scratch`);
+- a Velero Schedule or Backup has no plain list of namespaces, names a namespace of the list, or
+  copies one of these volumes from a pod. The PVC label is not enough: the pod excludes it;
+- a backup setting is written in a form the check does not read (List, kustomize patch,
+  chart values, `.yml`, `.json`).
+
+Polyfin and BookOrbit, databases included (Paul, 2026-12-26): the check also refuses a WAL
+archiver or `spec.backup` on `media/polyfin-db` and `media/bookorbit-postgresql`, a CNPG
+`ScheduledBackup` or `Backup`, an `ObjectStore`, and a `Job`, `CronJob` (restic, dump) or
+`VolumeSnapshot` of the `media` namespace that names their volumes or databases. On these two
+Clusters `offsite: disabled` replaces the label CNPG already set on the PVC: CNPG adds labels, it
+removes none.
+
+Two rebuildable volumes stay in Velero on purpose (`VELERO_KEPT`): `ntfy/ntfy-data`
+and `opencode/opencode-workspace-pvc`.
+
+Limits: the check reads Git only. It does not see a backup started by hand, a label set by hand,
+the pods of a chart (except those in `CHART_PODS`), the nine files of `UNREAD`, a copy made by a
+long-running workload, a job of another namespace, or a patch that only removes a pod annotation.
 
 Four PVCs come from external charts with no label value
 (`librechat/librechat-librechat-images`, `librechat/librechat-mongodb`,

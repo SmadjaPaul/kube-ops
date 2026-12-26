@@ -31,7 +31,7 @@ No LLM belongs on the normal deterministic patch path.
 | --- | --- | --- |
 | `tools/it-tools` | Deployment, no PVC; GET `/` readiness and liveness, Docker tag `2024.10.22-7ca5933` | Tier A stateless canary; tag is date/hash, **not SemVer**; require image identity + HTTP smoke before allowing digest changes |
 | `catalog/searxng` | Deployment with ConfigMap/emptyDir, no PVC; date/hash Docker tag; policy limits ingress; no explicit Pod readiness/liveness probe in `app.yaml` | Tier A after synthetic query + readiness + route/network test; do not assume date/hash is a patch |
-| `catalog/stirling-pdf` | Deployment and Longhorn 2-Gi config PVC; immutable semver-like tag currently `3.0.0` | Tier B, patch only after config backup/restore and smoke; not in Tier A |
+| `catalog/stirling-pdf` | Deployment and Longhorn 2-Gi config PVC; immutable semver-like tag currently `3.0.0` | Tier B, patch only after smoke (config rebuildable, never backed up: PLT-1099); not in Tier A |
 | `catalog/ntfy` | Longhorn PVC with SQLite auth/cache DB; init bootstrap changes credentials; used in alerting path | Tier C; preserve alert delivery and restore; not automatically merged based on SemVer |
 | `catalog/paperless` | Longhorn data/media PVCs + PostgreSQL; image `paperless-ngx:3.2.1` | Tier C: migrations + DB/files consistency and restore must be qualified |
 | `platform/agentgateway` | PVC + credentials, model routing and budget/security controls; pinned digest | Tier C: critical dependency of the software factory, not a disposable stateless service |

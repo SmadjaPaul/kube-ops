@@ -121,9 +121,7 @@ and rebind `.github/polyfin/private-pilot-admission.json` before any merge.
   reads `sendAppsToSource` (`homelab-infra` `terraform/polyfin`): its plan is
   expected to fail until the provider follows.
 - 0.88.0 turns the Live TV pause buffer on (disk use on `polyfin-data`).
-- Rollback: reverting the pin does not undo the migrations. Restore the
-  pre-bump backup completed at 2026-11-29T23:44:39Z (before 0.89.2) from the R2 object store
-  `polyfin-r2-store` into a NEW Cluster (see below).
+- Rollback: reverting the pin does not undo the migrations (see « No backup » below).
 
 ### Upgrade 0.89.2 to 0.117.2 (proposed 2026-12-14, owner merge required)
 
@@ -133,8 +131,7 @@ addresses opened the whole API; GHSA-736h-fhv8-p8wv, account linking by name;
 GHSA-jr42-6vcg-q5j8, restored backup pictures). Trivy does not report them.
 
 - Database migrations from 0285 run at first start. Reverting the pin does not
-  undo them: rollback restores a pre-bump backup into a NEW Cluster.
-- Take and verify an on-demand backup of `polyfin-db` before the merge.
+  undo them, and no backup exists since PLT-1099.
 - After the upgrade, revoke the API keys made before 0.101.0 and sign devices
   out (advisory GHSA-rjwm-4747-6hf5).
 - NOT_TESTED: Apple TV, Android TV, Music Assistant, Authentik OIDC sign-in,
@@ -250,10 +247,6 @@ Public route and Polyfin admission remain OFF.
   maintenance trade-off, NOT permission to turn off the admission gate.
 - This draft's CI does not run the security gate or prove runtime. Keep Argo
   Polyfin admission OFF until the candidate image passes the approved policy.
-- `polyfin-db` now declares `spec.plugins` with `isWALArchiver: true`, bound to
-  `polyfin-r2-store` (Cloudflare R2). Verify that the Barman CNPG-I operator exists in the
-  cluster and inspect WAL archival status, a successful backup AND a restore
-  before reporting backup operational.
 - The configured AIOStreams HTTPS manifest uses split DNS / internal Gateway
   `10.0.20.192:443`; direct Pod-to-Pod access to `aiostreams:3000`
   is not allowed by AIOStreams ingress. Test Cilium VIP hairpin at runtime.
@@ -394,8 +387,7 @@ Start URL for an SSO sign-in to the admin site: `https://tv.smadja.dev/admin/api
    Do not enable until pinned. Verify CVEs and upstream release changes.
 2. Provision Doppler `APP_POLYFIN_SECRET_KEY` through the normal secure
    workflow, confirm ESO Ready. Do not store values in Git or shell logs.
-3. Verify CNPG storage, bootstrap Secret field `uri`, backups to R2
-   (`polyfin-r2-store`) and test a restore. Check CIDR/pod labels, supported PostgreSQL version
+3. Verify CNPG storage and bootstrap Secret field `uri`. Check CIDR/pod labels, supported PostgreSQL version
    and pinned image policy before admitting the root.
 4. Confirm `kustomize build k8s/applications/media/polyfin` and repository
    `mise run check`. Add `- polyfin` to the parent Kustomization in a separate
@@ -432,79 +424,15 @@ Keep **recording OFF** until its traffic and disk retention are separately
 qualified. Restrict Live TV by user, but *do not mistake account permissions
 for network-local-only enforcement*. Playlist URLs and logins are secrets.
 
-## Backup of the application data (PLT-602)
+## No backup (PLT-1099)
 
-The PVC `media/polyfin-data` (server configuration, rebuildable caches under
-`/data/cache`) is covered by the daily Velero/Kopia file-system backup
-`velero-daily-polyfin` to the R2 BackupStorageLocation (TTL 336h). The
-file-system backup is driven by the Schedule
-(`defaultVolumesToFsBackup: true`): it copies the PVC volume `data` and the
-`/tmp` scratch (bounded to 1Gi); the radios ConfigMap volume is never copied.
-Since PLT-264, `/data/cache` is the separate PVC `polyfin-cache`, excluded
-from Velero and from Longhorn backups. The Longhorn offsite recurring job stays the safety net of the whole
-volume; it is not a backup in the sense of the contract. Users, watch state
-and settings in the database stay covered by CNPG/Barman (`polyfin-db`,
-below).
+Paul's decision of 2026-12-26: Polyfin is never backed up, database included. No
+Velero, Longhorn or CNPG copy; `scripts/backup-offsite-contract.py` refuses their
+return in CI. If a volume is lost, accounts, watch state and settings are lost.
 
-The decision, the acceptance steps (a `Completed` PodVolumeBackup and an
-isolated restore) and the rollback are written in
-`docs/operations/polyfin-data-backup-coverage.md`. The restore proof is
-pending: this page alone proves nothing at runtime.
-
-## Backup CNPG and pre-bump guard (PLT-394 / PLT-46)
-
-State: `polyfin-db` archives WAL and takes weekly base backups to Cloudflare R2
-(`polyfin-r2-store`, `backup-r2.yaml`; `ScheduledBackup polyfin-postgresql-weekly`,
-Sunday 06:30 UTC). Read-only check on 2026-11-22: Backup
-`polyfin-postgresql-weekly-20261115063000` and `polyfin-r2-initial-20261115`
-both `completed`, Cluster `ContinuousArchiving=True`, `LastBackupSucceeded=True`.
-
-Before ANY Polyfin version bump (image tag/digest in `deployment.yaml`, Renovate
-included), in this order:
-
-1. Record the current pin for rollback:
-   `git show origin/main:k8s/applications/media/polyfin/deployment.yaml | grep 'image: ghcr.io/moodiness/polyfin'`
-   (keep the full `tag@sha256:digest`).
-2. Check the last backup is `completed` and archiving is healthy:
-   `kubectl -n media get backup.postgresql.cnpg.io | grep polyfin` and
-   `kubectl -n media get cluster.postgresql.cnpg.io polyfin-db -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}'`
-   (`ContinuousArchiving=True`, `LastBackupSucceeded=True`).
-3. Take a named on-demand Backup (applied once by a reviewed PR or by a
-   maintainer, never kept in the Kustomization), named after the bump:
-   ```yaml
-   apiVersion: postgresql.cnpg.io/v1
-   kind: Backup
-   metadata:
-     name: polyfin-pre-bump-<YYYYMMDD>-<version>
-     namespace: media
-   spec:
-     cluster: {name: polyfin-db}
-     method: plugin
-     pluginConfiguration:
-       name: barman-cloud.cloudnative-pg.io
-       parameters: {barmanObjectName: polyfin-r2-store}
-   ```
-4. Verify: `kubectl -n media get backup.postgresql.cnpg.io polyfin-pre-bump-... -w`
-   until `PHASE=completed` with empty ERROR. Do NOT merge the bump before that.
-5. Merge the bump, check Argo `app-polyfin` Synced/Healthy, `/healthz`, `/readyz`.
-
-Rollback: revert the bump PR (restores the previous `tag@sha256:digest`
-pin; Argo redeploys it). If the new version migrated the schema and the old image
-refuses it, restore the pre-bump backup into a NEW Cluster from the R2 object
-store `polyfin-r2-store` (`s3://homelab-backup-cnpg/polyfin`, base backup
-completed at 2026-11-29T23:44:39Z, before 0.89.2): `bootstrap.recovery` with
-`externalClusters[].plugin` (`barmanObjectName: polyfin-r2-store`, `serverName:
-polyfin-db`), never over `polyfin-db` in place, and never delete the PVC or the
-Cluster (`Prune=false`).
-
-The one-off pre-bump `Backup` object is not part of this Kustomization
-(PRD-141, removed on 2026-12-01). A `Backup` resource only triggers and records
-the operation: the archive stays in the object store, and its lifecycle is fixed
-by `retentionPolicy: "14d"` on the `ObjectStore` `polyfin-r2-store` (plugin
-barman-cloud: <https://cloudnative-pg.io/plugin-barman-cloud/docs/retention/>).
-The rollback point is therefore the store and the 2026-11-29T23:44:39Z
-timestamp (2026-11-30 00:44 Europe/Paris), not a Kubernetes object. A recovery
-target later than the 0.89.2 rollout would include the migrated schema.
+Before a version bump, record the current pin (`tag@sha256:digest`). Reverting the
+bump PR restores the image, not the database: once a new version has migrated the
+schema, there is no way back. Never delete the PVC or the Cluster (`Prune=false`).
 
 ## Acceptance matrix / rollback
 

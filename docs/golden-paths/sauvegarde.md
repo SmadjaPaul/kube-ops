@@ -10,9 +10,11 @@ Sauvegarde : quel mécanisme choisir, et comment le prouver. Retour à la [page 
 | Base CNPG dédiée (exception listée) | Barman vers R2 | `ObjectStore` + `ScheduledBackup` (`k8s/applications/catalog/vikunja/backup.yaml`) |
 | Fichiers d'une app (PVC) | Velero/Kopia vers R2, quotidien | un `Schedule` (ci-dessous) |
 | Irremplaçable (photos, documents) | en plus : restic chiffré côté client | composant `k8s/components/restic-backup` ([PLT-286](../operations/plt-286-restic-backups.md)) |
-| Cache, média re-téléchargeable | aucun | PVC : labels `backup.smadja.dev/strategy: rebuildable` ou `velero.io/exclude-from-backup: "true"` ; volume d'un pod : annotation `backup.velero.io/backup-volumes-excludes` |
+| Cache, média re-téléchargeable, espace de travail | aucun | classe `REBUILDABLE` dans `docs/operations/backup-coverage-classes.tsv` ; aucun label Longhorn `offsite` ; volume d'un pod copié par un `Schedule` : annotation de pod `backup.velero.io/backup-volumes-excludes` (le label du PVC seul ne suffit pas). `scripts/backup-offsite-contract.py` le vérifie en CI |
 
-Longhorn : la tâche hors site est un filet, pas la copie de référence (PLT-602, `tests/harness/polyfin-backup-coverage-contract-test.sh`). Les outils de couverture la comptent : ne pas s'en contenter.
+Longhorn : la tâche hors site est un filet, pas la copie de référence (PLT-602). Les outils de couverture la comptent : ne pas s'en contenter.
+
+Polyfin et BookOrbit ne sont jamais sauvegardés, bases comprises (décision du 26/12/2026, PLT-1099) : le même contrôle refuse leur retour.
 
 ## Ajouter un Schedule Velero
 
