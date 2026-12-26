@@ -25,7 +25,7 @@ Calcul depuis les liaisons de groupe lues dans Authentik le 14/12/2026. Ce n'est
 
 | Compte | Applications (slugs) |
 |---|---|
-| `test-userready`, `e2e-user-secondary` | `bookorbit`, `cloudflare`, `grist`, `lasuite-docs`, `lasuite-docs-e2e`, `lasuite-drive`, `lasuite-drive-e2e`, `librechat`, `matrix-mas`, `mealie`, `miniflux`, `ntfy`, `paperless`, `polyfin`, `romm`, `rustical`, `searxng`, `sparkyfitness`, `stirling-pdf`, `sure`, `vikunja` |
+| `test-userready`, `e2e-user-secondary` | `bookorbit`, `cloudflare`, `grist`, `librechat`, `matrix-mas`, `mealie`, `miniflux`, `ntfy`, `paperless`, `polyfin`, `romm`, `rustical`, `searxng`, `sparkyfitness`, `stirling-pdf`, `sure`, `vikunja` |
 | `e2e-user` | les mêmes, plus `argocd` (rôle `readonly`), `home-assistant` |
 | `agent-e2e` | aucune |
 

@@ -67,7 +67,6 @@ spec:
         - matchName: charts.jetstack.io
         - matchName: charts.longhorn.io
         - matchName: cloudnative-pg.github.io
-        - matchName: collaboraonline.github.io
         - matchName: falcosecurity.github.io
         - matchName: grafana-community.github.io
         - matchName: grafana.github.io
