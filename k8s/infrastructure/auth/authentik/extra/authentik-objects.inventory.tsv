@@ -31,6 +31,8 @@ application	litellm
 application	matrix-mas
 application	mcp-engineering
 application	mcp-famille-demandes
+application	mcp-fichiers
+application	mcp-fichiers-echange
 application	mcp-maureen-agent
 application	mcp-paul-agent
 application	mcp-paul-agent-postmill
@@ -109,6 +111,8 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/famille-demandes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/maureen-agent
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers-echange
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent-postmill
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code

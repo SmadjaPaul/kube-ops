@@ -323,3 +323,42 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_maureen_agent_application, group: !KeyOf mcp_owner_maureen}
     attrs: {order: 10}
+  # Dossier « Agent » de chacun dans OpenCloud, en lecture (/fichiers/mcp). Le groupe reçoit une personne après son
+  # accord ; la page de consentement le redemande. L'échange de jeton est dans apps-agent-fichiers.yaml.
+  - id: mcp_fichiers_lecteurs
+    model: authentik_core.group
+    identifiers: {name: agent-fichiers}
+    attrs:
+      name: agent-fichiers
+      is_superuser: false
+  - id: mcp_fichiers_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/fichiers}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-fichiers
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_fichiers_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-fichiers}
+    attrs:
+      name: Mes fichiers (dossier « Agent »)
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_fichiers_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_fichiers_application, group: !KeyOf mcp_fichiers_lecteurs}
+    attrs: {order: 10}
