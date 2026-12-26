@@ -14,7 +14,9 @@ metadata:
   name: trek
   namespace: trek
 spec:
+  # Internet : derrière Cloudflare Access (access_family_apps, homelab-infra).
   parentRefs:
+    - { name: external, namespace: gateway }
     - { name: internal, namespace: gateway }
   hostnames: [voyages.smadja.dev]
   rules:
