@@ -77,6 +77,10 @@ async function register(apiKey) {
 
 // PLT-1115. L'identifiant neutre est l'empreinte du `sub` qu'Authentik a donne a Postmill a la connexion
 // (User.providerId) : ni nom ni e-mail ne servent. L'espace doit etre a cette personne seule ; sinon, aucune cle.
+// L'identifiant declare est calcule sur le `uid` Authentik. uid = sub tant que le fournisseur OIDC est en hashed_user_id
+// (apps-postmill.yaml, controle par agentgateway-personne-test.sh) ; sub = providerId : Postmill v2.0.0,
+// generic/src/v1/auth.adapter.ts:227 (id: data.sub) et auth.service.ts:760. Un autre mode donne une autre valeur :
+// PERSONNE_ABSENTE. Verification avant de declarer quelqu'un : docs/platform/acces-ia-par-personne.md.
 const personOf = (sub) => `p-${hash(`ia-personne:${sub}`).slice(0, 12)}`;
 async function registerPerson(prisma, person, apiKey) {
   if (!/^p-[0-9a-f]{12}$/.test(person) || !apiKey) return 'IDENTIFIANT_INVALIDE';

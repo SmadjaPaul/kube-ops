@@ -24,6 +24,13 @@ resources.yaml (agentgateway) : la déclaration : clé, modèles, plafond du jou
 - **Lien vérifié avec Postmill.** Postmill garde le `sub` reçu d'Authentik à la connexion (`User.providerId`, fournisseur
   `GENERIC`). `register-ai.cjs` cherche ce compte, puis son espace. Il ne pose rien si le compte est absent, s'il a
   plusieurs espaces, si l'espace a un autre membre ou s'il porte la clé du homelab.
+- **`uid` = `sub` = `providerId`.** L'identifiant se calcule sur le `uid` du compte Authentik. `uid` = `sub` tant que le
+  fournisseur de Postmill est en `sub_mode: hashed_user_id` et que le scope `openid` rend `request.user.uid`. `sub` =
+  `providerId` : Postmill v2.0.0 lit `data.sub`
+  ([auth.adapter.ts:227](https://github.com/postmill-ai/postmill-app/blob/28dbf3bccfe7448d74ab8904d038b664fdd67379/libraries/providers/generic/src/v1/auth.adapter.ts#L227)) et l'enregistre tel quel
+  ([auth.service.ts:760](https://github.com/postmill-ai/postmill-app/blob/28dbf3bccfe7448d74ab8904d038b664fdd67379/apps/backend/src/services/auth/auth.service.ts#L760)). Le test échoue si l'un des deux
+  réglages Authentik change. Après un changement, une nouvelle connexion donne un autre `providerId` : aucune
+  correspondance, aucune clé posée. Un compte déjà enregistré garde sa valeur et sa clé.
 - **La source porte le nom du seul service qui la lit**, `llm-postmill--<id>` : un namespace ne lit que
   `llm-<namespace>--…`. Aucune règle de sécurité ne change. Un second service demandera une copie, donc une évolution
   relue de `eso-generated-secrets-contract-test.sh`, qui refuse aujourd'hui une clé sans générateur direct.
@@ -48,12 +55,16 @@ Plus tard, Paul pourra choisir le niveau selon une contribution. Rien ici ne pai
 
 Chaque geste est une PR. `tests/harness/agentgateway-personne-test.sh` refuse une déclaration incomplète.
 
-- **Ajouter.** Calculer l'identifiant depuis le champ `uid` du compte Authentik, sans copier ce champ ailleurs. Recopier
+- **Vérifier l'identité, avant d'ajouter.** Dans Authentik, ouvrir le bon compte, puis l'aperçu du fournisseur de Postmill
+  pour ce compte : son `sub` doit être égal au champ `uid`. Calculer l'empreinte et la comparer à celle de tous les
+  comptes : une seule doit correspondre, celle du compte voulu. Ne rien copier d'autre que l'identifiant `p-…`.
+- **Ajouter.** Recopier
   les blocs `p-…` de `personnes-keys.yaml`, `eso-k8s-reader-rbac.yaml`, `resources.yaml` (clé et `envFrom`) et
   `postmill/externalsecret.yaml`. Changer `checksum/agentgateway-runtime`. La personne peut se connecter avant ou après.
 - **Changer de niveau.** Une ligne : `amount` de la clé dans `resources.yaml`. La passerelle relit sa configuration sans
   redémarrer et garde la consommation du jour.
-- **Révoquer.** Retirer les mêmes blocs. La passerelle répond 401 ; les autres clés ne changent pas. La ligne reste dans
+- **Révoquer.** Retirer les mêmes blocs. Pour la dernière personne, retirer aussi `personnes-keys.yaml` (fichier et ligne de
+  `kustomization.yaml`) et tout l'ExternalSecret `postmill-llm-personnes` ; le test accepte zéro personne. La passerelle répond 401 ; les autres clés ne changent pas. La ligne reste dans
   Postmill, sans effet. Le Secret source reste dans le cluster : la même clé reviendrait avec la déclaration. Désactiver
   le compte Authentik seul ne coupe pas la clé.
 - **Changer une clé.** Comme dans `postmill-key.yaml`, avec une source `--r2`. Le compteur du jour repart alors de zéro.
