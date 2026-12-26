@@ -7,7 +7,7 @@ Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
 `internal` Gateways; the Cloudflare Tunnel wildcard `*.smadja.dev` reaches the
 `external` Gateway. There is **no Cloudflare Access** in front of
 `tv.smadja.dev`: protection is Polyfin's own authentication only (native
-accounts, Quick Connect, Authentik OIDC with `create_accounts = false`).
+accounts, Quick Connect, Authentik OIDC with `create_accounts = true`).
 `media.smadja.dev` is retired (PLT-939): no route, no DNS entry and no OIDC
 callback carry it any more, `tv.smadja.dev` is the single name. No other host,
 route kind, Ingress or LoadBalancer/NodePort Service is admitted; the contract
