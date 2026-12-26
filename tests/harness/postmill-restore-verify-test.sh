@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PLT-1088 : le contrôle des données d'un futur essai Postmill suit le mot de passe courant de la copie
-# et rend un verdict par cas (CONNECT_FAIL, EMPTY, INCOMPLETE, PASS). Il reste non branché.
+# PLT-1088 : le contrôle des données du second essai Postmill suit le mot de passe courant de la copie
+# et rend un verdict par cas (CONNECT_FAIL, EMPTY, INCOMPLETE, PASS). Une seule Application le branche.
 #
 # Le vrai script du Job est joué contre un PostgreSQL jetable (socket Unix, mot de passe exigé). Données
 # et mots de passe fictifs, aucun accès cluster. La course du 25/12/2026 est rejouée : le contrôle
@@ -30,9 +30,10 @@ fi
 [ -x "$bindir/initdb" ] || fail "reason=postgresql_server_binaries_missing (PG_BINDIR)"
 for cmd in kustomize yq; do command -v "$cmd" >/dev/null 2>&1 || fail "reason=${cmd}_missing"; done
 
-# --- inerte : rien sous k8s/ ne nomme le dossier ni le Job hors du dossier lui-même.
-outside=$(grep -rlE "optional/postmill-restore-verify|postmill-restore-verify-2" "$repo_root/k8s" | grep -v "^$target/" || true)
-[ -z "$outside" ] || fail "reason=verify_referenced_outside_its_directory"
+# --- branché une seule fois : seule l'Application de contrôle référence le dossier (rendu et refresh).
+users=$(grep -rlF "optional/postmill-restore-verify" "$repo_root/k8s" | grep -v "^$target/" | sed "s|^$repo_root/k8s/||" | sort)
+[ "$users" = "applications/platform/postmill-restore-check/argocd-app.yaml
+applications/platform/postmill-restore-check/kustomization.yaml" ] || fail "reason=verify_wiring $users"
 
 # /tmp en dur : le chemin d'une socket Unix est limité à ~100 caractères.
 work="$(mktemp -d /tmp/pmv.XXXXXX)"

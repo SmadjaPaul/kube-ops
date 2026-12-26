@@ -24,3 +24,4 @@ resources:
   - pg-headwind-mdm.yaml
   - headwind-database.yaml
   - rakazo-database.yaml
+  - rakazo-conso.yaml

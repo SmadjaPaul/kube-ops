@@ -7,7 +7,8 @@
 # files. Nothing is written to a disk: /manifest and the work files live in
 # memory-backed emptyDirs.
 # Environment: SOURCES (absolute directories), EXCLUDES (absolute paths,
-# optional), MANIFEST_DIR, WORK_DIR.
+# optional), MANIFEST_DIR, WORK_DIR, INDEX_TAG (snapshot whose index is
+# reused; default: the previous one of this APP).
 set -eu
 
 restic_bin="${RESTIC_BIN:-restic}"
@@ -45,10 +46,13 @@ for src in $SOURCES; do
 done
 
 # 2. Previous index (absent on the first cycle: every file is hashed).
-"$restic_bin" dump --host "$RESTIC_HOST" --tag "${APP}-files" latest \
+"$restic_bin" dump --host "$RESTIC_HOST" --tag "${INDEX_TAG:-${APP}-files}" latest \
   "$manifest_dir/INDEX.tsv" >"$work/previous.tsv" 2>/dev/null || : >"$work/previous.tsv"
 
-# 3. Reuse unchanged hashes; list the files to hash.
+# 3. Reuse unchanged hashes; list the files to hash. Both lists start empty: a pod can run
+# this script twice, and awk creates a file only when it has a line to write.
+: >"$work/known.tsv"
+: >"$work/tohash.tsv"
 awk -F '\t' -v OFS='\t' -v known="$work/known.tsv" -v tohash="$work/tohash.tsv" '
   FILENAME == ARGV[1] {
     p = $0; sub(/^[^\t]*\t[^\t]*\t[^\t]*\t/, "", p)
@@ -60,7 +64,6 @@ awk -F '\t' -v OFS='\t' -v known="$work/known.tsv" -v tohash="$work/tohash.tsv" 
     else { print $1, $2, p > tohash }
   }
 ' "$work/previous.tsv" "$work/current.tsv"
-touch "$work/known.tsv" "$work/tohash.tsv"
 
 # 4. Hash new or changed files (paths without newline, see step 1).
 cut -f 3- "$work/tohash.tsv" | tr '\n' '\0' |

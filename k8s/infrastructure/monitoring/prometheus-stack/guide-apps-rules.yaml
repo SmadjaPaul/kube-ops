@@ -31,7 +31,7 @@ spec:
                 and group by (app, target) (count_over_time(probe_success{target=~"guide-.*"}[11m]))
               ) == 1
               # Application a plusieurs sondes : toutes doivent mesurer. Nombres compares a blackbox par le test.
-              unless (count by (app) (group by (app, target) (count_over_time(probe_success{app=~"lasuite-docs|lasuite-drive|matrix|rakazo",target=~"guide-.*"}[11m]))) < 2)
+              unless (count by (app) (group by (app, target) (count_over_time(probe_success{app=~"matrix|rakazo",target=~"guide-.*"}[11m]))) < 2)
             )
             or
             group by (app) (count_over_time(probe_success{target=~"guide-.*"}[24h])) * 2

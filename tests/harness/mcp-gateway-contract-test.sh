@@ -228,8 +228,8 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
         for b in config["binds"] if b["port"] == 3001 for l in b["listeners"] for r in l["routes"]] != [json.load(open(f"{app}/accueil.json"))]:
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
-# figure ici. vikunja : abandonnee, jamais proposee par l'assistant. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
+# figure ici. lasuite-docs et lasuite-drive : en veille. vikunja : abandonnee, jamais proposee par l'assistant. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
+SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]

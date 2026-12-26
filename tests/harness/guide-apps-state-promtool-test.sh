@@ -80,11 +80,11 @@ tests:
   - name: sonde-disparue-jamais-marche
     interval: 5m
     input_series:
-      - {series: 'probe_success{app="lasuite-drive",target="guide-api"}', values: '1x61'}
-      - {series: 'probe_success{app="lasuite-drive",target="guide-web"}', values: '1 1 1 _x58'}
+      - {series: 'probe_success{app="matrix",target="guide-api"}', values: '1x61'}
+      - {series: 'probe_success{app="matrix",target="guide-web"}', values: '1 1 1 _x58'}
     promql_expr_test:
-      - {expr: 'guide_app:etat', eval_time: 90m, exp_samples: [{labels: 'guide_app:etat{app="lasuite-drive"}', value: 2}]}
-      - {expr: 'guide_app:etat', eval_time: 5h, exp_samples: [{labels: 'guide_app:etat{app="lasuite-drive"}', value: 2}]}
+      - {expr: 'guide_app:etat', eval_time: 90m, exp_samples: [{labels: 'guide_app:etat{app="matrix"}', value: 2}]}
+      - {expr: 'guide_app:etat', eval_time: 5h, exp_samples: [{labels: 'guide_app:etat{app="matrix"}', value: 2}]}
   - name: aucun-changement-en-24h
     interval: 5m
     input_series:

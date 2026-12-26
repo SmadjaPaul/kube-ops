@@ -35,7 +35,7 @@ entries:
       group: Professionnel
       meta_description: Écrire à plusieurs dans un même texte (La Suite Docs)
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4dd.png
-      meta_launch_url: https://docs.smadja.dev
+      meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf lasuite_docs_provider
       policy_engine_mode: any
   - model: authentik_policies.policybinding

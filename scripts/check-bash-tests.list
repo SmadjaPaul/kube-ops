@@ -227,6 +227,8 @@ tests/harness/lasuite-isolation-contract-test.sh
 # PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
 # la porte locale le joue comme la CI.
 tests/harness/lasuite-wopi-contract-test.sh
+# Espace Fichiers (OpenCloud) : comptes, quotas, volume garde, sauvegarde coherente.
+tests/harness/opencloud-contract-test.sh
 # Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
 tests/harness/opencloud-essai-contract-test.sh
 
@@ -333,6 +335,11 @@ tests/harness/check-kube-schemas-test.sh
 tests/harness/guide-probes-test.sh
 # PRD-232 : la preuve d'une adresse (Access, Gateway interne, retour OIDC), sur un faux curl.
 tests/harness/route-proof-test.sh
+# PLT-1121 : relevé de consommation par compte, SQL réel sur un PostgreSQL jetable.
+tests/harness/conso-par-personne-test.sh
+tests/harness/rustical-route-contract-test.sh
 tests/harness/rustical-sso-contract-test.sh
 # PRD-232 : hook de copie SQLite de l'agenda et script de restauration.
 tests/harness/rustical-copie-sqlite-test.sh
+# Composant de copie SQLite cohérente (Mealie, Trilium) : scripts et rendu.
+tests/harness/sqlite-copie-commune-test.sh

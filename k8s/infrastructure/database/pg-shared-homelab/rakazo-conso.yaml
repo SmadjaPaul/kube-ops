@@ -1,0 +1,132 @@
+# PLT-1121 : jetons d'IA par compte et par mois, relus une fois par jour. Regles et limites : docs/platform/conso-par-personne.md.
+# L'exportateur CNPG (cnpg_metrics_exporter) ne lit aucune table : il appelle conso.releve(), qui rend un mois, un identifiant
+# neutre et des totaux. Fonction et non vue : une vue bloquerait une migration de Rakazo qui change une colonne lue.
+# Elle appartient au role `rakazo`, proprietaire des tables, comme les migrations.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rakazo-conso-queries
+  namespace: databases
+  labels: {cnpg.io/reload: "true"}
+data:
+  queries: |
+    conso_ia:
+      query: "SELECT 'rakazo'::text AS app, mois, personne, type, jetons FROM conso.releve()"
+      # Un releve par jour, de 05:00 a 05:10 UTC ; hors de cette fenetre, la metrique est absente.
+      predicate_query: "SELECT extract(hour FROM now() AT TIME ZONE 'UTC') = 5 AND extract(minute FROM now() AT TIME ZONE 'UTC') < 10"
+      target_databases: [rakazo]
+      metrics:
+        - app: {usage: LABEL, description: "Application"}
+        - mois: {usage: LABEL, description: "Mois, Europe/Paris"}
+        - personne: {usage: LABEL, description: "Identifiant neutre du compte"}
+        - type: {usage: LABEL, description: "entree, sortie ou cache (relecture)"}
+        - jetons: {usage: GAUGE, description: "Jetons du mois"}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rakazo-conso-sql, namespace: databases}
+data:
+  releve.sql: |
+    BEGIN;
+    SET LOCAL client_min_messages = warning;
+    -- Base neuve : les tables n'existent pas encore, la fonction se cree quand meme.
+    SET LOCAL check_function_bodies = off;
+    CREATE SCHEMA IF NOT EXISTS conso;
+    DROP FUNCTION IF EXISTS conso.releve();
+    CREATE FUNCTION conso.releve() RETURNS TABLE (mois text, personne text, type text, jetons bigint)
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $conso$
+      WITH comptes AS (
+        -- accountId est deja une empreinte (oidcAccountSubject : sha256 de ["emetteur","sub"]).
+        SELECT a."userId", 'c-' || left(min(a."accountId"), 12) AS personne
+        FROM public.account a WHERE a."providerId" = 'oidc' GROUP BY 1
+      ), usages AS (
+        SELECT date_trunc('month', u."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Paris') AS debut,
+          coalesce(c.personne, 'l-' || left(encode(sha256(convert_to('rakazo:' || u."userId", 'UTF8')), 'hex'), 12)) AS personne,
+          coalesce(u."inputTokens", 0)::bigint + coalesce(u."cacheWriteTokens", 0) AS entree,
+          coalesce(u."outputTokens", 0)::bigint AS sortie,
+          coalesce(u."cacheReadTokens", 0)::bigint AS cache
+        FROM public.usage_records u LEFT JOIN comptes c ON c."userId" = u."userId"
+      )
+      SELECT to_char(s.debut, 'YYYY-MM'), s.personne, t.type, sum(t.jetons)::bigint
+      FROM usages s CROSS JOIN LATERAL (VALUES ('entree', s.entree), ('sortie', s.sortie), ('cache', s.cache)) AS t (type, jetons)
+      WHERE s.debut >= date_trunc('month', now() AT TIME ZONE 'Europe/Paris') - interval '13 months'
+      GROUP BY 1, 2, 3
+    $conso$;
+    REVOKE ALL ON FUNCTION conso.releve() FROM PUBLIC;
+    GRANT CONNECT ON DATABASE rakazo TO cnpg_metrics_exporter;
+    GRANT USAGE ON SCHEMA conso TO cnpg_metrics_exporter;
+    GRANT EXECUTE ON FUNCTION conso.releve() TO cnpg_metrics_exporter;
+    COMMIT;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rakazo-conso-releve
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: rakazo-conso-releve}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: releve
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until psql -v ON_ERROR_STOP=1 -tA -c "SELECT 1" >/dev/null 2>&1; do
+                i=$((i+1)); [ "$i" -ge 60 ] && { echo "database rakazo not ready after 10 min" >&2; exit 1; }
+                sleep 10
+              done
+              psql -X -q -v ON_ERROR_STOP=1 -f /sql/releve.sql
+          env:
+            - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+            - {name: PGDATABASE, value: rakazo}
+            - {name: PGSSLMODE, value: require}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: pg-rakazo, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: pg-rakazo, key: password}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: sql, mountPath: /sql, readOnly: true}
+      volumes:
+        - name: sql
+          configMap: {name: rakazo-conso-sql}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-conso-releve, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: rakazo-conso-releve
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}

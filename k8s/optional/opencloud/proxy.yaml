@@ -1,0 +1,16 @@
+# Rôle OpenCloud selon le groupe Authentik ; la première ligne qui correspond l'emporte.
+# Sans groupe listé : connexion refusée.
+role_assignment:
+  driver: oidc
+  oidc_role_mapper:
+    role_claim: groups
+    role_mapping:
+      - {role_name: admin, claim_value: authentik-admins}
+      - {role_name: user, claim_value: family}
+      - {role_name: user, claim_value: professional}
+# 150 Go par personne, en octets, posés à la création du compte. Clés : identifiants fixes des rôles
+# (admin, gestionnaire d'Espaces, utilisateur). Un compte existant se change dans l'administration.
+role_quotas:
+  71881883-1768-46bd-a24d-a356a2afdf7f: 150000000000
+  2aadd357-682c-406b-8874-293091995fdd: 150000000000
+  d7beeea8-8ff4-406b-8fb6-ab2dd81e6b11: 150000000000

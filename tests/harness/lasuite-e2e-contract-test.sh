@@ -123,10 +123,10 @@ if forbidden_match 'AWS_(S3_)?(SECRET_)?ACCESS_KEY' "$media"; then
   echo 'the media proxy must not hold any S3 credential' >&2
   exit 1
 fi
-# La production rend le meme proxy, avec ses noms, et ses deux routes /media/ y menent.
+# La production rend le meme proxy, avec ses noms, et la route /media/ de Docs y mene (Drive est en veille, sans route).
 kustomize build "$repo/k8s/optional/lasuite" >"$tmp/prod.yaml"
-test "$(grep -c 'value: /media/$' "$tmp/prod.yaml")" -eq 2
-test "$(yq ea -r 'select(.kind == "HTTPRoute") | .spec.rules[] | select(.matches[0].path.value == "/media/") | .backendRefs[0].name' "$tmp/prod.yaml" | grep -c '^lasuite-media$')" -eq 2
+test "$(grep -c 'value: /media/$' "$tmp/prod.yaml")" -eq 1
+test "$(yq ea -r 'select(.kind == "HTTPRoute") | .spec.rules[] | select(.matches[0].path.value == "/media/") | .backendRefs[0].name' "$tmp/prod.yaml" | grep -c '^lasuite-media$')" -eq 1
 env="$(yq ea -r 'select(.kind == "Deployment" and .metadata.name == "lasuite-media") | .spec.template.spec.containers[0].env[] | .value // .valueFrom.secretKeyRef.name' "$tmp/prod.yaml" | tr '\n' ' ')"
 if grep -q e2e <<<"$env"; then echo "E2E value in the production media proxy: $env" >&2; exit 1; fi
 

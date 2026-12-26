@@ -97,6 +97,7 @@ e2e-lasuite	e2e-lasuite-drive-db-1	DRILL	End-to-end test database
 e2e-lasuite	e2e-lasuite-drive-db-restore-1	DRILL	Restore proof copy
 e2e-lasuite	e2e-lasuite-yhub-db-1	DRILL	End-to-end test database
 e2e-lasuite	e2e-lasuite-yhub-db-restore-1	DRILL	Restore proof copy
+opencloud	opencloud-data	IRREPLACEABLE	Family files, shares and accounts; nightly restic with the service stopped, restore proof required before real data
 opencloud-essai	opencloud-data	DRILL	Disposable trial data
 lasuite	lasuite-docs-db-1	PLANNED	Not deployed: classify and select before go-live
 lasuite	lasuite-drive-db-1	PLANNED	Not deployed: classify and select before go-live

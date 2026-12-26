@@ -63,6 +63,10 @@ spec:
       archive_timeout: "15min"
   monitoring:
     enablePodMonitor: false
+    # Liste complete, dans l'ordre pose par l'operateur : sans la premiere entree, Argo verrait un ecart permanent.
+    customQueriesConfigMap:
+      - {name: cnpg-default-monitoring, key: queries}
+      - {name: immich-conso-queries, key: queries}
   minSyncReplicas: 0
   maxSyncReplicas: 0
   affinity:

@@ -111,6 +111,19 @@ Bloquant, à livrer avant l'activation :
 
 Geste du propriétaire : décider l'activation. Ensuite un agent livre les points 1 à 4, puis la PR du point 5, que le propriétaire merge.
 
+## Production en veille
+
+`../lasuite/veille.yaml` met la production à zéro réplique et endort ses trois bases ; Drive l'est déjà, sans route. Volumes, buckets, archives R2, secrets et routes de Docs restent ; la copie restic des médias continue. `docs.smadja.dev` répond 503.
+
+Après la fusion, dans cet ordre (bases endormies, le Job `migrate` de Docs attendrait sans fin) :
+
+1. Dans `lasuite`, synchroniser seulement l'Application `personal-docs`.
+2. Sans saisie depuis une minute, synchroniser `personal-docs`, puis attendre la fin de ses Jobs et l'arrêt de ses pods.
+3. Dans `lasuite`, synchroniser seulement les Deployments `lasuite-media` et `lasuite-valkey` : yhub garde les dernières saisies dans Valkey, sans persistance, avant de les écrire en base.
+4. Dans `lasuite`, synchroniser seulement les `Cluster` et `ScheduledBackup` de Docs et de yhub : les bases s'endorment. Jamais d'élagage de l'application entière.
+
+Reprise de Docs : passer l'hibernation de `lasuite-docs-db` et `lasuite-yhub-db` à `"off"` et les synchroniser, puis annuler ce changement et synchroniser `lasuite` et `personal-docs`. Un revert seul peut laisser une base endormie : vérifier l'annotation. Drive se reprend à part : sa route `fichiers.smadja.dev` peut être prise par OpenCloud.
+
 ## Nettoyage borné
 
 Le nettoyage est une opération propriétaire après revue des ressources. D'abord retirer `lasuite-e2e-application.yaml` et son entrée de la Kustomization racine par PR, pour que l'Application parente ne soit pas recréée. Vérifier ensuite que le namespace porte `kube-ops.dev/environment=e2e` et que les destinations des trois Applications sont toutes `e2e-lasuite`. Supprimer uniquement les Applications `e2e-personal-docs`, `e2e-personal-drive`, `e2e-personal-office` et le namespace `e2e-lasuite`. Ne jamais supprimer `lasuite`, une base ou une Application sans le préfixe `e2e-`.

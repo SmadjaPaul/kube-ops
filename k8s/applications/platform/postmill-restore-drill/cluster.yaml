@@ -6,8 +6,8 @@ metadata:
   name: postmill-restore
   namespace: postmill-restore-drill
   annotations:
-    # Argo ne supprime pas la copie. Le CronJob postmill-restore-cleanup la supprime (accord de Paul,
-    # 24/12/2026, cette copie seulement).
+    # Argo ne supprime pas la copie. Le CronJob postmill-restore-cleanup la supprime (accord de Paul du
+    # 26/12/2026, ce second essai seulement).
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     # Hook : hors comparaison, donc selfHeal ne recrée pas la copie supprimée. Toute synchronisation
     # complète la rejoue : tout changement de ce dossier retire aussi ce fichier.
@@ -45,7 +45,7 @@ spec:
   # longhorn-drill : le volume disparaît avec le PVC, aucune sauvegarde Longhorn.
   storage: {size: 20Gi, storageClass: longhorn-drill}
   inheritedMetadata:
-    labels: {homelab/expires-at: "2026-12-31"}
+    labels: {homelab/expires-at: "2027-01-10"}
   resources:
     requests: {cpu: 50m, memory: 256Mi}
     limits: {cpu: "1", memory: 1Gi}

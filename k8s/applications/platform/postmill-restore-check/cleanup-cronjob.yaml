@@ -52,7 +52,7 @@ spec:
                   # Pas de --request-timeout : sans kubeconfig, cette option fait ignorer à kubectl l'accès du
                   # pod, et il vise localhost:8080 (kubernetes/kubernetes#93474). Borne : activeDeadlineSeconds.
                   k() { kubectl -n postmill-restore-drill "$@"; }
-                  verify() { k get jobs.batch postmill-restore-verify --ignore-not-found -o json; }
+                  verify() { k get jobs.batch postmill-restore-verify-2 --ignore-not-found -o json; }
                   # $1 : JSON du Job de contrôle (vide : absent) ; $2 : filtre sur le type de condition.
                   conditions() { printf '%s' "${1:-null}" | jq "[.status.conditions[]? | select(.status == \"True\" and ($2))] | length"; }
                   # Verdict au journal et dans le message de fin du conteneur, lisible dans Argo : code seul.

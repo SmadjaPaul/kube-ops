@@ -1,5 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: mealie
 resources:
   - namespace.yaml
   - externalsecret.yaml
@@ -8,3 +9,21 @@ resources:
   - service-route.yaml
   - networkpolicy.yaml
   - interceptorroute.yaml
+components:
+  - ../../../components/sqlite-copie
+patches:
+  - path: sauvegarde.yaml
+    target:
+      kind: Deployment
+      name: mealie
+  # La ConfigMap des scripts doit entrer dans le backup, sinon le pod restauré ne démarre pas.
+  - target:
+      kind: ConfigMap
+      name: sqlite-copie
+    patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: sqlite-copie
+        labels:
+          app.kubernetes.io/name: mealie

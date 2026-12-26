@@ -4,12 +4,10 @@ kind: Kustomization
 resources:
   # PLT-394 I1 : le Namespace monitoring (labels PSA privileged) suit l'Application qui le peuple en premier.
   - namespace.yaml
-  - alertmanager-http-route.yaml
   - grafana-http-route.yaml
   - grafana-oauth-secret.yaml
   - grafana-admin-secret.yaml
   - alertmanager-secrets.yaml
-  - prometheus-http-route.yaml
   - grafana-catalog.yaml
   - grafana-resource-efficiency.yaml
   # PLT-528: tableau de bord de la factory Optio (metriques de l'API 0.26.4).
@@ -18,6 +16,8 @@ resources:
   - grafana-agentgateway.yaml
   # PLT-935: tableau de bord des ecritures CI, des OOM et des evictions (mesures Prometheus).
   - grafana-ci-writes.yaml
+  # PLT-1121: stockage et jetons d'IA par compte et par mois.
+  - grafana-conso-par-personne.yaml
   - ci-writes-rules.yaml
   # PLT-997: remplissage du cache de providers OpenTofu des jobs homelab-infra.
   - ci-tf-plugin-cache-rules.yaml
@@ -41,6 +41,8 @@ resources:
   # Alertes Authentik, à la place de celles du chart.
   - authentik-rules.yaml
   - guide-apps-rules.yaml
+  # PLT-1121 : relevé de consommation par compte absent.
+  - conso-rules.yaml
 
 # PRD-205 : le registre des echeances est publie dans le cluster (lecture sans Git).
 configMapGenerator:
