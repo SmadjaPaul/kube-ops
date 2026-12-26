@@ -64,7 +64,7 @@ entries:
       name: Photos
       group: Foyer
       meta_description: Photos et vidéos de la famille (Immich)
-      meta_launch_url: https://immich.smadja.dev
+      meta_launch_url: https://photos.smadja.dev
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/immich.png
       provider: !KeyOf immich_provider
       policy_engine_mode: any
