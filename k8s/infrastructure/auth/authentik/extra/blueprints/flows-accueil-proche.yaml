@@ -83,6 +83,7 @@ entries:
       required: true
       placeholder: Prénom
       placeholder_expression: false
+      sub_text: Prénom seul, sans nom de famille. Il est transmis au service d'intelligence artificielle de l'assistant.
       order: 0
 
   - id: accueil-champ-email

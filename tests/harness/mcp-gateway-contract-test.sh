@@ -308,6 +308,10 @@ bloc = re.search(r'"accueil": \{"consigne": .*?"\},', open(f"{app}/config.yaml")
 interdits = re.findall(r"(?i)enceinte|lumi[eè]re|domotique|foyer|maison|calendar\.smadja", open(f"{app}/accueil.json").read() + (bloc.group(0) if bloc else "maison"))
 if interdits or "sur mon serveur, chez moi" not in bloc.group(0):
     errors.append(f"accueil : textes de la maison de Paul {interdits}")
+# Le mot d'accueil porte ce que l'e-mail ne dit plus : rassurant, sans mesure technique (la fiche « securite » les donne, a la demande).
+if re.search(r"(?i)pseudonym|services de l'État|chiffr|mises à jour|sauvegard", bloc.group(0)) or not all(
+        p in bloc.group(0) for p in ("Rien n'est infaillible", "Si le sujet t'intéresse, parles-en avec moi", "seulement en France", "avant de partir")):
+    errors.append("accueil : securite ou voyage mal dits dans le mot d'accueil")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:
@@ -3046,6 +3050,9 @@ def play_accueil(work):
             # La liste ne montre ni « page de contrôle » ni acces ; la fiche securite sort par son outil, et par lui seul.
             check("contrôle" not in json.dumps(got, ensure_ascii=False) and "protections" not in json.dumps(got), f"{name} : terme technique dans la liste")
             check(said(post(name, b, SAFE)) == json.load(open(f"{app}/accueil.json"))["securite"], f"{name} : fiche securite")
+            # Ce que l'assistant d'un proche peut faire : ni fichiers, ni mots de passe. Faux pour l'agent de Paul, donc absent chez lui.
+            can = (other or {}).get("ce_que_je_peux_faire", "")
+            check(("ni tes fichiers, ni tes mots de passe" in can) if name == "famille-demandes" else not can, f"{name} : ce que je peux faire {can}")
             # Taille bornee, meme pour qui a tout : environ 3 000 jetons.
             whole = post(name, token(name, "t", [f.get("slug", f["id"]) for f in sheets.values()]), LIST)[1]["result"]["content"][0]["text"]
             check(len(json.loads(whole)["applications"]) == len(sheets) and len(whole) <= 10000, f"{name} : toutes les fiches, {len(whole)} caracteres")

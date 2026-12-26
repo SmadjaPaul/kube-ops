@@ -35,6 +35,7 @@ write = attrs("accueil-creation")
 assert write["user_creation_mode"] == "always_create" and write["user_type"] == "internal"
 assert write["create_users_group"] == ["!Find", ["authentik_core.group", ["name", "family"]]]
 assert attrs("accueil-formulaire")["validation_policies"] == [["!KeyOf", "accueil-verifier"]]
+assert attrs("accueil-champ-prenom")["sub_text"].startswith("Prénom seul, sans nom de famille."), "le prenom part vers MiniMax"
 assert attrs("accueil-champ-groupe")["placeholder"] == 'return ["family"]'
 setup = load("blueprints/flows-password-setup.yaml")["entries"]
 mail = [e for e in setup if e.get("id") == "accueil-email"]
