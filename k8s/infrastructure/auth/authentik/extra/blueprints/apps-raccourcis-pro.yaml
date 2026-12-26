@@ -47,16 +47,3 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf paperless_pro, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 0}
-  - id: lasuite_drive_pro
-    model: authentik_core.application
-    identifiers: {slug: lasuite-drive-pro}
-    attrs:
-      name: Fichiers (pro)
-      group: Professionnel
-      meta_description: Raccourci vers la même application que Fichiers
-      meta_launch_url: blank://blank  # tuile masquee du portail
-      meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c1.png
-      policy_engine_mode: any
-  - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf lasuite_drive_pro, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
-    attrs: {order: 0}

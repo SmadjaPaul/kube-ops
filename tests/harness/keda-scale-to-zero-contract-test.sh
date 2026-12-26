@@ -281,11 +281,6 @@ to_json "$repo_root/k8s/applications/media/bookorbit/app.yaml" | jq -e '
      "backendRefs": [{"name": "bookorbit", "port": 80}]},
     {"filters": [{"type": "RequestRedirect", "requestRedirect": {"hostname": "livres.smadja.dev", "statusCode": 302}}]}]
 ' >/dev/null || fail "noms de bookorbit"
-# Drive en veille : plus aucune route La Suite ne prend `fichiers` ni `drive`, repris par OpenCloud.
-kustomize build "$repo_root/k8s/optional/lasuite" >"$work/lasuite.yaml" || fail "rendu de lasuite"
-to_json "$work/lasuite.yaml" | jq -e '
-  [.[] | select(.kind == "HTTPRoute") | .spec.hostnames[]] | . != [] and all(IN("fichiers.smadja.dev", "drive.smadja.dev") | not)
-' >/dev/null || fail "noms de drive"
 check_internal_caller "$work/gpt-researcher.yaml" ||
   fail "gpt-researcher : l appel en cluster a searxng ne passe pas par le proxy KEDA (une requete a froid echouerait)"
 

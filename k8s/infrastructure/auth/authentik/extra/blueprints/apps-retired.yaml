@@ -201,3 +201,31 @@ entries:
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers: {name: "k8s.smadja.dev/mcp/paul-hermes"}
+  # La Suite Docs and Fichiers (Paul, 2026-12-26).
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-docs}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal/lasuite-docs"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-docs-e2e}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/e2e/lasuite-docs"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-drive}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal/lasuite-drive"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-drive-e2e}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/e2e/lasuite-drive"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-drive-pro}

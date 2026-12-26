@@ -5,7 +5,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 84
+- PVC déclarés : 77
 - PVC couverts vers R2 : 51
 - PVC irremplaçables non couverts : 4
 
@@ -20,9 +20,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | changedetection | changedetection-data | longhorn-fast | 2Gi | changedetection | Velero(velero-daily-changedetection) + Longhorn(persistent-offsite-backup) | - | USEFUL — Watched pages and their change history, costly to rebuild |
 | databases | pg-shared-homelab-1 | longhorn-fast | 20Gi | database | CNPG(R2) | - | USEFUL — Shared database (Optio, Miniflux) |
 | databases | pg-shared-homelab-1-wal | longhorn-fast | 5Gi | database | CNPG(R2) | - | USEFUL — Shared database WAL |
-| e2e-lasuite | e2e-lasuite-docs-db-1 | longhorn-fast | 5Gi | optional | **aucune** | CNPG WAL=? base=? | DRILL — End-to-end test database |
-| e2e-lasuite | e2e-lasuite-drive-db-1 | longhorn-fast | 5Gi | optional | **aucune** | CNPG WAL=? base=? | DRILL — End-to-end test database |
-| e2e-lasuite | e2e-lasuite-yhub-db-1 | longhorn-fast | 5Gi | optional | **aucune** | CNPG WAL=? base=? | DRILL — End-to-end test database |
 | fleet | data-fleet-mysql-fast-0 | longhorn-fast | 10Gi | fleet | Velero(velero-daily-fleet) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Fleet device inventory |
 | gpt-researcher | gpt-researcher-logs | longhorn-fast | 5Gi | gpt-researcher | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Logs |
 | gpt-researcher | gpt-researcher-my-docs | longhorn-fast | 10Gi | gpt-researcher | Velero(velero-daily-gpt-researcher) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — User research documents |
@@ -42,9 +39,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | invoice-ninja | invoice-ninja-storage | longhorn-bulk | 5Gi | invoice-ninja | **aucune** | Velero: pod not selected by any Schedule; Longhorn(persistent-offsite-backup) only while attached; workload replicas=0 | IRREPLACEABLE — Invoice PDFs and documents (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate) |
 | karakeep | data-web-0 | longhorn-fast | 5Gi | karakeep | Velero(velero-daily-karakeep) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Bookmarks and archived pages |
 | karakeep | meilisearch-data-meilisearch-0 | longhorn-fast | 5Gi | karakeep | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Search index |
-| lasuite | lasuite-docs-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
-| lasuite | lasuite-drive-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
-| lasuite | lasuite-yhub-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
 | matrix | matrix-mas-postgresql-fast-1 | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database |
 | matrix | matrix-mas-postgresql-fast-1-wal | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database WAL |
 | matrix | matrix-synapse-media-fast | longhorn-fast | 10Gi | matrix | Velero(velero-daily-matrix) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Matrix uploaded media |
@@ -75,7 +69,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | pinepods | pinepods-downloads | longhorn-fast | 30Gi | pinepods | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Re-downloadable episodes |
 | postmill | postmill-uploads | longhorn-fast | 10Gi | postmill | Velero(velero-daily-postmill) + Longhorn(persistent-offsite-backup) | - | USEFUL — Media uploaded to Postmill before the move to R2; this volume keeps its backup |
 | postmill | postmill-valkey | longhorn-fast | 2Gi | postmill | Velero(velero-daily-postmill) + Longhorn(persistent-offsite-backup) | - | USEFUL — Inngest queue with scheduled posts |
-| postmill-restore-drill | postmill-restore-1 | longhorn-drill | 20Gi | postmill-restore-drill | **aucune** | CNPG WAL=- base=none | DRILL — Restore proof copy |
 | rakazo | rakazo-data | longhorn-fast | 30Gi | rakazo | Velero(velero-daily-rakazo) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Memoire et fichiers de l agent Rakazo (PLT-985) |
 | romm | romm-assets | longhorn-fast | 20Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Saves, states and screenshots |
 | romm | romm-library | longhorn-bulk | 100Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — ROM library, hard to rebuild |
@@ -112,8 +105,4 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 - Application/infra-monitoring-proxmox-updates-backlog (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/infra-monitoring-scrape-targets (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/infra-monitoring-tempo (namespace None): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
-- Application/personal-docs (namespace lasuite): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
-- Application/personal-drive (namespace lasuite): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
-- Application/e2e-personal-docs (namespace e2e-lasuite): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
-- Application/e2e-personal-drive (namespace e2e-lasuite): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: none
 - Application/personal-sparkyfitness (namespace wellness): git-source chart not rendered; PVC inventory unknown; Velero Schedules on the namespace: velero-daily-sparkyfitness
