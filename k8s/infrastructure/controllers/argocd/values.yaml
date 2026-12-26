@@ -205,7 +205,12 @@ controller:
       # PLT-1074 : réservation proche de l'usage réel.
       memory: 2Gi
     limits:
-      memory: 3Gi
+      # PLT-1099 : OOMKilled a 3Gi (tas vivant proche de 1,5 Gi, double par le ramasse-miettes).
+      memory: 4Gi
+  env:
+    # PLT-1099 : limite souple de Go, sous la limite du conteneur.
+    - name: GOMEMLIMIT
+      value: 3GiB
   containerSecurityContext:
     runAsNonRoot: true
     runAsUser: 999
@@ -254,7 +259,7 @@ redis:
       cpu: 25m
       memory: 32Mi
     limits:
-      memory: 128Mi
+      memory: 192Mi
 
 server:
   autoscaling:
