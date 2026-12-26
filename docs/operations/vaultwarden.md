@@ -1,6 +1,6 @@
 # Coffre de mots de passe (Vaultwarden)
 
-Statut au 2026-12-25 : manifestes prêts, rien en service. Restauration `NOT_TESTED`. Aucun vrai mot de passe avant
+Statut au 2026-12-26 : en service sur OKE, sans route. Base restaurée une fois hors Oracle. Aucun vrai mot de passe avant
 toute la liste « Avant de vraies données » et l'accord de Paul. Décision : D-2026-12-25-06. Suivi : PRD-231.
 
 - Manifestes : `k8s/applications/tools/vaultwarden`. `base` et `database` ne dépendent d'aucun cluster ; `oke` porte le
@@ -27,7 +27,7 @@ sans bloc `placement`. Le reste ne change pas.
 
 Chaque ligne est notée ici avec sa date ; une seule absente = pas de vraie donnée.
 
-- [ ] `RESTORE_PROOF=PASS` : la base revient entière. Cela ne prouve pas qu'un coffre s'ouvre.
+- [x] `RESTORE_PROOF=PASS` (2026-12-26) : la base revient entière. Cela ne prouve pas qu'un coffre s'ouvre.
 - [ ] `COFFRE_RELU=PASS cluster=vaultwarden/vaultwarden-db date=AAAA-MM-JJ` : un élément chiffré, écrit avant la sauvegarde, est
   relu en clair sur la copie restaurée avec le mot de passe maître du compte de test.
 - [ ] Lecture hors ligne : sur un vrai téléphone, application ouverte une fois, puis serveur arrêté (`replicas: 0` par une PR)
@@ -69,6 +69,11 @@ hl -n vaultwarden-restore-drill rollout status deployment/vaultwarden   # prêt 
 Premier passage, `RESTORE_PROOF=PASS` : empreintes égales, 1000 lignes d'essai (B vient des WAL seuls), application prête.
 Il prouve la base, pas l'ouverture d'un coffre. Relever le RTO (`apply` jusqu'à prêt). Rejouer `seed.sql` ajoute un lot :
 prendre un autre nom et adapter le compte.
+
+Résultat du 2026-12-26, sauvegarde `essai-20261226`, copie sur le homelab : 33 tables aux empreintes égales, `essai.lot` à
+1000 lignes, application prête 162 s après `apply`. Données d'essai seules. La ligne suivante est lue par le contrôle des descripteurs :
+
+RESTORE_PROOF=PASS cluster=vaultwarden/vaultwarden-db date=2026-12-26
 
 Second passage, après la route, `COFFRE_RELU=PASS` : deux comptes de test (code TOTP), un élément privé chacun et un élément
 partagé, écrits avant la sauvegarde. Sur la copie, avec la même fonction `hl` :
