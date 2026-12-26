@@ -1,0 +1,29 @@
+# La sauvegarde arrête puis relance le Deployment `opencloud`, et rien d'autre.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: opencloud-sauvegarde, namespace: opencloud}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: opencloud-sauvegarde, namespace: opencloud}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    resourceNames: [opencloud]
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [opencloud]
+    verbs: [get]
+  # Attendre la fin réelle du pod avant de copier.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: opencloud-sauvegarde, namespace: opencloud}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: opencloud-sauvegarde}
+subjects:
+  - {kind: ServiceAccount, name: opencloud-sauvegarde, namespace: opencloud}

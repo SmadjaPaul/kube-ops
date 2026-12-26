@@ -15,7 +15,7 @@ entries:
       client_type: public
       grant_types: [authorization_code, refresh_token]
       client_id: opencloud-essai
-      # Navigateur : une session de travail par connexion. Renouvellement : client de bureau seul, durée de l'essai.
+      # Navigateur : une session de travail par connexion. Renouvellement : clients de bureau et mobiles, durée de l'essai.
       access_token_validity: hours=8
       refresh_token_validity: days=5
       redirect_uris:
@@ -24,6 +24,9 @@ entries:
         - {url: https://opencloud-essai.smadja.dev/oidc-silent-redirect.html, matching_mode: strict}
         # Client de bureau : retour sur l'ordinateur même, port tiré au sort à chaque connexion.
         - {url: 'http://127\.0\.0\.1:[0-9]+', matching_mode: regex}
+        # Applications mobiles : adresses fixes de l'amont.
+        - {url: 'oc://android.opencloud.eu', matching_mode: strict}
+        - {url: 'oc://ios.opencloud.eu', matching_mode: strict}
       sub_mode: hashed_user_id
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]

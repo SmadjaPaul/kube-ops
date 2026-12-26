@@ -84,7 +84,6 @@ metadata:
   labels:
     recurring-job.longhorn.io/source: enabled
     recurring-job-group.longhorn.io/default: enabled
-    recurring-job-group.longhorn.io/offsite: enabled
     recurring-job.longhorn.io/persistent-offsite-backup: enabled
 spec:
   accessModes: [ReadWriteOnce]

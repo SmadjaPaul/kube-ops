@@ -1,0 +1,22 @@
+# Accès Internet de l'espace Fichiers. Synchro manuelle, à lancer après l'essai de restauration réussi :
+# docs/operations/opencloud.md, « Ouvrir à Internet ».
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opencloud-acces-exterieur
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: opencloud
+spec:
+  project: apps
+  source:
+    repoURL: https://github.com/SmadjaPaul/kube-ops.git
+    targetRevision: main
+    path: k8s/optional/opencloud-acces-exterieur
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: opencloud
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true

@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: changedetection
+  namespace: changedetection
+spec:
+  selector: { app.kubernetes.io/name: changedetection }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: changedetection
+  namespace: changedetection
+spec:
+  parentRefs:
+    - { name: internal, namespace: gateway }
+  hostnames: [veille.smadja.dev]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        # Authentik (outpost embarqué) authentifie, puis relaie vers le Service changedetection.
+        # Tous les chemins, MCP compris. Ne jamais pointer cette route vers l'application.
+        - name: authentik-server
+          namespace: auth
+          port: 80

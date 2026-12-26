@@ -54,7 +54,7 @@ entries:
       name: Fichiers (pro)
       group: Professionnel
       meta_description: Raccourci vers la même application que Fichiers
-      meta_launch_url: https://fichiers.smadja.dev
+      meta_launch_url: blank://blank  # tuile masquee du portail
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c1.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding

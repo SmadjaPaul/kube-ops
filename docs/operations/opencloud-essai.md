@@ -20,7 +20,8 @@ Fusionner le jour de la synchro.
 - LAN, ou NetBird hors de chez soi (réseau `gateway-internal` sélectionné ;
   [netbird-homelab-router.md](netbird-homelab-router.md)). Gateway `internal` seule, jamais `external`.
 - Comptes admis : `authentik-admins`, `test-userready`, `e2e-user-secondary`, `e2e-user`. Tout autre compte est refusé par Authentik.
-- Web et client de bureau : `https://opencloud-essai.smadja.dev`. MCP : `https://opencloud-essai-mcp.smadja.dev/mcp`.
+- Web, client de bureau et applications mobiles : `https://opencloud-essai.smadja.dev`. MCP : `https://opencloud-essai-mcp.smadja.dev/mcp`.
+- Langue par défaut : français. Versions de fichiers : la 9.1.2 ne les nettoie pas ; elles comptent dans le quota.
 
 ## Première synchro : ordre exact
 

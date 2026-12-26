@@ -16,6 +16,15 @@ for t in on-sync-failed on-health-degraded; do
   grep -q 'oncePer:' < <(yq -r ".notifications.triggers[\"trigger.$t\"]" "$v") || fail "$t has no oncePer"
   grep -qx "$t" < <(yq -r '.notifications.subscriptions[0].triggers[]' "$v") || fail "$t not subscribed"
 done
+# Per revision, an app that stays Degraded would alert again at each merge to main.
+grep -qE 'oncePer: app\.status\.health\.lastTransitionTime$' < <(yq -r '.notifications.triggers["trigger.on-health-degraded"]' "$v") || fail "on-health-degraded must alert once per transition"
+# A recipient is <service name>[:<target>]; the name is the last part of the notifier key. "webhook:ntfy" was
+# refused by the controller on every alert ("notification service 'webhook' is not supported").
+recipients=$(yq -r '.notifications.subscriptions[].recipients[]' "$v")
+[[ -n $recipients ]] || fail "no notification recipient"
+while read -r r; do
+  grep -qE "^service\.([^.]+\.)?${r%%:*}$" < <(yq -r '.notifications.notifiers | keys | .[]' "$v") || fail "recipient $r: no notifier named ${r%%:*}"
+done <<<"$recipients"
 es="$root/k8s/infrastructure/controllers/argocd/externalsecret-notifications.yaml"
 [[ $(yq -r '.spec.target.name' "$es") == argocd-notifications-secret ]] || fail "ExternalSecret target name"
 [[ $(yq -r '.spec.data[0].remoteRef.key' "$es") == ALERTMANAGER_NTFY_URL ]] || fail "ExternalSecret must reuse the existing Doppler key"

@@ -8,7 +8,7 @@ Les populations donnent l'accès au catalogue ; les groupes techniques ne sont c
 | Population | Groupe Authentik | Portée |
 |---|---|---|
 | Famille | `family` | Tout le catalogue end-user, sans privilège administratif. Les comptes famille ne sont pas membres de `local-only`. |
-| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Grist, La Suite Docs/Drive, Vikunja et RustiCal. Le coffre aussi. |
+| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Grist, La Suite Docs/Drive, OpenCloud, Vikunja et RustiCal. Le coffre aussi. |
 | Amis | `friends` | Seulement les applications approuvées à coût marginal nul : Polyfin, BookOrbit, RomM, SearXNG, Stirling-PDF et le coffre. Pas d'accès implicite à `family` ou `professional`. |
 | Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (intention documentaire : usage musique local ; ce n'est pas une ACL, `local-only` n'agit que sur la connexion OIDC à Polyfin, voir la ligne Polyfin ci-dessous). Membres : Paul et Maureen seulement (décision de Paul, 2026-12-15), jamais par invitation. Cette population n'est pas admise par l'application Cloudflare Access. |
 
@@ -27,14 +27,17 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Mealie, Paperless, SparkyFitness, Sure | `family` | Services end-user. Les ACL internes des applications restent applicables. |
 | Vikunja, RustiCal | `family`, `professional` | Outils partagés entre usages personnels et professionnels. |
 | Grist | `family`, `professional` | Partage personnel et usages professionnels. |
+| Fichiers (OpenCloud) | `family`, `professional`, `authentik-admins` | Populations dans la politique `opencloud-populations` ; `opencloud-pkce` exige PKCE S256 (`policy_engine_mode: all`). Pas `friends` : 150 Go par compte. |
 | La Suite Docs/Drive | `family`, `professional` | L'accès reste ouvert aux deux populations pendant la phase de transition. |
 | OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
 | Backstage (portail RHDH) | `authentik-admins` | Documentation technique (D-2026-12-04-01). Les informations génériques sur les applications passent par l'outil `accueil` de mcp-gateway. Une PR qui remet une liaison retire aussi `state: absent`. |
 | Postmill | `postmill`, `authentik-admins` | Content factory, groupe dédié (PLT-1087). Chaque personne admise a son propre espace ; ce lien de groupe est la vraie barrière, car l'OIDC crée le compte à la première connexion. Depuis Internet, Cloudflare Access passe avant (D-2026-12-23-02) et n'admet pas le groupe `postmill` : voir « Accès à Postmill ». |
-| Argo CD, Kubernetes API, Grafana | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
+| Argo CD, Kubernetes API | Groupes d'administration/techniques dédiés | Ne pas les ouvrir aux populations humaines générales. |
+| Grafana | `authentik-admins`, `Grafana Admins` | Administrateurs seulement, avec le rôle `Admin` de Grafana. Une PR qui remet une liaison retire aussi `state: absent`. Prometheus et Alertmanager n'ont pas d'adresse à eux : ils se lisent dans Grafana, ou par `scripts/kubectl-ro.sh get --raw`. |
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
 | Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
+| Veille (changedetection.io) | `authentik-admins` | Un seul mot de passe commun et aucune séparation entre comptes : l'accès passe par l'outpost embarqué d'Authentik, route interne seulement. |
 | Rakazo | `family`, `authentik-admins` | Route interne, et route Internet derrière Cloudflare Access. La première connexion OIDC crée le compte et sa propre organisation ; la liaison de groupe est la barrière d'entrée. Ni `friends` ni `professional`. Preuve et retour arrière : `docs/operations/rakazo-plt-985.md`. |
 | Coffre (Vaultwarden) | `family`, `friends`, `professional`, `authentik-admins` | Toute personne des groupes `family`, `friends`, `professional` et administrateurs, avec ou sans agent (Paul, 26/12/2026, PRD-231). Aucun membre à ajouter à la main ; un compte de service ou d'agent n'entre dans aucun de ces groupes. La première connexion OIDC crée le compte : ces liaisons sont la barrière. `local-only` n'est pas lié : ses deux membres entrent par un autre groupe. Le groupe `coffre` est supprimé par `apps-vaultwarden.yaml`. |
 
@@ -65,7 +68,7 @@ Retour arrière : un simple revert ne suffit pas. Une PR remet la liaison `profe
 
 ## OpenCode : protection réelle (PLT-894)
 
-Le provider proxy `k8s.smadja.dev/services-opencode` n'est rattaché à aucun outpost (l'outpost embarqué ne sert que Hubble). Ses bindings (`professional`, `OpenCode Users`, `authentik-admins`) décident donc seulement de l'affichage de la tuile dans le portail Authentik ; ils ne protègent pas l'accès. La protection réelle d'OpenCode est :
+Le provider proxy `k8s.smadja.dev/services-opencode` n'est rattaché à aucun outpost (l'outpost embarqué ne sert que Hubble et Veille). Ses bindings (`professional`, `OpenCode Users`, `authentik-admins`) décident donc seulement de l'affichage de la tuile dans le portail Authentik ; ils ne protègent pas l'accès. La protection réelle d'OpenCode est :
 
 - hôte `opencode.smadja.dev` résolu vers une adresse privée (10.0.20.192, DNS public) et publié sur la Gateway `internal` seulement : injoignable depuis Internet ;
 - CiliumNetworkPolicy `opencode-access` (ingress limité au port 5003) ;

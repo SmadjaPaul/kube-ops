@@ -6,6 +6,7 @@ catalog="k8s/infrastructure/monitoring/prometheus-stack/grafana-catalog.yaml"
 factory_optio="k8s/infrastructure/monitoring/prometheus-stack/grafana-factory-optio.yaml"
 agentgateway="k8s/infrastructure/monitoring/prometheus-stack/grafana-agentgateway.yaml"
 ci_writes="k8s/infrastructure/monitoring/prometheus-stack/grafana-ci-writes.yaml"
+conso="k8s/infrastructure/monitoring/prometheus-stack/grafana-conso-par-personne.yaml"
 agentgateway_app="k8s/applications/platform/agentgateway/resources.yaml"
 agentgateway_scrape="k8s/infrastructure/monitoring/scrape-targets/agentgateway-podmonitor.yaml"
 values="k8s/infrastructure/monitoring/prometheus-stack/values.yaml"
@@ -27,12 +28,14 @@ expected_titles=(
   'Factory Optio'
   'Agentgateway'
   'CI Writes & Stability'
+  'Consommation par personne'
 )
 
 [[ -f "$catalog" ]] || { echo "missing $catalog" >&2; exit 1; }
 [[ -f "$factory_optio" ]] || { echo "missing $factory_optio" >&2; exit 1; }
 [[ -f "$agentgateway" ]] || { echo "missing $agentgateway" >&2; exit 1; }
 [[ -f "$ci_writes" ]] || { echo "missing $ci_writes" >&2; exit 1; }
+[[ -f "$conso" ]] || { echo "missing $conso" >&2; exit 1; }
 [[ -f "$agentgateway_app" ]] || { echo "missing $agentgateway_app" >&2; exit 1; }
 [[ -f "$agentgateway_scrape" ]] || { echo "missing $agentgateway_scrape" >&2; exit 1; }
 [[ -f "$values" ]] || { echo "missing $values" >&2; exit 1; }
@@ -70,8 +73,8 @@ yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$agentgateway" >"$agentgat
 yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$ci_writes" >"$ci_writes_json"
 # The whole catalogue: the curated ConfigMaps plus the Factory Optio, the
 # Agentgateway and the CI Writes ones.
-jq -s '.[0] + .[1] + .[2] + .[3]' "$catalog_json" "$factory_json" "$agentgateway_json" \
-  "$ci_writes_json" >"$dashboards_json"
+jq -s '.[0] + .[1] + .[2] + .[3] + .[4]' "$catalog_json" "$factory_json" "$agentgateway_json" \
+  "$ci_writes_json" <(yq -o=json eval-all '[select(.kind == "ConfigMap")]' "$conso") >"$dashboards_json"
 
 count="$(jq 'length' "$catalog_json")"
 [[ "$count" -eq 7 ]] || { echo "expected 7 curated dashboards, got $count" >&2; exit 1; }
@@ -95,7 +98,7 @@ ci_writes_count="$(jq 'length' "$ci_writes_json")"
 }
 
 total="$(jq 'length' "$dashboards_json")"
-[[ "$total" -eq 10 ]] || { echo "expected 10 dashboards in the catalogue, got $total" >&2; exit 1; }
+[[ "$total" -eq 11 ]] || { echo "expected 11 dashboards in the catalogue, got $total" >&2; exit 1; }
 
 jq -e '
   (map(.metadata.labels.grafana_dashboard == "1") | all) and
@@ -594,12 +597,12 @@ fi
 # The catalogue page counts the dashboards in words: keep it in step with the
 # total (ten: nine operational, the tenth the advanced diagnostic view).
 catalog_doc="docs/operations/grafana-catalog.md"
-for phrase in 'catalogue now holds ten:' \
-  'The first nine are the operational target. The tenth is intentionally an'; do
+for phrase in 'catalogue now holds eleven:' \
+  'The first ten are the operational target. The eleventh is intentionally an'; do
   if grep -qF "$phrase" "$catalog_doc"; then
     continue
   fi
-  echo "$catalog_doc must count ten dashboards (nine operational, the tenth advanced): missing '$phrase'" >&2
+  echo "$catalog_doc must count eleven dashboards (ten operational, the eleventh advanced): missing '$phrase'" >&2
   exit 1
 done
 

@@ -187,7 +187,7 @@ authentik:
     from: "env://AUTHENTIK_EMAIL__FROM"
   outposts:
     # Native OIDC is preferred. The embedded outpost serves only the
-    # applications without a login of their own (Hubble UI, PLT-877,
+    # applications without a login of their own (Hubble UI, PLT-877, and changedetection,
     # blueprints/apps-hubble.yaml). No managed outpost is declared.
     disable_embedded_outpost: false
     # -- Template used for managed outposts. The following placeholders can be used

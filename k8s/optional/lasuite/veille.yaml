@@ -1,0 +1,74 @@
+# La Suite en veille : OpenCloud la remplace. Zero replique, bases en hibernation, leurs sauvegardes
+# suspendues. La copie restic des medias continue (alerte a 48 h sinon). Volumes, buckets, archives R2,
+# secrets et routes de Docs restent. Ordre et reprise : ../lasuite-e2e/README.md, « Production en veille ».
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-docs-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-yhub-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-drive-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: lasuite-docs-db-daily, namespace: lasuite}
+spec: {suspend: true}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: lasuite-yhub-db-daily, namespace: lasuite}
+spec: {suspend: true}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: lasuite-drive-db-daily, namespace: lasuite}
+spec: {suspend: true}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-media, namespace: lasuite}
+spec: {replicas: 0}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-valkey, namespace: lasuite}
+spec: {replicas: 0}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-docs, namespace: argocd}
+spec:
+  source:
+    helm:
+      valuesObject:
+        backend: {replicas: 0, celery: {replicas: 0}}
+        frontend: {replicas: 0}
+        yhub: {replicas: 0, worker: {replicas: 0}}
+        yProvider: {replicas: 0}
+        docSpec: {replicas: 0}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-drive, namespace: argocd}
+spec:
+  source:
+    helm:
+      valuesObject:
+        # Le chart ne sait pas suspendre un CronJob : la liste vide les retire.
+        backend: {replicas: 0, celeryBeat: {replicas: 0}, cronjobs: []}
+        frontend: {replicas: 0}
+---
+# Routes retirees ici seulement : la recette reprend routes.yaml et garde la sienne.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: lasuite-drive, namespace: lasuite}
+$patch: delete
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: lasuite-drive-ancien, namespace: lasuite}
+$patch: delete

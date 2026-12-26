@@ -75,3 +75,6 @@ docs/state/cluster-reality.md
 
 # PRD-149 : cle de preuve WOPI de la recette (WOPI_PROOF_KEY_FILE), jamais committee.
 proof_key
+
+# État local des worktrees (mise)
+/.wt/

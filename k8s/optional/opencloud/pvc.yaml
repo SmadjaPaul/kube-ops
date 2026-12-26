@@ -1,0 +1,19 @@
+# Tout l'espace Fichiers : contenus, partages, comptes. Extensible en ligne, jamais réductible.
+# Agrandir de 200 Gio à 70 % (alerte OpencloudVolumeRemplissage). Copie de référence : restic (restic-backup/).
+# La copie Longhorn hors site double le début, tant que le volume est petit ; à retirer après l'essai de
+# restauration réussi et avant la première grosse importation (docs/operations/opencloud.md).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencloud-data
+  namespace: opencloud
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/default: enabled
+    recurring-job-group.longhorn.io/offsite: enabled
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-bulk
+  resources: {requests: {storage: 400Gi}}

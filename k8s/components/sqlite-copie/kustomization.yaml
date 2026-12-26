@@ -1,0 +1,15 @@
+# Copie SQLite cohérente avant la sauvegarde Velero d'un volume (reprise de rustical-pilot).
+# Chaque application ajoute un patch : l'image, SQLITE_BASE, le volume monté sur le conteneur
+# `sauvegarde`, l'utilisateur propriétaire de la base, et sur la ConfigMap `sqlite-copie`
+# le label retenu par sa Schedule Velero (le pod restauré monte cette ConfigMap).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: sqlite-copie
+    files:
+      - copie-sqlite.py
+      - restaurer-sqlite.py
+patches:
+  - path: sidecar.yaml
+    target:
+      kind: Deployment

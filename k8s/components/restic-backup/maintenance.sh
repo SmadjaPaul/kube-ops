@@ -37,10 +37,15 @@ log "step=prune start"
 log "step=check subset=${CHECK_SUBSET:-5%} start"
 "$restic_bin" check --read-data-subset "${CHECK_SUBSET:-5%}" --retry-lock 2h
 
-log "step=dry-restore tag=${APP}-postgres start"
-"$restic_bin" dump --host "$RESTIC_HOST" --tag "${APP}-postgres" latest "/${APP}-postgres.dump" |
-  pg_restore --file=/dev/null
-log "step=dry-restore tag=${APP}-postgres PASS"
+# An application without a PostgreSQL database (opencloud) sets DB_DRYRUN=0.
+if [ "${DB_DRYRUN:-1}" = "0" ]; then
+  log "step=dry-restore tag=${APP}-postgres skipped (DB_DRYRUN=0)"
+else
+  log "step=dry-restore tag=${APP}-postgres start"
+  "$restic_bin" dump --host "$RESTIC_HOST" --tag "${APP}-postgres" latest "/${APP}-postgres.dump" |
+    pg_restore --file=/dev/null
+  log "step=dry-restore tag=${APP}-postgres PASS"
+fi
 
 # PLT-369: an application without a files source (factory-platform: dump only)
 # sets FILES_DRYRUN=0; the default keeps the paperless behaviour unchanged.

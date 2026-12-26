@@ -7,5 +7,5 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     backup.smadja.dev/restore-drill: "true"
-    homelab/expires-at: "2026-12-31"
+    homelab/expires-at: "2027-01-10"
     pod-security.kubernetes.io/enforce: restricted

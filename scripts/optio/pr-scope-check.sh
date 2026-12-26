@@ -186,6 +186,8 @@ readonly RESERVED_PATHS=(
   'CLAUDE.md'
   'k8s/applications/platform/agentgateway/resources.yaml'
   'k8s/applications/platform/agentgateway/kustomization.yaml'
+  # Accès et outils MCP de chaque personne ; le contrôle ne sait pas lire sa réponse JSON en ligne.
+  'k8s/applications/platform/mcp-gateway/config.yaml'
   # Garde-fous des agents : réglages, hooks et démarrage, isolation de leurs pods,
   # droits en écriture bornés de agent-operator, garde-fous par cluster.
   '.claude/settings*'

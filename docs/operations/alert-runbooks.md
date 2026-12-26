@@ -333,6 +333,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `bash scripts/kubectl-ro.sh get prometheusrule token-deadlines -n monitoring` (la règle est-elle chargée ?), puis `python3 -I scripts/token-deadlines.py` : l'instance `ma-ha-token` doit rendre `status=REMINDER_SET`, sinon le registre et la règle divergent.
 - **Action** (geste de Paul, coupure de la musique dans HA ; lu dans le code, non rejoué) : HA n'ouvre pas de réauthentification tant que son jeton est accepté. Avec un jeton MA administrateur, repérer par `auth/tokens` (`user_id` de `svc-home-assistant`) le ou les jetons « Home Assistant » et les révoquer (`auth/token/revoke`), exception voulue à « À ne pas faire » ; recharger l'entrée `music_assistant`, puis, quand `flow list` montre le flux `reauth`, le terminer ([music-assistant-reconcile.md](../runbooks/music-assistant-reconcile.md)). Sans flux `reauth`, ne pas supprimer l'entrée. Ensuite, mettre à jour la date déclarée dans `k8s/infrastructure/monitoring/prometheus-stack/token-deadlines.json` et l'epoch de la règle : l'alerte ne s'éteint que lorsque la date a changé.
 
+### ConsoReleveMissing
+- **Signal** : le relevé quotidien de consommation d'une application (`app` : `immich` ou `rakazo`) a plus de 26 h.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get jobs -n immich` (ou `-n databases` pour Rakazo) : le Job `<app>-conso-releve` a-t-il réussi ? Puis les `logs` du pod PostgreSQL, en cherchant `Error collecting user query`.
+- **Action** : corriger dans Git la fonction `conso.releve()` si l'application a changé une colonne lue, puis attendre la fenêtre suivante (05:00 UTC). Détail : [conso-par-personne.md](../platform/conso-par-personne.md).
+
 ### OptioAgentVolumesNearlyFull
 - **Signal** : au moins 75 % des PVC du quota de volumes du namespace `optio` sont pris depuis 30 min : un nouvel agent ne pourra plus démarrer.
 - **Première vérification** : `get resourcequota optio-agents -n optio -o yaml` (`used`/`hard`), puis `get pvc -n optio` et `get statefulsets -n optio -l managed-by=optio`.
@@ -382,3 +387,13 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Signal** : une tâche Authentik a échoué dans les 30 dernières minutes et déjà dans les 90 minutes d'avant. L'alerte s'éteint 30 min après la dernière erreur. Une tâche qui échoue une seule fois ne sonne pas ; une tâche qui échoue à tous ses essais peut sonner brièvement environ 30 min après le premier.
 - **Première vérification** : `bash scripts/kubectl-ro.sh logs -n auth deploy/authentik-worker --since=2h`, en cherchant le nom `actor_name` de l'alerte.
 - **Action** : corriger la cause de l'erreur (blueprint, source distante, envoi d'e-mail) dans Git, puis vérifier que la tâche réussit au passage suivant.
+
+### OpencloudVolumeRemplissage
+- **Signal** : l'espace Fichiers dépasse 70 % de son volume depuis une heure.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get pvc -n opencloud` ; place libre du disque `bulk` dans Longhorn.
+- **Action** : ajouter 200 Gio à `k8s/optional/opencloud/pvc.yaml` par PR, puis synchroniser. L'agrandissement se fait en ligne ; un volume ne se réduit jamais.
+
+### OpencloudArrete
+- **Signal** : aucun pod prêt depuis 90 minutes. La sauvegarde de nuit arrête le service une heure au plus, plus la lecture des attributs étendus. Cette lecture n'a pas de délai propre : si elle dépasse 30 minutes, l'alerte sonne pendant une sauvegarde normale.
+- **Première vérification** : `bash scripts/kubectl-ro.sh get deploy,pods,jobs -n opencloud`, puis les `logs` du Job `opencloud-restic-backup-*`.
+- **Action** : Deployment à 0 et aucun Job en cours : le remettre à 1 ([opencloud.md](opencloud.md), « Relancer »). Pod en erreur : corriger dans Git.

@@ -204,6 +204,9 @@ class TenantContractTest(unittest.TestCase):
         route = resource_from(values, "HTTPRoute", "hermes")
         self.assertEqual(route["spec"]["rules"][0]["backendRefs"][0]["port"], 9119)
         document = json.loads(mod.TEMPLATE.read_text())
+        # Sans cette garde, retirer le tenant ou l'ApplicationSet supprime le PVC hermes-data (PLT-776).
+        self.assertIs(document["spec"]["syncPolicy"]["preserveResourcesOnDeletion"], True)
+        self.assertNotIn("finalizers", document["spec"]["template"]["metadata"])
         namespace_labels = document["spec"]["template"]["spec"]["syncPolicy"]["managedNamespaceMetadata"]["labels"]
         self.assertEqual(namespace_labels["smadja.dev/hermes-personal"], "true")
         root = mod.ROOT.parents[2]

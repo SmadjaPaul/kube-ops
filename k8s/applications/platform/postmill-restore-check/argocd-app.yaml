@@ -2,3 +2,5 @@ name: postmill-restore-check
 namespace: postmill-restore-drill
 postMerge: notify
 preview: false
+extraPaths:
+  - k8s/optional/postmill-restore-verify

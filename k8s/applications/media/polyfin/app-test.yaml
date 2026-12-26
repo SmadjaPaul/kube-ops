@@ -3,5 +3,7 @@
 # La route tv.smadja.dev (aiostreams-family) appartient a Polyfin depuis PLT-392.
 auth: oidc
 auth_probe: /admin/api/users
+backup: none
 exceptions:
+  backup: "jamais sauvegarde, base comprise : decision du proprietaire du 26/12/2026 (PLT-1099)"
   observability: "polyfin sans endpoint /metrics natif ; surveillance par la couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

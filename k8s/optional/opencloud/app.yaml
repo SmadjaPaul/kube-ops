@@ -1,0 +1,137 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opencloud
+  namespace: opencloud
+  labels: {app.kubernetes.io/name: opencloud}
+spec:
+  # Pas de `replicas` : la sauvegarde de nuit arrête le pod puis le relance, Argo ne doit pas s'y opposer.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: opencloud}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: opencloud}
+      annotations:
+        # Copie de référence : restic (restic-backup/), qui garde les attributs étendus.
+        backup.velero.io/backup-volumes-excludes: data,tmp,config
+    spec:
+      automountServiceAccountToken: false
+      # Un Service nommé opencloud injecterait des variables OPENCLOUD_*.
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        # Premier démarrage : secrets internes tirés au sort dans le volume, jamais réécrits.
+        - name: init
+          image: opencloudeu/opencloud:9.1.2@sha256:f0ca354de614f4196ce67e9a2bd896baf3b08e77fe5794ba3c7905b056cf0d66
+          command: [/bin/sh, -ec]
+          # Sortie muette : init affiche un mot de passe.
+          args: ['[ -s /etc/opencloud/opencloud.yaml ] || opencloud init --insecure false >/dev/null']
+          securityContext: &sc
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: /etc/opencloud, subPath: config}
+            - {name: data, mountPath: /var/lib/opencloud, subPath: data}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: opencloud
+          image: opencloudeu/opencloud:9.1.2@sha256:f0ca354de614f4196ce67e9a2bd896baf3b08e77fe5794ba3c7905b056cf0d66
+          args: [server]
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - {name: OC_URL, value: https://fichiers.smadja.dev}
+            - {name: OC_LOG_LEVEL, value: warn}
+            # Langue par défaut ; chacun peut la changer dans ses préférences.
+            - {name: OC_DEFAULT_LANGUAGE, value: fr}
+            - {name: OC_INSECURE, value: "false"}
+            # TLS terminé par la Gateway.
+            - {name: PROXY_TLS, value: "false"}
+            - {name: PROXY_HTTP_ADDR, value: 0.0.0.0:8080}
+            - {name: PROXY_CSP_CONFIG_FILE_LOCATION, value: /etc/opencloud-config/csp.yaml}
+            # Authentik remplace le fournisseur interne ; idm (annuaire local) reste.
+            - {name: OC_EXCLUDE_RUN_SERVICES, value: idp}
+            - {name: OC_OIDC_ISSUER, value: https://auth.smadja.dev/application/o/opencloud/}
+            - {name: OC_OIDC_CLIENT_ID, value: opencloud}
+            - {name: WEB_OIDC_SCOPE, value: openid profile email groups}
+            # Clients de bureau et mobiles : mêmes groupes, plus le renouvellement de session.
+            - {name: WEBFINGER_DESKTOP_OIDC_CLIENT_SCOPES, value: "openid,profile,email,groups,offline_access"}
+            - {name: WEBFINGER_ANDROID_OIDC_CLIENT_SCOPES, value: "openid,profile,email,groups,offline_access"}
+            - {name: WEBFINGER_IOS_OIDC_CLIENT_SCOPES, value: "openid,profile,email,groups,offline_access"}
+            - {name: PROXY_OIDC_AUDIENCES, value: opencloud}
+            # Compte créé à la première connexion, lié à `sub` : un changement de nom ou de courriel
+            # dans Authentik garde le même espace.
+            - {name: PROXY_AUTOPROVISION_ACCOUNTS, value: "true"}
+            - {name: PROXY_AUTOPROVISION_CLAIM_USERNAME, value: sub}
+            - {name: PROXY_USER_OIDC_CLAIM, value: sub}
+            - {name: PROXY_USER_CS3_CLAIM, value: username}
+            - {name: GRAPH_USERNAME_MATCH, value: none}
+            - {name: GRAPH_ASSIGN_DEFAULT_USER_ROLE, value: "false"}
+            - {name: PROXY_ENABLE_BASIC_AUTH, value: "false"}
+            - {name: PROXY_ENABLE_APP_AUTH, value: "true"}
+            # 150 Go au plus par espace ; 20 Go par défaut pour un Espace partagé.
+            - {name: OC_SPACES_MAX_QUOTA, value: "150000000000"}
+            - {name: OC_SPACES_DEFAULT_QUOTA, value: "20000000000"}
+            # Tout lien public porte un mot de passe.
+            - {name: OC_SHARING_PUBLIC_SHARE_MUST_HAVE_PASSWORD, value: "true"}
+            - {name: OC_SHARING_PUBLIC_WRITEABLE_SHARE_MUST_HAVE_PASSWORD, value: "true"}
+            - {name: FRONTEND_CHECK_FOR_UPDATES, value: "false"}
+          securityContext: *sc
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "2", memory: 1536Mi}
+          startupProbe:
+            httpGet: {path: /status.php, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /status.php, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /status.php, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /etc/opencloud, subPath: config}
+            - {name: data, mountPath: /var/lib/opencloud, subPath: data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/opencloud/proxy.yaml, subPath: proxy.yaml, readOnly: true}
+            - {name: config, mountPath: /etc/opencloud-config, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: opencloud-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 512Mi}
+        - name: config
+          configMap: {name: opencloud-config}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: opencloud, namespace: opencloud}
+spec:
+  selector: {app.kubernetes.io/name: opencloud}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+# LAN et NetBird.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: opencloud, namespace: opencloud}
+spec:
+  parentRefs: [{name: internal, namespace: gateway}]
+  hostnames: [fichiers.smadja.dev]
+  rules:
+    - backendRefs: [{name: opencloud, port: 80}]

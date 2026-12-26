@@ -11,6 +11,11 @@ spec:
   template:
     includedNamespaces:
       - matrix
+    # Les bases Matrix sont couvertes par CNPG (base et WAL) : pas de copie Velero.
+    labelSelector:
+      matchExpressions:
+        - key: cnpg.io/cluster
+          operator: DoesNotExist
     includedResources:
       - '*'
     excludedResources:

@@ -5,7 +5,7 @@ bp=k8s/infrastructure/auth/authentik/extra/blueprints
 fail() { echo "AUTHENTIK_POPULATIONS=FAIL $*" >&2; exit 1; }
 
 python3 - "$bp" <<'PY'
-import os, sys, yaml
+import os, re, sys, yaml
 
 class Loader(yaml.SafeLoader):
     pass
@@ -39,6 +39,11 @@ def bindings(name):
     es = entries(name)
     apps = {e.get("id"): (e.get("identifiers") or {}).get("slug")
             for e in es if e.get("model") == "authentik_core.application"}
+    # An application that also needs a second rule (mode `all`) lists its populations in one
+    # expression policy named `<app>-populations`: read the group names from it.
+    populations = {e.get("id"): set(re.findall(r'"([^"]+)"', e["attrs"]["expression"]))
+                   for e in es if e.get("model") == "authentik_policies_expression.expressionpolicy"
+                   and e["identifiers"]["name"].endswith("-populations")}
     result = {}
     for e in es:
         # A `state: absent` entry removes a binding: it grants nothing.
@@ -47,6 +52,10 @@ def bindings(name):
         ident = e.get("identifiers") or {}
         target = ident.get("target")
         slug = apps.get(target[1]) if isinstance(target, list) and target[0] == "!KeyOf" else None
+        policy = ident.get("policy")
+        if isinstance(policy, list) and policy[0] == "!KeyOf" and policy[1] in populations:
+            result.setdefault(slug, set()).update(populations[policy[1]])
+            continue
         result.setdefault(slug, set()).add(group_ref(ident.get("group")))
     return result
 
@@ -115,6 +124,7 @@ expected = {
     "apps-grist.yaml": ("grist", "professional"),
     "apps-lasuite-docs.yaml": ("lasuite-docs", "professional"),
     "apps-lasuite-drive.yaml": ("lasuite-drive", "professional"),
+    "apps-opencloud.yaml": ("opencloud", "professional"),
     "apps-vikunja.yaml": ("vikunja", "professional"),
     "apps-rustical.yaml": ("rustical", "professional"),
 }
@@ -142,7 +152,7 @@ for fname in sorted(os.listdir(bp)):
             assert slug in ("cloudflare", "vaultwarden") or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
 assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
 assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
-documented_professional = {"cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vaultwarden", "vikunja"}
+documented_professional = {"cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencloud", "opencode", "rustical", "vaultwarden", "vikunja"}
 assert professional_apps == documented_professional, (
     f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
     f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")

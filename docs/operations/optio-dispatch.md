@@ -128,7 +128,8 @@ absent ou illisible, liste absente, réserve écrite), quel que soit le dépôt,
 
 Un automate qui écrit un ticket à partir d'un texte ou d'une mesure extérieurs y met lui-même la ligne : relevé Proxmox et
 causes récurrentes du triage. Un sous-ticket du triage reprend la réserve de son parent ; si le créateur du parent n'est
-pas dans la liste ou n'est pas lisible, il porte « Merge réservé à Paul : demande d'utilisateur ».
+pas dans la liste, il porte « Merge réservé à Paul : demande d'utilisateur ». Si l'origine du parent est illisible, le
+triage ne découpe pas ([tickets d'investigation](optio-triage.md#tickets-dinvestigation-grafana-plt-976)).
 
 **Condition (PLT-1056).** Une entrée ouverte à un utilisateur ou à l'agent personnel crée ses tickets avec une
 identité Linear distincte, jamais celle de la liste. Ce contrôle ne vaut que sous cette condition : il lit le compte qui a

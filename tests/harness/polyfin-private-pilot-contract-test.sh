@@ -61,11 +61,8 @@ fi
 eq '.spec.data[0].remoteRef.key' "$root/external-secret.yaml" APP_POLYFIN_SECRET_KEY
 eq '.spec.bootstrap.initdb.database' "$root/cluster.yaml" polyfin
 eq '.spec.storage.storageClass' "$root/cluster.yaml" longhorn-fast
-eq '.spec.plugins | length' "$root/cluster.yaml" 1
-eq '.spec.plugins[0].name' "$root/cluster.yaml" barman-cloud.cloudnative-pg.io
-eq '.spec.plugins[0].isWALArchiver' "$root/cluster.yaml" true
-# PLT-227: WAL archive on Cloudflare R2 (the former Hetzner store is removed).
-eq '.spec.plugins[0].parameters.barmanObjectName' "$root/cluster.yaml" polyfin-r2-store
+# PLT-1099 (owner decision, 2026-12-26): never backed up, no WAL archiver.
+eq '.spec.plugins | length' "$root/cluster.yaml" 0
 eq '.spec.egress[1].toEndpoints[0].matchLabels."cnpg.io/cluster"' "$root/networkpolicy.yaml" polyfin-db
 eq '.spec.egress[2].toCIDRSet[0].cidr' "$root/networkpolicy.yaml" 10.0.20.192/32
 eq '.spec.egress[2].toPorts[0].ports[0].port' "$root/networkpolicy.yaml" 443
@@ -87,8 +84,8 @@ yq -r 'select(.metadata.name == "polyfin-db-access") | .spec.ingress[1].fromEndp
 yq -r 'select(.metadata.name == "polyfin-db-access") | .spec.ingress[1].toPorts[0].ports[0].port' "$root/networkpolicy.yaml" | grep -Fx 8000 >/dev/null || {
   echo 'POLYFIN_STATIC=FAIL CNPG status port mismatch' >&2; exit 1
 }
-eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/moodiness/polyfin:0.117.2@sha256:7747f5f7695b83162bc1396128f5735d861615f2ddb9fc8aa8beb605efde236b'
-[[ "$(jq -r '.image.repository + ":" + .image.tag + "@" + .image.digest' .github/polyfin/private-pilot-admission.json)" == "ghcr.io/moodiness/polyfin:0.117.2@sha256:7747f5f7695b83162bc1396128f5735d861615f2ddb9fc8aa8beb605efde236b" ]] || {
+eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/moodiness/polyfin:0.126.0@sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8'
+[[ "$(jq -r '.image.repository + ":" + .image.tag + "@" + .image.digest' .github/polyfin/private-pilot-admission.json)" == "ghcr.io/moodiness/polyfin:0.126.0@sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8" ]] || {
   echo 'POLYFIN_STATIC=FAIL admission digest mismatch' >&2; exit 1
 }
 # No expiry since the owner decision of 2026-12-14 (D-2026-12-14-03). The scan
@@ -152,7 +149,7 @@ if grep -Eq '^[[:space:]]*toEntities:|^[[:space:]]*matchPattern:|^[[:space:]]*to
 fi
 jq -r '.acceptedFindings[] | "target\t" + .id + "\tpkg\t1\t" + (if .disposition == "fixed-required" then "1.0" else "UNFIXED" end) + "\tHIGH\t" + (if .disposition == "fixed-required" then "fixed" else "affected" end)' .github/polyfin/private-pilot-admission.json > "$tmpfindings"
 bash scripts/polyfin-admission-check.sh \
-  --image 'ghcr.io/moodiness/polyfin:0.117.2@sha256:7747f5f7695b83162bc1396128f5735d861615f2ddb9fc8aa8beb605efde236b' \
+  --image 'ghcr.io/moodiness/polyfin:0.126.0@sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8' \
   --findings "$tmpfindings" \
   --policy .github/polyfin/private-pilot-admission.json >/dev/null
 bash scripts/polyfin-admission-check.sh --self-test >/dev/null || {

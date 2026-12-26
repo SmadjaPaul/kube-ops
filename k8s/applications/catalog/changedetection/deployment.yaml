@@ -1,0 +1,74 @@
+# PRD-233 : changedetection.io, veille de pages web. Un seul pod, sans navigateur Chromium :
+# les pages qui exigent JavaScript ne sont pas suivies.
+# Toujours levé (pas de KEDA) : un pod endormi ne vérifie aucune page.
+# Docker Hub plutôt que ghcr.io (même empreinte) : il donne à Renovate la date de publication.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: changedetection
+  namespace: changedetection
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app.kubernetes.io/name: changedetection }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: changedetection }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: changedetection
+          image: dgtlmoon/changedetection.io:0.71.5@sha256:ec6510a6f983c9e472f88ab063c2b74b50d498b39ca57d0a1dd9c6051222b9be
+          env:
+            - { name: BASE_URL, value: "https://veille.smadja.dev" }
+            - { name: USE_X_SETTINGS, value: "1" }
+            - { name: DISABLE_VERSION_CHECK, value: "true" }
+            - { name: HOME, value: /tmp }
+            - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+            # Peu d'écritures et peu de mémoire : journal court, deux lectures à la fois. Le planificateur
+            # attend au moins 15 min entre deux vérifications d'une page ; une demande manuelle n'est pas bornée.
+            - { name: LOGGER_LEVEL, value: INFO }
+            - { name: FETCH_WORKERS, value: "2" }
+            - { name: MINIMUM_SECONDS_RECHECK_TIME, value: "900" }
+            # ntfy.smadja.dev résout sur la Gateway interne. Notifications seulement : une page suivie ne
+            # peut pas viser une adresse privée. networkpolicy.yaml n'ouvre que ntfy.
+            - { name: ALLOW_NOTIFICATION_DESTINATION_IANA_PRIVATE, value: "true" }
+          ports:
+            - { name: http, containerPort: 5000 }
+          startupProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /static/favicons/favicon-32x32.png, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 25m, memory: 192Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /datastore }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: changedetection-data }
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
