@@ -14,8 +14,8 @@ resources:
 images:
   # The base digest is the linux/amd64 manifest; use the multi-arch index.
   - name: ghcr.io/moodiness/polyfin
-    newTag: 0.117.2
-    digest: sha256:0d283add6477a898b1346dc91b45144673d41caf8edd0719ad1fda01cc2fb3e4
+    newTag: 0.126.0
+    digest: sha256:05acf20dcac59527039c10e9ddfc95b24a157429143a723f89c18065491509d1
 
 patches:
   # OKE block volumes: 50Gi is the provider minimum (PLT-183).

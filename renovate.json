@@ -366,7 +366,8 @@
       "groupName": "Digests ghcr et quay à examiner"
     },
     {
-      "description": "Polyfin : revue manuelle apres audit image, hors lot (la regle du lot Images conteneurs passe apres la premiere regle Polyfin).",
+      "description": "Polyfin : revue manuelle apres audit image, hors lot (la regle du lot Images conteneurs passe apres la premiere regle Polyfin). Bornee sous 0.127.0 : a partir de la, le pod relaie la video des applications Android TV et Moonfin au lieu du CDN (D-2026-12-14-04). Revoir ce relais avant de lever la borne.",
+      "allowedVersions": "/^v?0\\.(\\d{1,2}|1[01]\\d|12[0-6])\\./",
       "matchPackageNames": [
         "ghcr.io/moodiness/polyfin"
       ],
