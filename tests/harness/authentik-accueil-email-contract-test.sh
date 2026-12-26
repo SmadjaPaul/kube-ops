@@ -54,7 +54,7 @@ for name, body in (("html", html), ("txt", text)):
                    "je t'en renvoie un"):
         assert needle in sent, f"{name}: missing {needle}"
     # Apps on the person's devices: official page only, and the person installs (the assistant cannot do it on a phone).
-    for needle in ("les films, séries et musique", "Sur ordinateur : ton assistant et la messagerie", "https://rakazo.com/download",
+    for needle in ("les films, séries et musique", "Sur ordinateur : ton assistant, la messagerie et, sur Mac ou Linux, les fichiers", "https://rakazo.com/download",
                    "« Aide-moi à préparer mon téléphone. »", "un lien à la fois", "C'est toi qui installes",
                    "Rien n'est infaillible", "Si le sujet t'intéresse, parles-en avec ton assistant", "seulement en France", "avant de partir", "il me transmet ta demande",
                    "MiniMax voit ton prénom et lit vos échanges", "n'écris jamais un mot de passe", "ton assistant connaît tout ça, demande-lui"):

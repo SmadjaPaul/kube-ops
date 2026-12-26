@@ -282,7 +282,8 @@ if "écouter de la musique, sur la télévision, l'ordinateur ou le téléphone"
     errors.append("fiches : Polyfin et la musique")
 # Applications a installer (demande de Paul, 26/12) : lien officiel seulement, connexion toujours dite, serveur s'il differe de l'adresse. Derriere
 # la page de controle (Cloudflare Access), une application native echoue : aucune n'est proposee.
-OFFICIELS = ("https://apps.apple.com/fr/app/", "https://play.google.com/store/apps/details?id=", "https://rakazo.com/download", "https://element.io/download")
+OFFICIELS = ("https://apps.apple.com/fr/app/", "https://play.google.com/store/apps/details?id=", "https://rakazo.com/download", "https://element.io/download",
+             "https://github.com/opencloud-eu/desktop/releases")
 installables = set()
 for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
     if "mobile" in f:
@@ -296,7 +297,7 @@ for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
     if f["acces"] == "verification" or not connexion or not liens or not all(v.startswith(OFFICIELS) for v in liens) \
             or adresse != {"matrix": "smadja.dev"}.get(f["id"], ""):
         errors.append(f"fiches : installation de {f['id']}")
-if installables != {"rakazo", "immich", "polyfin", "bookorbit", "matrix"}:
+if installables != {"rakazo", "immich", "opencloud", "polyfin", "bookorbit", "matrix"}:
     errors.append(f"fiches : applications a installer {sorted(installables)}")
 for wanted in ("Demande d'abord quel appareil", "un seul lien à la fois", "c'est la personne qui installe", "sans son accord", "Ne demande jamais un mot de passe",
                # Demarche et etranger (demande de Paul, 26/12) : honnete sur l'IA exterieure, aucune promesse d'ouverture.

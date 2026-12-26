@@ -25,7 +25,7 @@ Pourquoi je fais ça ? Pour que tu aies moins de comptes chez les géants du web
 
 Tu pars à l'étranger ? Par sécurité, presque tous les services marchent seulement en France. Préviens ton assistant avant de partir : il me transmet ta demande et je te réponds.
 
-Certains services ont une application. Selon tes accès, sur téléphone : ton assistant, les photos, les livres, la messagerie, et les films, séries et musique. Sur ordinateur : ton assistant et la messagerie. Le reste s'ouvre dans le navigateur.
+Certains services ont une application. Selon tes accès, sur téléphone : ton assistant, les photos, les fichiers, les livres, la messagerie, et les films, séries et musique. Sur ordinateur : ton assistant, la messagerie et, sur Mac ou Linux, les fichiers. Le reste s'ouvre dans le navigateur.
 
 Commence par celle de ton assistant, Rakazo : https://rakazo.com/download. Indique-lui le serveur https://ai.smadja.dev, puis écris : « Aide-moi à préparer mon téléphone. » Il te guide, un lien à la fois. C'est toi qui installes.
 
