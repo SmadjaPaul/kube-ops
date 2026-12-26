@@ -27,9 +27,49 @@ eq 'accès extérieur seul' 'HTTPRoute/opencloud-external Service/opencloud-deny
 eq 'route Internet' external:fichiers.smadja.dev "$(q 'select(.kind == "HTTPRoute") | .spec.parentRefs[].name + ":" + .spec.hostnames[]' "$x")"
 eq 'accès extérieur à part' 'false k8s/optional/opencloud-acces-exterieur' "$(q '(.spec.syncPolicy | has("automated") | tostring) + " " + .spec.source.path' "$ax")"
 ext='select(.kind == "HTTPRoute") | .spec.rules'
-eq 'refus depuis Internet' '{"name":"opencloud-deny","port":80}' "$(j "$ext | .[0].backendRefs[]" "$x")"
 eq 'refus sans pod' false "$(q 'select(.kind == "Service" and .metadata.name == "opencloud-deny") | .spec | has("selector")' "$x")"
-eq 'chemins refusés' '[{"path":{"type":"PathPrefix","value":"/auth-app"}},{"headers":[{"name":"Authorization","type":"RegularExpression","value":"(?i)(.*[,\\s])?basic(\\s.*)?"}],"path":{"type":"PathPrefix","value":"/"}}]' "$(j "$ext | .[0].matches" "$x")"
+j "$ext" "$x" >"$tmp/regles.json"
+python3 -I - "$tmp/regles.json" <<'PY'
+"""Choix de la règle comme Cilium 1.20 : expression de chemin la plus longue, préfixe le plus long, nombre d'en-têtes.
+Envoy compare le chemin brut entier, et les en-têtes répétés joints par une virgule."""
+import json, re, sys
+
+regles = json.load(open(sys.argv[1]))
+assert len(regles) <= 16 and all(len(r["matches"]) <= 64 for r in regles), "limites de HTTPRoute"
+choix = []
+for r in regles:
+    (sortie,) = r["backendRefs"]
+    assert sortie["port"] == 80
+    retire = [h.lower() for f in r.get("filters", []) for h in f["requestHeaderModifier"]["remove"]]
+    for m in r["matches"]:
+        (entete,) = m.get("headers") or [None]
+        assert entete is None or (entete["name"], entete["type"]) == ("Authorization", "RegularExpression")
+        expr = m["path"]["type"] == "RegularExpression"
+        assert expr or m["path"]["type"] == "PathPrefix"
+        choix.append((expr, m["path"]["value"], entete and entete["value"], sortie["name"], "authorization" in retire))
+choix.sort(key=lambda c: (-len(c[1]) if c[0] else 0, -len(c[1]), c[2] is None))
+
+
+def route(chemin, *autorisations):
+    for expr, valeur, entete, sortie, retire in choix:
+        ok = re.fullmatch(valeur, chemin) if expr else valeur == "/" or chemin == valeur or chemin.startswith(valeur + "/")
+        if ok and (entete is None or autorisations and re.fullmatch(entete, ",".join(autorisations))):
+            return "refus" if sortie == "opencloud-deny" else "sans" if retire else "avec"
+
+
+jeton, base = "Bearer eyJhbGciOi.eyJzdWIi-_.c2ln", "Basic eDp4"
+cas = [
+    *(("refus", c, *a) for a in ((), (jeton,)) for c in (
+        "/auth-app", "/auth-app/tokens", "//auth-app/tokens", "///auth-app//tokens", "//graph/v1.0/me")),
+    *(("refus", "/graph/v1.0/me", *a) for a in ((base,), ("basic eDp4",), ("BASIC eDp4",), (base, jeton), (jeton, base), (base, base))),
+    # Web, bureau et mobile ; envoi tus et adresse signée ne portent pas toujours l'en-tête.
+    *(("avec", c, jeton) for c in ("/graph/v1.0/me", "/remote.php/dav/spaces/a$b!c/d%20e", "/data/simple", "/ocs/v2.php/cloud/user")),
+    *(("sans", c) for c in ("/", "/status.php", "/oidc-callback.html", "/remote.php/dav/spaces/a", "/data/tus/eyJ.a.b", "/auth-apps")),
+    *(("sans", "/graph/v1.0/me", *a) for a in (("Digest x",), ("Bearer",), ("Bearer a", "Bearer b"), ("Bearer a b",), ("Negotiate x", jeton))),
+]
+for attendu, *demande in cas:
+    assert route(*demande) == attendu, f"{demande}: attendu {attendu}, obtenu {route(*demande)}"
+PY
 eq 'synchro manuelle' false "$(q '.spec.syncPolicy | has("automated")' "$repo/k8s/bootstrap/argocd-root/opencloud-application.yaml")"
 
 # Volume : gardé par Argo et par sa classe, copié par Longhorn hors site au début, jamais par Velero.

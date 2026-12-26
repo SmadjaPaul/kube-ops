@@ -16,7 +16,15 @@ spec:
   rules:
     - matches:
         - path: {type: PathPrefix, value: /auth-app}
+        - path: {type: RegularExpression, value: '//.*'}
         - path: {type: PathPrefix, value: /}
           headers: [{type: RegularExpression, name: Authorization, value: '(?i)(.*[,\s])?basic(\s.*)?'}]
       backendRefs: [{name: opencloud-deny, port: 80}]
-    - backendRefs: [{name: opencloud, port: 80}]
+    # Seul un jeton de connexion Authentik garde son en-tête ; tout autre en-tête Authorization est retiré.
+    - matches:
+        - path: {type: PathPrefix, value: /}
+          headers: [{type: RegularExpression, name: Authorization, value: '(?i)bearer [A-Za-z0-9._~+/=-]+'}]
+      backendRefs: [{name: opencloud, port: 80}]
+    - matches: [{path: {type: PathPrefix, value: /}}]
+      filters: [{type: RequestHeaderModifier, requestHeaderModifier: {remove: [Authorization]}}]
+      backendRefs: [{name: opencloud, port: 80}]
