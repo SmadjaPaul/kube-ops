@@ -4,10 +4,6 @@ export const URLs = {
   authentik: process.env.AUTHENTIK_URL ?? 'https://auth.smadja.dev',
   argocd: process.env.ARGOCD_URL ?? 'https://argocd.smadja.dev',
   homeAssistant: process.env.HOME_ASSISTANT_URL ?? 'https://hassio.smadja.dev',
-  // PRD-149: the La Suite targets are disposable ones, set explicitly by the
-  // runner. Empty by default so no scenario can reach the production host.
-  drive: process.env.DRIVE_URL ?? '',
-  office: process.env.OFFICE_URL ?? '',
 };
 
 export function qaCredentials() {
