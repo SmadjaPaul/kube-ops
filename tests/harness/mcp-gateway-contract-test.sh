@@ -228,8 +228,8 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
         for b in config["binds"] if b["port"] == 3001 for l in b["listeners"] for r in l["routes"]] != [json.load(open(f"{app}/accueil.json"))]:
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
-# figure ici. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
+# figure ici. vikunja : abandonnee, jamais proposee par l'assistant. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
+SANS_FICHE = {"cloudflare", "vikunja", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
 family = []
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -2888,7 +2888,7 @@ def play_accueil(work):
         {"application": "Forme (SparkyFitness)", "etat": "inconnu", **nothing},
         {"application": "Messagerie (Element)", "etat": "marche", "depuis": None, "mesure": "2025-12-25T21:59:10Z"}]
     mine = ["immich", "paperless", "mealie", "matrix-mas", "sparkyfitness", "cloudflare", "mcp-famille-demandes",
-            "lasuite-docs-e2e", "nouvelle-appli"]
+            "lasuite-docs-e2e", "vikunja", "vikunja-pro", "nouvelle-appli"]
     gateway = subprocess.Popen([binary, "-f", path], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, env=dict(os.environ))
     try:
         for _ in range(100):
@@ -2915,7 +2915,7 @@ def play_accueil(work):
             # La consigne d'accueil est dans la description ; Rakazo n'en montre que 500 caracteres dans une recherche d'outil.
             told = tools.get(LIST, "")
             check(len(told) <= 500, f"{name} : consigne d'accueil de {len(told)} caracteres")
-            for wanted in ("comment démarrer", "par son prénom", "`essai`", "`a_dire_une_fois`",
+            for wanted in ("comment démarrer", "comment utiliser une application", "ne rien inventer", "par son prénom", "`essai`", "`a_dire_une_fois`",
                            "Demande son accord avant de relier ses données", "Ne pas proposer Gmail"):
                 check(wanted in told, f"{name} : consigne d'accueil sans {wanted}")
             a, b = token(name, f"a-{name}", mine), token(name, f"b-{name}", ["grist"])
@@ -2936,6 +2936,22 @@ def play_accueil(work):
             check(other and [f["application"] for f in other["applications"]] == ["Tableaux (Grist)"] and other["sans_fiche"] == []
                   and "a_dire_une_fois" not in other and "dort" not in other["applications"][0],
                   f"{name} : liste de b {other}")
+            # Mode d'emploi (PRD-230) : chacun ne lit que les fiches de ses applications, reglages compris.
+            sheets = {f["nom"]: f for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
+            for who, answer in (("a", got), ("b", other)):
+                for f in (answer or {}).get("applications", []):
+                    sheet = sheets[f["application"]]
+                    check(all(f.get(k) == sheet.get(v) for k, v in (("adresse", "adresse"), ("essai", "essai"), ("reglages", "reglages"), ("deja_en_place", "lien"))),
+                          f"{name} : fiche de {who} {f}")
+                text = json.dumps(answer, ensure_ascii=False)
+                shown = {f["application"] for f in (answer or {}).get("applications", [])}
+                check(not [n for n, s in sheets.items() if n not in shown and (s["adresse"] in text or s["sert_a"] in text)],
+                      f"{name} : fiche d'une autre personne chez {who}")
+            check(got and got["applications"][0].get("reglages") and other and other["applications"][0].get("reglages") == [
+                {"quoi": "Qui voit un tableau", "ou": "Bouton de partage du document"}], f"{name} : reglages absents")
+            # Taille bornee, meme pour qui a tout : environ 3 000 jetons.
+            whole = post(name, token(name, "t", [f.get("slug", f["id"]) for f in sheets.values()]), LIST)[1]["result"]["content"][0]["text"]
+            check(len(json.loads(whole)["applications"]) == len(sheets) and len(whole) <= 10000, f"{name} : toutes les fiches, {len(whole)} caracteres")
             seen.clear()
             got = said(post(name, a, STATE))
             check(got == {"applications": expected}, f"{name} : etat de a {got}")
