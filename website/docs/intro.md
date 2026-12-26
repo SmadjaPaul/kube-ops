@@ -35,7 +35,10 @@ See [architecture](architecture), [local-first networking](local-first-network),
 
 ## Software Factory
 
-The Software Factory runs on `Optio`. Its manifests live under [`k8s/applications/platform/optio`](https://github.com/SmadjaPaul/kube-ops/tree/main/k8s/applications/platform/optio).\nIts web UI is routed through the **internal Gateway**.\n\nCloud Build/GHCR work is tracked in [factory-platform PR #54](https://github.com/SmadjaPaul/factory-platform/pull/54) and [homelab-infra PR #127](https://github.com/SmadjaPaul/homelab-infra/pull/127).
+The Software Factory runs on `Optio`. Its manifests live under [`k8s/applications/platform/optio`](https://github.com/SmadjaPaul/kube-ops/tree/main/k8s/applications/platform/optio).
+Its web UI is routed through the **internal Gateway**.
+
+Cloud Build/GHCR work is tracked in [factory-platform PR #54](https://github.com/SmadjaPaul/factory-platform/pull/54) and [homelab-infra PR #127](https://github.com/SmadjaPaul/homelab-infra/pull/127).
 PRs are *proposals*, not automatically deployed capability.
 
 Paperclip is retired from the desired state (application, operator and Velero schedule removed; retained data has separate tracking). Historical Paperclip instructions must not be treated as current operating guidance.
