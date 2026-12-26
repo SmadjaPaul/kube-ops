@@ -20,6 +20,8 @@
 config:
   logging:
     format: json
+  # Mealie key that each person puts in their own connector (/recettes/mcp): hidden from logs and traces.
+  sensitiveHeaders: [x-recettes-key]
   metrics:
     fields:
       add:
@@ -353,7 +355,8 @@ binds:
                       has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
                       size(mcp.params.arguments.body) <= 20000 && !mcp.params.arguments.body.contains("````````"))
                     reject: only a new note name as YYYY-MM-DD-subject and a text of 20000 bytes at most
-                  - kind: expression
+                  - &recettes_recherche
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("searchRecipes") && has(mcp.params.arguments) &&
@@ -366,7 +369,8 @@ binds:
                       (!has(mcp.params.arguments.query.perPage) || (type(mcp.params.arguments.query.perPage) == uint &&
                       mcp.params.arguments.query.perPage >= 1u && mcp.params.arguments.query.perPage <= 20u)))))
                     reject: only the declared recipe search arguments
-                  - kind: expression
+                  - &recettes_lecture
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("readRecipe") &&
@@ -374,7 +378,8 @@ binds:
                       has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "slug") &&
                       has(mcp.params.arguments.path.slug) && mcp.params.arguments.path.slug.matches(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$"))
                     reject: only a recipe slug
-                  - kind: expression
+                  - &recettes_menus
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("listMealPlan") && has(mcp.params.arguments) &&
@@ -389,7 +394,8 @@ binds:
                       (!has(mcp.params.arguments.query.perPage) || (type(mcp.params.arguments.query.perPage) == uint &&
                       mcp.params.arguments.query.perPage >= 1u && mcp.params.arguments.query.perPage <= 20u)))))
                     reject: only two dates and a page
-                  - kind: expression
+                  - &recettes_listes
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("listShoppingLists") && has(mcp.params.arguments) &&
@@ -400,7 +406,8 @@ binds:
                       (!has(mcp.params.arguments.query.perPage) || (type(mcp.params.arguments.query.perPage) == uint &&
                       mcp.params.arguments.query.perPage >= 1u && mcp.params.arguments.query.perPage <= 20u)))))
                     reject: only a page
-                  - kind: expression
+                  - &recettes_liste
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("readShoppingList") &&
@@ -1125,6 +1132,63 @@ binds:
                   prefixMode: always
                   failureMode: failOpen
                   targets: [*ha_target]
+          # Recipes of the person in Mealie, five reads. Mealie knows no Authentik token, so each person puts their own
+          # Mealie key in their own connector (X-Recettes-Key): the key names the account. Exception to « no service token at
+          # the agent », agreed by Paul on 26/12 for the recipes only. docs/operations/recettes-assistant.md.
+          - name: recettes
+            matches:
+              - path: {exact: /recettes/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/recettes/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/recettes/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-recettes/
+                audiences: [mcp-recettes]
+                clientId: mcp-recettes
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/recettes/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "recettes" && mcp.tool.name in ["searchRecipes", "readRecipe", "listMealPlan",
+                      "listShoppingLists", "readShoppingList"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-recettes-key"], "").matches(r"^[A-Za-z0-9._-]{20,2000}$")'
+                    reject: "Clé Mealie absente ou mal collée : dans ce connecteur, l'en-tête X-Recettes-Key doit porter la clé seule."
+                  - *recettes_recherche
+                  - *recettes_lecture
+                  - *recettes_menus
+                  - *recettes_listes
+                  - *recettes_liste
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: recettes
+                      openapi:
+                        host: https://mealie.smadja.dev
+                        schema: {file: /config/mealie-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-recettes-key"]
+                        http:
+                          requestTimeout: 19s
           # PLT-1112: the connector directory that the Rakazo API asks (INTEGRATIONS_CATALOG_URL, api.yaml). The answer is
           # the same constant for any query, so a relative finds « Mes applications » without typing its address. The only route without
           # authentication: GET, one exact path, no backend, nothing but a public address. The contract holds it to this text.

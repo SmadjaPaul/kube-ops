@@ -779,6 +779,17 @@ ACCUEIL_REWRITE = {"conditional": [{
 ETAT_QUERY = '"/api/v1/query?query=%7B__name__%3D~%22guide_app%3A%28etat%7Cmesure%7Cchangement%29%22%7D"'
 for name in ("paul-agent", "famille-demandes"):
     RAKAZO[name][2].update(ACCUEIL)
+# Recettes : cinq lectures de Mealie, avec la cle que la personne depose elle-meme ; aucune cle tenue par la passerelle.
+RECETTES_TOOLS = "searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList"
+RAKAZO["recettes"] = ("recettes", "mcp-recettes", {"recettes": (RECETTES_TOOLS, MEALIE_URL, None)})
+RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^[A-Za-z0-9._-]{20,2000}$")'] + [
+    g for t in RECETTES_TOOLS.split() for g in GUARDRAILS if g.startswith(f'mcp.params.name.endsWith("{t}") &&')]
+if config["config"].get("sensitiveHeaders") != ["x-recettes-key"]:
+    errors.append("recettes: l'en-tete de la cle doit etre masque dans les journaux")
+if [(r["name"], t["policies"]) for r in routes for b in r["backends"] for t in b["mcp"]["targets"] if "x-recettes-key" in json.dumps(t)] != [
+        ("recettes", {"requestHeaderModifier": {"remove": ["x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                      "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}})]:
+    errors.append("recettes: cle de la personne non convertie, non retiree avant l'amont, ou lue par une autre route")
 CLIENT = {name: spec[1] for name, spec in RAKAZO.items()}
 oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
 if {CLIENT.get(n, f"mcp-{n}") for n in oauth_names} != set(REDIRECTS):
@@ -942,7 +953,7 @@ for route in routes:
     expected_guards = (ENGINEERING_WRITE_GUARDS + [applications_guard] + LINEAR_READ_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
                        else [x for g in PLATFORM_GUARDS for x in {"LIST_APPLICATIONS": [applications_guard], "LINEAR_READS": LINEAR_READ_GUARDS}.get(g, [g])]
                        if name == "plateforme-rakazo"
-                       else LINEAR_READ_GUARDS if name == "optio"
+                       else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
                        else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
@@ -1136,6 +1147,8 @@ for route in routes:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if name in ("paul-agent", "fichiers") and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
             continue  # aucun credential envoye : verifie exactement plus haut
+        if name == "recettes" and value is None:
+            continue  # cle de la personne : politiques comparees plus haut
         if target["name"] in ACCUEIL and value is None:
             continue
         if value is not None and value == ENV_KEYS.get((name, target["name"])):
@@ -3725,6 +3738,102 @@ def play_catalogue(work):
     return errors
 
 
+def play_recettes(work):
+    """Recettes : vraie route, Mealie factice, deux personnes et deux cles (factices)."""
+    jwks, sign = signer(work)
+    errors, port, seen = Echecs(), free_port(), []
+    keys = {p: f"CLE-FACTICE-{p}-0123456789" for p in ("alice", "bob")}
+    accounts = {f"Bearer {key}": p for p, key in keys.items()}
+    sent = dict(keys)
+    if os.environ.get("CONTRAT_ROUGE") == "cle_echangee":  # essai negatif : bob porte la cle d'alice
+        sent["bob"] = keys["alice"]
+
+    class Mealie(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def answer(self):
+            seen.append((self.command, self.path, {k.lower(): v for k, v in self.headers.items()}))
+            who = accounts.get(self.headers.get("Authorization"))
+            body = json.dumps({"compte": who} if who else {"detail": "refus"}).encode()
+            self.send_response(200 if who else 401)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
+
+    mealie = ThreadingHTTPServer(("127.0.0.1", 0), Mealie)
+    threading.Thread(target=mealie.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes["recettes"]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    route["matches"].append({"path": {"exact": "/mcp"}})  # chemin de rpc()
+    api = route["backends"][0]["mcp"]["targets"][0]["openapi"]
+    api.update(host=f"http://127.0.0.1:{mealie.server_address[1]}", schema={"file": os.path.abspath(f"{app}/mealie-openapi.json")})
+    path = os.path.join(work, "recettes.json")
+    with open(path, "w") as f:
+        json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}"},
+                   "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+
+    def ask(person, method, params, key):
+        auth = routes["recettes"]["policies"]["mcpAuthentication"]
+        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, "sub": person})
+        return json.dumps(rpc(port, method, params, headers={
+            "Authorization": f"Bearer {token}", **({"X-Recettes-Key": key} if key is not None else {})}), ensure_ascii=False)
+
+    def call(person, tool, arguments, key):
+        return ask(person, "tools/call", {"name": f"recettes_{tool}", "arguments": arguments}, key)
+
+    log = open(os.path.join(work, "recettes.log"), "w+")
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ))
+    try:
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                rpc(port, "tools/list", {})
+                break
+            except OSError:
+                pass
+        reads = [(t.removeprefix("mealie_"), a) for t, a in REST_OK if t in {
+            "mealie_searchRecipes", "mealie_readRecipe", "mealie_listMealPlan", "mealie_listShoppingLists", "mealie_readShoppingList"}]
+        listed = json.loads(ask("alice", "tools/list", {}, keys["alice"])).get("result", {}).get("tools", [])
+        if len(reads) != 5 or {t["name"] for t in listed} != {f"recettes_{t}" for t, _ in reads}:
+            errors.append("recettes: outils listes differents des cinq lectures")
+        answers = []
+        for tool, arguments in reads:  # les deux personnes alternent : aucune cle ne reste d'un appel a l'autre
+            for person, other in (("alice", "bob"), ("bob", "alice")):
+                answers.append(call(person, tool, arguments, sent[person]))
+                if person not in answers[-1] or other in answers[-1]:
+                    errors.append(f"recettes: {tool} de {person} rend un autre compte : {answers[-1][:200]}")
+        if {m for m, _, _ in seen} != {"GET"} or len(seen) != 10 or any(
+                "x-recettes-key" in h or "eyJ" in json.dumps(h) for _, _, h in seen):
+            errors.append("recettes: autre methode, en-tete de la cle ou jeton Authentik recu par Mealie")
+        answers.append(call("alice", "searchRecipes", {}, "CLE-INCONNUE-0123456789"))
+        if "compte" in answers[-1] or len(seen) != 11:
+            errors.append("recettes: une cle inconnue de Mealie donne une lecture")
+        # Rien ne part vers Mealie : cle absente, vide ou mal collee, ecriture, argument hors des gardes, cle dans les arguments.
+        for key in (None, "", " ", "Bearer " + keys["alice"]):
+            answers.append(call("alice", "searchRecipes", {}, key))
+            if "Clé Mealie absente" not in answers[-1]:
+                errors.append(f"recettes: refus peu clair sans cle valable : {answers[-1][:200]}")
+        refused = [(t.removeprefix("mealie_"), a) for t, a in REST_OK + REST_KO if t.startswith("mealie_")]
+        for tool, arguments in [x for x in refused if x not in reads] + [("searchRecipes", {"header": {"X-Recettes-Key": keys["bob"]}})]:
+            answers.append(call("alice", tool, arguments, keys["alice"]))
+            if "compte" in answers[-1]:
+                errors.append(f"recettes: {tool} {arguments} non refuse")
+        if len(seen) != 11:
+            errors.append(f"recettes: {len(seen) - 11} appel(s) refuse(s) mais recu(s) par Mealie")
+        log.seek(0)
+        if "CLE-" in log.read() or any("CLE-" in a for a in answers):
+            errors.append("recettes: cle visible dans le journal ou dans une reponse")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=20)
+        mealie.shutdown()
+    return errors
+
+
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
@@ -3742,6 +3851,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_fichiers(work)
     errors += play_accueil(work)
     errors += play_catalogue(work)
+    errors += play_recettes(work)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)
