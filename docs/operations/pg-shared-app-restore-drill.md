@@ -299,8 +299,8 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 
 ## Essai Postmill (PLT-1088)
 
-Statut au 26/12/2026 : **troisième essai préparé, pas joué (`NOT_TESTED`), en attente d'un nouvel accord de
-Paul.** Second essai, le 26/12/2026 : **`CONNECT_FAIL`, données non contrôlées** (section « Essai du
+Statut au 26/12/2026 : **troisième essai autorisé par Paul (kube-ops#3270), joué par la fusion de cette PR ;
+résultat à consigner ici.** Second essai, le 26/12/2026 : **`CONNECT_FAIL`, données non contrôlées** (section « Essai du
 26/12/2026 »). Premier essai, le 25/12/2026 : **`FAIL`, données non contrôlées.** La copie est restaurée, le contrôle n'a pas pu
 s'y connecter et le nettoyage n'a rien supprimé (section « Essai du 25/12/2026 »). La PR réseau (namespace exclu de
 `clusterwide-dns-kubeapi` et de la collecte CNPG) est dans `main`. Lu le 24/12/2026 à 11 h 22
@@ -431,10 +431,10 @@ Accord de Paul, 26/12/2026, pour **ce second essai seulement** (kube-ops#3250).
 - Copie et disques supprimés, prouvé à 12 h 58. Le CronJob n'a jamais rendu `PASS` : il exigeait un contrôle
   `Complete`.
 
-### Troisième essai Postmill (préparé, en attente de l'accord)
+### Troisième essai Postmill
 
-**Aucun accord à ce jour : la fusion demande un nouvel accord de Paul**, pour ce troisième essai. Les
-accords précédents ne le couvrent pas. Bornes proposées, celles des essais précédents : copie temporaire de
+**Accord de Paul, 26/12/2026, pour ce troisième essai seulement** (kube-ops#3270) : la fusion de cette PR
+lance l'essai. Un essai de plus demande un nouvel accord. Bornes, celles des essais précédents : copie temporaire de
 `pg-shared-homelab` (`orilue` comprise), des nombres de lignes en sortie, copie supprimée à la fin.
 
 L'Application `app-postmill-restore-check` rend le Job `postmill-restore-verify-3` de
@@ -501,7 +501,8 @@ Fusionner à un moment calme : la restauration lit R2 et écrit sur le disque de
    `postmill-restore-verify-3` existe. `copy=already_there` dit seulement que le `Cluster` existait déjà :
    réponse de l'API perdue, ancienne copie ou copie en cours de suppression. Lire alors son âge (première
    commande de « Capacité, avant de fusionner ») : plus ancien que la fusion, prévenir Paul. `NOT_PASS` et
-   Job `Degraded` : aucune copie n'est à attendre, ne rien relancer.
+   Job `Degraded` : ne rien relancer. Ce n'est **pas** une preuve d'absence : l'API a pu créer la copie sans que
+   sa réponse arrive. Lire si le `Cluster` existe ; s'il existe, l'essai continue et le CronJob le supprime.
    `app-postmill-restore-check` peut rester en cours et `OutOfSync`, ancien Job `postmill-restore-verify-2`
    encore présent : avec `PruneLast=true`, Argo peut attendre que le Job `-3` soit `Healthy` avant de retirer
    l'ancien (déduit du code d'Argo CD). Ne rien synchroniser à la main.

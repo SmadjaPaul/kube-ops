@@ -55,6 +55,8 @@ spec:
               case "$out" in
                 *'(AlreadyExists)'*) verdict 'COPY_CREATE=PASS copy=already_there'; exit 0 ;;
               esac
+              # Pas une preuve d'absence : l'API a pu créer le Cluster sans que sa réponse arrive. Le contrôle et
+              # le nettoyage lisent le Cluster lui-même, pas ce verdict.
               verdict 'COPY_CREATE=NOT_PASS reason=create_failed'
               exit 1
           volumeMounts:
