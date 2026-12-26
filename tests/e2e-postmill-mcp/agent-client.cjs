@@ -20,9 +20,15 @@ const { LoadToolsService } = require(`${CHAT}/load.tools.service.js`);
 const { ContentAgentBuilder } = require(`${CHAT}/agents/content.agent.js`);
 const { openaiCompatibleAiModule } = require(`${LIBS}/providers/openai-compatible/src/v1/ai.adapter.js`);
 
+setTimeout(() => { console.log('TOUR 0 erreur=delai depasse'); process.exit(1); }, 120000).unref();
+
 (async () => {
+  const passerelle = 'http://agentgateway:4000/v1';
+  const autorisation = { authorization: `Bearer ${process.env.CLE}` };
+  const prets = async () => (await fetch(`${passerelle}/models`, { headers: autorisation })).ok && (await fetch('http://minimax:8080', { method: 'POST' })).ok;
+  while (!(await prets().catch(() => false))) await new Promise((r) => { setTimeout(r, 500); });
   const fournisseur = openaiCompatibleAiModule.create({ fetch: (url, { timeoutMs, ipFamily, ...init }) => fetch(url, init) });
-  const model = async () => fournisseur.createLanguageModel({ apiKey: process.env.CLE, baseURL: 'http://agentgateway:4000/v1' }, 'text/strong');
+  const model = async () => fournisseur.createLanguageModel({ apiKey: process.env.CLE, baseURL: passerelle }, 'text/strong');
   const modeles = { languageModel: model, governedLanguageModel: model };
   const outil = (id) => createTool({ id, description: id, inputSchema: z.object({}), execute: async () => ({ ok: true }) });
   const outils = Object.fromEntries(['brandProfile', 'brandMemorySearch', 'brandMemoryReindex', 'integrationList', 'generatePostContent',
@@ -48,5 +54,8 @@ const { openaiCompatibleAiModule } = require(`${LIBS}/providers/openai-compatibl
     const erreur = vus.filter((e) => /ERROR/.test(e.type)).map((e) => e.message).join();
     console.log(`TOUR ${tour} sous-agent=${sousAgent} reponse=${reponse} erreur=${erreur}`);
   }
+  // JSON sans schema, comme generateObject de Postmill : le format que le modele recoit.
+  const json = await (await model()).doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }], responseFormat: { type: 'json' } });
+  console.log(`JSON ${json.content.map((c) => c.text).join('')}`);
   process.exit(0);
 })().catch((e) => { console.log(`TOUR 0 erreur=${e.message}`); process.exit(1); });

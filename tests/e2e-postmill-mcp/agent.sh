@@ -50,16 +50,21 @@ docker run -d --name "$net-minimax" --network "$net" --network-alias minimax -v 
 docker run -d --name "$net-gw" --network "$net" --network-alias agentgateway --env-file "$work/llm.env" --read-only \
   --tmpfs /data:mode=1777 --tmpfs /tmp:mode=1777 --user 1000:1000 -w /data -v "$work/llm:/config:ro" "$gateway" -f /config/config.yaml >/dev/null
 
-agent() { # [montage] : deux tours de conversation ; une ligne « TOUR n sous-agent=… reponse=… erreur=… » par tour
-  docker run --rm --network "$net" -e "CLE=$key" -v "$here/agent-client.cjs:/client.cjs:ro" "$@" \
-    --entrypoint node "$postmill" /client.cjs 2>/dev/null | grep '^TOUR ' || true
+agent() { # [montage] : deux tours de conversation ; une ligne « TOUR n sous-agent=… reponse=… erreur=… » par tour, puis « JSON <format recu> »
+  docker run --rm --name "$net-client" --network "$net" -e "CLE=$key" -v "$here/agent-client.cjs:/client.cjs:ro" "$@" \
+    --entrypoint node "$postmill" /client.cjs 2>/dev/null | grep -E '^(TOUR|JSON) ' || true
 }
 attendu=$'TOUR 1 sous-agent=TEXTE-DU-SOUS-AGENT reponse=REPONSE-FINALE erreur=\nTOUR 2 sous-agent=TEXTE-DU-SOUS-AGENT reponse=REPONSE-FINALE erreur='
 out=$(agent -v "$work/patched/adapter.js:$adapter:ro")
-[ "$out" = "$attendu" ] || ko "avec le correctif : ${out:0:600}"
+json=$(sed -n 's/^JSON //p' <<<"$out")
+[ "$(grep '^TOUR ' <<<"$out")" = "$attendu" ] || ko "avec le correctif : ${out:0:600}"
 echo "OK avec le correctif : le sous-agent et l'agent repondent, deux tours"
 out=$(agent)
-[ "$out" = "$attendu" ] && ko "l'image d'origine reussit : retirer patch-agent.cjs"
+[ "$(grep '^TOUR ' <<<"$out")" = "$attendu" ] && ko "l'image d'origine reussit : retirer patch-agent.cjs"
 grep -q 'TOUR 1 .*(2013)' <<<"$out" || ko "sans le correctif, erreur 2013 attendue, obtenu : ${out:0:600}"
 echo "OK temoin : sans le correctif, erreur 2013"
+# Le correctif change aussi le chemin des reponses JSON : le modele doit recevoir la meme demande qu'avant.
+[ "$json" = '{"type":"json_object"}' ] || ko "JSON avec le correctif : $json"
+[ "$json" = "$(sed -n 's/^JSON //p' <<<"$out")" ] || ko "JSON change : $(sed -n 's/^JSON //p' <<<"$out")"
+echo "OK JSON sans schema : meme demande au modele avec et sans le correctif"
 echo "POSTMILL_AGENT=PASS"

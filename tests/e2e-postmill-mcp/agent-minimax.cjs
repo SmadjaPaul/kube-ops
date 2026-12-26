@@ -5,7 +5,7 @@ http.createServer((q, r) => {
   let brut = '';
   q.on('data', (c) => { brut += c; });
   q.on('end', () => {
-    const { messages = [], tools = [], model, stream } = JSON.parse(brut || '{}');
+    const { messages = [], tools = [], model, stream, response_format } = JSON.parse(brut || '{}');
     const appels = new Set();
     for (const m of messages) {
       for (const t of m.tool_calls || []) appels.add(t.id);
@@ -21,7 +21,13 @@ http.createServer((q, r) => {
     let appel = null;
     if (!outilRendu && noms.includes('agent-content')) appel = ['agent-content', { prompt: 'Ecris un court texte' }];
     else if (!outilRendu && noms.includes('brandProfile')) appel = ['brandProfile', {}];
-    const texte = appel ? '' : noms.includes('brandProfile') ? 'TEXTE-DU-SOUS-AGENT' : 'REPONSE-FINALE';
+    // Au 2e tour, l'agent doit renvoyer sa reponse du 1er : la passerelle la perd avec store: false.
+    const oubli = messages.filter((m) => m.role === 'user').length > 1 &&
+      !messages.some((m) => m.role === 'assistant' && JSON.stringify(m.content ?? '').includes('REPONSE-FINALE'));
+    let texte = '';
+    if (!noms.length) texte = JSON.stringify(response_format ?? null); // appel sans outil : dit le format recu
+    else if (!appel && noms.includes('brandProfile')) texte = 'TEXTE-DU-SOUS-AGENT';
+    else if (!appel) texte = oubli ? 'TOUR-PRECEDENT-OUBLIE' : 'REPONSE-FINALE';
     const tool_calls = appel && [{ index: 0, id: `call_f${++n}`, type: 'function', function: { name: appel[0], arguments: JSON.stringify(appel[1]) } }];
     const fin = appel ? 'tool_calls' : 'stop';
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
