@@ -135,6 +135,7 @@
 /CLAUDE.md @SmadjaPaul
 /k8s/applications/platform/agentgateway/resources.yaml @SmadjaPaul
 /k8s/applications/platform/agentgateway/kustomization.yaml @SmadjaPaul
+/k8s/applications/platform/mcp-gateway/config.yaml @SmadjaPaul
 /.claude/settings* @SmadjaPaul
 /.optio/ @SmadjaPaul
 /k8s/infrastructure/security/optio-agents/ @SmadjaPaul
