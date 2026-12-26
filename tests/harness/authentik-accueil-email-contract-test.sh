@@ -50,7 +50,7 @@ for name, body in (("html", html), ("txt", text)):
     for needle in ("{{ user.name }}", "{{ url }}", "{{ expires|timeuntil }}", "{% language 'fr' %}",
                    "de la part de Paul", "Choisir mon mot de passe", "https://ai.smadja.dev",
                    "Bonjour, aide-moi à démarrer. Montre-moi mes applications.",
-                   "https://ai.smadja.dev/integrations/setup", "« maison »", "« Connecter »", "« Continuer »", "intelligence artificielle extérieur",
+                   "https://ai.smadja.dev/integrations/setup", "« maison »", "« Rechercher sur integrations.sh »", "« Connecter »", "« Continuer »", "intelligence artificielle extérieur",
                    "Demande à Paul"):
         assert needle in sent, f"{name}: missing {needle}"
     # The person knows about the outside AI service before the message to copy.

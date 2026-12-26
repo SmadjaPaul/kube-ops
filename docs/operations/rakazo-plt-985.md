@@ -629,7 +629,8 @@ Un nouveau proche ne saisit pas cette adresse. L'e-mail d'accueil (`accueil.html
 La recherche de l'interface interroge la route `catalogue-maison` de la passerelle (`INTEGRATIONS_CATALOG_URL`, sur `rakazo-api`
 seul). Sa réponse est fixe : « Maison » s'affiche pour toute recherche, faute de frappe comprise. Le bouton garde le nom
 « Rechercher sur integrations.sh », écrit dans le code. L'annuaire public n'est donc plus interrogé depuis l'interface, pour
-tous les comptes. L'ajout par adresse reste : Intégrations, **+**, « Serveur MCP », ou « Ajouter une URL de serveur » sur la page
+tous les comptes. Deux autres effets, pour tous les comptes : le menu **+** d'Intégrations gagne « Rechercher par domaine », et
+« Maison » sort aussi dans la recherche de la page Intégrations quand rien d'autre ne correspond. L'ajout par adresse reste : Intégrations, **+**, « Serveur MCP », ou « Ajouter une URL de serveur » sur la page
 de l'étape 2. Les bots gardent l'annuaire public (variable absente du worker). Retour arrière : retirer la variable.
 
 L'assistant appelle ensuite « mes applications », dont la description porte la consigne d'accueil. Statut dans Rakazo :

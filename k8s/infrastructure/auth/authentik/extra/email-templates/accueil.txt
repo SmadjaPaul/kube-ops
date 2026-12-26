@@ -13,7 +13,7 @@ Ensuite, fais ces deux étapes, dans l'ordre.
 
 Étape 1. Ouvre https://ai.smadja.dev et connecte-toi. Attends que ton assistant te dise bonjour, parfois en anglais.
 
-Étape 2. Ouvre https://ai.smadja.dev/integrations/setup. Écris « maison » dans la case de recherche et appuie sur le bouton à côté. En face de « Maison », appuie sur « Connecter » et connecte-toi avec le même compte. Rien ne se passe ? Autorise les fenêtres surgissantes pour ai.smadja.dev, puis appuie de nouveau sur « Connecter ».
+Étape 2. Ouvre https://ai.smadja.dev/integrations/setup. Écris « maison » dans la case de recherche et appuie sur « Rechercher sur integrations.sh ». En face de « Maison », appuie sur « Connecter » et connecte-toi avec le même compte. Rien ne se passe ? Autorise les fenêtres surgissantes pour ai.smadja.dev, puis appuie de nouveau sur « Connecter ».
 
 C'est connecté ? Appuie sur « Continuer », puis envoie ce message à ton assistant :
 
