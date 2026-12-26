@@ -298,8 +298,8 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 
 ## Essai Postmill (PLT-1088)
 
-Statut au 26/12/2026 : **troisième essai autorisé par Paul (kube-ops#3270), joué par la fusion de cette PR ;
-résultat à consigner ici.** Second essai, le 26/12/2026 : **`CONNECT_FAIL`, données non contrôlées** (section « Essai du
+Statut au 26/12/2026 : **troisième essai réussi (`PASS`), copie supprimée** (kube-ops#3270, section « Résultat du
+troisième essai »). Second essai, le 26/12/2026 : **`CONNECT_FAIL`, données non contrôlées** (section « Essai du
 26/12/2026 »). Premier essai, le 25/12/2026 : **`FAIL`, données non contrôlées.** La copie est restaurée, le contrôle n'a pas pu
 s'y connecter et le nettoyage n'a rien supprimé (section « Essai du 25/12/2026 »). La PR réseau (namespace exclu de
 `clusterwide-dns-kubeapi` et de la collecte CNPG) est dans `main`. Lu le 24/12/2026 à 11 h 22
@@ -432,8 +432,8 @@ Accord de Paul, 26/12/2026, pour **ce second essai seulement** (kube-ops#3250).
 
 ### Troisième essai Postmill
 
-**Accord de Paul, 26/12/2026, pour ce troisième essai seulement** (kube-ops#3270) : la fusion de cette PR
-lance l'essai. Un essai de plus demande un nouvel accord. Bornes, celles des essais précédents : copie temporaire de
+**Accord de Paul, 26/12/2026, pour ce troisième essai seulement** (kube-ops#3270) : la fusion de #3270
+a lancé l'essai. Un essai de plus demande un nouvel accord. Bornes, celles des essais précédents : copie temporaire de
 `pg-shared-homelab` (`orilue` comprise), des nombres de lignes en sortie, copie supprimée à la fin.
 
 L'Application `app-postmill-restore-check` rend le Job `postmill-restore-verify-3` de
@@ -467,12 +467,15 @@ Le script rend son verdict avant la coupure du Job (70 min). Un pod jamais déma
 - kube-ops#3270 fusionnée à 13:18:52 UTC (`a3293830`).
 - Une seule copie : `Cluster` créé à 13:22:47 UTC, pod `postmill-restore-1` à 13:25:49 UTC.
 - Job `postmill-restore-verify-3` : `Complete`, donc `POSTMILL_RESTORE=PASS`.
-- Absence de la copie après le nettoyage : **à compléter**.
+- Suppression : `CLEANUP=NOT_PASS reason=delete_requested` au passage de 14:00 UTC. **Copie absente** : aucun pod, PVC
+  ni volume Longhorn sur trois relevés Grafana Cloud, de 14:05 à 14:07 UTC (témoins `databases` : 14 pods, 8 volumes),
+  et plus de `Cluster` dans l'arbre Argo CD. Passage de 14:10 UTC : CronJob « completed its last execution successfully »,
+  donc Cluster et PVC absents, lus par le CronJob.
 
 Limites : le verdict est déduit du statut du Job ; son journal n'a pas été lu, les nombres ne sont pas
-relevés. La copie n'est pas comparée à la base en service.
+relevés et une reprise du contrôle (`POSTMILL_RESTORE_RESTART`) n'est pas exclue. La copie n'est pas comparée à la base en service.
 
-Retrait : PR 1 (la source) faite, à fusionner seulement après la preuve que la copie est absente. Les sections
+Retrait : PR 1 (la source) faite après la preuve d'absence ci-dessus. Les sections
 ci-dessous décrivent l'essai tel qu'il a été joué.
 
 ### Capacité, avant de fusionner
@@ -599,7 +602,7 @@ est absente (message de succès du CronJob, ou les requêtes Grafana Cloud ci-de
    section PLT-1088 de `orilue-restore-drill-logs-test.sh`.
 3. **PR 3** : retirer les deux dossiers, leurs lignes dans la kustomization `platform`, la ligne de
    `cnpg-cluster-inventory.md`, celle de `backup-coverage-classes.tsv` et l'exclusion réseau.
-4. Le namespace vide et ses deux politiques restent ; leur suppression est un geste de Paul.
+4. Le namespace vide et ses politiques réseau restent (trois du drill, deux du contrôle) ; leur suppression est un geste de Paul.
 
 ## Preuves
 
