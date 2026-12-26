@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # PLT-1037 : les controles tournent dans trois jobs paralleles ; `v1-contract`, seul requis, les attend tous.
+  # PLT-1037 : les controles tournent dans des jobs paralleles ; `v1-contract`, seul requis, les attend tous.
   npm-check:
     name: npm check ${{ matrix.part }}
     runs-on: ubuntu-latest
@@ -184,10 +184,30 @@ jobs:
       - name: Validate bootstrap shell
         run: bash -n scripts/bootstrap-cluster.sh
 
+  # Contrat de la passerelle MCP joue par le vrai binaire, a la version deployee. NOT_TESTED y vaut un echec.
+  passerelle-mcp:
+    name: passerelle-mcp
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AGENTGATEWAY_REQUIRED: "1"
+    steps:
+      - *checkout
+      - *yq
+      - *pyyaml
+      - name: Install agentgateway (pinned to the deployed version, sha256 from the release digest)
+        run: |
+          bash scripts/ci-install-agentgateway.sh "$RUNNER_TEMP/agentgateway"
+          echo "AGENTGATEWAY_BIN=$RUNNER_TEMP/agentgateway" >> "$GITHUB_ENV"
+      - name: Play the MCP gateway contract
+        run: bash tests/harness/mcp-gateway-contract-test.sh
+      - name: Prove that a broken contract turns this job red
+        run: bash tests/harness/mcp-gateway-contract-rouge-test.sh
+
   validate:
     # Stable, unique check-run name for eventual GitHub branch protection.
     name: v1-contract
-    needs: [npm-check, contrats]
+    needs: [npm-check, contrats, passerelle-mcp]
     # Sans always(), un job en echec ferait sauter celui-ci, et GitHub compte un check saute comme vert.
     if: always()
     runs-on: ubuntu-latest
@@ -196,6 +216,7 @@ jobs:
         env:
           NPM_CHECK: ${{ needs.npm-check.result }}
           CONTRATS: ${{ needs.contrats.result }}
+          PASSERELLE: ${{ needs.passerelle-mcp.result }}
         run: |
-          echo "npm-check=$NPM_CHECK contrats=$CONTRATS"
-          [[ "$NPM_CHECK" == success && "$CONTRATS" == success ]]
+          echo "npm-check=$NPM_CHECK contrats=$CONTRATS passerelle-mcp=$PASSERELLE"
+          [[ "$NPM_CHECK" == success && "$CONTRATS" == success && "$PASSERELLE" == success ]]

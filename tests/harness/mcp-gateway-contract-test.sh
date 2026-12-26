@@ -7,7 +7,8 @@
 # de celles ecrites ici ; une sortie reseau heritee ; une audience partagee entre profils ;
 # un profil sans client Authentik lie au seul groupe de son proprietaire ; une route
 # publique ; une image sans digest ; un secret litteral.
-# Premier bloc statique. Le second joue les gardes sur la vraie passerelle, en local seulement (AGENTGATEWAY_BIN).
+# Premier bloc statique. Le second joue les gardes sur la vraie passerelle (AGENTGATEWAY_BIN ; job CI `passerelle-mcp`).
+# Avec AGENTGATEWAY_REQUIRED=1, NOT_TESTED est un echec.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 python3 - <<'PY'
@@ -1818,7 +1819,35 @@ binary = os.environ.get("AGENTGATEWAY_BIN", "")
 
 def not_tested(reason):
     print(f"{LABEL}=NOT_TESTED reason={reason} (agentgateway v{pinned} attendu dans AGENTGATEWAY_BIN)")
-    sys.exit(0)
+    sys.exit(1 if os.environ.get("AGENTGATEWAY_REQUIRED") == "1" else 0)
+
+
+def echec(message):
+    """`<cas> code=L<ligne>` : un journal de CI est public, donc ni reponse ni journal. Ligne comptee dans ce bloc."""
+    frame = sys._getframe(1)
+    while frame.f_code.co_name in ("append", "check"):
+        frame = frame.f_back
+    return f"{cas(message)} code=L{frame.f_lineno}"
+
+
+def cas(message):
+    case = re.match(r"[a-z][a-z0-9-]*(?=[: ])", message)
+    return case.group() if case else "cas"
+
+
+class Echecs(list):
+    def append(self, message):
+        super().append(echec(message))
+
+
+def exception_nue(kind, _value, trace):
+    while trace.tb_next and trace.tb_next.tb_frame.f_globals is globals():
+        trace = trace.tb_next
+    print(f"{LABEL}=FAIL exception={kind.__name__} code=L{trace.tb_lineno}", file=sys.stderr)
+
+
+sys.excepthook = exception_nue
+ThreadingHTTPServer.handle_error = lambda *_: print(f"amont factice : {sys.exc_info()[0].__name__}", file=sys.stderr)
 
 
 if not (binary and os.access(binary, os.X_OK)):
@@ -2569,7 +2598,7 @@ def rpc(port, method, params, version="2025-06-18", timeout=10, headers=None):
 def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake", karakeep_token="fake", notes_token="fake", mealie_token="fake", miniflux_token="fake", web_token="fake", scenario=None, named=None):
     """Joue les cas d'une route et rend ses erreurs ; avec mute, seulement la liste sans cet amont.
     sure_token="" ou grist_token="" : secret absent, la passerelle demarre et seule cette cible manque."""
-    errors, (accepted, refused) = [], CASES[name]
+    errors, (accepted, refused) = Echecs(), CASES[name]
     key = os.path.join(work, "fake-key")
     with open(key, "w") as f:
         f.write("fake")
@@ -2629,7 +2658,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
                        for tool in ("mealie_listShoppingLists", "miniflux_listFeeds", "web_webSearch")]
             refused = all("error" in a or a["result"].get("isError") is True or not a["result"].get("content") for a in answers)
             return [] if names == allowed(name) and refused and all(r[1] == "?" for r in RECEIVED[before:]) \
-                else [f"{name}: mealie ou miniflux sans cle : {sorted(names ^ allowed(name))} {answers}"[:600]]
+                else [echec(f"{name}: mealie ou miniflux sans cle : {sorted(names ^ allowed(name))} {answers}"[:600])]
         if mute == "karakeep" or not karakeep_token:
             before = len(RECEIVED)
             other = rpc(port, "tools/call", {"name": "pl_search_documents", "arguments": {"query": "x"}})
@@ -2637,14 +2666,14 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             missing = not karakeep_token and rpc(port, "tools/call", {"name": "karakeep_listLists", "arguments": {}})
             refused = not missing or missing.get("result", {}).get("content") == []
             return [] if names == allowed(name) and answered and refused and len(RECEIVED) == before + 1 \
-                else [f"{name}: karakeep muet ou sans cle : {sorted(names ^ allowed(name))} {other} {missing}"[:600]]
+                else [echec(f"{name}: karakeep muet ou sans cle : {sorted(names ^ allowed(name))} {other} {missing}"[:600])]
         if mute:
             expected = {tool for tool in allowed(name) if not tool.startswith(f"{mute}_")}
-            return [] if names == expected else [f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600]]
+            return [] if names == expected else [echec(f"{name}: {mute} muet : liste perdue ou incomplete : {listing}"[:600])]
         if not (sure_token and grist_token):
             absent = "grist_" if sure_token else "sure_"
             expected = {tool for tool in allowed(name) if not tool.startswith(absent)}
-            return [] if names == expected else [f"{name}: sans jeton {absent} : {sorted(names ^ expected)}"]
+            return [] if names == expected else [echec(f"{name}: sans jeton {absent} : {sorted(names ^ expected)}")]
         if names != allowed(name):
             errors.append(f"{name}: outils listes differents : {sorted(names ^ allowed(name))}")
         listing = rpc(port, "tools/list", {}, RAKAZO_VERSION)
@@ -2694,15 +2723,12 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
         errors.append(f"{name}: journal d'acces sans le ticket des modifications")
     if written[:len(creations)] != creations:  # outil et noms des champs, jamais les valeurs
         errors.append(f"{name}: journal d'acces sans l'outil ou les champs des creations : {written}")
-    if errors:
-        log.seek(0)
-        print(log.read()[-2000:], file=sys.stderr)
     return errors
 
 
 # Notes (PLT-806) : octets recus par SilverBullet, refus d'ecraser, liste coupee au dossier Agent/.
 def play_notes(work, upstream):
-    errors, note = [], "# Titre\n\n```space-lua\nx\n```\n${x} <b> ![i](http://x) é"
+    errors, note = Echecs(), "# Titre\n\n```space-lua\nx\n```\n${x} <b> ![i](http://x) é"
     stored = f"````````text\n{note}\n````````\n"
 
     def texts(answer):
@@ -2792,7 +2818,7 @@ def signer(work):
 def play_isolation(work, upstream):
     jwks, sign = signer(work)
     _, forge = signer(work)  # une autre cle
-    errors, port, key, hits = [], free_port(), os.path.join(work, "fake-key"), []
+    errors, port, key, hits = Echecs(), free_port(), os.path.join(work, "fake-key"), []
     with open(key, "w") as f:
         f.write("fake")
 
@@ -2907,9 +2933,6 @@ def play_isolation(work, upstream):
         gateway.terminate()
         gateway.wait(timeout=30)
         counted.shutdown()
-    if errors:
-        log.seek(0)
-        print(log.read()[-3000:], file=sys.stderr)
     return errors
 
 
@@ -3060,7 +3083,7 @@ def play_fichiers(work):
 def play_accueil(work):
     """« Mes applications » (PLT-1112, PLT-1113) : vraies routes et vraies fiches, Prometheus factice."""
     jwks, sign = signer(work)
-    errors, port, local, seen, reply = [], free_port(), free_port(), [], [(200, "")]
+    errors, port, local, seen, reply = Echecs(), free_port(), free_port(), [], [(200, "")]
     class Prometheus(BaseHTTPRequestHandler):
         def do_GET(self):
             seen.append((self.path, self.headers.get("Authorization")))
@@ -3267,7 +3290,7 @@ def play_famille(work, upstream):
     def token(sub, **claims):
         return sign({"iss": issuer, "aud": "mcp-famille-demandes", "exp": int(time.time()) + 600, "sub": sub, **claims})
 
-    errors, port, ready = [], free_port(), free_port()
+    errors, port, ready = Echecs(), free_port(), free_port()
     route = json.loads(json.dumps(routes["famille-demandes"]))
     route["policies"]["mcpAuthentication"]["jwks"] = jwks
     route["backends"][0]["mcp"]["targets"][0]["mcp"]["host"] = f"http://127.0.0.1:{upstream}/demandes"
@@ -3340,8 +3363,6 @@ def play_famille(work, upstream):
             gateway.wait(timeout=30)
         log.seek(0)
         output = log.read()
-        if errors:
-            print(output[-3000:], file=sys.stderr)
         return output
 
     def without_key():
@@ -3639,7 +3660,7 @@ def play_famille(work, upstream):
 
 def play_catalogue(work):
     """Annuaire de « Mes applications » (PLT-1112) : meme reponse pour toute recherche, rien d'autre sans jeton."""
-    errors, port = [], free_port()
+    errors, port = Echecs(), free_port()
     path = os.path.join(work, "catalogue.json")
     # La route OAuth de la famille est servie a cote, avec une cle de test : son refus sans jeton doit rester.
     family = json.loads(json.dumps(routes["famille-demandes"]))
@@ -3702,7 +3723,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_catalogue(work)
 fake.shutdown()
 for error in errors:
-    print(f"FAIL {error}", file=sys.stderr)
+    print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)
 counts = " ".join(f"{name}={len(a)}_admis_{len(r)}_refuses" for name, (a, r) in CASES.items())
 print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} famille-demandes=avec_OAuth fichiers=deux_personnes refus_croises=toutes_les_routes_OAuth (amonts factices ; amont muet saute)")
 sys.exit(1 if errors else 0)

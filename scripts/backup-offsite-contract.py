@@ -64,7 +64,6 @@ UNREAD = {
     'k8s/infrastructure/controllers/argocd/values.yaml': 'health check of a Backup',
     'k8s/infrastructure/controllers/velero/drills/atelier-video-restauration.yaml': 'restore check',
     'k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml': 'restore modifier',
-    'k8s/optional/hermes-engineering/values.json': 'keeps hermes-data',
 }
 # Pod rendered by a chart, absent from Git: its labels, for the Velero selectors.
 CHART_PODS = {

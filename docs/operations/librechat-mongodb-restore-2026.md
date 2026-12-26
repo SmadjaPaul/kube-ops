@@ -1,5 +1,7 @@
 # LibreChat MongoDB isolated restore runbook — PLT-165
 
+**Retiré le 26/12/2026** (décision de Paul). LibreChat n'est plus dans Git ; ce document reste comme historique et ne se rejoue pas.
+
 This runbook is dormant preparation. It is not an Argo resource and it does
 not authorize an activation, a source PVC change, or a production restore.
 Run it only after the LibreChat child Application is admitted and the operator
