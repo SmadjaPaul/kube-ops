@@ -49,12 +49,18 @@ for name, body in (("html", html), ("txt", text)):
     sent = sent.replace("&nbsp;", " ")
     for needle in ("{{ user.name }}", "{{ url }}", "{{ expires|timeuntil }}", "{% language 'fr' %}",
                    "de la part de Paul", "Choisir mon mot de passe", "https://ai.smadja.dev",
-                   "Bonjour, aide-moi à démarrer. Connecte https://mcp.smadja.dev/famille/demandes/mcp sous le nom Maison, puis montre-moi mes applications.",
-                   "« Connecter »", "intelligence artificielle extérieur",
+                   "Bonjour, aide-moi à démarrer. Montre-moi mes applications.",
+                   "https://ai.smadja.dev/integrations/setup", "« maison »", "« Connecter »", "« Continuer »", "intelligence artificielle extérieur",
                    "Demande à Paul"):
         assert needle in sent, f"{name}: missing {needle}"
     # The person knows about the outside AI service before the message to copy.
     assert sent.index("intelligence artificielle extérieur") < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
+    # Rakazo sends an account without an assistant away from the setup page: the assistant comes first, the message last.
+    steps = [sent.index(s) for s in ("Étape 1.", "te dise bonjour", "Étape 2.", "/integrations/setup", "« maison »",
+                                     "« Continuer »", "Bonjour, aide-moi à démarrer")]
+    assert steps == sorted(steps), f"{name}: steps out of order"
+    # Negative: the person never copies nor types the address of the connector.
+    assert "mcp.smadja.dev" not in sent, f"{name}: connector address in the e-mail"
 
 # Negative: the first name is always escaped in HTML.
 assert not re.search(r"\|\s*safe|autoescape\s+off|{%\s*include|{%\s*extends", html), "html must keep autoescape"

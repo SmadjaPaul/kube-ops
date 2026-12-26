@@ -620,9 +620,20 @@ Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son
 | URL | `https://mcp.smadja.dev/famille/demandes/mcp` |
 | OAuth client ID | à laisser vide : la passerelle rend `mcp-famille-demandes` (client public avec PKCE, aucun secret) à l'enregistrement |
 
-Un nouveau proche n'ouvre aucun réglage : le message à copier de l'e-mail d'accueil (`accueil.html`) contient l'adresse, Rakazo
-affiche une carte, la personne appuie sur « Connecter » et se connecte. L'assistant appelle ensuite « mes applications », dont la
-description porte la consigne d'accueil. Statut dans Rakazo : NOT_TESTED. Limites de Rakazo v0.43.0, sans réglage : le premier
+Un nouveau proche ne saisit pas cette adresse. L'e-mail d'accueil (`accueil.html`) donne deux étapes, dans cet ordre :
+
+1. Ouvrir `https://ai.smadja.dev` et se connecter : Rakazo crée l'assistant. Sans assistant, la page de l'étape 2 renvoie à
+   `/onboarding` et n'y revient pas.
+2. Ouvrir `https://ai.smadja.dev/integrations/setup`, chercher « maison », appuyer sur « Connecter », se connecter.
+
+La recherche de l'interface interroge la route `catalogue-maison` de la passerelle (`INTEGRATIONS_CATALOG_URL`, sur `rakazo-api`
+seul). Sa réponse est fixe : « Maison » s'affiche pour toute recherche, faute de frappe comprise. Le bouton garde le nom
+« Rechercher sur integrations.sh », écrit dans le code. L'annuaire public n'est donc plus interrogé depuis l'interface, pour
+tous les comptes. L'ajout par adresse reste : Intégrations, **+**, « Serveur MCP », ou « Ajouter une URL de serveur » sur la page
+de l'étape 2. Les bots gardent l'annuaire public (variable absente du worker). Retour arrière : retirer la variable.
+
+L'assistant appelle ensuite « mes applications », dont la description porte la consigne d'accueil. Statut dans Rakazo :
+NOT_TESTED. Limites de Rakazo v0.43.0, sans réglage : le premier
 bot (« Chief »), sa première question et la liste « Commencer » sont dans le code. La question
 est écrite avant tout message de la personne, souvent en anglais.
 

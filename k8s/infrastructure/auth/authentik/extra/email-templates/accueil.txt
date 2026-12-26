@@ -9,11 +9,15 @@ Une première page te demande de confirmer : c'est normal. Le lien reste valable
 
 À savoir : l'assistant fait appel à un service d'intelligence artificielle extérieur. Ce que tu lui écris lui est transmis.
 
-Ensuite, va sur https://ai.smadja.dev, ton assistant t'attend et te guide. Pour commencer, copie ce message et envoie-le-lui :
+Ensuite, fais ces deux étapes, dans l'ordre.
 
-Bonjour, aide-moi à démarrer. Connecte https://mcp.smadja.dev/famille/demandes/mcp sous le nom Maison, puis montre-moi mes applications.
+Étape 1. Ouvre https://ai.smadja.dev et connecte-toi. Attends que ton assistant te dise bonjour, parfois en anglais.
 
-Il affiche une carte « Maison ». Appuie sur « Connecter » et connecte-toi avec le même compte : il connaît alors tes applications. Rien ne se passe ? Autorise les fenêtres surgissantes pour ai.smadja.dev, puis appuie de nouveau sur « Connecter ».
+Étape 2. Ouvre https://ai.smadja.dev/integrations/setup. Écris « maison » dans la case de recherche et appuie sur le bouton à côté. En face de « Maison », appuie sur « Connecter » et connecte-toi avec le même compte. Rien ne se passe ? Autorise les fenêtres surgissantes pour ai.smadja.dev, puis appuie de nouveau sur « Connecter ».
+
+C'est connecté ? Appuie sur « Continuer », puis envoie ce message à ton assistant :
+
+Bonjour, aide-moi à démarrer. Montre-moi mes applications.
 
 Le lien a expiré ou ne marche plus ? Demande à Paul de te le renvoyer.
 {% endautoescape %}{% endlanguage %}

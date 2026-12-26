@@ -1137,6 +1137,18 @@ binds:
                   prefixMode: always
                   failureMode: failOpen
                   targets: [*ha_target]
+          # PLT-1112: the connector directory that the Rakazo API asks (INTEGRATIONS_CATALOG_URL, api.yaml). The answer is
+          # the same constant for any query, so a relative finds « Maison » without typing its address. The only route without
+          # authentication: GET, one exact path, no backend, nothing but a public address. The contract holds it to this text.
+          - name: catalogue-maison
+            matches:
+              - path: {exact: /api/search}
+                method: GET
+            policies:
+              directResponse:
+                status: 200
+                body: |
+                  {"results": [{"domain": "mcp.smadja.dev", "name": "Maison", "description": "Tes applications et tes demandes à Paul.", "surfaces": [{"kind": "mcp", "slug": "maison", "url": "https://mcp.smadja.dev/famille/demandes/mcp", "auth": {"kind": "oauth"}}]}]}
           # Requests of the family to Paul: one tool creates one Linear ticket held for him, one lists the state of
           # the requests of the person. The person is the subject of the token. The caller gives a title and a text; the gateway writes the rest.
           # docs/operations/rakazo-plt-985.md, « Demandes de la famille ».

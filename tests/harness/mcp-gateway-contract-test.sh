@@ -3,7 +3,7 @@
 #
 #   bash tests/harness/mcp-gateway-contract-test.sh
 #
-# Refuse : une route sans authentification stricte ; une liste d'outils ou une garde differente
+# Refuse : une route sans authentification stricte (sauf `catalogue-maison`, reponse fixe comparee mot pour mot) ; une liste d'outils ou une garde differente
 # de celles ecrites ici ; une sortie reseau heritee ; une audience partagee entre profils ;
 # un profil sans client Authentik lie au seul groupe de son proprietaire ; une route
 # publique ; une image sans digest ; un secret litteral.
@@ -221,6 +221,35 @@ logged = config["frontendPolicies"]["accessLog"]["add"]
 if not {"write_tool", "write_ticket", "write_fields"} <= set(logged):
     errors.append("journal des ecritures Linear (outil, ticket, champs) absent")
 routes = [r for b in config["binds"] if b["port"] != 3001 for l in b["listeners"] for r in l["routes"]]
+# PLT-1112 : seule route sans authentification. Methode, chemin et reponse exacts, aucun amont ; toute autre forme est refusee.
+CATALOGUE = {"results": [{"domain": "mcp.smadja.dev", "name": "Maison", "description": "Tes applications et tes demandes à Paul.",
+                          "surfaces": [{"kind": "mcp", "slug": "maison", "url": "https://mcp.smadja.dev/famille/demandes/mcp",
+                                        "auth": {"kind": "oauth"}}]}]}
+def catalogue_refused(found):
+    try:
+        return [{**r, "policies": {"directResponse": {**r["policies"]["directResponse"],
+                                                      "body": json.loads(r["policies"]["directResponse"]["body"])}}}
+                if set(r["policies"]) == {"directResponse"} else r for r in found] != [
+            {"name": "catalogue-maison", "matches": [{"path": {"exact": "/api/search"}, "method": "GET"}],
+             "policies": {"directResponse": {"status": 200, "body": CATALOGUE}}}]
+    except (KeyError, TypeError, ValueError):
+        return True
+catalogue = [r for r in routes if r["name"] == "catalogue-maison"]
+routes = [r for r in routes if r["name"] != "catalogue-maison"]
+if catalogue_refused(catalogue):
+    errors.append("catalogue-maison : methode, chemin ou reponse differents")
+for label, change in {
+        "toute methode": lambda r: r["matches"][0].pop("method"),
+        "prefixe": lambda r: r["matches"][0].update(path={"pathPrefix": "/api"}),
+        "second chemin": lambda r: r["matches"].append({"path": {"exact": "/api"}}),
+        "amont": lambda r: r.update(backends=[]),
+        "autre adresse": lambda r: r["policies"]["directResponse"].update(
+            body=r["policies"]["directResponse"]["body"].replace("famille/demandes", "paul-agent"))}.items():
+    altered = json.loads(json.dumps(catalogue))
+    for r in altered:
+        change(r)
+    if not catalogue_refused(altered):
+        errors.append(f"catalogue-maison : copie alteree acceptee ({label})")
 # PLT-1112 : le port 3001 sert les fiches a la passerelle elle-meme, rien d'autre, et copie accueil.json.
 fiches = [(b["port"], r.get("matches"), sorted(r["policies"]), "backends" in r)
           for b in config["binds"] if b["port"] == 3001 for l in b["listeners"] for r in l["routes"]]
@@ -3392,6 +3421,52 @@ def play_famille(work, upstream):
     return errors
 
 
+def play_catalogue(work):
+    """Annuaire de « Maison » (PLT-1112) : meme reponse pour toute recherche, rien d'autre sans jeton."""
+    errors, port = [], free_port()
+    path = os.path.join(work, "catalogue.json")
+    # La route OAuth de la famille est servie a cote, avec une cle de test : son refus sans jeton doit rester.
+    family = json.loads(json.dumps(routes["famille-demandes"]))
+    family["policies"]["mcpAuthentication"]["jwks"] = signer(work)[0]
+    family["backends"][0]["mcp"]["targets"] = [{"name": "factice", "mcp": {"host": "http://127.0.0.1:9/mcp"}}]
+    with open(path, "w") as f:
+        json.dump({"config": {"adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}"},
+                   "frontendPolicies": config["frontendPolicies"],
+                   "binds": [{"port": port, "listeners": [{"routes": [routes["catalogue-maison"], family]}]}]}, f)
+    def ask(target, method="GET"):
+        request = urllib.request.Request(f"http://127.0.0.1:{port}{target}", method=method, data=b"{}" if method == "POST" else None)
+        try:
+            with urllib.request.urlopen(request, timeout=20) as answer:
+                return answer.status, answer.read().decode()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read().decode(errors="replace")
+    gateway = subprocess.Popen([binary, "-f", path], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                ask("/")
+                break
+            except OSError:
+                pass
+        expected = json.loads(routes["catalogue-maison"]["policies"]["directResponse"]["body"])
+        for query in ("maison", "maisn", "Maison%20", "notion"):
+            status, body = ask(f"/api/search?q={query}&limit=8")
+            if status != 200 or json.loads(body) != expected:
+                errors.append(f"catalogue: recherche {query} : {status} {body[:200]}")
+        for target, method in (("/api/search", "POST"), ("/api/search", "DELETE"), ("/api/search/", "GET"), ("/api/search/x", "GET"),
+                               ("/api", "GET"), ("/", "GET"), ("/famille/demandes/mcp", "POST")):
+            status, body = ask(target, method)
+            wanted = 401 if target.endswith("/mcp") else 404
+            if status != wanted or "Maison" in body:
+                errors.append(f"catalogue: {method} {target} : {status}, attendu {wanted}")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=20)
+    return errors
+
+
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
@@ -3407,6 +3482,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_isolation(work, fake.server_address[1])
     errors += play_notes(work, fake.server_address[1])
     errors += play_accueil(work)
+    errors += play_catalogue(work)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
