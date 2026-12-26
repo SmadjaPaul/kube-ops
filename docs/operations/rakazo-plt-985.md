@@ -655,7 +655,7 @@ L'e-mail tient en 140 mots (contrat). Le reste est dit par l'assistant :
 | Relier ses photos, pas à pas | `accueil.json`, `liaisons`, rendu avec le guide de Photos ([photos-assistant.md](photos-assistant.md)) |
 | Ce que l'assistant peut faire | `config.yaml`, `ce_que_je_peux_faire`, route `famille-demandes` seule |
 
-L'assistant d'un proche ne lit le contenu d'aucune application : la route a trois cibles, `demandes`, `accueil` et `etat`. Phrases à
+L'assistant d'un proche ne lit le contenu d'aucune application, sauf celles que la personne lui a reliées, comme Photos : la route a trois cibles, `demandes`, `accueil` et `etat`. Phrases à
 ajouter à `ce_que_je_peux_faire` le jour où la liaison est prouvée avec deux comptes :
 
 | Liaison | Phrase à activer | Ce qui manque |

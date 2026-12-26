@@ -319,7 +319,7 @@ liaisons = json.load(open(f"{app}/accueil.json"))["liaisons"]
 guide = json.dumps(liaisons, ensure_ascii=False)
 if [(g["id"], g["liaison"]) for g in liaisons["guides"]] != [("immich", "photos")] or len(guide) > 4000 \
         or not all(p in guide for p in ("moins de 3 minutes", "Ne demande jamais la clé", "supprime-la", "je le fais avec toi", "après son oui",
-                                        "photos d'un partenaire", "« Tout sélectionner » décoché", "« Afficher dans la vue chronologique » éteint")) \
+                                        "photos d'un partenaire", "leur type", "même ceux partagés avec toi", "nom des personnes", "MiniMax, lit toutes ces informations", "« Tout sélectionner » décoché", "« Afficher dans la vue chronologique » éteint")) \
         or set(re.findall(r"`([a-z]+[.][a-z]+)`", guide)) != {"album.read", "asset.read", "person.read"} \
         or not set(re.findall(r"https?://[^\s\"»]+", guide)) == {"https://photos.smadja.dev/user-settings?isOpen=api-keys", "https://ai.smadja.dev/app?mcp",
                                                                 "https://mcp.smadja.dev/photos/mcp"}:
@@ -3348,7 +3348,7 @@ def play_accueil(work):
                 check(everything["guides"]["sure"][:40] not in json.dumps(refused[1], ensure_ascii=False), f"{name} : guide, argument double -> {refused}")
             # Ce que l'assistant d'un proche peut faire : ni fichiers, ni mots de passe. Faux pour l'agent de Paul, donc absent chez lui.
             can = (other or {}).get("ce_que_je_peux_faire", "")
-            check(("ni tes fichiers, ni tes mots de passe" in can) if name == "famille-demandes" else not can, f"{name} : ce que je peux faire {can}")
+            check(("contiennent, sauf celles que tu as reliées à moi, ni tes fichiers, ni tes mots de passe" in can) if name == "famille-demandes" else not can, f"{name} : ce que je peux faire {can}")
             # Taille bornee, meme pour qui a tout : environ 3 000 jetons.
             whole = post(name, token(name, "t", [f.get("slug", f["id"]) for f in sheets.values()]), LIST)[1]["result"]["content"][0]["text"]
             check(len(json.loads(whole)["applications"]) == len(sheets) and len(whole) <= 10000, f"{name} : toutes les fiches, {len(whole)} caracteres")
