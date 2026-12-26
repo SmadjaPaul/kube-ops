@@ -22,6 +22,7 @@ bash tests/harness/orilue-pipeline-pg-e2e-test.sh
 bash tests/harness/oke-capacity-contract-test.sh
 # PLT-1084 : la route image sur la vraie passerelle. Docker ou l'image absents = échec, jamais un saut.
 bash tests/harness/agentgateway-image-route-test.sh
+bash tests/harness/agentgateway-personne-test.sh
 # Images OKE linux/arm64 : le contrat du contrôle, puis les vraies images.
 bash tests/harness/oke-images-arm64-contract-test.sh
 bash scripts/check-oke-images-arm64.sh

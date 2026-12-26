@@ -3,7 +3,7 @@
 # digest), avec la configuration livrée, un faux MiniMax local et des clés jetables. Aucun appel à MiniMax.
 # Prouve sur cette image : admission CEL du modèle image, réécriture sur le seul backend image (flux texte non
 # retenu), type du data: selon le base64, plafond de requêtes, alias transmis en amont, et `reasoning_split` sur
-# text/strong pour la seule clé postmill. Docker ou l'image
+# text/strong pour la seule clé postmill. Les clés des personnes (PLT-1115) : agentgateway-personne-test.sh. Docker ou l'image
 # absents = échec, jamais un saut. CI : job `contrats` (scripts/check-contrats-ci.sh).
 #   bash tests/harness/agentgateway-image-route-test.sh   (GATEWAY_RESOURCES=<copie modifiée> pour une mutation)
 set -euo pipefail
@@ -142,7 +142,7 @@ try:
                           "response_format": "b64_json"}], f"requête amont : {calls[-1:]}")
     before = len(calls)
     others = [k["metadata"]["name"] for k in delivered["llm"]["policies"]["apiKey"]["keys"]
-              if k["metadata"]["name"] != "postmill"]
+              if k["metadata"]["owner"] not in ("postmill", "personne")]
     refused = [(f"clé {k}", {"key": k}) for k in others] + [
         ("n=2", {"n": 2}), ("taille interdite", {"size": "4096x4096"}), ("champ inconnu", {"area": "4K"}),
         ("stream", {"stream": True})]
@@ -192,7 +192,7 @@ try:
     status, _ = post(port, "/v1/chat/completions", TEXT)
     check(status == 200 and "reasoning_split" not in calls[-1], f"text/fast postmill touché : {calls[-1]}")
     strong_keys = [k["metadata"]["name"] for k in delivered["llm"]["policies"]["apiKey"]["keys"]
-                   if k["metadata"]["name"] != "postmill" and "text/strong" in k.get("allowedModels", ["text/strong"])]
+                   if k["metadata"]["owner"] not in ("postmill", "personne") and "text/strong" in k.get("allowedModels", ["text/strong"])]
     check(strong_keys, "aucune autre clé sur text/strong : le contrôle ne prouve rien")
     for key in strong_keys:
         for extra in ({}, {"reasoning_split": False}):

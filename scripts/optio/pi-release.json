@@ -1,6 +1,7 @@
 {
   "owner": "SmadjaPaul",
   "ordinary_creators": ["cb3865eb-ca72-4710-9390-fde70f5f9ef3"],
+  "investigation_creators": ["8fd66bad-0e90-4a6d-a0d0-1567b81ced60"],
   "repos": [
     {
       "name": "kube-ops",

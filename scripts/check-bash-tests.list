@@ -338,3 +338,6 @@ tests/harness/guide-probes-test.sh
 # PRD-232 : la preuve d'une adresse (Access, Gateway interne, retour OIDC), sur un faux curl.
 tests/harness/route-proof-test.sh
 tests/harness/rustical-route-contract-test.sh
+tests/harness/rustical-sso-contract-test.sh
+# PRD-232 : hook de copie SQLite de l'agenda et script de restauration.
+tests/harness/rustical-copie-sqlite-test.sh

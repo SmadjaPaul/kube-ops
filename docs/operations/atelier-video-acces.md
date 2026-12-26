@@ -24,6 +24,18 @@ Les deux secrets vont dans le projet Doppler `cluster`, config `prd` : l'atelier
 - Le Job se place sur le nœud de l'atelier en marche, car le volume est `ReadWriteOnce`.
 - Les outils de voix off ne sont pas ouverts par la passerelle MCP dans ce changement.
 
+## Image `27dadcd0b` : rendu mesuré, plans corrigeables sans paroles (PLT-1083)
+
+- Mêmes modèles que `9763204d8` : le Job des modèles n'est pas rejoué.
+- `previsualiser` et `exporter` renvoient `mesures` (durée, dimensions, piste audio, niveau moyen, muet), lues à chaque appel avec `ffprobe` et `ffmpeg` déjà dans l'image. Chaque outil a 120 s au plus ; une mesure impossible vaut `inconnue` et le rendu reste donné. La page web ne mesure pas. Ressources et délais du déploiement inchangés.
+- Sous-titres d'une voix off posée avec cette image : les deux dernières lignes d'une phrase sont équilibrées.
+- Montage sans paroles : `corriger` accepte `raccourcir`, `supprimer_plan` et `deplacer_plan`, et refuse de couper la voix off posée.
+- Retour à `9763204d8` : `git revert` de la PR, sans autre étape ; le format des données ne change pas. La fusion et le retour redémarrent l'atelier : éviter la sauvegarde de 05:40 UTC.
+- Contenu depuis `9763204d8` : un seul commit, `27dadcd` (content-factory#61, 14 fichiers : `atelier.py`, `correction.py`, `mcp_serveur.py`, `media.py`, `sous_titres_voix.py`, `web.py` de `content_factory/`, `docs/serveur-mcp.md`, `docs/voix-off.md`, 5 fichiers de `tests/`, `e2e-image-http.yml`). Aucun changement de dépendances, de `Dockerfile` ni de licences.
+- Origine : dépôt public `SmadjaPaul/content-factory`, exécution de publication 51871148086, empreinte de l'index amd64 et arm64.
+- Compatibilité, lue dans le diff : schéma de la base et schémas des montages, noms et paramètres des outils MCP, utilisateur, port, volumes et modèles inchangés. Changent : les descriptions de trois outils, leurs réponses (`mesures`) et `corriger` sans paroles.
+- Preuves : CI de content-factory (51871148159) ; essai de déploiement 51873167135 sur la tête kube-ops `fdf0b89d` ; 21 essais de sauvegarde avec le code de `27dadcd`. NOT_TESTED sur le cluster : l'image, `mesures` sur une vraie vidéo, la correction sans paroles, l'essai de restauration.
+
 ## Image `9763204d8` : texte inventé retiré des sous-titres (PLT-1085)
 
 - Mêmes modèles que `cad8a43c1` : le Job des modèles n'est pas rejoué. Le détecteur de voix et son modèle (885 Ko) sont dans l'image.

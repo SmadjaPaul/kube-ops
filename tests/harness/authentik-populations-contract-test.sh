@@ -112,7 +112,6 @@ expected = {
     "apps-polyfin.yaml": ("polyfin", "local-only"),
     "apps-immich.yaml": ("immich", "family"),
     "apps-opencode.yaml": ("opencode", "professional"),
-    "apps-backstage.yaml": ("backstage", "professional"),
     "apps-grist.yaml": ("grist", "professional"),
     "apps-lasuite-docs.yaml": ("lasuite-docs", "professional"),
     "apps-lasuite-drive.yaml": ("lasuite-drive", "professional"),
@@ -140,13 +139,34 @@ for fname in sorted(os.listdir(bp)):
             local_only_apps.add(slug)
         if "professional" in groups_bound:
             professional_apps.add(slug)
-            assert slug == "cloudflare" or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
+            assert slug in ("cloudflare", "vaultwarden") or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
 assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
 assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
-documented_professional = {"backstage", "cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vikunja"}
+documented_professional = {"cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vaultwarden", "vikunja"}
 assert professional_apps == documented_professional, (
     f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
     f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")
+
+# PRD-231 (Paul, 2026-12-26): the vault admits family, friends, professional and administrators,
+# never a service or agent account.
+vault = {"family", "friends", "professional", "authentik-admins"}
+assert bindings("apps-vaultwarden.yaml").get("vaultwarden") == vault, (
+    f"vaultwarden must admit exactly {sorted(vault)}, got {bindings('apps-vaultwarden.yaml').get('vaultwarden')}")
+vault_entries = entries("apps-vaultwarden.yaml")
+for e in vault_entries:
+    fields = {**(e.get("identifiers") or {}), **(e.get("attrs") or {})}
+    if e.get("model") == "authentik_policies.policybinding" and e.get("state") != "absent":
+        assert fields.get("negate", False) is False and fields.get("enabled", True) is True, (
+            f"vaultwarden: binding {group_ref(fields.get('group'))} must be enabled and not negated")
+    if e.get("model") == "authentik_core.application":
+        assert fields.get("policy_engine_mode") == "any", "vaultwarden: policy_engine_mode must be any"
+assert vault_entries[-1] == {"model": "authentik_core.group", "state": "absent", "identifiers": {"name": "coffre"}}, (
+    "the former coffre group must be removed last, after the new bindings")
+for fname in sorted(f for f in os.listdir(bp) if f.endswith(".yaml")):
+    for e in entries(fname):
+        attrs = e.get("attrs") or {}
+        if e.get("model") == "authentik_core.user" and attrs.get("type") == "service_account":
+            assert not vault & {group_ref(g) for g in attrs.get("groups", [])}, f"{fname}: a service account must not reach the vault"
 
 # PLT-1087: Postmill is reserved to its own group and to the operator admins.
 postmill = entries("apps-postmill.yaml")
@@ -162,6 +182,14 @@ assert any(e.get("model") == "authentik_policies.policybinding" and e.get("state
            and (e.get("identifiers") or {}).get("target") == ["!KeyOf", "postmill_application"]
            and group_ref((e.get("identifiers") or {}).get("group")) == "professional"
            for e in postmill), "the former professional binding of postmill must stay state: absent"
+
+# PLT-731: the technical portal is reserved to the operator admins.
+assert bindings("apps-backstage.yaml").get("backstage") == {"authentik-admins"}, (
+    f"backstage must admit only authentik-admins, got {bindings('apps-backstage.yaml').get('backstage')}")
+assert any(e.get("model") == "authentik_policies.policybinding" and e.get("state") == "absent"
+           and (e.get("identifiers") or {}).get("target") == ["!KeyOf", "backstage_application"]
+           and group_ref((e.get("identifiers") or {}).get("group")) == "professional"
+           for e in entries("apps-backstage.yaml")), "the former professional binding of backstage must stay state: absent"
 
 tile = [e for e in entries("apps-cloudflare.yaml")
         if e.get("model") == "authentik_core.application" and e["identifiers"]["slug"] == "cloudflare"]

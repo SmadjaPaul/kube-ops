@@ -158,6 +158,7 @@ name, plus a request/correlation id where a request spans services.
 |---|---|---|
 | Prometheus | 10d, 14 GB cap | alerts and dashboards use windows of 5m to 3d |
 | Loki | 168h | enough for incident review; logs are reconstructible and not backed up |
+| Loki, stream `factory-dora` | 90d | daily delivery reading, about 45 KB a week, compared week by week (PLT-1117); not backed up |
 | Tempo | 168h | candidate for removal, see backlog |
 
 ## Backlog (not delivered)
@@ -186,7 +187,9 @@ Local Prometheus and Loki stay the full-fidelity store.
 - Metrics: `prometheus.scrape "grafana_cloud_federate"` reads the local
   Prometheus `/federate` with an explicit `match[]` allowlist (nodes, pods,
   workloads, PVC, `up`, firing `ALERTS`, Argo CD, CNPG, Velero, Longhorn,
-  cert-manager, ARC, `probe_success` of the blackbox targets, one series each). `sample_limit = 8000` rejects a whole scrape above
+  cert-manager, ARC, `probe_success` of the blackbox targets, one series each,
+  `api_key:agentgateway_tokens:increase1d`: LLM tokens per gateway key over a sliding 24 h; the cap of a key differs,
+  its fixed window restarts at 00:00 UTC). `sample_limit = 8000` rejects a whole scrape above
   8,000 samples; it does not bound series churn over time, so the runtime
   budget check below is the authority. Label `cluster="homelab"`.
 - Logs: warning/error lines of the allowlisted namespaces (a line with an

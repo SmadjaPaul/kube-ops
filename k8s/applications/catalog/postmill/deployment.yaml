@@ -6,7 +6,7 @@ metadata:
   name: postmill
   namespace: postmill
   annotations:
-    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-media-s3,postmill-oidc,postmill-runtime,postmill-session,postmill-inngest-event,postmill-inngest-signing,postmill-llm"
+    secret.reloader.stakater.com/reload: "postmill-db,postmill-inngest-db,postmill-media-s3,postmill-oidc,postmill-runtime,postmill-session,postmill-inngest-event,postmill-inngest-signing,postmill-llm,postmill-llm-personnes"
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -75,7 +75,7 @@ spec:
             - { name: patch, mountPath: /patch, readOnly: true }
             - { name: patched, mountPath: /patched }
         # PLT-1084 : fournisseur « OpenAI Compatible » avec la cle generee dans le cluster (register-ai.cjs).
-        # Avant Postmill, qui garde la cle en memoire. Sort toujours en 0 ; base vide : voir register-ai-attente.
+        # Avant Postmill. Sort toujours en 0 ; base vide : voir register-ai-attente.
         - name: register-ai
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
           command: ["node", "/patch/register-ai.cjs"]
@@ -86,6 +86,7 @@ spec:
               valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
             - name: LLM_API_KEY
               valueFrom: { secretKeyRef: { name: postmill-llm, key: API_KEY, optional: true } }
+            - { name: PERSONS_DIR, value: /personnes }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -95,6 +96,7 @@ spec:
             limits: { cpu: "1", memory: 512Mi }
           volumeMounts:
             - { name: patch, mountPath: /patch, readOnly: true }
+            - { name: personnes, mountPath: /personnes, readOnly: true }
       containers:
         - name: postmill
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
@@ -219,10 +221,12 @@ spec:
             limits: { cpu: "1", memory: 1Gi }
           volumeMounts:
             - { name: inngest-tmp, mountPath: /tmp }
-        # Premiere installation : l'organisation nait apres le demarrage du pod. Reessaie chaque minute, puis dort.
+        # Premiere installation : l'organisation nait apres le demarrage du pod. Essaie chaque minute pendant 30
+        # minutes, puis toutes les 10 minutes. PLT-1115 : sans fin tant que PERSONS_DIR est defini, car la ligne
+        # posee pour une personne est videe quand elle quitte ou partage l'espace ; sinon, dort quand tout est pose.
         - name: register-ai-attente
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
-          command: ["sh", "-c", "trap 'exit 0' TERM; until node /patch/register-ai.cjs --attente & wait $!; do sleep 60 & wait $!; done; sleep infinity & wait"]
+          command: ["sh", "-c", "trap 'exit 0' TERM; n=0; until node /patch/register-ai.cjs --attente & wait $!; do n=$((n+1)); sleep $((n < 30 ? 60 : 600)) & wait $!; done; sleep infinity & wait"]
           env:
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: postmill-db, key: DATABASE_URL } }
@@ -230,6 +234,7 @@ spec:
               valueFrom: { secretKeyRef: { name: postmill-runtime, key: ENCRYPTION_KEY } }
             - name: LLM_API_KEY
               valueFrom: { secretKeyRef: { name: postmill-llm, key: API_KEY, optional: true } }
+            - { name: PERSONS_DIR, value: /personnes }
           # Boucle vivante seulement : un enregistrement impossible ne doit pas retirer Postmill du Service.
           readinessProbe:
             exec: { command: ["sh", "-c", "kill -0 1"] }
@@ -246,6 +251,7 @@ spec:
             limits: { cpu: "1", memory: 512Mi }
           volumeMounts:
             - { name: patch, mountPath: /patch, readOnly: true }
+            - { name: personnes, mountPath: /personnes, readOnly: true }
       volumes:
         - name: uploads
           persistentVolumeClaim: { claimName: postmill-uploads }
@@ -253,6 +259,8 @@ spec:
           configMap: { name: postmill-nginx }
         - name: patch
           configMap: { name: postmill-patch }
+        - name: personnes
+          secret: { secretName: postmill-llm-personnes, optional: true, defaultMode: 0440 }
         - name: patched
           emptyDir: { sizeLimit: 8Mi }
         - name: tmp

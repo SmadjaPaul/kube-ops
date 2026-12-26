@@ -1,0 +1,45 @@
+# PLT-1115: keys of persons. One key per person, generated in-cluster, never in Doppler or Git; nobody reads it.
+# The source carries the name of the only service that reads it today, `llm-postmill--<id>`: a namespace may read
+# its own names only (repo-contract-eso-k8s-store-own-namespace). A second service needs a copy: see the procedure.
+# Procedure (add, change level, revoke, rotate): docs/platform/acces-ia-par-personne.md.
+# Rotation after a leak: a new value is generated only if the ExternalSecret is deleted, then created again (empty
+# status; read in External Secrets v2.14.0, not tested). `Orphan` keeps the old Secret meanwhile. The SAME key comes back
+# if the ExternalSecret was never deleted (both PRs in one sync, prune failed); deleting only the Secret generates nothing.
+# Check, without reading any value: see "Changer une clé" in the procedure.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: llm-postmill--p-38a9e05a83a2
+  namespace: agentgateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "-6"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: llm-postmill--p-38a9e05a83a2
+  namespace: agentgateway
+  annotations:
+    kube-ops.io/secret-class: T4
+    kube-ops.io/not-data-key: "internal inference bearer credential; encrypts no persisted data"
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: llm-postmill--p-38a9e05a83a2
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        IA_P_38A9E05A83A2_KEY: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: llm-postmill--p-38a9e05a83a2
