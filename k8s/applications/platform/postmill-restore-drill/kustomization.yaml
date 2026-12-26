@@ -1,20 +1,10 @@
-# PLT-1088 : essai temporaire de restauration de `postmill` et `postmillinngest` depuis la
-# sauvegarde R2 de pg-shared-homelab. Contrôle et suppression de la copie :
-# ../postmill-restore-check. Retrait :
-# docs/operations/pg-shared-app-restore-drill.md, section « Essai Postmill ».
+# PLT-1088 : essai terminé, retrait en cours. La copie, sa source et son Job de création ne sont plus au
+# rendu ; restent le namespace et ses politiques réseau. Le CronJob reste dans
+# ../postmill-restore-check jusqu'à la PR 2. Retrait :
+# docs/operations/pg-shared-app-restore-drill.md, « Retrait, après lecture du résultat ».
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: postmill-restore-drill
 resources:
   - namespace.yaml
-  - objectstore.yaml
-  - cluster.yaml
   - networkpolicy.yaml
-  - create-rbac.yaml
-  - create-job.yaml
-# Le même fichier que ci-dessus, lu par le Job de création. Nom sans empreinte : modifier cluster.yaml ne
-# change pas le Job, donc ne recrée pas la copie.
-configMapGenerator:
-  - name: postmill-restore-cluster
-    files: [cluster.yaml]
-    options: {disableNameSuffixHash: true}
