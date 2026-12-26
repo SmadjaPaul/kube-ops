@@ -136,9 +136,12 @@ atteint pas.
 
 Le triage l'admet seulement si le modèle répond `take` avec `kube-ops` ou `homelab-infra`, et si le ticket porte une
 seule ligne « Empreinte d'alerte : … » et un seul lien de rapport. Avant `wip:optio`, il remplace le titre et la
-description : le worker reçoit l'empreinte (`nom, cluster, alerte locale`, sans ponctuation libre) et le lien, pas le
-rapport. Tout autre verdict devient une demande à Paul, au texte fixe. Le critère de fin est l'alerte
-résolue après la fusion (niveau RUNTIME, mesure sur la voie locale).
+description : le worker reçoit `cluster/alerte locale` (sans alerte locale, un condensé du nom de la règle) et le lien,
+jamais le nom de la règle ni le rapport. Tout autre verdict devient une demande à Paul, au texte fixe. Le critère de fin
+est l'alerte résolue après la fusion (niveau RUNTIME, mesure sur la voie locale).
+
+Quand des identités d'investigation sont configurées et que l'origine d'un ticket est illisible, aucun verdict ne
+s'applique à ce ticket, découpage compris. Il en va de même si `pi-release.json` est illisible.
 
 ## Archivage des tickets finis
 

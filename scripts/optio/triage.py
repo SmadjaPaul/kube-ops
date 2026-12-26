@@ -84,8 +84,9 @@ _GAP = r"(?:(?!\n)[\W\d_]){0,20}"  # up to 20 characters that are not letters: b
 # PLT-976: a ticket written by a Grafana investigation (creator listed in pi-release.json) is untrusted text.
 INVESTIGATION_REPOS = ("kube-ops", "homelab-infra")
 # The line is « name, cluster, local alert », as homelab-infra terraform/grafana-cloud/linear-ticket.tf writes it.
+# The name is a rule title (a phrase): it is matched and never copied. Cluster and local alert are identifiers.
 ALERT_LINE = re.compile(r"^[ \t]*empreinte d['’]alerte[ \t]*:[ \t]*"
-                        r"([\w .()-]{1,120}, [\w .()-]{0,60},(?: [\w .()-]{1,120})?)[ \t]*$", re.I | re.M)
+                        r"([\w .()-]{1,120}), ([a-z0-9-]{0,30}),(?: ([a-z][a-z0-9_]{0,79}))?[ \t]*$", re.I | re.M)
 REPORT_URL = re.compile(r"https://smadja\.grafana\.net/a/grafana-assistant-app/investigations/"
                         r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\w/?#&=%-])")
 INVESTIGATION_REQUEST = {
@@ -95,7 +96,7 @@ INVESTIGATION_REQUEST = {
 INVESTIGATION_UNREADABLE = {
     "category": "paul",
     "reason": "incident signalé par une investigation Grafana, sans une seule empreinte d'alerte et un seul lien de rapport.",
-    "action": "Ajouter une ligne « Empreinte d'alerte : <16 caractères hexadécimaux> » et le lien du rapport, "
+    "action": "Laisser une seule ligne « Empreinte d'alerte : nom, cluster, alerte locale » et un seul lien de rapport, "
               "puis retirer Needs-operator."}
 RESERVED_LINE = re.compile(rf"^{_GAP}(?:\[x\]{_GAP})?Merge\s{{1,3}}réservé\s{{1,3}}à[\s*_]{{1,5}}Paul(?![^\W\d_])", re.I | re.M)
 RESERVED_TEXT = re.compile(
@@ -1587,12 +1588,13 @@ class Triage:
         """PLT-976: the worker gets the alert fingerprint and the report link, never the report: the ticket
         text is replaced before the label, and nothing else of the verdict or of the ticket is kept."""
         text = unicodedata.normalize("NFC", issue.get("description") or "")
-        alerts = {found.rstrip(" ,") for found in ALERT_LINE.findall(text)}
+        alerts = ALERT_LINE.findall(text)
         reports = set(REPORT_URL.findall(text))
         if len(alerts) != 1 or len(reports) != 1:
             self.block(issue, INVESTIGATION_UNREADABLE)
             return False
-        alert, report, repo = alerts.pop(), reports.pop(), verdict["repo"]
+        (name, cluster, local), report, repo = alerts[0], reports.pop(), verdict["repo"]
+        alert = f"{cluster or '-'}/{local or 'regle-' + hashlib.sha256(name.encode()).hexdigest()[:12]}"
         rewrite = {"title": f"Alerte {alert} : corriger la cause", "description": (
             "Incident signalé par une investigation Grafana (description écrite par optio-triage).\n\n"
             f"Empreinte d'alerte : {alert}\nRapport : {report}\n\n"
@@ -1741,8 +1743,8 @@ class Triage:
             kind = verdict.get("verdict")
             try:
                 investigation = self.investigation(issue)
-                if investigation is None and kind == "take":
-                    self.log(issue["identifier"], "origine du ticket illisible : pris plus tard")
+                if investigation is None:  # no verdict applies until the origin is readable
+                    self.log(issue["identifier"], "origine du ticket illisible : verdict suspendu")
                     continue
                 if investigation:  # PLT-976: closed rule, no text of the model reaches Linear
                     if kind != "take" or verdict.get("repo") not in INVESTIGATION_REPOS:
