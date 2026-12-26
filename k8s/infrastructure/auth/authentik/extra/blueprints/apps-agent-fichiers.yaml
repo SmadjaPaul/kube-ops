@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# Échange de jeton (RFC 8693) entre la passerelle MCP et OpenCloud : la passerelle présente le jeton de la personne
+# (client `mcp-fichiers`) et reçoit un jeton OpenCloud de la même personne. Le modèle ne nomme jamais un compte.
+# Client confidentiel, tenu par la passerelle seule ; aucune connexion de navigateur (pas de redirection).
+version: 1
+metadata:
+  name: Apps - Agent fichiers
+entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs: {identifiers: {name: "Apps - MCP gateway"}, required: true}
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs: {identifiers: {name: "Apps - OpenCloud"}, required: true}
+  - id: agent_fichiers_echange
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/fichiers-echange}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      client_id: mcp-fichiers-echange
+      client_secret: !Env MCP_FICHIERS_CLIENT_SECRET
+      grant_types: ["urn:ietf:params:oauth:grant-type:token-exchange"]
+      redirect_uris: []
+      sub_mode: hashed_user_id
+      # Seuls les jetons émis pour /fichiers/mcp s'échangent.
+      jwt_federation_providers:
+        - !Find [authentik_providers_oauth2.oauth2provider, [name, k8s.smadja.dev/mcp/fichiers]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+  - id: agent_fichiers_echange_app
+    model: authentik_core.application
+    identifiers: {slug: mcp-fichiers-echange}
+    attrs:
+      name: Mes fichiers (échange)
+      group: IA
+      meta_launch_url: blank://blank
+      provider: !KeyOf agent_fichiers_echange
+      policy_engine_mode: any
+  # Vérifié à chaque échange, avec la population d'OpenCloud : sortir une personne du groupe suffit à fermer.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf agent_fichiers_echange_app, group: !Find [authentik_core.group, [name, "agent-fichiers"]]}
+    attrs: {order: 10}
+  # OpenCloud accepte ce client pour l'échange. Seul champ écrit ici ; le reste du client est dans apps-opencloud.yaml.
+  - model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/personal/opencloud}
+    attrs:
+      jwt_federation_providers: [!KeyOf agent_fichiers_echange]
