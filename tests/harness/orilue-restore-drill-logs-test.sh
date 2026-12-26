@@ -353,6 +353,6 @@ grep -qF "$secret" "$pm/out" || fail "reason=postmill_stderr_mutation_not_detect
 # Tout Job qui lit le mot de passe superutilisateur de la copie est joué : aucun n'échappe au test.
 readers=$(grep -rl 'postmill-restore-superuser' "$repo_root/k8s" | xargs grep -l '^kind: Job$' | sed "s|^$repo_root/k8s/||" | sort)
 [ "$readers" = "optional/postmill-restore-verify/verify-job.yaml" ] || fail "reason=postmill_job_not_covered $readers"
-postmill_job optional/postmill-restore-verify postmill-restore-verify-2 'CONNECT_FAIL|EMPTY|INCOMPLETE|FAIL' 'postgres '
+postmill_job optional/postmill-restore-verify postmill-restore-verify-3 'CONNECT_FAIL|EMPTY|INCOMPLETE|FAIL' 'postgres '
 
 echo "ORILUE_RESTORE_DRILL_LOGS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"
