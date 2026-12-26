@@ -2842,9 +2842,24 @@ def play_accueil(work):
             except OSError:
                 pass
         reply[0] = (200, good)
+        # Un proche ne saisit aucun identifiant de client : la passerelle rend le client public a l'enregistrement.
+        callback = "https://ai.smadja.dev/mcp/oauth/callback"
+        with urllib.request.urlopen(urllib.request.Request(
+                f"http://127.0.0.1:{port}/.well-known/oauth-authorization-server/famille/demandes/mcp/client-registration",
+                method="POST", data=json.dumps({"redirect_uris": [callback]}).encode(),
+                headers={"Content-Type": "application/json"}), timeout=20) as answer:
+            client = json.loads(answer.read())
+        check(client.get("client_id") == "mcp-famille-demandes" and client.get("token_endpoint_auth_method") == "none"
+              and client.get("redirect_uris") == [callback] and "client_secret" not in client, f"enregistrement du client {client}")
         for name in chosen:
-            listing = [t["name"] for t in post(name, token(name, "l", []))[1].get("result", {}).get("tools", [])]
+            tools = {t["name"]: t.get("description", "") for t in post(name, token(name, "l", []))[1].get("result", {}).get("tools", [])}
+            listing = list(tools)
             check({LIST, STATE} <= set(listing), f"{name} : outils absents {listing}")
+            # La consigne d'accueil est dans la description ; Rakazo n'en montre que 500 caracteres dans une recherche d'outil.
+            told = tools.get(LIST, "")
+            check(len(told) <= 500, f"{name} : consigne d'accueil de {len(told)} caracteres")
+            for wanted in ("comment démarrer", "par son prénom", "`essai`", "`a_dire_une_fois`", "Ne pas proposer Gmail"):
+                check(wanted in told, f"{name} : consigne d'accueil sans {wanted}")
             a, b = token(name, f"a-{name}", mine), token(name, f"b-{name}", ["grist"])
             got = said(post(name, a, LIST))
             check(got and [f["application"] for f in got["applications"]] == [

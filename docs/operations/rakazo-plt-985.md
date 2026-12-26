@@ -594,7 +594,13 @@ Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son
 | Champ | Valeur |
 |---|---|
 | URL | `https://mcp.smadja.dev/famille/demandes/mcp` |
-| OAuth client ID | `mcp-famille-demandes` (client public avec PKCE, aucun secret) |
+| OAuth client ID | à laisser vide : la passerelle rend `mcp-famille-demandes` (client public avec PKCE, aucun secret) à l'enregistrement |
+
+Un nouveau proche n'ouvre aucun réglage : le message à copier de l'e-mail d'accueil (`accueil.html`) contient l'adresse, Rakazo
+affiche une carte, la personne appuie sur « Connecter » et se connecte. L'assistant appelle ensuite « mes applications », dont la
+description porte la consigne d'accueil. Statut dans Rakazo : NOT_TESTED. Limites de Rakazo v0.43.0, sans réglage : le premier
+bot (« Chief »), sa première question et la liste « Commencer » sont dans le code. La question
+est écrite avant tout message de la personne, souvent en anglais.
 
 Preuves RUNTIME (24/12/2026, 19 h 06 UTC, sauf date dans la ligne) :
 
