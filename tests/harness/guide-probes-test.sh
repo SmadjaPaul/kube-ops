@@ -156,7 +156,7 @@ def controler(c):
             if not ouverte:
                 err.append(f"route ou sortie blackbox absente pour {app}: {g.group(1)}")
             continue
-        m = re.match(r"http://([a-z0-9-]+)\.([a-z0-9-]+)\.svc(?::(\d+))?/", url)
+        m = re.match(r"http://([a-z0-9-]+)\.([a-z0-9-]+)\.svc(?:\.cluster\.local)?(?::(\d+))?/", url)
         if not m:
             err.append(f"sonde hors Service interne: {app}")
             continue
@@ -232,6 +232,7 @@ negatifs = {
     "hors liste": lambda c: cible(c, "guide-sure")["additionalMetricsRelabels"].update(app="inconnue"),
     "module inconnu": lambda c: cible(c, "guide-sure").update(module="absent"),
     "hors Service interne": lambda c: cible(c, "guide-sure").update(url="https://sure.example/up"),
+    "hors Service interne: sure": lambda c: cible(c, "guide-sure").update(url="http://sure.sure.svc.example.com/up"),
     "dormante sondee hors des pods": lambda c: cible(c, "guide-sure").update(url="http://mealie.mealie.svc/x"),
     "aucune entree reseau pour immich": lambda c: c["entrees"].remove(entree(c, "immich")),
     "Service ou port inconnu pour romm": lambda c: c["pods"][1]["spec"]["podMetricsEndpoints"][0]["relabelings"][3].update(replacement="http://romm.romm.svc/api/heartbeat"),

@@ -1,6 +1,6 @@
 # Polyfin — family media pilot (public via Cloudflare Tunnel, application auth)
 
-Status: **OFFICIAL 0.117.2 PILOT / PUBLIC ON `tv.smadja.dev` VIA TUNNEL**.
+Status: **OFFICIAL 0.126.0 PILOT / PUBLIC ON `tv.smadja.dev` VIA TUNNEL**.
 Owner decision (chat, 2026-12-06): « pour tv.smadja.dev ça doit être publique
 via tunnel ». `tv-http-route.yaml` (object `aiostreams-family`, owned by
 Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
@@ -31,7 +31,7 @@ does not remove application data or cache contents.
 The T2 admission is machine-checked by
 `.github/polyfin/private-pilot-admission.json` (perimeter mode
 `public-tunnel-app-auth`) and `scripts/polyfin-admission-check.sh`. It is bound
-to the official upstream `ghcr.io/moodiness/polyfin:0.117.2` linux/amd64 digest
+to the official upstream `ghcr.io/moodiness/polyfin:0.126.0` linux/amd64 digest
 and has **no expiry** since the owner decision of 2026-12-14 (D-2026-12-14-03,
 `perimeter.publicDecision`, `expiry: "none"`). Access in front of
 `tv.smadja.dev` was the owner's condition if it broke no TV app: the Apple TV
@@ -122,6 +122,23 @@ and rebind `.github/polyfin/private-pilot-admission.json` before any merge.
   expected to fail until the provider follows.
 - 0.88.0 turns the Live TV pause buffer on (disk use on `polyfin-data`).
 - Rollback: reverting the pin does not undo the migrations (see « No backup » below).
+
+### Upgrade 0.117.2 to 0.126.0 (proposed 2026-12-26)
+
+- 12 database migrations (0330 to 0341) run at first start, each in its own
+  transaction, before the server listens (startup probe: 15 minutes). `0335`
+  empties the stored media analyses, keyframes and text subtitles; Polyfin
+  reads them again at the next plays. An older version refuses a migrated
+  database: reverting the pin is not a rollback.
+- Host names: since 0.118.0 Polyfin answers 403 to a name it does not know. It
+  accepts IP addresses, one-label names, names ending in `.local`, and the host
+  of the public address (`tv.smadja.dev`, owned by homelab-infra
+  `terraform/polyfin`). The blackbox probe therefore uses the full
+  `polyfin.media.svc.cluster.local` name.
+- Stop before 0.127.0: from that version, Polyfin relays the byte-range
+  requests of Android TV and Moonfin for HTTPS files through the pod instead of
+  redirecting them to the CDN (D-2026-12-14-04). `renovate.json` holds the
+  bound; review that relay before raising it.
 
 ### Upgrade 0.89.2 to 0.117.2 (proposed 2026-12-14, owner merge required)
 
