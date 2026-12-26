@@ -93,7 +93,7 @@ spec:
             {port: "8008", protocol: TCP}, {port: "8010", protocol: TCP}, {port: "8040", protocol: TCP},
             {port: "8080", protocol: TCP}, {port: "8083", protocol: TCP}, {port: "8095", protocol: TCP},
             {port: "8096", protocol: TCP}, {port: "8484", protocol: TCP}, {port: "9000", protocol: TCP},
-            {port: "9090", protocol: TCP}, {port: "9093", protocol: TCP}, {port: "9119", protocol: TCP},
+            {port: "9119", protocol: TCP},
             {port: "9980", protocol: TCP}]
     # PLT-985: Rakazo web behind ai.smadja.dev. Own rule: this Pod and port only, outside the
     # shared namespace and port lists above.
