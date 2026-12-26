@@ -26,3 +26,4 @@ configMapGenerator:
       - accueil-openapi.json
       - etat-openapi.json
       - opencloud-openapi.json
+      - immich-openapi.json
