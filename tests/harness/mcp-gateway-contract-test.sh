@@ -242,6 +242,20 @@ declared = {f.get("slug", f["id"]) for f in json.load(open(f"{app}/accueil.json"
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:
     errors.append("etat : liste des applications differente des fiches")
+# Applications en veille : celles des fiches que KEDA arrete (minReplicaCount 0), reconnues par leur adresse.
+adresses = {f["adresse"]: f["id"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
+dort, espaces = set(), set()
+for file in glob.glob("k8s/applications/**/*.yaml", recursive=True):
+    if "minReplicaCount: 0" in open(file).read():
+        docs = [d for d in yaml.safe_load_all(open(file)) if d]
+        hosts = {h for d in docs if d["kind"] == "InterceptorRoute" for rule in d["spec"]["rules"] for h in rule["hosts"]}
+        ids = {adresses[h] for h in hosts if h in adresses}
+        dort |= ids
+        espaces |= {d["metadata"]["namespace"] for d in docs if ids and d["kind"] == "ScaledObject"}
+listes = [set(json.loads(l)) for l in re.findall(r'f\.id in (\[[^\]]*\])', open(f"{app}/config.yaml").read())]
+regle = re.search(r'kube_deployment_spec_replicas\{namespace=~"([^"]*)"', open("k8s/infrastructure/monitoring/prometheus-stack/guide-apps-rules.yaml").read())
+if not dort or listes != [dort, dort] or set(regle.group(1).split("|")) != espaces:
+    errors.append(f"applications en veille : KEDA {sorted(dort)}, passerelle {listes}, regle d'etat {regle.group(1)}")
 if len(family) < 15 or set(family) - declared - SANS_FICHE:
     errors.append(f"application sans fiche : {sorted(set(family) - declared - SANS_FICHE)} ({len(family)} liees a family)")
 # Routes without an Authentik client (static key, checked below): `optio` (PLT-961) and `claude-cloud`
@@ -2811,7 +2825,8 @@ def play_accueil(work):
     expected = [
         {"application": "Photos (Immich)", "etat": "en panne", "depuis": "2025-12-25T19:13:20Z", "mesure": "2025-12-25T21:58:20Z"},
         {"application": "Paperless", "etat": "inconnu", "depuis": "plus de 24 h", "mesure": None},
-        {"application": "Recettes (Mealie)", "etat": "inconnu", "precision": "en veille, devrait s'ouvrir à la première visite",
+        {"application": "Recettes (Mealie)", "etat": "inconnu", "precision": "en veille, pas en panne : elle se réveille à l'ouverture, en une minute environ ; "
+         "si la page tarde ou affiche une erreur, attendre un peu puis la recharger",
          "depuis": None, "mesure": "2025-12-25T22:00:00Z"},
         {"application": "Forme (SparkyFitness)", "etat": "inconnu", **nothing},
         {"application": "Messagerie (Element)", "etat": "marche", "depuis": None, "mesure": "2025-12-25T21:59:10Z"}]
@@ -2835,8 +2850,18 @@ def play_accueil(work):
             check(got and [f["application"] for f in got["applications"]] == [
                 "Photos (Immich)", "Paperless", "Recettes (Mealie)", "Forme (SparkyFitness)", "Messagerie (Element)"]
                 and got["sans_fiche"] == ["nouvelle-appli"], f"{name} : liste de a {got}")
+            check(got and [f["application"] for f in got["applications"] if f.get("dort")] == ["Recettes (Mealie)"]
+                  and got.get("a_dire_une_fois") == (
+                      "Bon à savoir : certaines applications s'endorment quand personne ne s'en sert. Pour toi : Recettes (Mealie). "
+                      "Quand tu en ouvres une, elle se réveille, et cela peut prendre jusqu'à une minute. "
+                      "Si la page tarde ou affiche une erreur, attends un peu, puis recharge-la : ce n'est pas une panne."),
+                  f"{name} : veille de a {got}")
+            three = said(post(name, token(name, "v", ["romm", "stirling-pdf", "mealie"]), LIST))
+            check(three and "Pour toi : Recettes (Mealie), Jeux rétro (RomM), Outils PDF (Stirling)." in three.get("a_dire_une_fois", ""),
+                  f"{name} : trois applications en veille {three}")
             other = said(post(name, b, LIST))
-            check(other and [f["application"] for f in other["applications"]] == ["Tableaux (Grist)"] and other["sans_fiche"] == [],
+            check(other and [f["application"] for f in other["applications"]] == ["Tableaux (Grist)"] and other["sans_fiche"] == []
+                  and "a_dire_une_fois" not in other and "dort" not in other["applications"][0],
                   f"{name} : liste de b {other}")
             seen.clear()
             got = said(post(name, a, STATE))
