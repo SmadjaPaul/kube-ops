@@ -36,6 +36,40 @@ if hook; then fail "base en échec d'intégrité acceptée"; fi
 sans_partiel "échec d'intégrité"
 cmp -s "$tmp/bonne" "$tmp/sauvegarde/db.sqlite3" || fail "bonne copie écrasée"
 
+# Refus : la base en place reste intacte, sans reste ni dossier de mise de côté.
+cp "$tmp/db.sqlite3" "$tmp/en-place"
+intacte() {
+  cmp -s "$tmp/en-place" "$tmp/db.sqlite3" || fail "base modifiée après $1"
+  [[ -z "$(find "$tmp" -name '*.restauration' -o -name 'avant-restauration-*')" ]] || fail "reste après $1"
+}
+: >"$tmp/sauvegarde/db.sqlite3"
+if restaurer; then fail "copie vide acceptée"; fi
+intacte "copie vide"
+printf 'pas une base sqlite, mais assez long pour etre lu comme une page abimee\n' >"$tmp/sauvegarde/db.sqlite3"
+if restaurer; then fail "copie corrompue acceptée"; fi
+intacte "copie corrompue"
+cp "$tmp/bonne" "$tmp/sauvegarde/db.sqlite3"
+cat >"$tmp/disque-plein.py" <<'PY'
+import errno
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("restaurer", sys.argv[1])
+restaurer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(restaurer)
+
+
+def plein(source, cible):
+    cible.write(source.read(100))
+    raise OSError(errno.ENOSPC, "disque plein simule")
+
+
+restaurer.shutil.copyfileobj = plein
+restaurer.main()
+PY
+if RUSTICAL_DONNEES="$tmp" python3 "$tmp/disque-plein.py" "$pilote/restaurer-sqlite.py" >/dev/null 2>&1; then fail "disque plein ignoré"; fi
+intacte "disque plein"
+
 restaurer || fail "restauration"
 cmp -s "$tmp/bonne" "$tmp/db.sqlite3" || fail "base non remplacée"
 [[ -n "$(find "$tmp" -path '*avant-restauration-*/db.sqlite3')" ]] || fail "anciens fichiers perdus"

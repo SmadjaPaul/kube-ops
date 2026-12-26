@@ -15,20 +15,28 @@ shell and no sqlite, so the hook and the restore run in a Python container.
 
 ### Restore the copy on the data volume
 
-On homelab, `kubectl` below means `just kubectl` from `homelab-infra`. Step 1
-stops Argo CD reconciliation for the whole cluster: always run step 5.
+On homelab, `kubectl` below means `just kubectl` from `homelab-infra`.
 If the volume itself is lost, restore it with Velero first. For an older copy,
 restore an older backup in an isolated namespace: each night overwrites it.
 `restaurer-sqlite.py` moves the current files aside and deletes nothing.
 
+**1. Stop RustiCal through Git** (Argo CD selfHeal would undo a `kubectl scale`).
+Open a PR that adds these lines to `kustomization.yaml` in this folder, then
+merge it:
+
+```yaml
+replicas:
+  - name: rustical
+    count: 0
+```
+
+**2. Restore.** The block stops at the first failed command.
+
 ```bash
-# 1. Suspend reconciliation, so that selfHeal does not restart RustiCal.
-kubectl -n argocd scale statefulset argocd-application-controller --replicas=0
-kubectl -n argocd wait --for=delete pod/argocd-application-controller-0 --timeout=120s
-# 2. Stop RustiCal.
-kubectl -n rustical-pilot scale deployment rustical --replicas=0
-kubectl -n rustical-pilot wait --for=delete pod -l app.kubernetes.io/name=rustical --timeout=120s
-# 3. Temporary pod on the volume, with the scripts of the deployment.
+(
+set -eu
+test "$(kubectl -n rustical-pilot get deployment rustical -o jsonpath='{.spec.replicas}')" = 0
+kubectl -n rustical-pilot wait --for=delete pod -l app.kubernetes.io/name=rustical --timeout=600s
 scripts="$(kubectl -n rustical-pilot get deployment rustical -o jsonpath='{.spec.template.spec.volumes[?(@.name=="scripts")].configMap.name}')"
 kubectl apply -f - <<EOF
 apiVersion: v1
@@ -66,13 +74,26 @@ spec:
       configMap: {name: $scripts}
 EOF
 kubectl -n rustical-pilot wait --for=jsonpath='{.status.phase}'=Succeeded pod/rustical-restauration --timeout=180s
-kubectl -n rustical-pilot logs rustical-restauration   # expect RESTAURATION=OK
-kubectl -n rustical-pilot delete pod rustical-restauration
-# 4. Start RustiCal.
-kubectl -n rustical-pilot scale deployment rustical --replicas=1
-# 5. Resume reconciliation (also after any failure above).
-kubectl -n argocd scale statefulset argocd-application-controller --replicas=1
-kubectl -n rustical-pilot rollout status deployment rustical --timeout=180s
+sortie="$(kubectl -n rustical-pilot logs rustical-restauration)"
+echo "$sortie"
+echo "$sortie" | grep -q '^RESTAURATION=OK'
+)
+echo "exit=$?"
+```
+
+**If `exit` is not 0, STOP**: the restore is not proven. Read
+`kubectl -n rustical-pilot logs rustical-restauration`, then do step 3 anyway.
+
+**3. Return.**
+
+```bash
+kubectl -n rustical-pilot delete pod rustical-restauration --ignore-not-found
+```
+
+Then merge the revert of the step 1 PR and check:
+
+```bash
+kubectl -n rustical-pilot rollout status deployment rustical --timeout=600s
 ```
 
 PILOT_GO requires:

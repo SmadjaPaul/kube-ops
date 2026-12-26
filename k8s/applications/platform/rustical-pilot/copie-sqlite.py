@@ -25,9 +25,11 @@ def nettoyer():
 
 def abandonner():
     # SQLite réessaie sans fin une base verrouillée : borne, sous le `timeout` du hook.
-    os.write(2, b"copie abandonnee : base verrouillee ou disque trop lent\n")
-    nettoyer()
-    os._exit(1)
+    try:
+        os.write(2, b"copie abandonnee : base verrouillee ou disque trop lent\n")
+        nettoyer()
+    finally:
+        os._exit(1)
 
 
 def main():
