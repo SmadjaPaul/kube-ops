@@ -1,13 +1,13 @@
 {% load i18n %}{% language 'fr' %}{% autoescape off %}Bonjour{% if user.name %} {{ user.name }}{% endif %},
 
-Ce message t'est envoyé de la part de Paul. Il t'ouvre un accès à smadja.dev, l'espace privé qu'il héberge pour ses proches. Avec un seul compte, tu y trouves les applications ouvertes pour toi et un assistant.
+C'est Paul. Je t'ouvre un accès à smadja.dev, l'espace privé que j'héberge pour mes proches. Avec un seul compte, tu y trouves tes applications et un assistant personnel.
 
 Choisir mon mot de passe (ouvre ce lien) :
 {{ url }}
 
 Une première page te demande de confirmer : c'est normal. Le lien reste valable pendant {{ expires|timeuntil }}.
 
-À savoir : l'assistant fait appel à un service d'intelligence artificielle extérieur. Ce que tu lui écris lui est transmis.
+À savoir : ton assistant s'appuie sur MiniMax, un service d'intelligence artificielle extérieur. MiniMax voit ton prénom et lit vos échanges ; ton e-mail n'est pas envoyé d'office. Plus tard, je veux passer à un service plus respectueux de l'anonymat. En attendant, n'écris jamais un mot de passe à ton assistant.
 
 Ensuite, fais ces deux étapes, dans l'ordre.
 
@@ -19,13 +19,18 @@ C'est connecté ? Appuie sur « Continuer », puis envoie ce message à ton assi
 
 Bonjour, aide-moi à démarrer. Montre-moi mes applications.
 
-Le lien a expiré ou ne marche plus ? Demande à Paul de te le renvoyer.
+Le lien a expiré ou ne marche plus ? Dis-le-moi, je t'en renvoie un.
 
-Pourquoi cet espace ? Paul veut que ses proches aient moins de comptes chez les géants du web, gardent leurs données sur son serveur, chez lui, et laissent moins de prise aux pirates. Rien n'est infaillible, mais il veille dessus.
+Pourquoi je fais ça ? Pour que tu aies moins de comptes chez les géants du web, et que tes photos et tes documents soient gardés sur mon serveur, chez moi. Pour la sécurité, j'ai mis la barre très haut : accès sur invitation, connexions chiffrées, mises à jour suivies, et chaque nuit une copie chiffrée des photos et des documents. Mon but, à terme : m'approcher du niveau de Google. Rien n'est infaillible, mais j'y veille.
 
-Tu pars à l'étranger ? Par sécurité, presque tous les services marchent seulement en France. Préviens ton assistant avant de partir : de là-bas, il ne pourra sans doute pas te répondre. Il transmet ta demande à Paul, qui décide.
+Tu pars à l'étranger ? Par sécurité, presque tous les services marchent seulement en France. Préviens ton assistant avant de partir : il me transmet ta demande et je te réponds.
 
-Plus tard, sur tes appareils : certains services ont aussi une application. Selon tes accès, sur téléphone : ton assistant, les photos, les livres, la messagerie, et les films, séries et musique. Sur ordinateur : ton assistant et la messagerie. Le reste s'ouvre dans le navigateur.
+Certains services ont une application. Selon tes accès, sur téléphone : ton assistant, les photos, les livres, la messagerie, et les films, séries et musique. Sur ordinateur : ton assistant et la messagerie. Le reste s'ouvre dans le navigateur.
 
-Commence par l'application de ton assistant, Rakazo : https://rakazo.com/download. Indique-lui le serveur https://ai.smadja.dev, puis écris : « Aide-moi à préparer mon téléphone. » Il te demande ton appareil et te guide, un lien à la fois. C'est toi qui installes.
+Commence par celle de ton assistant, Rakazo : https://rakazo.com/download. Indique-lui le serveur https://ai.smadja.dev, puis écris : « Aide-moi à préparer mon téléphone. » Il te guide, un lien à la fois. C'est toi qui installes.
+
+Si tu oublies quelque chose, ce n'est pas grave : ton assistant connaît tout ça, demande-lui.
+
+À très vite,
+Paul
 {% endautoescape %}{% endlanguage %}

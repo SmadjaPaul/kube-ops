@@ -48,18 +48,21 @@ for name, body in (("html", html), ("txt", text)):
     sent = re.sub(r"{% comment %}.*?{% endcomment %}", "", body, flags=re.S)
     sent = sent.replace("&nbsp;", " ")
     for needle in ("{{ user.name }}", "{{ url }}", "{{ expires|timeuntil }}", "{% language 'fr' %}",
-                   "de la part de Paul", "Choisir mon mot de passe", "https://ai.smadja.dev",
+                   "C'est Paul. Je t'ouvre", "À très vite,", "Choisir mon mot de passe", "https://ai.smadja.dev",
                    "Bonjour, aide-moi à démarrer. Montre-moi mes applications.",
                    "https://ai.smadja.dev/integrations/setup", "« maison »", "« Rechercher sur integrations.sh »", "« Connecter »", "« Continuer »", "intelligence artificielle extérieur",
-                   "Demande à Paul"):
+                   "je t'en renvoie un"):
         assert needle in sent, f"{name}: missing {needle}"
     # Apps on the person's devices: official page only, and the person installs (the assistant cannot do it on a phone).
     for needle in ("les films, séries et musique", "Sur ordinateur : ton assistant et la messagerie", "https://rakazo.com/download",
                    "« Aide-moi à préparer mon téléphone. »", "un lien à la fois", "C'est toi qui installes",
-                   "Rien n'est infaillible", "seulement en France", "avant de partir", "à Paul, qui décide"):
+                   "Rien n'est infaillible", "seulement en France", "avant de partir", "il me transmet ta demande",
+                   "MiniMax voit ton prénom et lit vos échanges", "n'écris jamais un mot de passe", "ton assistant connaît tout ça, demande-lui"):
         assert needle in sent, f"{name}: missing {needle}"
     # Written for people who do not live at Paul's: nothing about his household (« Maison » is the connector's name).
-    assert "sur son serveur, chez lui" in sent and not re.search(r"(?i)enceinte|lumière|foyer|à la maison", sent), f"{name}: household wording"
+    assert "sur mon serveur, chez moi" in sent and not re.search(r"(?i)enceinte|lumière|foyer|à la maison", sent), f"{name}: household wording"
+    # Paul writes himself, and no claim goes beyond what the repository proves.
+    assert not re.search(r"Paul (veut|a |héberge|décide)|pseudonym|anonyme|services de l'État", sent), f"{name}: third person or unproven claim"
     # The person knows about the outside AI service before the message to copy.
     assert sent.index("intelligence artificielle extérieur") < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
     # Rakazo sends an account without an assistant away from the setup page: the assistant comes first, the message last.

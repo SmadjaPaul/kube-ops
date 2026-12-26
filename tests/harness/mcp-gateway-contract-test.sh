@@ -300,7 +300,7 @@ if installables != {"rakazo", "immich", "polyfin", "bookorbit", "matrix"}:
     errors.append(f"fiches : applications a installer {sorted(installables)}")
 for wanted in ("Demande d'abord quel appareil", "un seul lien à la fois", "c'est la personne qui installe", "sans son accord", "Ne demande jamais un mot de passe",
                # Demarche et etranger (demande de Paul, 26/12) : honnete sur l'IA exterieure, aucune promesse d'ouverture.
-               "Rien n'est infaillible", "extérieur, MiniMax", "avant de partir", "c'est lui qui décide", "Montre le récapitulatif et attends un oui",
+               "Rien n'est infaillible", "extérieure, MiniMax. Elle voit ton prénom et lit nos échanges", "Un petit mot de Paul : « J'ai", "redemande-moi", "avant de partir", "c'est lui qui décide", "Montre le récapitulatif et attends un oui",
                "ne promets pas l'ouverture", "Sans nom ni e-mail"):
     if wanted not in open(f"{app}/config.yaml").read():
         errors.append(f"accueil : consigne sans {wanted}")
@@ -308,7 +308,7 @@ for wanted in ("Demande d'abord quel appareil", "un seul lien à la fois", "c'es
 # ne marche que sur son reseau.
 bloc = re.search(r'"accueil": \{"consigne": .*?"\},', open(f"{app}/config.yaml").read(), re.S)
 interdits = re.findall(r"(?i)enceinte|lumi[eè]re|domotique|foyer|maison|calendar\.smadja", open(f"{app}/accueil.json").read() + (bloc.group(0) if bloc else "maison"))
-if interdits or "sur son serveur, chez lui" not in bloc.group(0):
+if interdits or "sur mon serveur, chez moi" not in bloc.group(0):
     errors.append(f"accueil : textes de la maison de Paul {interdits}")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
