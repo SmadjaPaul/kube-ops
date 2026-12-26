@@ -336,7 +336,8 @@ if interdits or "sur mon serveur, chez moi" not in mot["pourquoi"]:
     errors.append(f"accueil : textes de la maison de Paul {interdits}")
 # Le mot d'accueil porte ce que l'e-mail ne dit plus : rassurant, sans mesure technique (la fiche « securite » les donne, a la demande).
 if re.search(r"(?i)pseudonym|services de l'État|chiffr|mises à jour|sauvegard", bloc.group(0) + json.dumps(mot, ensure_ascii=False)) or not all(
-        p in bloc.group(0) for p in ("`ce_que_je_peux_faire` et `a_savoir`, mot pour mot, puis lis `get_mot_accueil`", "extérieure, MiniMax. Elle voit ton prénom et lit nos échanges", "Ne m'écris jamais un mot de passe")) or not all(
+        p in bloc.group(0) for p in ("`ce_que_je_peux_faire` et `a_savoir`, mot pour mot, puis lis `get_mot_accueil`", "extérieure, MiniMax. Elle voit ton prénom et lit nos échanges", "Ne m'écris jamais un mot de passe",
+                                    "Presque tout marche seulement en France : préviens-moi avant un voyage.")) or not all(
         p in mot["pourquoi"] + mot["etranger"] for p in ("Rien n'est infaillible", "Si le sujet t'intéresse, parles-en avec moi", "seulement en France", "avant de partir")):
     errors.append("accueil : securite ou voyage mal dits dans le mot d'accueil")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
@@ -3360,6 +3361,7 @@ def play_accueil(work):
             # Mot d'accueil : par son outil, et par lui seul ; l'IA exterieure est dite dans la liste, sans second appel.
             word = json.load(open(f"{app}/accueil.json"))["mot_accueil"]
             check(said(post(name, b, WORD)) == word and set(got["accueil"]) == {"consigne", "a_savoir"} and "MiniMax" in got["accueil"]["a_savoir"]
+                  and "Presque tout marche seulement en France : préviens-moi avant un voyage." in got["accueil"]["a_savoir"]
                   and word["pourquoi"][:60] not in json.dumps(got, ensure_ascii=False), f"{name} : mot d'accueil")
             # Guide d'une application : le sien, sinon rien. Inconnue, sans droit, argument piege ou double : refus sans contenu.
             def guide_of(bearer, arguments):
@@ -3397,7 +3399,7 @@ def play_accueil(work):
             check("lire les recettes" not in json.dumps(other, ensure_ascii=False), f"{name} : recettes promises sans Mealie")
             # Taille bornee, meme pour qui a tout : environ 3 000 jetons.
             whole = post(name, token(name, "t", [f.get("slug", f["id"]) for f in sheets.values()]), LIST)[1]["result"]["content"][0]["text"]
-            check(len(json.loads(whole)["applications"]) == len(sheets) and len(whole) <= 8650 and len(json.dumps(whole)) <= 12000, f"{name} : toutes les fiches, {len(whole)} caracteres")
+            check(len(json.loads(whole)["applications"]) == len(sheets) and len(whole) <= 8750 and len(json.dumps(whole)) <= 12000, f"{name} : toutes les fiches, {len(whole)} caracteres")
             seen.clear()
             got = said(post(name, a, STATE))
             check(got == {"applications": expected}, f"{name} : etat de a {got}")

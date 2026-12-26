@@ -634,7 +634,7 @@ binds:
                       has(f.lien) ? {"deja_en_place": f.lien} : {}).merge(has(f.reglages) ? {"reglages": f.reglages} : {}).merge(
                       f.id in ["mealie", "romm", "stirling-pdf"] ? {"dort": true} : {})),
                       "accueil": {"consigne": "Question sur une application : lis son guide. Liste : une phrase simple par application, tirée de `sert_a` ; ni terme technique, ni autre logiciel, ni heure. Sans `compte` : créé au premier accès. Premier accueil : `ce_que_je_peux_faire` et `a_savoir`, mot pour mot, puis lis `get_mot_accueil`. Installation, voyage : lis-le d'abord.",
-                      "a_savoir": "À savoir : je m'appuie sur une intelligence artificielle extérieure, MiniMax. Elle voit ton prénom et lit nos échanges, avec ce que je lis dans tes applications ; ton e-mail n'est pas envoyé d'office. Ne m'écris jamais un mot de passe."},
+                      "a_savoir": "À savoir : je m'appuie sur une intelligence artificielle extérieure, MiniMax. Elle voit ton prénom et lit nos échanges, avec ce que je lis dans tes applications ; ton e-mail n'est pas envoyé d'office. Ne m'écris jamais un mot de passe. Presque tout marche seulement en France : préviens-moi avant un voyage."},
                       "sans_fiche": jwt.apps.filter(s, !d.fiches.exists(f, (has(f.slug) ? f.slug : f.id) == s) && !(s == "cloudflare" || s.startsWith("vikunja") ||
                       s.startsWith("mcp-") || (s.startsWith("lasuite-") && s.endsWith("-e2e"))))}.merge(
                       d.fiches.filter(f, f.id in ["mealie", "romm", "stirling-pdf"] && (has(f.slug) ? f.slug : f.id) in jwt.apps)
