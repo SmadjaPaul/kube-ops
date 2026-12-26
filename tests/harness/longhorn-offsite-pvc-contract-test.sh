@@ -122,6 +122,34 @@ oke_case FAIL IRREPLACEABLE 'del(.spec.plugins)'
 oke_case FAIL IRREPLACEABLE . argocd-app.yaml
 oke_case FAIL IRREPLACEABLE '.spec.inheritedMetadata.labels = {"recurring-job.longhorn.io/source": "enabled", "recurring-job-group.longhorn.io/offsite": "enabled"}'
 
+# Une meme cle cote homelab et cote OKE, ou un fichier du dossier OKE repris sur homelab : echec nomme.
+refus() { # <message attendu>
+  local out
+  out="$(python3 "$fixture/scripts/backup-offsite-contract.py" 2>&1)" && out="PASS $out"
+  if [[ "$out" == PASS* || "$out" != *"$1"* ]]; then
+    echo "LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: expected '$1', got: $out" >&2
+    exit 1
+  fi
+}
+homelab="$fixture/k8s/applications/tools/coffre-homelab"
+for namespace in 'namespace: coffre' 'labels: {}'; do
+  oke_case PASS IRREPLACEABLE .
+  mkdir -p "$homelab"
+  touch "$homelab/argocd-app.yaml"
+  printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: coffre-db-1, %s}\nspec: {accessModes: [ReadWriteOnce]}\n' \
+    "$namespace" >"$homelab/pvc.yaml"
+  refus 'coffre/coffre-db-1: declared on both homelab and OKE'
+done
+oke_case PASS IRREPLACEABLE .
+mkdir -p "$homelab" "$fixture/k8s/clusters/oracle-a1/coffre"
+printf 'resources:\n  - ../../../clusters/oracle-a1/coffre\n' >"$homelab/kustomization.yaml"
+refus 'k8s/applications/tools/coffre-homelab/kustomization.yaml: includes ../../../clusters/oracle-a1/coffre'
+oke_case PASS IRREPLACEABLE .
+mkdir -p "$homelab"
+touch "$homelab/argocd-app.yaml"
+printf 'resources:\n  - ../coffre/database\n' >"$homelab/kustomization.yml"
+refus 'k8s/applications/tools/coffre-homelab/kustomization.yml: includes ../coffre/database'
+
 # PLT-1074 : à deux instances -1 et -2 (CNPG réutilise le premier numéro libre), à une seule -2.
 python3 - "$repo_root/scripts/backup-offsite-contract.py" <<'PY'
 import runpy, sys
