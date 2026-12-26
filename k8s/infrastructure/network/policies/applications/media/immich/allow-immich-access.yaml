@@ -30,6 +30,15 @@ spec:
     - ports:
       - port: "2283"
         protocol: TCP
+  # TREK : photos des journaux de voyage, avec la clé de chaque personne.
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: trek
+        app.kubernetes.io/name: trek
+    toPorts:
+    - ports:
+      - port: "2283"
+        protocol: TCP
   egress:
   - toEndpoints:
     - matchLabels:
