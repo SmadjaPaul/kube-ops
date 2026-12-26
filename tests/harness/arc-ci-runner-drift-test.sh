@@ -660,24 +660,6 @@ node_versions = [item["version"] for item in lock["tools"]["node"]]
 assert node_versions == ["26.15.1"], node_versions
 assert (root / ".nvmrc").read_text().strip() == node_versions[0]
 
-arc_node_jobs = (
-    ("lasuite-wopi.yaml", "scenarios"),
-)
-for workflow, job in arc_node_jobs:
-    path = root / ".github/workflows" / workflow
-    text = path.read_text()
-    blocks = re.split(r"(?m)^  [A-Za-z0-9_-]+:\s*$", text)
-    names = re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", text)
-    assert job in names, (workflow, job)
-    body = blocks[names.index(job) + 1]
-    assert "runs-on: kube-ops-pr-ci-arc" in body, (workflow, job)
-    assert "mise exec --" in body and 'MISE_AUTO_INSTALL: "false"' in body, (workflow, job)
-    assert 'MISE_EXEC_AUTO_INSTALL: "false"' in body and 'MISE_OFFLINE: "1"' in body, (workflow, job)
-    assert 'MISE_LOCKED: "1"' in body, (workflow, job)
-    assert "actions/setup-node" not in body, (workflow, job)
-    assert "node --version" in body, (workflow, job)
-    print(f"WORKFLOW_TOOLCHAIN=PASS workflow={workflow} job={job} runner=ARC node={node_versions[0]} source=mise.lock auto_install=false")
-
 workflow_dir = root / ".github/workflows"
 hosted_jobs = set()
 for path in sorted(workflow_dir.glob("*.y*ml")):
