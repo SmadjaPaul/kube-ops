@@ -1,0 +1,103 @@
+# Chaque nuit : copie à chaud, puis arrêt du service, copie finale et relance (sauvegarde.py).
+# Lecture seule sur le volume ; cache, fichiers temporaires et manifeste en mémoire.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  # Le nom `*-restic-*` est couvert par l'alerte restic_backup_failed (homelab-infra).
+  name: opencloud-restic-backup
+  namespace: opencloud
+  labels: {app.kubernetes.io/name: restic-backup, app.kubernetes.io/instance: opencloud}
+spec:
+  # Après Paperless 21:30, Immich 22:00 et La Suite 22:30 ; avant Velero et Longhorn (03:00 et plus).
+  schedule: "15 23 * * *"
+  timeZone: Europe/Paris
+  startingDeadlineSeconds: 64800
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      # Une reprise : après une panne du nœud pendant la coupure, elle relance aussi le service.
+      backoffLimit: 1
+      activeDeadlineSeconds: 43200
+      ttlSecondsAfterFinished: 172800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: restic-backup
+            app.kubernetes.io/instance: opencloud
+            app.kubernetes.io/component: sauvegarde
+        spec:
+          restartPolicy: Never
+          serviceAccountName: opencloud-sauvegarde
+          automountServiceAccountToken: true
+          enableServiceLinks: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          # Le temps de relancer le service si le Job est interrompu : 30 s pour restic, le reste pour l'API.
+          terminationGracePeriodSeconds: 120
+          dnsConfig: {options: [{name: ndots, value: "1"}]}
+          securityContext: &pod
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: restic-binary
+              image: restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510
+              command: [cp, /usr/bin/restic, /restic-bin/restic]
+              securityContext: &sc
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 5m, memory: 16Mi}
+                limits: {cpu: 100m, memory: 64Mi}
+              volumeMounts:
+                - {name: restic-bin, mountPath: /restic-bin}
+          containers:
+            - name: sauvegarde
+              image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+              command: [python3, -I, /sauvegarde/sauvegarde.py, sauvegarder]
+              env:
+                - {name: APP, value: opencloud}
+                - {name: RESTIC_HOST, value: opencloud-restic}
+                - {name: RESTIC_BIN, value: /restic-bin/restic}
+                - {name: PATH, value: "/restic-bin:/usr/local/bin:/usr/bin:/bin"}
+                - {name: RESTIC_CACHE_DIR, value: /cache}
+                - {name: AWS_DEFAULT_REGION, value: auto}
+                - {name: HOME, value: /tmp}
+                - {name: TMPDIR, value: /tmp}
+                - {name: GOMAXPROCS, value: "1"}
+                - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+                - {name: SOURCES, value: "/source/opencloud/config /source/opencloud/data"}
+                - {name: MANIFEST_DIR, value: /manifest}
+                - {name: WORK_DIR, value: /tmp/work}
+              envFrom:
+                - secretRef: {name: restic-backup}
+              securityContext: *sc
+              resources:
+                requests: {cpu: 10m, memory: 256Mi}
+                limits: {cpu: "1", memory: 2Gi}
+              volumeMounts:
+                - {name: source, mountPath: /source/opencloud, readOnly: true}
+                - {name: manifest, mountPath: /manifest}
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: sauvegarde, mountPath: /sauvegarde, readOnly: true}
+                - {name: restic-bin, mountPath: /restic-bin, readOnly: true}
+                - {name: cache, mountPath: /cache}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: source
+              persistentVolumeClaim: {claimName: opencloud-data, readOnly: true}
+            - name: scripts
+              configMap: {name: restic-backup-scripts, defaultMode: 0555}
+            - name: sauvegarde
+              configMap: {name: opencloud-sauvegarde, defaultMode: 0444}
+            - {name: restic-bin, emptyDir: {medium: Memory, sizeLimit: 64Mi}}
+            - {name: cache, emptyDir: {medium: Memory, sizeLimit: 512Mi}}
+            - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 256Mi}}
+            - {name: manifest, emptyDir: {medium: Memory, sizeLimit: 256Mi}}

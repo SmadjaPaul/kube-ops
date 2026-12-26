@@ -1,0 +1,6 @@
+# Données irremplaçables : jamais de revert automatique.
+auth: oidc
+auth_probe: /graph/v1.0/me
+exceptions:
+  backup: "restic chaque nuit, service arrêté (restic-backup/) ; pas de Schedule Velero, qui ne garde pas les attributs étendus"
+  observability: "aucune métrique applicative suivie ; alertes de volume et d'arrêt (alertes.yaml)"

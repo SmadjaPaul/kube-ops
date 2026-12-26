@@ -1,0 +1,98 @@
+# Essai de restauration, lancé à la main avant toute vraie donnée puis après chaque changement de version :
+# la dernière copie est restaurée dans un volume jetable, contenus et attributs comparés au manifeste.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: opencloud-restauration
+  namespace: opencloud
+  labels: {app.kubernetes.io/name: restic-backup, app.kubernetes.io/instance: opencloud}
+spec:
+  # Jamais seul : `suspend` reste vrai, un Job en est tiré à la main.
+  suspend: true
+  schedule: "0 13 1 * *"
+  timeZone: Europe/Paris
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 43200
+      ttlSecondsAfterFinished: 172800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: restic-backup
+            app.kubernetes.io/instance: opencloud
+            app.kubernetes.io/component: restauration
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          dnsConfig: {options: [{name: ndots, value: "1"}]}
+          securityContext: &pod
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: restic-binary
+              image: restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510
+              command: [cp, /usr/bin/restic, /restic-bin/restic]
+              securityContext: &sc
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 5m, memory: 16Mi}
+                limits: {cpu: 100m, memory: 64Mi}
+              volumeMounts:
+                - {name: restic-bin, mountPath: /restic-bin}
+          containers:
+            - name: essai
+              image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+              command: [python3, -I, /sauvegarde/sauvegarde.py, verifier]
+              env:
+                - {name: APP, value: opencloud}
+                - {name: RESTIC_HOST, value: opencloud-restic}
+                - {name: RESTIC_BIN, value: /restic-bin/restic}
+                - {name: PATH, value: "/restic-bin:/usr/local/bin:/usr/bin:/bin"}
+                - {name: RESTIC_CACHE_DIR, value: /cache}
+                - {name: AWS_DEFAULT_REGION, value: auto}
+                - {name: HOME, value: /tmp}
+                - {name: TMPDIR, value: /tmp}
+                - {name: GOMAXPROCS, value: "1"}
+                - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+                - {name: RESTAURATION_DIR, value: /restauration}
+                - {name: MANIFEST_DIR, value: /manifest}
+              envFrom:
+                - secretRef: {name: restic-backup}
+              securityContext: *sc
+              resources:
+                requests: {cpu: 10m, memory: 256Mi}
+                limits: {cpu: "1", memory: 2Gi}
+              volumeMounts:
+                - {name: restauration, mountPath: /restauration}
+                - {name: sauvegarde, mountPath: /sauvegarde, readOnly: true}
+                - {name: restic-bin, mountPath: /restic-bin, readOnly: true}
+                - {name: cache, mountPath: /cache}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            # Au moins la taille utilisée par l'espace Fichiers ; le volume part avec le pod.
+            - name: restauration
+              ephemeral:
+                volumeClaimTemplate:
+                  spec:
+                    accessModes: [ReadWriteOnce]
+                    storageClassName: longhorn-bulk-scratch
+                    resources: {requests: {storage: 50Gi}}
+            - name: sauvegarde
+              configMap: {name: opencloud-sauvegarde, defaultMode: 0444}
+            - {name: restic-bin, emptyDir: {medium: Memory, sizeLimit: 64Mi}}
+            - {name: cache, emptyDir: {medium: Memory, sizeLimit: 512Mi}}
+            - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 256Mi}}
