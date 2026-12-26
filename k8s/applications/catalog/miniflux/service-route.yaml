@@ -6,9 +6,24 @@ spec:
   ports:
     - { name: http, port: 80, targetPort: http }
 ---
-# PRD-152 : application privee, route sur la Gateway interne (LAN) UNIQUEMENT.
+# Adresse https://actualites.smadja.dev, chez soi (Gateway interne) et par Internet (tunnel, derriere
+# Cloudflare Access puis Authentik).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: miniflux-actualites, namespace: miniflux }
+spec:
+  parentRefs:
+    - { name: internal, namespace: gateway }
+    - { name: external, namespace: gateway }
+  hostnames: [actualites.smadja.dev]
+  rules:
+    - backendRefs:
+        - { name: miniflux, port: 80 }
+---
+# PRD-152 : ancien nom, route sur la Gateway interne (LAN) UNIQUEMENT.
 # Aucune parentRef external : rss.smadja.dev ne doit jamais etre expose publiquement.
-# Le certificat *.smadja.dev de la Gateway interne couvre le hostname.
+# Les API des lecteurs RSS et les sondes y restent servies ; les pages renvoient vers actualites,
+# seule adresse ou la connexion OIDC revient (BASE_URL, OAUTH2_REDIRECT_URL).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata: { name: miniflux, namespace: miniflux }
@@ -17,5 +32,17 @@ spec:
     - { name: internal, namespace: gateway }
   hostnames: [rss.smadja.dev]
   rules:
-    - backendRefs:
+    - matches:
+        - path: { type: PathPrefix, value: /v1 }
+        - path: { type: PathPrefix, value: /reader }
+        - path: { type: PathPrefix, value: /accounts }
+        - path: { type: PathPrefix, value: /fever }
+        - path: { type: PathPrefix, value: /feed-icon }
+        - path: { type: PathPrefix, value: /proxy }
+        - path: { type: PathPrefix, value: /readyz }
+        - path: { type: PathPrefix, value: /healthz }
+      backendRefs:
         - { name: miniflux, port: 80 }
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: { hostname: actualites.smadja.dev, statusCode: 302 }

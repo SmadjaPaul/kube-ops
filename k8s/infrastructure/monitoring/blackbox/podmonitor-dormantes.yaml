@@ -1,0 +1,71 @@
+# PLT-1113 : applications que KEDA endort. La cible nait des pods : endormie ou a zero replica,
+# aucune serie (etat "inconnu", jamais "en panne") ; le Service direct ne passe pas par
+# l'intercepteur, la sonde ne reveille rien. Les etiquettes pod/container sont retirees.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: guide-mealie
+  labels: {release: kube-prometheus-stack}
+spec:
+  namespaceSelector: {matchNames: [mealie]}
+  selector: {matchLabels: {app.kubernetes.io/name: mealie}}
+  podMetricsEndpoints:
+    - interval: 5m
+      scrapeTimeout: 15s
+      relabelings:
+        - {targetLabel: __address__, replacement: blackbox-exporter.monitoring.svc:9115}
+        - {targetLabel: __metrics_path__, replacement: /probe}
+        - {targetLabel: __param_module, replacement: http_app_mealie}
+        - {targetLabel: __param_target, replacement: http://mealie.mealie.svc/api/app/about}
+        - {targetLabel: instance, replacement: http://mealie.mealie.svc/api/app/about}
+        - {targetLabel: target, replacement: guide-mealie}
+        - {targetLabel: app, replacement: mealie}
+        - {targetLabel: job, replacement: blackbox-exporter}
+        - {targetLabel: pod, replacement: ""}
+        - {targetLabel: container, replacement: ""}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: guide-romm
+  labels: {release: kube-prometheus-stack}
+spec:
+  namespaceSelector: {matchNames: [romm]}
+  selector: {matchLabels: {app.kubernetes.io/name: romm}}
+  podMetricsEndpoints:
+    - interval: 5m
+      scrapeTimeout: 15s
+      relabelings:
+        - {targetLabel: __address__, replacement: blackbox-exporter.monitoring.svc:9115}
+        - {targetLabel: __metrics_path__, replacement: /probe}
+        - {targetLabel: __param_module, replacement: http_app_romm}
+        - {targetLabel: __param_target, replacement: http://romm.romm.svc:8080/api/heartbeat}
+        - {targetLabel: instance, replacement: http://romm.romm.svc:8080/api/heartbeat}
+        - {targetLabel: target, replacement: guide-romm}
+        - {targetLabel: app, replacement: romm}
+        - {targetLabel: job, replacement: blackbox-exporter}
+        - {targetLabel: pod, replacement: ""}
+        - {targetLabel: container, replacement: ""}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: guide-stirling-pdf
+  labels: {release: kube-prometheus-stack}
+spec:
+  namespaceSelector: {matchNames: [stirling-pdf]}
+  selector: {matchLabels: {app.kubernetes.io/name: stirling-pdf}}
+  podMetricsEndpoints:
+    - interval: 5m
+      scrapeTimeout: 15s
+      relabelings:
+        - {targetLabel: __address__, replacement: blackbox-exporter.monitoring.svc:9115}
+        - {targetLabel: __metrics_path__, replacement: /probe}
+        - {targetLabel: __param_module, replacement: http_app_stirling}
+        - {targetLabel: __param_target, replacement: http://stirling-pdf.stirling-pdf.svc/api/v1/info/status}
+        - {targetLabel: instance, replacement: http://stirling-pdf.stirling-pdf.svc/api/v1/info/status}
+        - {targetLabel: target, replacement: guide-stirling-pdf}
+        - {targetLabel: app, replacement: stirling-pdf}
+        - {targetLabel: job, replacement: blackbox-exporter}
+        - {targetLabel: pod, replacement: ""}
+        - {targetLabel: container, replacement: ""}

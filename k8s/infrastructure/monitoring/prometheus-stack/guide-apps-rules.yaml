@@ -1,0 +1,48 @@
+# PLT-1113 : etat de chaque application du guide, lu par la passerelle MCP (outil « etat »).
+# Source : les sondes `guide-*` (monitoring/blackbox). guide_app:etat : 0 en panne (3 mesures ratees
+# de suite), 1 marche, 2 inconnu (mesure absente ou ancienne), 3 en veille (KEDA a zero replica).
+# guide_app:mesure : heure de la mesure la plus ancienne parmi les sondes de l'application.
+# guide_app:changement : dernier moment ou l'etat etait different ; 0 = aucun en 24 h ; absent = historique trop court.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: guide-apps
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: guide-apps
+      interval: 1m
+      rules:
+        - record: guide_app:etat
+          expr: |
+            max by (app) (label_replace(kube_deployment_spec_replicas{namespace=~"mealie|romm|stirling-pdf", deployment=~"mealie|romm|stirling-pdf"} == 0, "app", "$1", "deployment", "(.+)")) * 0 + 3
+            or
+            group by (app) (
+              (max by (app, target) (max_over_time(probe_success{target=~"guide-.*"}[16m])) == 0)
+              and (sum by (app, target) (count_over_time(probe_success{target=~"guide-.*"}[16m])) >= 3)
+              and group by (app, target) (count_over_time(probe_success{target=~"guide-.*"}[11m]))
+            ) * 0
+            or
+            (
+              min by (app) (
+                max by (app, target) (max_over_time(probe_success{target=~"guide-.*"}[16m]))
+                and group by (app, target) (count_over_time(probe_success{target=~"guide-.*"}[11m]))
+              ) == 1
+              # Application a plusieurs sondes : toutes doivent mesurer. Nombres compares a blackbox par le test.
+              unless (count by (app) (group by (app, target) (count_over_time(probe_success{app=~"lasuite-docs|lasuite-drive|matrix|rakazo",target=~"guide-.*"}[11m]))) < 2)
+            )
+            or
+            group by (app) (count_over_time(probe_success{target=~"guide-.*"}[24h])) * 2
+        - record: guide_app:mesure
+          expr: |
+            min by (app) (max by (app, target) (max_over_time(timestamp(probe_success{target=~"guide-.*"})[11m:1m])))
+        - record: guide_app:changement
+          expr: |
+            max_over_time(timestamp(guide_app:etat != 0)[24h:1m]) and guide_app:etat == 0
+            or max_over_time(timestamp(guide_app:etat != 1)[24h:1m]) and guide_app:etat == 1
+            or max_over_time(timestamp(guide_app:etat != 2)[24h:1m]) and guide_app:etat == 2
+            or max_over_time(timestamp(guide_app:etat != 3)[24h:1m]) and guide_app:etat == 3
+            # 0 : aucun changement, et l'etat existait deja il y a 24 h.
+            or on (app) (guide_app:etat offset 24h) * 0

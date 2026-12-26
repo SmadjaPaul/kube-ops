@@ -9,7 +9,6 @@ resources:
   - opentofu-downloads-networkpolicy.yaml
   - polyfin-api-networkpolicy.yaml
   - polyfin-oci-networkpolicy.yaml
-  - hetzner-object-storage-networkpolicy.yaml
   - grafana-cloud-networkpolicy.yaml
   - healthchecks-networkpolicy.yaml
   - netbird-networkpolicy.yaml

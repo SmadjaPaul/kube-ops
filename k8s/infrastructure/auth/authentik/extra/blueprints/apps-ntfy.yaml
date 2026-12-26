@@ -28,8 +28,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: ntfy}
     attrs:
-      name: ntfy
+      name: Notifications
       group: Personnel
+      meta_description: Alertes sur le téléphone (ntfy)
       meta_launch_url: https://ntfy.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/ntfy.png
       provider: !KeyOf ntfy_provider

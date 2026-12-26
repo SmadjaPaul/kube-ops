@@ -37,6 +37,8 @@ entries:
       redirect_uris:
         - url: https://romm.smadja.dev/api/oauth/openid
           matching_mode: strict
+        - url: https://jeux.smadja.dev/api/oauth/openid
+          matching_mode: strict
       access_code_validity: minutes=1
       access_token_validity: hours=1
       refresh_token_validity: days=30
@@ -52,10 +54,11 @@ entries:
     identifiers:
       slug: romm
     attrs:
-      name: RomM
+      name: Jeux rétro
       group: Personnel
-      meta_description: ROM manager and browser-based games library
+      meta_description: Anciens jeux dans le navigateur (RomM)
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/romm.png
+      meta_launch_url: https://jeux.smadja.dev
       provider: !KeyOf romm_provider
       policy_engine_mode: any
 

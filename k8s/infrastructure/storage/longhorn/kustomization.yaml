@@ -12,7 +12,6 @@ resources:
   - scratch-storageclass.yaml
   - ci-scratch-storageclass.yaml
   - drill-storageclass.yaml
-  - backup-credentials.yaml
   - backup-credentials-r2.yaml
   - recurring-job.yaml
   - recurring-job-default-group.yaml

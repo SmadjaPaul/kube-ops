@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vaultwarden
+  namespace: vaultwarden
+spec:
+  replicas: 1
+  strategy: {type: Recreate} # une seule instance : les migrations et les notifications ne se partagent pas
+  selector:
+    matchLabels: {app.kubernetes.io/name: vaultwarden}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: vaultwarden}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: vaultwarden
+          image: ghcr.io/dani-garcia/vaultwarden:1.38.0@sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950
+          envFrom:
+            - configMapRef: {name: vaultwarden-config}
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: vaultwarden-db-app, key: uri}}
+            - name: SSO_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: vaultwarden-oidc, key: client-secret}}
+          ports:
+            - {name: http, containerPort: 8080}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 25m, memory: 128Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          # /alive prend une connexion a la base : base perdue = pod non pret, donc alerte. La sonde de vie reste
+          # locale : redemarrer l'application ne repare pas la base.
+          startupProbe:
+            httpGet: {path: /alive, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /alive, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: signing-key, mountPath: /signing-key, readOnly: true}
+      volumes:
+        - name: data # temporaire : aucun fichier n'est conserve
+          emptyDir: {sizeLimit: 64Mi}
+        - name: signing-key
+          secret:
+            secretName: vaultwarden-signing-key
+            defaultMode: 0440
+            items: [{key: tls.key, path: rsa_key.pem}]

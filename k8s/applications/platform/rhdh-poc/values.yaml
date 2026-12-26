@@ -242,6 +242,12 @@ appConfig:
   mcpActions:
     name: atlas-knowledge
     description: Catalogue et documentation de la plateforme (lecture seule)
+    # Transmis aux clients MCP à l'initialisation. La recherche Postgres exige tous les mots de la requête.
+    instructions: >-
+      Documentation, golden paths, runbooks, décisions et catalogue de la plateforme. La recherche exige tous les mots :
+      envoyer un ou deux mots distinctifs (« restaurer CNPG »), jamais une phrase, avec pageLimit 3. Sans résultat,
+      retirer un mot ou prendre un synonyme. Toujours filtrer le catalogue par kind, type ou name. Ouvrir ensuite la
+      page ou la source citée avant d'agir. L'état en direct (Argo CD, alertes, tickets) se lit avec les outils dédiés.
   auth:
     environment: production
     session:
@@ -276,6 +282,9 @@ appConfig:
         target: https://github.com/SmadjaPaul/Atlas/blob/main/catalog-info.yaml
   # Indexation des pages TechDocs : toutes les 10 minutes, comme la synchronisation git-sync du site.
   search:
+    # Classement divisé par la longueur du document : les sections courtes passent avant les longues pages.
+    pg:
+      normalization: 2
     collators:
       techdocs:
         schedule:

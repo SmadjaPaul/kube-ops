@@ -1,0 +1,19 @@
+# Tout ce qui depend d'OKE : volume, dossier de l'archive, mandataire de confiance, source des secrets.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [external-secrets.yaml]
+configMapGenerator:
+  - name: vaultwarden-config
+    namespace: vaultwarden
+    behavior: merge
+    literals:
+      # Adresse du client posee par Cloudflare, crue seulement depuis le reseau des pods d'OKE (le tunnel).
+      - IP_HEADER=CF-Connecting-IP
+      - IP_HEADER_TRUSTED_PROXIES=10.248.0.0/16
+patches:
+  - target: {kind: Cluster, name: vaultwarden-db}
+    patch: |-
+      - {op: add, path: /spec/storage/storageClass, value: oci-bv} # 50 Go est le minimum d'un volume OCI
+  - target: {kind: ObjectStore, name: vaultwarden-archive}
+    patch: |-
+      - {op: replace, path: /spec/configuration/destinationPath, value: s3://homelab-backup-coffre/oracle-a1}

@@ -18,6 +18,7 @@ entries:
       client_id: miniflux
       client_secret: !Env MINIFLUX_OIDC_CLIENT_SECRET
       redirect_uris:
+        - {url: https://actualites.smadja.dev/oauth2/oidc/callback, matching_mode: strict}
         - {url: https://rss.smadja.dev/oauth2/oidc/callback, matching_mode: strict}
       sub_mode: hashed_user_id
       property_mappings:
@@ -29,9 +30,10 @@ entries:
     model: authentik_core.application
     identifiers: {slug: miniflux}
     attrs:
-      name: Miniflux
+      name: Actualités
       group: Personnel
-      meta_launch_url: https://rss.smadja.dev
+      meta_description: Articles des sites suivis (Miniflux)
+      meta_launch_url: https://actualites.smadja.dev
       provider: !KeyOf miniflux_provider
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/miniflux.png
       policy_engine_mode: any

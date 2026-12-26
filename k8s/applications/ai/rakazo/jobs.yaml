@@ -2,12 +2,12 @@
 # - rakazo-migrate (hook Sync, vague -1, apres les Secrets) applique schema, file graphile et droits
 #   du role d'execution avec le role PROPRIETAIRE ; seul ce Job porte DATABASE_MIGRATION_URL.
 # - rakazo-bootstrap (PostSync) cree le compte du proprietaire sans ouvrir les inscriptions. Rejouable a
-#   chaque synchronisation (lu dans v0.39.0) : compte deja verifie = aucune creation ; organisation, Space et
+#   chaque synchronisation (lu dans v0.39.0, commande inchangee en v0.43.0) : compte deja verifie = aucune creation ; organisation, Space et
 #   membres sont inseres avec skipDuplicates. Preuve STATIC, pas encore observee a l'execution.
 # - rakazo-owner-model (PostSync, apres le bootstrap) donne au compte proprietaire sa propre connexion de modele
 #   (PLT-1057, script owner-model.mjs). Il sort toujours en 0 : l'etat se lit dans son journal (runbook).
-# RAKAZO_DEPLOYED_MIGRATIONS est vide : installation neuve (a renseigner a chaque mise a jour, voir
-# docs/self-host-upgrading.md amont).
+# RAKAZO_DEPLOYED_MIGRATIONS est vide : valeur prudente, les migrations differees (« -- deferred ») restent
+# retenues. A relire a chaque mise a jour : une depuis v0.41.0, retenue (docs/operations/rakazo-plt-985.md).
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -72,7 +72,7 @@ spec:
             limits: {cpu: "1", memory: 128Mi, ephemeral-storage: 64Mi}
       containers:
         - name: migrate
-          image: ghcr.io/elie222/rakazo/app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc
+          image: ghcr.io/elie222/rakazo/app:v0.43.0@sha256:f6f76d8557fa9bf9bd6d02cbedc5ae6e302e8b911cd64e3071fade16a4feb2d0
           command: [node, dist/cli/migrate-database.js]
           workingDir: /app/apps/api
           envFrom:
@@ -123,7 +123,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: bootstrap
-          image: ghcr.io/elie222/rakazo/app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc
+          image: ghcr.io/elie222/rakazo/app:v0.43.0@sha256:f6f76d8557fa9bf9bd6d02cbedc5ae6e302e8b911cd64e3071fade16a4feb2d0
           command: [node, dist/cli/bootstrap-owner.js]
           workingDir: /app/apps/api
           envFrom:
@@ -180,7 +180,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: owner-model
-          image: ghcr.io/elie222/rakazo/app:v0.39.0@sha256:29e58cf3393939f650f9c848f3372e81c9795f28a5e20bbbc2b59cb727f32adc
+          image: ghcr.io/elie222/rakazo/app:v0.43.0@sha256:f6f76d8557fa9bf9bd6d02cbedc5ae6e302e8b911cd64e3071fade16a4feb2d0
           command: [node, /opt/owner-model/owner-model.mjs]
           env:
             - {name: RAKAZO_API_URL, valueFrom: {configMapKeyRef: {name: rakazo-config, key: API_PROXY_TARGET}}}

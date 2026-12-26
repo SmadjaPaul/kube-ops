@@ -1,0 +1,17 @@
+# Cle qui signe les sessions, generee dans le cluster. Elle ne chiffre aucun coffre : la perdre reconnecte tout le
+# monde, sans perte de donnees. `Never` : le renouvellement du certificat garde la cle.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: vaultwarden-signing-key, namespace: vaultwarden}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: vaultwarden-signing-key, namespace: vaultwarden}
+spec:
+  secretName: vaultwarden-signing-key
+  commonName: vaultwarden-signing-key
+  duration: 87600h
+  privateKey: {algorithm: RSA, size: 2048, encoding: PKCS1, rotationPolicy: Never}
+  issuerRef: {name: vaultwarden-signing-key, kind: Issuer}

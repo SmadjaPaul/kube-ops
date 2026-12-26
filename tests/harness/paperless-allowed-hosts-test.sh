@@ -33,6 +33,7 @@ conform() {
   mcp_url="$(env_value "$mcp" paperless-mcp PAPERLESS_URL)"
   [ -n "$public" ] && [ -n "$mcp_url" ] || return 1
   for host in "$(host_of "$public")" "$(host_of "$mcp_url")" \
+    paperless.smadja.dev \
     paperless.paperless.svc.cluster.local paperless.paperless.svc paperless.paperless; do
     case ",$list," in
       *",$host,"*) ;;

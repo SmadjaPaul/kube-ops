@@ -61,6 +61,12 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "3100"}
+    # PLT-1113 : sonde blackbox du guide des applications (/ready).
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, app.kubernetes.io/name: prometheus-blackbox-exporter}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "3100"}
   egress:
     - toEndpoints:
         - matchLabels: {app: rakazo-api}

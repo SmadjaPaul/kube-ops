@@ -25,7 +25,6 @@ resources:
   - agent-operator-access
   - sparkyfitness
   - pg-shared-restore-drill
-  - pg-shared-oke-drill
   # PLT-1088: temporary restore drill of the Postmill databases.
   - postmill-restore-drill
   - postmill-restore-check

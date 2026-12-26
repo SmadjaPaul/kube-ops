@@ -16,6 +16,8 @@ resources:
   - optio-oidc-externalsecret.yaml
   # PLT-697: Backstage/RHDH evaluation OIDC client (optional Secret until Paul creates the Doppler key).
   - backstage-oidc-externalsecret.yaml
+  # PRD-231 : client OIDC du coffre (Secret optionnel).
+  - vaultwarden-oidc-externalsecret.yaml
   # PRD-52 : clients OIDC La Suite Docs et Drive (secrets generes dans le cluster, PRD-155).
   - lasuite-oidc-externalsecret.yaml
   # PRD-52 : clients OIDC de la recette La Suite E2E (secrets generes dans le cluster).
@@ -34,6 +36,12 @@ generatorOptions:
   disableNameSuffixHash: false
 
 configMapGenerator:
+  # PLT-1112 : modèles d'e-mail propres à la plateforme, montés sur /templates/email
+  # dans server (rendu) et worker (le blueprint valide le nom du modèle).
+  - name: authentik-email-templates
+    files:
+      - ./email-templates/accueil.html
+      - ./email-templates/accueil.txt
   - name: authentik-blueprints
     files:
       - ./blueprints/apps-opencode.yaml
@@ -64,6 +72,8 @@ configMapGenerator:
       # PLT-176: admin-link password setup for human accounts declared without
       # a password in groups.yaml (docs/operations/authentik-human-accounts.md).
       - ./blueprints/flows-password-setup.yaml
+      # PLT-1112: an administrator invites a relative (same page).
+      - ./blueprints/flows-accueil-proche.yaml
       - ./blueprints/qa-e2e-user.yaml
       - ./blueprints/qa-agent-e2e.yaml
       - ./blueprints/identity-maison.yaml
@@ -83,6 +93,7 @@ configMapGenerator:
       - ./blueprints/apps-sparkyfitness.yaml
       - ./blueprints/apps-optio.yaml
       - ./blueprints/apps-backstage.yaml
+      - ./blueprints/apps-vaultwarden.yaml
       # PRD-151 : OIDC prive Miniflux (secret client genere dans le cluster, lu via envFrom oidc-miniflux).
       - ./blueprints/apps-miniflux.yaml
       # PLT-988 : OIDC prive Rakazo (secret client genere dans le cluster, envFrom oidc-rakazo).

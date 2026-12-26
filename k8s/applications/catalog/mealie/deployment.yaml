@@ -43,7 +43,7 @@ spec:
             - secretRef:
                 name: mealie-runtime
           env:
-            - { name: BASE_URL, value: "https://mealie.smadja.dev" }
+            - { name: BASE_URL, value: "https://recettes.smadja.dev" }
             - { name: ALLOW_SIGNUP, value: "false" }
             - { name: OIDC_AUTH_ENABLED, value: "true" }
             - { name: OIDC_CLIENT_ID, value: "mealie" }

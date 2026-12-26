@@ -5,7 +5,7 @@ version: 1
 metadata:
   name: Apps - Rakazo
 entries:
-  # Rakazo v0.39.0 exige cette valeur pour « Link Authentik », demande depuis une session ouverte (packages/auth/src/index.ts).
+  # Rakazo (v0.39.0 à v0.43.0) exige cette valeur pour « Link Authentik », demande depuis une session ouverte (packages/auth/src/index.ts).
   # La connexion seule ne rattache pas un compte existant par adresse. PLT-1057 : une premiere connexion OIDC cree le
   # compte ; les liaisons ci-dessous decident qui entre. Meme motif : apps-grist.yaml, apps-romm.yaml, apps-silverbullet.yaml.
   - id: rakazo_verified_email
@@ -37,9 +37,10 @@ entries:
     model: authentik_core.application
     identifiers: {slug: rakazo}
     attrs:
-      name: Rakazo
+      name: Assistant
       group: IA
-      meta_icon: https://ai.smadja.dev/apple-touch-icon.png
+      meta_description: Assistant personnel (Rakazo)
+      meta_icon: https://raw.githubusercontent.com/elie222/rakazo/bc27b42d7e90795f964dedb69f84bbfe762c6af0/apps/exact/assets/logo.png
       meta_launch_url: https://ai.smadja.dev
       provider: !KeyOf rakazo_provider
       policy_engine_mode: any

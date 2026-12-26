@@ -1,0 +1,26 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: vaultwarden-db, namespace: vaultwarden}
+spec:
+  endpointSelector:
+    matchLabels: {cnpg.io/cluster: vaultwarden-db}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/name: vaultwarden}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - fromEndpoints: # etat de l'instance, lu par l'operateur
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": cnpg-system, app.kubernetes.io/name: cloudnative-pg}
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+    - fromEndpoints: # metriques : archive et sauvegarde
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": monitoring}
+      toPorts:
+        - ports: [{port: "9187", protocol: TCP}]
+  egress:
+    - toEntities: [kube-apiserver]
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-coffre.*.eu.r2.cloudflarestorage.com"
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

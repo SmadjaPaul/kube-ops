@@ -41,6 +41,8 @@ entries:
       redirect_uris:
         - url: https://pinepods.smadja.dev/api/auth/callback
           matching_mode: strict
+        - url: https://podcasts.smadja.dev/api/auth/callback
+          matching_mode: strict
 
       access_code_validity: minutes=1
       access_token_validity: hours=1
@@ -57,10 +59,10 @@ entries:
     identifiers:
       slug: pinepods
     attrs:
-      name: Pinepods
+      name: Podcasts
       group: Personnel
-      meta_launch_url: https://pinepods.smadja.dev
-      meta_description: Podcast Management
+      meta_description: Écouter des podcasts (Pinepods)
+      meta_launch_url: https://podcasts.smadja.dev
       icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/pinepods.png
       provider: !KeyOf pinepods_provider
       policy_engine_mode: any

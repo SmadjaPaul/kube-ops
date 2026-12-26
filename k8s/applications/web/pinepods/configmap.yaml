@@ -9,7 +9,7 @@ data:
   DEBUG_MODE: "false"
   VALKEY_HOST: pinepods-valkey
   VALKEY_PORT: "6379"
-  HOSTNAME: https://pinepods.smadja.dev
+  HOSTNAME: https://podcasts.smadja.dev
   OIDC_DISABLE_STANDARD_LOGIN: "false"
   OIDC_PROVIDER_NAME: Authentik
   OIDC_AUTHORIZATION_URL: https://auth.smadja.dev/application/o/authorize/

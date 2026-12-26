@@ -9,8 +9,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: stirling-pdf}
     attrs:
-      name: Stirling PDF
+      name: Outils PDF
       group: Personnel
+      meta_description: Fusionner, découper et convertir des PDF (Stirling PDF)
       meta_launch_url: https://pdf.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/stirling-pdf.png
       policy_engine_mode: any

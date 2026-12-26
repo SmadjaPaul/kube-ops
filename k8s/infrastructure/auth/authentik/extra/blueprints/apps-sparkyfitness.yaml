@@ -27,8 +27,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: sparkyfitness}
     attrs:
-      name: SparkyFitness
+      name: Forme
       group: Personnel
+      meta_description: Repas, sport et suivi (SparkyFitness)
       meta_launch_url: https://fitness.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/sparkyfitness.png
       provider: !KeyOf sparkyfitness_provider

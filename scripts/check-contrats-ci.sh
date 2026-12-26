@@ -10,7 +10,10 @@ list="$(mktemp)"
 trap 'rm -f "$list"' EXIT
 sed 's/^bash //' >"$list" <<'LIST'
 bash tests/harness/argo-app-descriptors-contract-test.sh
+bash tests/harness/oke-offsite-database-contract-test.sh
+bash tests/harness/vaultwarden-contract-test.sh
 bash tests/harness/ci-writes-promtool-test.sh
+bash tests/harness/guide-apps-state-promtool-test.sh
 bash tests/harness/plt-995-alert-noise-promtool-test.sh
 # Watchdog, puis Velero, Kyverno, jeton Home Assistant, Orilue et Authentik (enchaînés par ce test).
 bash tests/harness/alertmanager-watchdog-promtool-test.sh
@@ -24,9 +27,12 @@ bash tests/harness/oke-images-arm64-contract-test.sh
 bash scripts/check-oke-images-arm64.sh
 bash tests/harness/arc-gitops-contract-test.sh
 bash tests/harness/agent-sandbox-leader-contract-test.sh
+bash tests/harness/authentik-log-level-contract-test.sh
 bash tests/harness/longhorn-offsite-pvc-contract-test.sh
 bash tests/harness/d-recovery-contract-test.sh
 bash tests/harness/authentik-human-users-contract-test.sh
+bash tests/harness/authentik-accueil-email-contract-test.sh
+bash tests/harness/authentik-accueil-parcours-contract-test.sh
 bash tests/harness/authentik-friends-contract-test.sh
 bash tests/harness/authentik-populations-contract-test.sh
 bash tests/agent-guard/agent-operator-identity-test.sh
@@ -34,5 +40,7 @@ bash tests/harness/argo-project-namespaces-contract-test.sh
 # PRD-98 : parsers.py de la version Music Assistant deployee (reseau) sans api_key dans les url.
 bash tests/harness/ma-api-key-leak-test.sh
 bash tests/harness/controller-leases-contract-test.sh
+# PLT-1113 : chaque application du guide a sa sonde, sur le bon Service et le bon port.
+bash tests/harness/guide-probes-test.sh
 LIST
 node scripts/run-checks-parallel.mjs --bash-list "$list"

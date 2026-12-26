@@ -172,22 +172,3 @@ expected Invoice Ninja schema exists, and the restored application can reach
 the imported database. Remove the isolated namespace and local SQL artifact
 only after recording the drill result and obtaining the normal operator
 approval for cleanup.
-
-## Human action for the blocked MCP
-
-The only missing Doppler key observed for this application is
-`APP_INVOICE_NINJA_API_TOKEN`. Create it with the value issued by Invoice
-Ninja; never commit or print that value:
-
-```bash
-read -r -s APP_INVOICE_NINJA_API_TOKEN
-printf '\\n'
-printf '%s' "$APP_INVOICE_NINJA_API_TOKEN" | doppler secrets set \
-  APP_INVOICE_NINJA_API_TOKEN \
-  --project infrastructure --config prd
-unset APP_INVOICE_NINJA_API_TOKEN
-```
-
-After ESO reports `Ready=True`, the MCP Deployment should become eligible for
-normal reconciliation. OIDC login and a real user action remain separate
-browser-gated acceptance tests.

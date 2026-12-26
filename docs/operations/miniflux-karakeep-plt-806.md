@@ -15,7 +15,7 @@ Contrôle après réconciliation des deux applications Argo (`app-miniflux` et c
 Miniflux 2.3.6 garde l'intégration par utilisateur, dans sa base. Aucune variable ni API ne l'écrit. Karakeep 0.32.0 crée une clé seulement depuis une session connectée. Le propriétaire du compte fait donc ce geste, une fois.
 
 1. Karakeep, `https://karakeep.smadja.dev/settings/api-keys` : nouvelle clé nommée `miniflux`, portée **Bookmarks en lecture et écriture** seulement (pas d'accès complet).
-2. Miniflux, `https://rss.smadja.dev` : Réglages, Intégrations, Karakeep. Cocher « Sauvegarder les articles vers Karakeep », coller la clé, puis saisir l'URL `https://karakeep.smadja.dev/api/v1/bookmarks`. L'URL doit inclure `/api/v1/bookmarks`. Laisser les libellés vides. Mettre à jour.
+2. Miniflux, `https://actualites.smadja.dev` : Réglages, Intégrations, Karakeep. Cocher « Sauvegarder les articles vers Karakeep », coller la clé, puis saisir l'URL `https://karakeep.smadja.dev/api/v1/bookmarks`. L'URL doit inclure `/api/v1/bookmarks`. Laisser les libellés vides. Mettre à jour.
 3. Ouvrir un article puis cliquer « Sauvegarder ». Il apparaît dans Karakeep avec le même lien.
 
 La clé ne va ni dans Git, ni dans Doppler, ni dans un ticket. Elle est propre à ce consommateur. Pour la révoquer, supprimer la clé `miniflux` dans Karakeep.

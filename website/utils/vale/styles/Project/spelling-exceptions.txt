@@ -73,3 +73,12 @@ WebAuthn
 pre-authentication
 Dex
 BlueprintInstance
+ExternalDNS
+IPAM
+KEDA
+N100
+OBO
+SaaS
+SMTP
+TXT
+UniFi

@@ -55,6 +55,122 @@ config:
         tls_config:
           insecure_skip_verify: true
 
+    # PLT-1113 : sante de chaque application du guide, sur son Service (sans page de
+    # connexion ; rakazo-web et miniflux : Gateway interne, leur politique n'admet qu'elle). Code exact, sans redirection ; le corps prouve l'application quand elle en a un.
+    http_app:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+    http_app_rakazo:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"ok":true']
+    http_app_immich:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"isInitialized":true']
+    http_app_paperless:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [302]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_header_not_matches: [{header: Location, regexp: sharelink_notfound}]
+    http_app_drive:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"status": ?"(ok|warning)"']
+        headers: {Host: drive.smadja.dev}
+    http_app_docs:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"status": ?"(ok|warning)"']
+        headers: {Host: docs.smadja.dev}
+    http_app_ok:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['(?i)^ok']
+    http_app_pong:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['^Pong!']
+    http_app_grist:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['db ok']
+    http_app_bookorbit:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"database":\{"status":"up"']
+    http_app_sparky:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"database":"ok"']
+    http_app_mealie:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"version"']
+    http_app_romm:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"SHOW_SETUP_WIZARD"']
+    http_app_stirling:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200]
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        fail_if_body_not_matches_regexp: ['"status":"UP"']
+
 serviceMonitor:
   enabled: true
   defaults:
@@ -91,6 +207,7 @@ serviceMonitor:
       module: http_ui
       additionalMetricsRelabels:
         v1_user_ready: "true"
+        app: matrix
       labels:
         release: kube-prometheus-stack
         qa_level: l2
@@ -171,6 +288,103 @@ serviceMonitor:
         release: kube-prometheus-stack
         qa_level: l2
         v1_user_ready: "true"
+    # PLT-1113 : etiquette `app` = identifiant du guide des applications ; lecture par
+    # min by (app) (probe_success). Une application KEDA qui dort : voir podmonitor-dormantes.yaml.
+    - name: guide-rakazo-api
+      url: http://rakazo-api.rakazo.svc:3100/ready
+      module: http_app_rakazo
+      additionalMetricsRelabels: {app: rakazo}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-rakazo-web
+      url: https://ai.smadja.dev/
+      module: http_app
+      additionalMetricsRelabels: {app: rakazo}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-immich
+      url: http://immich-server.immich.svc:2283/api/server/config
+      module: http_app_immich
+      additionalMetricsRelabels: {app: immich}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-paperless
+      url: http://paperless.paperless.svc/share/sonde
+      module: http_app_paperless
+      additionalMetricsRelabels: {app: paperless}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-drive-backend
+      url: http://personal-drive-backend.lasuite.svc/__heartbeat__
+      module: http_app_drive
+      additionalMetricsRelabels: {app: lasuite-drive}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-drive-frontend
+      url: http://personal-drive-frontend.lasuite.svc/
+      module: http_app
+      additionalMetricsRelabels: {app: lasuite-drive}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-docs-backend
+      url: http://personal-docs-backend.lasuite.svc/__heartbeat__
+      module: http_app_docs
+      additionalMetricsRelabels: {app: lasuite-docs}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-docs-frontend
+      url: http://personal-docs-frontend.lasuite.svc/
+      module: http_app
+      additionalMetricsRelabels: {app: lasuite-docs}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-rustical
+      url: http://rustical.rustical-pilot.svc/ping
+      module: http_app_pong
+      additionalMetricsRelabels: {app: rustical}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-vikunja
+      url: http://vikunja.vikunja.svc/health
+      module: http_app_ok
+      additionalMetricsRelabels: {app: vikunja}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-sure
+      url: http://sure.sure.svc/up
+      module: http_app
+      additionalMetricsRelabels: {app: sure}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-grist
+      url: http://grist.grist.svc/status?db=1
+      module: http_app_grist
+      additionalMetricsRelabels: {app: grist}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-polyfin
+      url: http://polyfin.media.svc/readyz
+      module: http_app_ok
+      additionalMetricsRelabels: {app: polyfin}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-bookorbit
+      url: http://bookorbit.media.svc/api/v1/health
+      module: http_app_bookorbit
+      additionalMetricsRelabels: {app: bookorbit}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-miniflux
+      url: https://rss.smadja.dev/readyz
+      module: http_app_ok
+      additionalMetricsRelabels: {app: miniflux}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-sparkyfitness
+      url: http://sparkyfitness-frontend.wellness.svc/api/health/ready
+      module: http_app_sparky
+      additionalMetricsRelabels: {app: sparkyfitness}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-matrix-synapse
+      url: http://matrix-synapse-main.matrix.svc:8008/health
+      module: http_app_ok
+      additionalMetricsRelabels: {app: matrix}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-matrix-mas
+      url: http://matrix-matrix-authentication-service.matrix.svc:8081/health
+      module: http_app_ok
+      additionalMetricsRelabels: {app: matrix}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
+    - name: guide-searxng
+      url: http://searxng.searxng.svc/healthz
+      module: http_app_ok
+      additionalMetricsRelabels: {app: searxng}
+      labels: {release: kube-prometheus-stack, qa_level: l2}
 
 prometheusRule:
   enabled: true

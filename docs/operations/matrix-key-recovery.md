@@ -187,29 +187,28 @@ namespace and never changes `matrix`.
    production PVC, production hostname, `matrix-mas-oidc`, or Authentik endpoint
    remains. Network policy must deny cross-namespace and external egress for
    application pods; during CNPG bootstrap, allow only CNPG plugin pods to
-   resolve cluster DNS and reach `https://fsn1.your-objectstorage.com:443`.
+   resolve cluster DNS and reach the Cloudflare R2 endpoint on port 443
+   (`*.eu.r2.cloudflarestorage.com`).
    Revoke that object-storage egress after recovery. Only drill
    application-to-CNPG, media, and validation traffic is allowed thereafter.
 3. For each database, create an isolated Barman `ObjectStore` that points to
-   the existing recovery prefix and uses the drill-local
-   `dr-matrix-cnpg-hetzner-credentials` Secret in the drill namespace, created
-   by an explicitly named `ExternalSecret/dr-matrix-cnpg-hetzner-credentials`
-   from the two Doppler key references used by the production ObjectStore. The
-   credential must be read-only for the recovery prefixes, or the drill is
-   blocked until a restore-only credential exists. Do not copy or print
+   the existing recovery prefix and uses a drill-local Secret, created by an
+   `ExternalSecret` from the read-only restore keys `R2_CNPG_RESTORE_RO_*` and
+   `R2_S3_ENDPOINT`. `k8s/optional/cnpg-restore-drill/` already restores both
+   databases this way: reuse its ObjectStores, policy and clusters
+   (see `docs/operations/isolated-restore-drills.md`). Do not copy or print
    credential values. Create a new CNPG
    `Cluster` with `bootstrap.recovery.source` and an `externalClusters.plugin`
-   entry for `barman-cloud.cloudnative-pg.io`. The source mapping is pinned as
-   follows, and must be checked against the live `Backup.status.backupId`
-   immediately before the drill:
+   entry for `barman-cloud.cloudnative-pg.io`. The source mapping is as follows
+   (read from Git and from the cluster on 2026-12-26). Select the backup and
+   record its live `Backup.status.backupId` immediately before the drill:
 
    | Target | Source `serverName` | Recovery ObjectStore | Backup CR | `recoveryTarget.backupID` |
    | --- | --- | --- | --- | --- |
-   | Synapse | `matrix-synapse-postgresql` | `dr-matrix-synapse-store` (source prefix `cnpg/matrix-synapse`) | `matrix-synapse-postgresql-gap-remediation-20261020` | `20261020T151710` |
-   | MAS | `matrix-mas-postgresql` | `dr-matrix-mas-store` (source prefix `cnpg/matrix-mas`) | `matrix-mas-postgresql-gap-remediation-20261020` | `20261020T151710` |
+   | Synapse | `matrix-synapse-postgresql-fast` | `dr-matrix-synapse-store` (`s3://homelab-backup-cnpg/matrix-synapse`) | latest completed `matrix-synapse-postgresql-fast-weekly-*` | its live `backupId` |
+   | MAS | `matrix-mas-postgresql-fast` | `dr-matrix-mas-store` (`s3://homelab-backup-cnpg/matrix-mas-clean`) | latest completed `matrix-mas-postgresql-fast-weekly-*` | its live `backupId` |
 
-   If the live `backupId` differs, stop and record the newly selected value;
-   never let the plugin silently choose the newest backup. Keep the target's
+   Record the selected value; never let the plugin silently choose the newest backup. Keep the target's
    `spec.plugins` section enabled only if WAL archiving is intentionally
    required for the drill. This is a new cluster bootstrap, not an in-place
    restore. The official plugin recovery shape is documented at

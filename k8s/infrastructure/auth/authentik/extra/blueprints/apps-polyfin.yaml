@@ -27,8 +27,9 @@ entries:
     model: authentik_core.application
     identifiers: {slug: polyfin}
     attrs:
-      name: Polyfin
+      name: Films et séries
       group: Personnel
+      meta_description: Regarder films et séries (Polyfin)
       meta_launch_url: https://tv.smadja.dev
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f3ac.png
       provider: !KeyOf polyfin_provider

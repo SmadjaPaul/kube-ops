@@ -1,0 +1,15 @@
+{% load i18n %}{% language 'fr' %}{% autoescape off %}Bonjour{% if user.name %} {{ user.name }}{% endif %},
+
+Ce message t'est envoyé de la part de Paul. Il t'ouvre un accès à smadja.dev, l'espace privé qu'il héberge pour ses proches. Avec un seul compte, tu y trouves les applications ouvertes pour toi et un assistant.
+
+Choisir mon mot de passe (ouvre ce lien) :
+{{ url }}
+
+Une première page te demande de confirmer : c'est normal. Le lien reste valable pendant {{ expires|timeuntil }}.
+
+Ensuite, va sur https://ai.smadja.dev, ton assistant t'attend et te guide. Pour commencer, écris-lui : « Bonjour, aide-moi à démarrer ».
+{% comment %}Emplacement réservé : adresse du guide MCP. Elle n'existe pas encore.{% endcomment %}
+À savoir : l'assistant fait appel à un service d'intelligence artificielle extérieur. Ce que tu lui écris lui est transmis.
+
+Le lien a expiré ou ne marche plus ? Demande à Paul de te le renvoyer.
+{% endautoescape %}{% endlanguage %}
