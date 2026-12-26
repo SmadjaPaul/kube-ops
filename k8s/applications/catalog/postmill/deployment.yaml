@@ -222,8 +222,8 @@ spec:
           volumeMounts:
             - { name: inngest-tmp, mountPath: /tmp }
         # Premiere installation : l'organisation nait apres le demarrage du pod. Essaie chaque minute pendant 30
-        # minutes, puis toutes les 10 minutes. PLT-1115 : sans fin tant que PERSONS_DIR est defini, car la cle d'une
-        # personne doit quitter un espace qu'elle quitte ou partage ; sinon, dort quand tout est pose.
+        # minutes, puis toutes les 10 minutes. PLT-1115 : sans fin tant que PERSONS_DIR est defini, car la ligne
+        # posee pour une personne est videe quand elle quitte ou partage l'espace ; sinon, dort quand tout est pose.
         - name: register-ai-attente
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
           command: ["sh", "-c", "trap 'exit 0' TERM; n=0; until node /patch/register-ai.cjs --attente & wait $!; do n=$((n+1)); sleep $((n < 30 ? 60 : 600)) & wait $!; done; sleep infinity & wait"]

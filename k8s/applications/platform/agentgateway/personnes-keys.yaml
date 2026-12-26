@@ -2,6 +2,10 @@
 # The source carries the name of the only service that reads it today, `llm-postmill--<id>`: a namespace may read
 # its own names only (repo-contract-eso-k8s-store-own-namespace). A second service needs a copy: see the procedure.
 # Procedure (add, change level, revoke, rotate): docs/platform/acces-ia-par-personne.md.
+# Rotation after a leak: a new value is generated only if the ExternalSecret is deleted, then created again (empty
+# status; read in External Secrets v2.14.0, not tested). `Orphan` keeps the old Secret meanwhile. The SAME key comes back
+# if the ExternalSecret was never deleted (both PRs in one sync, prune failed); deleting only the Secret generates nothing.
+# Check, without reading any value: see "Changer une clé" in the procedure.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:

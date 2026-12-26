@@ -23,11 +23,13 @@ resources.yaml (agentgateway) : la déclaration : clé, modèles, plafond du jou
   jamais dans Git, comme le nom, l'e-mail et l'organisation.
 - **Lien vérifié avec Postmill.** Postmill garde le `sub` reçu d'Authentik à la connexion (`User.providerId`,
   fournisseur `GENERIC`). `register-ai.cjs` cherche ce compte, puis son espace.
-- **La clé suit la personne, seule.** Elle n'est active que dans l'unique espace où la personne est seule membre. À
-  chaque passage, le script la retire d'abord de tout autre espace, puis la pose dans le bon. Il la retire aussi si
-  l'espace devient partagé, si la personne a plusieurs espaces, si son compte n'est plus actif ou si elle n'est plus
-  déclarée. Retirer veut dire vider et désactiver la ligne, avec ses modèles par défaut. Une clé saisie à la main et
-  la ligne du homelab ne sont jamais touchées.
+- **Le script suit la ligne qu'il a posée.** Il pose la clé dans l'espace où la personne est seule membre. À chaque
+  passage, il vide et désactive d'abord sa ligne si la personne a quitté l'espace, si l'espace est partagé, si elle a
+  plusieurs espaces, si son compte n'est plus actif ou si elle n'est plus déclarée. Si le retrait échoue, il ne pose
+  rien. Les choix de la personne (modèles, ligne désactivée) sont gardés. Une clé saisie à la main et la ligne du
+  homelab ne sont jamais touchées.
+- **La vraie barrière est à la passerelle** : le quota de la personne, et la révocation, qui coupe la clé partout. Une
+  clé copiée ailleurs par la personne ne s'arrête que par révocation ; elle consomme toujours ce seul quota.
 - **`uid` = `sub` = `providerId`.** L'identifiant se calcule sur le `uid` du compte Authentik. `uid` = `sub` tant que le
   fournisseur de Postmill est en `sub_mode: hashed_user_id` et que le scope `openid` rend `request.user.uid`. `sub` =
   `providerId` : Postmill v2.0.0 lit `data.sub`
@@ -77,19 +79,22 @@ Chaque geste est une PR. `tests/harness/agentgateway-personne-test.sh` refuse un
   **La clé reste active tant que ce redémarrage n'a pas eu lieu** : vérifier après la fusion qu'Argo est synchronisé et
   que le pod de la passerelle est neuf. Dans Postmill, la ligne est vidée au redémarrage qui suit la copie du
   changement (une heure au plus) ; d'ici là, elle reçoit 401. Le Secret source reste dans le
-  cluster. Redéclarer la personne génère une nouvelle clé (lu dans External Secrets v2.14.0, non essayé). Désactiver le
-  compte Authentik ne coupe pas la clé.
-- **Changer une clé.** Révoquer, puis redéclarer la personne, en deux PR : la seconde génère une nouvelle clé (lu, non
-  essayé). Attendre entre les deux que la passerelle ait redémarré. Le compteur du jour repart de zéro. Postmill peut
+  cluster. Désactiver le compte Authentik ne coupe pas la clé.
+- **Changer une clé.** Révoquer, puis redéclarer la personne, en deux PR. Une nouvelle clé n'est générée que si
+  l'ExternalSecret `llm-postmill--<id>` a été supprimé puis recréé, avec un statut vide (lu dans External Secrets
+  v2.14.0, non essayé). Entre les deux PR, vérifier qu'il n'existe plus et que la passerelle a redémarré. La **même clé
+  revient** s'il n'a jamais été supprimé ; supprimer seulement le Secret ne génère rien. Après une fuite, contrôler sans
+  lire de valeur : la date de création de l'ExternalSecret suit la révocation, et son `status.refreshTime` suit cette
+  création. Sinon, révoquer de nouveau. Le compteur du jour repart de zéro. Postmill peut
   garder l'ancienne clé, et recevoir 401, jusqu'à une heure (`refreshInterval` de `postmill-llm-personnes`).
 - **Corriger un espace partagé ou multiple.** Retirer l'autre membre, ou quitter l'espace en trop. Rien d'autre à
   faire : la boucle repose la clé seule.
 
 **Délai dans Postmill.** `register-ai-attente` contrôle les espaces sans fin : chaque minute pendant les 30 premières
-minutes du pod, puis toutes les 10 minutes. Un ancien espace, ou un espace devenu partagé, peut donc garder la clé
+minutes du pod, puis toutes les 10 minutes. Un ancien espace, ou un espace devenu partagé, peut donc garder la ligne
 environ 11 minutes au plus (l'attente, puis un passage d'une minute au plus), tant que les passages réussissent. Si la
 base ne répond pas, le passage suivant réessaie. Postmill relit la ligne à chaque appel : il n'a pas à redémarrer. Une
-ligne que la personne supprime revient ; pour ne plus s'en servir, elle la désactive.
+ligne que la personne supprime revient ; pour ne plus s'en servir, elle la désactive, et ce choix est gardé.
 
 **À la fusion**, ajouter ou révoquer redémarre la passerelle (courte coupure de l'IA pour tous) et, dès que la copie de
 la clé change, Postmill (courte coupure). Un Secret absent n'arrête ni l'une ni l'autre : la passerelle démarre et

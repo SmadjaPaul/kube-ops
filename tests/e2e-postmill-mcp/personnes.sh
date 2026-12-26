@@ -8,16 +8,19 @@ compte() { # <nom> <fournisseur> <sub> : un compte et son espace, comme a la pre
     insert into \"User\"(id,email,\"providerName\",\"providerId\",\"updatedAt\") values ('$1','$1@example.com','$2','$3',now());
     insert into \"UserOrganization\"(id,\"userId\",\"organizationId\",\"updatedAt\") values ('$1','$1','$1',now())" >/dev/null
 }
-pose() { # <code du homelab> [-<sub> cle retiree d'un espace]... [<sub>=<numero de cle>=<code attendu>]...
+pose() { # <code du homelab> [-<sub> cle retiree d'un espace | -:<code d'un retrait en echec>]... [<sub>=<numero de cle>=<code attendu>]...
   local homelab=$1 cas="${*:2}" attendu="" out rc=0 essai sub cle code
   shift
   rm -rf "$work/personnes"; mkdir "$work/personnes"
-  while [[ "${1:-}" == -* ]]; do attendu+="POSTMILL_IA_RETRAIT=$(id_de "${1#-}")"$'\n'; shift; done
+  while [[ "${1:-}" == -* ]]; do
+    [[ "$1" == -:* ]] && attendu+="POSTMILL_IA_RETRAIT=${1#-:}"$'\n' || attendu+="POSTMILL_IA_RETRAIT=$(id_de "${1#-}")"$'\n'
+    shift
+  done
   for essai in "$@"; do
     IFS='=' read -r sub cle code <<<"$essai"
     [ -f "$work/llm-$cle" ] || openssl rand -hex 24 >"$work/llm-$cle"
     cp "$work/llm-$cle" "$work/personnes/$(id_de "$sub")"
-    attendu+="POSTMILL_IA_PERSONNE=$(id_de "$sub"):$code"$'\n'
+    [ -z "$code" ] || attendu+="POSTMILL_IA_PERSONNE=$(id_de "$sub"):$code"$'\n' # code vide : personne non traitee
   done
   [ $# -gt 0 ] || attendu+=$'POSTMILL_IA_PERSONNE=aucune\n'
   chmod -R a+rX "$work/personnes"
@@ -45,6 +48,8 @@ lu_par_postmill() { # <configure ?> : l'espace dora, lu par Postmill en marche a
   sql "insert into \"UserOrganization\"(id,\"userId\",\"organizationId\",\"roleId\",\"updatedAt\") select 'lecteur',\"userId\",'dora',\"roleId\",now() from \"UserOrganization\" where \"organizationId\"='$homelab'" >/dev/null
   egal "lu par Postmill : configure, actif, principal = $1" "$(api -H "auth: $jwt" -H "showorg: dora" "$pm/api/settings/ai/config" |
     jq -c '[.providers[] | select(.identifier == "openai-compatible") | .isConfigured, .enabled, .isActive]')" "[$1,$1,$1]"
+  egal "lu par Postmill : modeles par defaut servis par nous = $1" "$(api -H "auth: $jwt" -H "showorg: dora" "$pm/api/settings/ai/defaults" |
+    jq -c '[.categories[] | select(.providerId == "openai-compatible")] | length > 0')" "$1"
   sql "delete from \"UserOrganization\" where id='lecteur'" >/dev/null
 }
 egal() { [ "$2" = "$3" ] || { echo "FAIL $1"; exit 1; }; echo "OK $1"; }
@@ -83,7 +88,7 @@ personnes_scenario() {
   egal "homelab sans ligne : rien pose ailleurs" "$(sql "select count(*) from \"AIOrgProviderConfig\" where identifier='openai-compatible'")" 2
   sql "insert into \"AIOrgProviderConfig\" select * from garde; drop table garde" >/dev/null
 
-  # Depart vers un autre espace, un nouveau membre arrive dans l'ancien : la cle suit la personne, seule.
+  # Depart vers un autre espace, un nouveau membre arrive dans l'ancien : la ligne posee suit la personne.
   compte carol GENERIC sub-c
   compte dora GENERIC sub-d
   depart dora dora; depart alice alice; membre alice dora; membre carol alice
@@ -91,13 +96,16 @@ personnes_scenario() {
   pose INCHANGE -sub-a sub-a=12=AJOUTE_PRINCIPAL sub-b=13=REGLAGE_MANUEL
   egal "depart : cle active dans le nouvel espace seulement" "$(actives sub-a)" dora
   egal "depart : ancienne ligne videe et desactivee" "$(etat alice)" "f|f|t"
-  egal "depart : modeles poses retires, autre choix garde" "$(defauts alice)" "vision:choix-manuel"
+  egal "depart : modeles par defaut gardes, sans effet sur une ligne videe" "$(defauts alice)" \
+    "high-reasoning:text/strong,low-reasoning:text/fast,text-to-image:chatgpt-image-latest,vision:choix-manuel,workflow:text/fast"
   ligne=$(lignes dora)$(lignes alice)
   pose INCHANGE sub-a=12=INCHANGE
   egal "depart, relance : rien ne change" "$(lignes dora)$(lignes alice)" "$ligne"
 
   # Espace devenu partage : cle retiree, et Postmill en marche relit la ligne sans redemarrage. De nouveau seule : cle remise.
+  # Entre-temps, la personne a choisi un autre modele chez notre fournisseur : ce choix survit au retrait et a la repose.
   lu_par_postmill true
+  sql "update \"OrgDefaultModel\" set model='text/strong' where \"organizationId\"='dora' and category='low-reasoning'" >/dev/null
   membre carol dora
   pose INCHANGE -sub-a sub-a=12=ESPACE_PARTAGE
   egal "partage : cle active nulle part" "$(actives sub-a)" ""
@@ -106,6 +114,8 @@ personnes_scenario() {
   depart carol dora
   pose INCHANGE sub-a=12=AJOUTE_PRINCIPAL
   egal "de nouveau seule : une ligne active, principale" "$(etat dora)" "t|t|f"
+  egal "de nouveau seule : modeles gardes, choix de la personne compris" "$(defauts dora)" \
+    "high-reasoning:text/strong,low-reasoning:text/strong,text-to-image:chatgpt-image-latest,workflow:text/fast"
 
   # Deux espaces, puis retour dans le premier seulement : sa ligne videe est reprise, sans doublon.
   membre alice alice
@@ -113,6 +123,22 @@ personnes_scenario() {
   depart alice dora; depart carol alice
   pose INCHANGE sub-a=14=AJOUTE_PRINCIPAL
   egal "retour : une seule ligne dans l'ancien espace" "$(actives sub-a) $(etat alice)" "alice t|t|f"
+
+  # Retrait en echec (la base refuse de vider la ligne) : rien n'est pose dans le nouvel espace. Puis tout reprend seul.
+  # La personne avait desactive la ligne : apres un retrait et une repose, elle le reste.
+  sql "update \"AIOrgProviderConfig\" set enabled=false where \"organizationId\"='alice';
+    create function refus() returns trigger language plpgsql as \$\$ begin raise exception 'banc'; end \$\$;
+    create trigger refus before update on \"AIOrgProviderConfig\" for each row when (new.credentials is null) execute function refus()" >/dev/null
+  depart alice alice; membre alice dora
+  ligne=$(lignes alice)$(lignes dora)
+  pose INCHANGE -:ECHEC_INCONNU sub-a=14=
+  egal "retrait en echec : rien n'est pose" "$(lignes alice)$(lignes dora)" "$ligne"
+  sql "drop trigger refus on \"AIOrgProviderConfig\"; drop function refus" >/dev/null
+  pose INCHANGE -sub-a sub-a=14=AJOUTE_PRINCIPAL
+  depart alice dora; membre alice alice
+  pose INCHANGE -sub-a sub-a=14=AJOUTE_PRINCIPAL
+  egal "ligne desactivee par la personne : reste desactivee" "$(actives sub-a) $(etat alice)" "alice f|t|f"
+  sql "update \"AIOrgProviderConfig\" set enabled=true where \"organizationId\"='alice'" >/dev/null
 
   # Cle saisie a la main dans la ligne posee : jamais retiree, jamais remplacee. De meme dans une ligne videe.
   sql "create table garde as select * from \"AIOrgProviderConfig\" where \"organizationId\"='alice'" >/dev/null

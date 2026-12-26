@@ -3,8 +3,9 @@
 // Ne touche pas aux autres fournisseurs, ne remplace qu'un modele par defaut mort, et ne met a jour que la
 // cle de la ligne qu'il a creee, tant que personne n'a change sa cle ou son adresse.
 // Images : pose le defaut text-to-image s'il est absent (patch-images.cjs declare la categorie).
-// PLT-1115 : la cle d'une personne declaree n'est active que dans l'unique espace ou elle est seule membre. Chaque
-// passage la retire d'abord de tout autre espace (withdraw), puis la pose dans le bon (registerPersons).
+// PLT-1115 : pose la cle d'une personne declaree dans l'espace ou elle est seule membre. Chaque passage retire d'abord
+// les lignes posees ailleurs par ce script (withdraw), puis pose (registerPersons). Il ne suit que ses propres lignes :
+// une cle copiee ailleurs par la personne ne s'arrete que par revocation. La barriere est le quota, a la passerelle.
 // Journal : un code, jamais une valeur. Sort toujours en 0 : Postmill doit demarrer. Avec --attente
 // (conteneur register-ai-attente), sort en 1 si un nouvel essai peut reussir, et toujours si PERSONS_DIR est defini :
 // le conteneur recommence, donc un changement d'espace est vu en 10 minutes environ.
@@ -46,7 +47,6 @@ const IDENTIFIER = 'openai-compatible';
 // agentgateway 4000) ; identite `postmill` : cle stricte, text/fast et text/strong, budget. Verifie par tests/harness/agentgateway-llm-route-test.sh.
 const BASE_URL = 'https://llm.smadja.dev/v1';
 const MODELS = { 'low-reasoning': 'text/fast', 'high-reasoning': 'text/strong', workflow: 'text/fast' };
-const IMAGE = { domain: 'media', category: 'text-to-image', model: 'chatgpt-image-latest' };
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
 // Marque des lignes posees par ce script. Un utilisateur peut ecrire extraConfig dans ses reglages : la marque est
 // donc signee avec ENCRYPTION_KEY, qu'il n'a pas, et liee a son organisation (une copie ne vaut rien ailleurs).
@@ -69,7 +69,8 @@ const json = (text) => { try { return JSON.parse(text) || {}; } catch { return {
 async function imageDefault(tx, organizationId) {
   if (await tx.mediaProviderConfig.findFirst({ where: { organizationId, enabled: true } })) return;
   await tx.orgDefaultModel.createMany({
-    data: [{ organizationId, ...IMAGE, providerId: IDENTIFIER, version: 'v1' }],
+    data: [{ organizationId, domain: 'media', category: 'text-to-image', providerId: IDENTIFIER, version: 'v1',
+      model: 'chatgpt-image-latest' }],
     skipDuplicates: true,
   });
 }
@@ -118,8 +119,9 @@ async function spaceOf(prisma, person) { // { organizationId }, ou { code } si a
 
 // Vide et desactive chaque ligne qui porte encore la cle posee pour une personne, hors de son espace ou si elle n'est
 // plus declaree (`declared` vaut null quand on ne le sait pas). Postmill relit la ligne a chaque appel : effet immediat.
-// Une cle saisie a la main dans cette ligne n'a pas l'empreinte signee : elle reste. Les modeles par defaut poses avec
-// la ligne partent avec elle ; un autre choix reste.
+// Une cle saisie a la main dans cette ligne n'a pas l'empreinte signee : elle reste. Les modeles par defaut
+// restent, car rien ne dit qui les a choisis : Postmill ignore ceux d'un fournisseur inactif. `kubeOpsEnabled` garde
+// l'etat choisi par la personne.
 async function withdraw(prisma, space, declared) {
   const rows = await prisma.aIOrgProviderConfig.findMany({ where: { identifier: IDENTIFIER, credentials: { not: null } } });
   for (const row of rows) {
@@ -129,17 +131,12 @@ async function withdraw(prisma, space, declared) {
     let stored;
     try { stored = json(AuthService.fixedDecryption(row.credentials)); } catch { continue; } // Postmill ne la lit pas non plus
     if (!stored.apiKey || hash(stored.apiKey) !== markOf(row, person)) continue;
-    const { organizationId } = row;
     const removed = await prisma.$transaction(async (tx) => {
-      await lock(tx, organizationId);
-      if (!await change(tx, row, { credentials: null, enabled: false, isActive: false })) return false;
-      await tx.orgDefaultModel.deleteMany({
-        where: {
-          organizationId, providerId: IDENTIFIER,
-          OR: [...Object.entries(MODELS).map(([category, model]) => ({ domain: 'ai', category, model })), IMAGE],
-        },
+      await lock(tx, row.organizationId);
+      return change(tx, row, {
+        credentials: null, enabled: false, isActive: false,
+        extraConfig: JSON.stringify({ ...json(row.extraConfig), kubeOpsEnabled: row.enabled }),
       });
-      return true;
     });
     if (removed) journal.push(`POSTMILL_IA_RETRAIT=${person}`);
   }
@@ -200,7 +197,9 @@ async function install(prisma, organizationId, apiKey, person) {
       const emptied = rows.find((row) => row.credentials === null && markOf(row, person)); // videe par withdraw
       if (!rows.length || emptied) {
         const primary = !(await tx.aIOrgProviderConfig.findFirst({ where: { organizationId, isActive: true } }));
-        const data = { enabled: true, isActive: primary, credentials: credentials(), extraConfig };
+        // Ligne desactivee par la personne avant le retrait : elle le reste, sauf si elle l'a reactivee depuis.
+        const enabled = !emptied || emptied.enabled || json(emptied.extraConfig).kubeOpsEnabled !== false;
+        const data = { enabled, isActive: primary, credentials: credentials(), extraConfig };
         if (emptied && !await change(tx, emptied, data)) return 'MODIFIE_ENTRE_TEMPS';
         if (!emptied) {
           await tx.aIOrgProviderConfig.create({
@@ -213,13 +212,14 @@ async function install(prisma, organizationId, apiKey, person) {
         if (!primary) return 'AJOUTE';
         // Seul fournisseur principal : sans ces lignes, Postmill demande le modele « default », refuse par la passerelle.
         // Un choix deja enregistre est garde si son fournisseur sert encore ; sinon il est mort et remplace.
-        const enabled = await tx.aIOrgProviderConfig.findMany({
+        // Sur une ligne videe puis reprise, les choix faits chez notre fournisseur sont encore bons : gardes.
+        const alive = await tx.aIOrgProviderConfig.findMany({
           where: { organizationId, enabled: true, identifier: { not: IDENTIFIER } }, select: { identifier: true },
         });
         await tx.orgDefaultModel.deleteMany({
           where: {
             organizationId, domain: 'ai', category: { in: Object.keys(MODELS) },
-            providerId: { notIn: enabled.map((row) => row.identifier) },
+            providerId: { notIn: [...alive.map((row) => row.identifier), ...(emptied ? [IDENTIFIER] : [])] },
           },
         });
         await tx.orgDefaultModel.createMany({
