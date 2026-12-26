@@ -53,6 +53,9 @@
 # `container_cpu_cfs_throttled_seconds_total` (valeurs rendues du chart), et
 # les familles qui survivent sont lues ou citees par le depot.
 #
+# PLT-1115 : a l'inverse, la serie des jetons par cle doit rester produite (regle chargee par Kustomize) et exportee
+# vers Grafana Cloud (match[] d'Alloy) sous le meme nom.
+#
 # Les cas negatifs (famille lue, famille non coupee, regex non ancree) doivent
 # etre refuses.
 set -euo pipefail
@@ -737,6 +740,46 @@ if hubble_groups(
     ["drop:destinationContext=dns;labelsContext=source_namespace,source_workload"]
 ).get("drop", {}).get("labelsContext") != "source_namespace,source_workload":
     fail("self-test: les options d'un groupe Hubble n'ont pas ete lues")
+
+# PLT-1115 : jetons par cle, de la regle d'enregistrement a l'export Grafana Cloud.
+USAGE_RULES = "agentgateway-usage-rules.yaml"
+USAGE_SERIES = "api_key:agentgateway_tokens:increase1d"
+
+
+def usage_export_gaps(rules, kustomization, alloy):
+    """Ce qui manque entre la regle, son chargement et l'export ; vide si tout concorde."""
+    groups = ((yaml.safe_load(rules) or {}).get("spec") or {}).get("groups") or []
+    records = [rule.get("record") for group in groups for rule in group.get("rules") or []]
+    loaded = (yaml.safe_load(kustomization) or {}).get("resources") or []
+    exported = [line.strip() for line in alloy.splitlines()]
+    return [
+        gap
+        for gap, ok in (
+            (f"{USAGE_RULES} ne produit pas {USAGE_SERIES}", USAGE_SERIES in records),
+            (f"{USAGE_RULES} absent de kustomization.yaml", USAGE_RULES in loaded),
+            (f"{USAGE_SERIES} absent de l'export (alloy/values.yaml)", f'"{USAGE_SERIES}",' in exported),
+        )
+        if not ok
+    ]
+
+
+usage_rules = ROOT / PROM_ROOT / USAGE_RULES
+usage = [
+    usage_rules.read_text() if usage_rules.is_file() else "",
+    (ROOT / KUSTOMIZATION).read_text(),
+    (ROOT / "k8s/infrastructure/monitoring/alloy/values.yaml").read_text(),
+]
+usage_gaps = usage_export_gaps(*usage)
+for gap in usage_gaps:
+    fail(f"jetons par cle : {gap}")
+if not usage_gaps:
+    for index, (old, new) in enumerate(
+        ((USAGE_SERIES, "autre:nom"), (USAGE_RULES, "autre.yaml"), (f'"{USAGE_SERIES}",', f'// "{USAGE_SERIES}",'))
+    ):
+        broken = list(usage)
+        broken[index] = broken[index].replace(old, new)
+        if len(usage_export_gaps(*broken)) != 1:
+            fail(f"self-test: jetons par cle, copie cassee acceptee ({old} -> {new})")
 
 if failures:
     for message in failures:
