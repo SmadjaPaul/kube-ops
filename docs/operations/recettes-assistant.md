@@ -20,8 +20,7 @@ Ne donne ta clé à personne et ne l'écris jamais dans une conversation. Pour a
 | Lecture seule | La passerelle n'admet que cinq lectures, arguments bornés |
 | Journaux | En-tête déclaré dans `config.sensitiveHeaders` ; retiré avant Mealie, qui reçoit la clé en `Authorization` |
 | Clé absente ou mal collée | Refus en français, rien n'atteint Mealie |
-| Compte lu | Celui de la clé, pas celui de la connexion : la clé d'une autre personne donne ses recettes |
-| Droits de la clé | Ceux du compte Mealie, écriture comprise. Seule la passerelle les réduit : préférer un compte sans administration |
+| Ta clé | La clé est personnelle : ne la partage pas. Utilise un compte sans administration. Pour la retirer, supprime-la dans Mealie. Colle-la seulement dans le connecteur Recettes. |
 | Destination | Ce que l'assistant lit part au fournisseur de son modèle |
 
 L'exception à la règle « aucun jeton de service chez l'agent » est écrite dans [mcp-ajouter.md](mcp-ajouter.md).
