@@ -13,6 +13,10 @@ une personne nommée. Aucune écriture, aucune image. Route `https://mcp.smadja.
 
 La clé est personnelle : ne la partage pas. Colle-la seulement dans le connecteur Photos. Pour la retirer, supprime-la dans Photos.
 
+La même procédure, pas à pas, sort avec le guide de Photos, par l'outil `get_guide_application` (`accueil.json`, `liaisons`).
+La personne n'y arrive pas : après son oui, l'assistant envoie `liaison: photos` et `confirmation: true` par l'outil des demandes.
+La passerelle écrit le ticket. Le propriétaire fait ensuite la liaison avec la personne, depuis le compte de la personne.
+
 ## Ce que l'assistant reçoit
 
 | Lecture | Réponse |
@@ -30,6 +34,37 @@ transmis tel quel ; les personnes trouvées sont seulement celles nommées dans 
 Ni image, ni lieu, ni nom de fichier, ni courriel. Les photos archivées, masquées ou verrouillées restent hors des recherches.
 Dates, noms d'albums et de personnes partent au fournisseur du modèle (accord du propriétaire, 26/12/2026).
 La recherche par texte se fait en anglais ; la première peut échouer pendant le réveil du service.
+
+## Guide Voyages, non publié
+
+À ajouter à `liaisons.guides` (`id` : `trek`, `liaison` : `voyages`) le jour où Voyages est ouvert à `family`. Avant : activer « Immich »
+dans l'administration de Voyages et relire les libellés. `asset.view` et `asset.download` servent à afficher les photos choisies.
+
+> **Mettre tes photos dans Voyages**
+>
+> Normalement, cela te prend moins de 3 minutes. Tu choisis les photos, une par une. Celles que tu ajoutes à un journal sont vues
+> par les personnes invitées dans ce journal.
+>
+> 1. Ouvre tes clés dans Photos : https://photos.smadja.dev/user-settings?isOpen=api-keys
+> 2. Appuie sur « Nouvelle clé API ».
+> 3. Dans « Nom », écris : Voyages
+> 4. Dans « Autorisation », coche cinq cases, et seulement elles : `user.read`, `album.read`, `asset.read`, `asset.view` et `asset.download`. Laisse « Tout sélectionner » décoché.
+> 5. Appuie sur « Créer ».
+> 6. Appuie sur « Copier dans le presse-papiers ». Ne colle pas la clé dans une conversation.
+> 7. Ouvre les réglages de Voyages : https://voyages.smadja.dev/settings?tab=integrations
+> 8. Sous « Immich », dans « URL du serveur », colle : http://immich-server.immich.svc.cluster.local:2283
+> 9. Dans « Clé API », colle ta clé.
+> 10. Laisse éteints « Ignorer la vérification du certificat SSL » et « Répliquer les photos du journey vers Immich au téléversement ».
+> 11. Appuie sur « Tester la connexion ».
+> 12. Appuie sur « Enregistrer ».
+> 13. Ouvre un journal et ajoute une photo.
+>
+> Dans le journal, laisse aussi « Partage public » éteint : toute personne qui a le lien verrait tes photos.
+>
+> Ta clé est visible dans une conversation ? Dans Photos, supprime-la dans « Clés d'API », puis refais-en une.
+>
+> Un petit mot de Paul : « Si tu bloques, dis-le à ton assistant. Il me prévient si tu es d'accord, et je le fais avec toi. La clé se
+> crée depuis ton compte, alors on s'y mettra ensemble. »
 
 ## Ajouter une autre application
 
