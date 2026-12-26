@@ -3,7 +3,7 @@
 Own Argo CD on this repository (D-2026-11-21-01, one Argo CD per cluster, same descriptor contract as the
 homelab, `docs/operations/argo-app-descriptor.md`). Pull mode: the homelab holds no credential of this
 cluster and nothing here routes to the LAN. The cluster was recreated empty on 2026-11-21: OKE BASIC,
-one arm64 A1 node (2 OCPU, 12 GB), CNI `OCI_VCN_IP_NATIVE`, pods `10.248.0.0/16`, services
+one arm64 A1 node (2 OCPU, 12 GB), CNI `OCI_VCN_IP_NATIVE`, pods in the VCN subnet `10.0.3.0/24` (the cluster `pods_cidr` `10.248.0.0/16` is not used), services
 `10.249.0.0/16`, private API, no LoadBalancer allowed.
 
 ## Layout

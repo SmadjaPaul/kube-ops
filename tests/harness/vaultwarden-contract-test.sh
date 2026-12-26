@@ -16,7 +16,8 @@ cat >"$tmp/rules.jq" <<'JQ'
     (if $c.SSO_ENABLED == "true" and all($c["SSO_ONLY", "SSO_TRUSTED_DEVICE_ENCRYPTION"]; IN(null, "false")) then empty else "master-password" end),
     (if any($names[]; test("^(DISABLE_)?ADMIN_")) then "admin" else empty end),
     (if ($c.SENDS_ALLOWED == "false" and $c.USER_ATTACHMENT_LIMIT == "0" and $c.ORG_ATTACHMENT_LIMIT == "0") then empty else "files" end),
-    (if ($c.IP_HEADER_TRUSTED_PROXIES | test("^10\\.")) then empty else "proxy" end),
+    # En-tete de Cloudflare, cru depuis le seul sous-reseau des pods d'OKE (`pod_subnet_cidr`, homelab-infra).
+    (if $c.IP_HEADER == "CF-Connecting-IP" and $c.IP_HEADER_TRUSTED_PROXIES == "10.0.3.0/24" then empty else "proxy" end),
     (if ($d | length) == 1 and ($d[0].spec.replicas | IN(0, 1)) and $d[0].spec.strategy.type == "Recreate" then empty else "single" end),
     (if all($k[]; (.image | test("@sha256:[0-9a-f]{64}$")) and .readinessProbe.httpGet.path == "/alive") then empty else "image-or-health" end),
     (if any(.[]; .kind == "Certificate" and .spec.privateKey.rotationPolicy == "Never") then empty else "signing-key" end),
@@ -46,6 +47,10 @@ admin~$pod.env += [{"name": "ADMIN_TOKEN", "value": "x"}]
 admin~$conf.DISABLE_ADMIN_TOKEN = "true"
 files~del($conf.USER_ATTACHMENT_LIMIT)
 proxy~$conf.IP_HEADER_TRUSTED_PROXIES = "all"
+proxy~$conf.IP_HEADER_TRUSTED_PROXIES = "10.248.0.0/16"
+proxy~del($conf.IP_HEADER_TRUSTED_PROXIES)
+proxy~$conf.IP_HEADER = "X-Forwarded-For"
+proxy~$pod.env += [{"name": "IP_HEADER", "value": "X-Real-IP"}]
 single~(.[] | select(.kind == "Deployment")).spec.replicas = 2
 image-or-health~$pod.image = "ghcr.io/dani-garcia/vaultwarden:latest"
 image-or-health~$pod.readinessProbe.httpGet.path = "/"
