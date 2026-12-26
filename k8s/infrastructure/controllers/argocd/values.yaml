@@ -355,7 +355,9 @@ notifications:
         send: [app-health-degraded]
   subscriptions:
     - recipients:
-        # Name of the notifier (service.webhook.<name>), not its type: "webhook:ntfy" never delivered.
+        # Notifier <name> of the key service.webhook.<name>, not its type (Argo CD docs, notifications, webhook:
+        # subscribe.<trigger-name>.<webhook-name>). Argo CD v3.6.6 refuses "webhook:ntfy": "notification service
+        # 'webhook' is not supported"; with "ntfy" it sends the POST.
         - ntfy
       triggers:
         - on-sync-failed
