@@ -228,8 +228,8 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
         for b in config["binds"] if b["port"] == 3001 for l in b["listeners"] for r in l["routes"]] != [json.load(open(f"{app}/accueil.json"))]:
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
-# figure ici. lasuite-drive : en veille. vikunja : abandonnee, jamais proposee par l'assistant. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "lasuite-drive", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
+# figure ici. lasuite-docs et lasuite-drive : en veille. vikunja : abandonnee, jamais proposee par l'assistant. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
+SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -247,6 +247,11 @@ for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
     if f["id"] != "matrix" and (not str(tile.get("meta_launch_url")).startswith("https://")
                                 or f["nom"] != tile["name"] and not f["nom"].startswith(tile["name"] + " (")):
         errors.append(f"fiches : {f['id']} s'appelle {f['nom']}, sa tuile {tile.get('name')}")
+# Polyfin sert aussi a la musique (demande de Paul, 26/12) ; les enceintes de la maison sont un autre usage.
+polyfin = next(f["sert_a"] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] == "polyfin")
+if "écouter de la musique, sur la télévision, l'ordinateur ou le téléphone" not in polyfin or "enceintes de la maison" not in polyfin \
+        or "de la musique" not in open(f"{app}/accueil-openapi.json").read():
+    errors.append("fiches : Polyfin et la musique")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:
