@@ -29,7 +29,7 @@ resources:
   # PLT-1075 : client OIDC Postmill (secret genere dans le cluster).
   - postmill-oidc-externalsecret.yaml
   - oidc-trek.yaml
-  - oidc-mcp-fichiers.yaml
+  - oidc-mcp-gateway--fichiers.yaml
 
 generatorOptions:
   disableNameSuffixHash: false
