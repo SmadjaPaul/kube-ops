@@ -24,6 +24,7 @@ resources:
   - daily-paperless.yaml
   - daily-sure.yaml
   - daily-postmill.yaml
+  - daily-changedetection.yaml
   - daily-atelier-video.yaml
   - daily-stirling-pdf.yaml
   - daily-vikunja.yaml

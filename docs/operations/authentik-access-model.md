@@ -37,6 +37,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Cloudflare Access (application Authentik) | `authentik-admins`, `admin`, bootstrap admins, `family`, `friends`, `professional` | `any` : un seul binding suffit. `local-only` est volontairement exclu. |
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
 | Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
+| Veille (changedetection.io) | `authentik-admins` | Un seul mot de passe commun et aucune séparation entre comptes : l'accès passe par l'outpost embarqué d'Authentik, route interne seulement. |
 | Rakazo | `family`, `authentik-admins` | Route interne, et route Internet derrière Cloudflare Access. La première connexion OIDC crée le compte et sa propre organisation ; la liaison de groupe est la barrière d'entrée. Ni `friends` ni `professional`. Preuve et retour arrière : `docs/operations/rakazo-plt-985.md`. |
 | Coffre (Vaultwarden) | `family`, `friends`, `professional`, `authentik-admins` | Toute personne des groupes `family`, `friends`, `professional` et administrateurs, avec ou sans agent (Paul, 26/12/2026, PRD-231). Aucun membre à ajouter à la main ; un compte de service ou d'agent n'entre dans aucun de ces groupes. La première connexion OIDC crée le compte : ces liaisons sont la barrière. `local-only` n'est pas lié : ses deux membres entrent par un autre groupe. Le groupe `coffre` est supprimé par `apps-vaultwarden.yaml`. |
 
@@ -67,7 +68,7 @@ Retour arrière : un simple revert ne suffit pas. Une PR remet la liaison `profe
 
 ## OpenCode : protection réelle (PLT-894)
 
-Le provider proxy `k8s.smadja.dev/services-opencode` n'est rattaché à aucun outpost (l'outpost embarqué ne sert que Hubble). Ses bindings (`professional`, `OpenCode Users`, `authentik-admins`) décident donc seulement de l'affichage de la tuile dans le portail Authentik ; ils ne protègent pas l'accès. La protection réelle d'OpenCode est :
+Le provider proxy `k8s.smadja.dev/services-opencode` n'est rattaché à aucun outpost (l'outpost embarqué ne sert que Hubble et Veille). Ses bindings (`professional`, `OpenCode Users`, `authentik-admins`) décident donc seulement de l'affichage de la tuile dans le portail Authentik ; ils ne protègent pas l'accès. La protection réelle d'OpenCode est :
 
 - hôte `opencode.smadja.dev` résolu vers une adresse privée (10.0.20.192, DNS public) et publié sur la Gateway `internal` seulement : injoignable depuis Internet ;
 - CiliumNetworkPolicy `opencode-access` (ingress limité au port 5003) ;

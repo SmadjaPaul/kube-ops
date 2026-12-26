@@ -1,0 +1,50 @@
+# PRD-233 : toute la politique du namespace (exclu de clusterwide-dns-kubeapi : l'application lit des
+# adresses saisies par l'utilisateur). Entrée : l'outpost Authentik seul. Sortie : DNS, HTTPS public, ntfy.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: changedetection, namespace: changedetection }
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: auth
+            app.kubernetes.io/name: authentik
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5000" }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    # Notifications : ntfy.smadja.dev résout sur le VIP de la Gateway interne, qui contrôle aussi le
+    # backend (sans la seconde règle, elle répond 403). Aucun autre service n'est joignable par ce VIP.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: ntfy, app.kubernetes.io/name: ntfy }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
+    # Pages suivies : HTTPS public seulement.
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 224.0.0.0/4
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }

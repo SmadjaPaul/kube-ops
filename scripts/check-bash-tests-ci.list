@@ -99,6 +99,7 @@ tests/harness/pg-shared-app-restore-grants-test.sh
 # PLT-1018 : cible de drill orilue inerte, aucun mot de passe dans les journaux (PostgreSQL jetable).
 tests/harness/orilue-restore-drill-logs-test.sh
 tests/harness/postmill-restore-cleanup-test.sh
+tests/harness/postmill-restore-single-copy-test.sh
 tests/harness/postmill-restore-verify-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
 # locale, une CI verte les prouve.
@@ -325,3 +326,5 @@ tests/harness/rustical-route-contract-test.sh
 tests/harness/rustical-sso-contract-test.sh
 # PRD-232 : hook de copie SQLite de l'agenda et script de restauration.
 tests/harness/rustical-copie-sqlite-test.sh
+# PRD-233 : changedetection.io derrière Authentik, sans chemin exempté.
+tests/harness/changedetection-acces-test.sh
