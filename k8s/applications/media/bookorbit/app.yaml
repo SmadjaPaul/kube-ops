@@ -70,9 +70,9 @@ spec:
             - name: PORT
               value: "3000"
             - name: APP_URL
-              value: https://book.smadja.dev
+              value: https://livres.smadja.dev
             - name: CLIENT_URL
-              value: https://book.smadja.dev
+              value: https://livres.smadja.dev
             - name: TZ
               value: Europe/Paris
             - name: PUID
@@ -239,7 +239,9 @@ spec:
     - { name: internal, namespace: gateway }
     - { name: external, namespace: gateway }
   hostnames:
+    # Les deux noms servent tout, sans renvoi : application, liseuses OPDS et KOReader gardent book.
     - book.smadja.dev
+    - livres.smadja.dev
   rules:
     - backendRefs:
         - name: bookorbit
