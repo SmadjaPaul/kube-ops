@@ -6,12 +6,13 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
-  # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+  # PLT-1099 : jamais sauvegardée (décision du 26/12/2026) : ni archive WAL, ni ScheduledBackup, ni Longhorn.
+  # CNPG ajoute les étiquettes au PVC mais n'en retire pas : `disabled` remplace la valeur déjà posée.
   inheritedMetadata:
     labels:
       recurring-job.longhorn.io/source: enabled
-      recurring-job-group.longhorn.io/default: enabled
-      recurring-job-group.longhorn.io/offsite: enabled
+      recurring-job-group.longhorn.io/no-backup: enabled
+      recurring-job-group.longhorn.io/offsite: disabled
   instances: 1
   bootstrap:
     initdb:
@@ -19,21 +20,11 @@ spec:
       owner: polyfin
   postgresql:
     parameters:
-      # PLT-344 lot 0 : WAL réduit (golden path stockage). archive_timeout 5min -> 15min : 96 segments forcés/jour au lieu de 288 (RPO R2 15 min).
+      # PLT-344 lot 0 : WAL réduit (golden path stockage). archive_timeout 5min -> 15min : 96 segments forcés/jour au lieu de 288.
       checkpoint_timeout: "15min"
       max_wal_size: "2GB"
       wal_compression: "lz4"
       archive_timeout: "15min"
-  # Barman plugin activation is required: ObjectStore + ScheduledBackup alone
-  # do not enable WAL archiving or base backups on this Cluster.
-  # PLT-227: a Cluster has a single WAL archiver; the archive moved from
-  # the previous store to polyfin-r2-store. PLT-94: the old store was removed from
-  # kube-ops; recovery points live on R2 only.
-  plugins:
-    - name: barman-cloud.cloudnative-pg.io
-      isWALArchiver: true
-      parameters:
-        barmanObjectName: polyfin-r2-store
   storage:
     storageClass: longhorn-fast
     size: 5Gi
@@ -44,4 +35,3 @@ spec:
     limits:
       memory: 1Gi
 # CNPG auto-generates polyfin-db-app (uri key).
-# Confirm S3 backup/restore before activating this pilot.

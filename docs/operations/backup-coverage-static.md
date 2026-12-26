@@ -6,7 +6,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
 - PVC déclarés : 85
-- PVC couverts vers R2 : 58
+- PVC couverts vers R2 : 49
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -42,9 +42,9 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | invoice-ninja | invoice-ninja-storage | longhorn-bulk | 5Gi | invoice-ninja | **aucune** | Velero: pod not selected by any Schedule; Longhorn(persistent-offsite-backup) only while attached; workload replicas=0 | IRREPLACEABLE — Invoice PDFs and documents (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate) |
 | karakeep | data-web-0 | longhorn-fast | 5Gi | karakeep | Velero(velero-daily-karakeep) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Bookmarks and archived pages |
 | karakeep | meilisearch-data-meilisearch-0 | longhorn-fast | 5Gi | karakeep | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Search index |
-| lasuite | lasuite-docs-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
-| lasuite | lasuite-drive-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
-| lasuite | lasuite-yhub-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
+| lasuite | lasuite-docs-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
+| lasuite | lasuite-drive-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
+| lasuite | lasuite-yhub-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
 | librechat | librechat-librechat-images | longhorn-bulk | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — User uploaded files |
 | librechat | librechat-mongodb | longhorn-fast | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — Conversations and agent settings |
 | matrix | matrix-mas-postgresql-fast-1 | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database |
@@ -54,14 +54,14 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | matrix | matrix-synapse-postgresql-fast-1-wal | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix messages and rooms WAL |
 | mealie | mealie-data | longhorn-fast | 5Gi | mealie | Velero(velero-daily-mealie) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Family recipes |
 | media | aiostreams-data | longhorn-fast | 4Gi | aiostreams | Velero(velero-daily-aiostreams) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — AIOStreams user configurations (SQLite) |
-| media | bookorbit-data | longhorn-fast | 10Gi | bookorbit | Velero(velero-daily-bookorbit) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — BookOrbit app data (library index, settings) |
-| media | bookorbit-postgresql-1 | longhorn-fast | 10Gi | bookorbit | CNPG(R2) | - | USEFUL — BookOrbit database (users, reading progress) |
+| media | bookorbit-data | longhorn-fast | 10Gi | bookorbit | **aucune** | Velero: pod not selected by any Schedule; Longhorn: PVC source labels name no backup job | REBUILDABLE — BookOrbit app data, never backed up (owner decision, PLT-1099) |
+| media | bookorbit-postgresql-1 | longhorn-fast | 10Gi | bookorbit | **aucune** | CNPG WAL=- base=none | REBUILDABLE — BookOrbit database (users, reading progress), never backed up (owner decision, PLT-1099) |
 | media | media-share | longhorn-bulk | 2Ti | media-shared | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: PVC source labels name no backup job | REBUILDABLE — Re-downloadable media (2Ti) |
 | media | polyfin-cache | longhorn-fast | 20Gi | polyfin | **aucune** | Velero: pod not selected by any Schedule; Longhorn: PVC source labels name no backup job | REBUILDABLE — Polyfin source and artwork caches |
-| media | polyfin-data | longhorn-fast | 20Gi | polyfin | Velero(velero-daily-polyfin) + Longhorn(persistent-offsite-backup) | - | USEFUL — Polyfin server configuration under /data, costly to rebuild by hand; users and watch state in polyfin-db (CNPG, PLT-602) |
-| media | polyfin-db-1 | longhorn-fast | 5Gi | polyfin | CNPG(R2) | - | USEFUL — Polyfin database (R2 cutover PLT-227) |
+| media | polyfin-data | longhorn-fast | 20Gi | polyfin | **aucune** | Velero: pod not selected by any Schedule; Longhorn: PVC source labels name no backup job | REBUILDABLE — Polyfin files under /data, never backed up (owner decision, PLT-1099) |
+| media | polyfin-db-1 | longhorn-fast | 5Gi | polyfin | **aucune** | CNPG WAL=- base=none | REBUILDABLE — Polyfin database (users, watch state, settings), never backed up (owner decision, PLT-1099) |
 | media | qbittorrent-mam-config | longhorn-fast | 2Gi | qbittorrent-mam | Velero(velero-daily-qbittorrent-mam) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Client configuration |
-| mqtt | data-mosquitto-0 | longhorn-fast | 1Gi | mqtt | Velero(velero-daily-mqtt) | Longhorn: no default-group backup job | REBUILDABLE — MQTT retained messages |
+| mqtt | data-mosquitto-0 | longhorn-fast | 1Gi | mqtt | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — MQTT retained messages |
 | music-assistant | music-assistant-data | longhorn-fast | 5Gi | music-assistant | Velero(velero-daily-music-assistant) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Music Assistant configuration |
 | ntfy | ntfy-data | longhorn-fast | 1Gi | ntfy | Velero(velero-daily-ntfy) | Longhorn: no default-group backup job | REBUILDABLE — Notification cache and users |
 | open-connector | open-connector-data | longhorn-bulk | 2Gi | open-connector | Velero(velero-daily-open-connector) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Connector state |
@@ -88,7 +88,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | rustical-pilot | rustical-data | longhorn-fast | 1Gi | rustical-pilot | **aucune** | Velero: no pod mounts it; Longhorn: no default-group backup job | RETIRED — Previous pilot PVC, replaced by rustical-data-bulk, no pod |
 | rustical-pilot | rustical-data-bulk | longhorn-bulk | 1Gi | rustical-pilot | Velero(velero-daily-rustical-pilot) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Calendars and contacts (pilot, synthetic data today) |
 | silverbullet | silverbullet-data | longhorn-fast | 5Gi | silverbullet | Velero(velero-daily-silverbullet) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Personal and agent Markdown notes |
-| stirling-pdf | stirling-config | longhorn-fast | 2Gi | stirling-pdf | Velero(velero-daily-stirling-pdf) | Longhorn: no default-group backup job | REBUILDABLE — Tool configuration |
+| stirling-pdf | stirling-config | longhorn-fast | 2Gi | stirling-pdf | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Tool configuration |
 | sure | sure-postgresql-1 | longhorn-fast | 10Gi | sure | CNPG(R2) | - | IRREPLACEABLE — Personal finance database |
 | sure | sure-storage | longhorn-fast | 5Gi | sure | Velero(velero-daily-sure) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Finance attachments |
 | trilium | trilium-data | longhorn-fast | 5Gi | trilium | Velero(velero-daily-trilium) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Personal notes |

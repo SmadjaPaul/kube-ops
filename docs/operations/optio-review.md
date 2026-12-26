@@ -38,9 +38,8 @@ sauvegarde, de stockage et de mise à l'échelle (`keda-backup-window`,
 `immich-ml-keda-scale-to-zero`, `longhorn-servicemonitor`, `longhorn-tier-restore-runbook`,
 `fleet-mysql-backup-precheck`, `backup-audit`, `agentgateway-cost-catalog`, `invoice-backup`,
 `restic-backup-contract`, `cnpg-cluster-allowlist`, `db-storage-tier-guard`) et, depuis PLT-633, les
-sept tests des gardes d'accès des agents (`kubectl-rw-exec`, `investigation-read-path`,
-`kubectl-ro-session`, `kubectl-ro-in-cluster`, `agent-memory-entry`, `agent-e2e-run`,
-`polyfin-backup-coverage-contract`). Une CI verte prouve donc le contrat de ces tests, et pas
+six tests des gardes d'accès des agents (`kubectl-rw-exec`, `investigation-read-path`,
+`kubectl-ro-session`, `kubectl-ro-in-cluster`, `agent-memory-entry`, `agent-e2e-run`). Une CI verte prouve donc le contrat de ces tests, et pas
 seulement les sous-checks npm.
 
 Le contrôle `scripts/check-bash-tests-ci-contract.sh` refuse une entrée de cette liste absente de
