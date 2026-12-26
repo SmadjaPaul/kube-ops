@@ -23,10 +23,7 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `k8s/optional/orilue-restore-drill/` | Cible GitOps préparée pour `orilue`, **non activée** (section « Cible orilue préparée ») |
 | `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
 | `k8s/applications/platform/postmill-restore-drill/` | Essai temporaire `postmill` et `postmillinngest` (section « Essai Postmill ») |
-| `k8s/applications/platform/postmill-restore-check/` | Contrôle et suppression de la copie de cet essai |
-| `k8s/optional/postmill-restore-verify/` | Job de contrôle du troisième essai (section « Troisième essai Postmill ») |
-| `tests/harness/postmill-restore-verify-test.sh` | Mot de passe changé et copie remplacée en cours de contrôle, et un verdict par cas |
-| `tests/harness/postmill-restore-cleanup-test.sh` | Droits, forme Argo et script de suppression de la copie |
+| `k8s/applications/platform/postmill-restore-check/` | Politiques réseau restantes du contrôle et de la suppression de la copie |
 
 Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
@@ -298,6 +295,10 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 
 ## Essai Postmill (PLT-1088)
 
+**Essais terminés.** La copie, sa source, le Job de contrôle, le CronJob et leurs tests sont retirés
+(« Retrait, après lecture du résultat ») : ce qui suit est l'historique. **Plus rien ne supprime une copie créée à
+la main** : ne pas appliquer `cluster.yaml` hors d'un nouvel essai autorisé par Paul, avec son nettoyage.
+
 Statut au 26/12/2026 : **troisième essai réussi (`PASS`), copie supprimée** (kube-ops#3270, section « Résultat du
 troisième essai »). Second essai, le 26/12/2026 : **`CONNECT_FAIL`, données non contrôlées** (section « Essai du
 26/12/2026 »). Premier essai, le 25/12/2026 : **`FAIL`, données non contrôlées.** La copie est restaurée, le contrôle n'a pas pu
@@ -475,7 +476,8 @@ Le script rend son verdict avant la coupure du Job (70 min). Un pod jamais déma
 Limites : le verdict est déduit du statut du Job ; son journal n'a pas été lu, les nombres ne sont pas
 relevés et une reprise du contrôle (`POSTMILL_RESTORE_RESTART`) n'est pas exclue. La copie n'est pas comparée à la base en service.
 
-Retrait : PR 1 (la source) faite après la preuve d'absence ci-dessus. Les sections
+Retrait : PR 1 (la source) fusionnée à 14:35:10 UTC, après la preuve d'absence ci-dessus ; PR 2 (le
+contrôle et le CronJob) ensuite. Les sections
 ci-dessous décrivent l'essai tel qu'il a été joué.
 
 ### Capacité, avant de fusionner

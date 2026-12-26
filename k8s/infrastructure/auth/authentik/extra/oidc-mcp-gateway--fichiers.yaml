@@ -1,19 +1,20 @@
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
-metadata: {name: oidc-mcp-fichiers, namespace: auth}
+metadata: {name: oidc-mcp-gateway--fichiers, namespace: auth, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
 spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}   # no symbol: safe in a URL or a DSN
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: oidc-mcp-fichiers  # rotation: rename to oidc-mcp-fichiers-r2, same target.name (spec F3)
+  name: oidc-mcp-gateway--fichiers  # source rule oidc-<ns>--<usage>, read from mcp-gateway
   namespace: auth
   annotations:
     kube-ops.io/secret-class: T3
+    argocd.argoproj.io/sync-wave: "-1"  # before the pods that read it
 spec:
   refreshPolicy: CreatedOnce
   target:
-    name: oidc-mcp-fichiers
+    name: oidc-mcp-gateway--fichiers
     creationPolicy: Orphan      # survives the deletion of the ExternalSecret; a loss is a visible failure (spec F2)
     template:
       engineVersion: v2
@@ -21,4 +22,4 @@ spec:
         MCP_FICHIERS_CLIENT_SECRET: "{{ .password }}"   # unique key in the envFrom of Authentik
   dataFrom:
     - sourceRef:
-        generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: oidc-mcp-fichiers}
+        generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: oidc-mcp-gateway--fichiers}

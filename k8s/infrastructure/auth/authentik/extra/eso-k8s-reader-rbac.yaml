@@ -16,7 +16,7 @@ rules:
       - eso-k8s-sentinel-none   # never remove: an empty list would grant all Secrets
       - oidc-rustical-pilot
       - oidc-trek
-      - oidc-mcp-fichiers
+      - oidc-mcp-gateway--fichiers
       # PRD-155 : sources T3 des clients OIDC La Suite.
       - oidc-lasuite--docs
       - oidc-lasuite--drive
