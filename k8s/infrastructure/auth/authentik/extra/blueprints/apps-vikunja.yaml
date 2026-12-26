@@ -29,7 +29,7 @@ entries:
       name: Tâches
       group: Foyer
       meta_description: Listes de tâches (Vikunja)
-      meta_launch_url: https://tasks.smadja.dev
+      meta_launch_url: blank://blank  # tuile masquee du portail
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/vikunja.png
       provider: !KeyOf vikunja_provider
       policy_engine_mode: any

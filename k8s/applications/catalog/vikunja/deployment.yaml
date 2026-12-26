@@ -6,7 +6,7 @@ metadata:
   annotations:
     secret.reloader.stakater.com/reload: "vikunja-runtime,vikunja-postgresql-app"
 spec:
-  replicas: 1
+  replicas: 0 # PLT-1110 : en veille ; volume, secrets et sauvegardes conservés
   selector:
     matchLabels: { app.kubernetes.io/name: vikunja }
   template:

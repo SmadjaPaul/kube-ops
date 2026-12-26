@@ -5,6 +5,7 @@ metadata:
   namespace: vikunja
 spec:
   schedule: "0 30 6 * * 0"
+  suspend: true # PLT-1110 : base en hibernation, aucune base backup possible
   backupOwnerReference: self
   cluster: { name: vikunja-postgresql }
   method: plugin

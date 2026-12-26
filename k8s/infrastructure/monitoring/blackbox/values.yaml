@@ -337,11 +337,6 @@ serviceMonitor:
       module: http_app_pong
       additionalMetricsRelabels: {app: rustical}
       labels: {release: kube-prometheus-stack, qa_level: l2}
-    - name: guide-vikunja
-      url: http://vikunja.vikunja.svc/health
-      module: http_app_ok
-      additionalMetricsRelabels: {app: vikunja}
-      labels: {release: kube-prometheus-stack, qa_level: l2}
     - name: guide-sure
       url: http://sure.sure.svc/up
       module: http_app
