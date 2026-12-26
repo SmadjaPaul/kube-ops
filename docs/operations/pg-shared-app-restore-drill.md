@@ -22,8 +22,6 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `tests/harness/pg-shared-app-restore-grants-test.sh` | Données et droits restaurés vers un serveur sans les rôles (PLT-1005) ni les extensions (PLT-1018) |
 | `k8s/optional/orilue-restore-drill/` | Cible GitOps préparée pour `orilue`, **non activée** (section « Cible orilue préparée ») |
 | `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
-| `k8s/applications/platform/postmill-restore-drill/` | Essai temporaire `postmill` et `postmillinngest` (section « Essai Postmill ») |
-| `k8s/applications/platform/postmill-restore-check/` | Politiques réseau restantes du contrôle et de la suppression de la copie |
 
 Le `.justfile` n'est pas touché : la commande n'y est
 pas branchée.
@@ -296,8 +294,10 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 ## Essai Postmill (PLT-1088)
 
 **Essais terminés.** La copie, sa source, le Job de contrôle, le CronJob et leurs tests sont retirés
-(« Retrait, après lecture du résultat ») : ce qui suit est l'historique. **Plus rien ne supprime une copie créée à
-la main** : ne pas appliquer `cluster.yaml` hors d'un nouvel essai autorisé par Paul, avec son nettoyage.
+(« Retrait, après lecture du résultat ») : ce qui suit est l'historique. Les dossiers
+`k8s/applications/platform/postmill-restore-drill/` et `postmill-restore-check/` ne sont plus dans Git : les chemins
+cités plus bas se lisent dans l'historique. **Plus rien ne supprime une copie créée à la main** : un nouvel essai
+demande l'accord de Paul et son propre nettoyage.
 
 Statut au 26/12/2026 : **troisième essai réussi (`PASS`), copie supprimée** (kube-ops#3270, section « Résultat du
 troisième essai »). Second essai, le 26/12/2026 : **`CONNECT_FAIL`, données non contrôlées** (section « Essai du
@@ -603,8 +603,16 @@ est absente (message de succès du CronJob, ou les requêtes Grafana Cloud ci-de
    qui part : `postmill-restore-verify-test.sh`, `postmill-restore-cleanup-test.sh`, leurs inscriptions, et la
    section PLT-1088 de `orilue-restore-drill-logs-test.sh`.
 3. **PR 3** : retirer les deux dossiers, leurs lignes dans la kustomization `platform`, la ligne de
-   `cnpg-cluster-inventory.md`, celle de `backup-coverage-classes.tsv` et l'exclusion réseau.
-4. Le namespace vide et ses politiques réseau restent (trois du drill, deux du contrôle) ; leur suppression est un geste de Paul.
+   `cnpg-cluster-inventory.md` et celle de `backup-coverage-classes.tsv`. **Seulement après** avoir lu dans Argo CD
+   que la PR 2 est appliquée (`app-postmill-restore-check` `Synced`, deux politiques réseau seules) : sinon le
+   CronJob, ses droits et le Job resteraient dans le cluster, sans Application pour les supprimer. Les deux
+   Applications disparaissent ; leurs objets restent, car elles n'ont pas de finalizer
+   (`preserveResourcesOnDeletion: true`).
+4. **Geste de Paul** : le namespace `postmill-restore-drill` et ses cinq politiques réseau restent dans le cluster,
+   hors de Git et sans auto-réparation. Supprimer le namespace les supprime. Ensuite, par PR : retirer le
+   namespace de l'exclusion de `clusterwide-dns-kubeapi`, de la liste de `cnpg-podmonitor.yaml` et de
+   `optio-clusterwide-exclusion-test.sh`. **Pas avant** : sans l'exclusion, un pod de ce namespace recevrait la
+   sortie commune (LAN, API Kubernetes, DNS).
 
 ## Preuves
 

@@ -25,8 +25,5 @@ resources:
   - agent-operator-access
   - sparkyfitness
   - pg-shared-restore-drill
-  # PLT-1088: temporary restore drill of the Postmill databases.
-  - postmill-restore-drill
-  - postmill-restore-check
   # PLT-697: POC RHDH communautaire, jetable (retrait par PR dédiée).
   - rhdh-poc

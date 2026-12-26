@@ -1,8 +1,0 @@
-# PLT-1088 : essai terminé, retrait en cours. Le Job de contrôle et le CronJob de nettoyage ne sont plus au
-# rendu ; restent leurs politiques réseau. Retrait :
-# docs/operations/pg-shared-app-restore-drill.md, « Retrait, après lecture du résultat ».
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-namespace: postmill-restore-drill
-resources:
-  - networkpolicy.yaml
