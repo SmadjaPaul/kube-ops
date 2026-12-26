@@ -54,6 +54,10 @@ spec:
             - secretRef: {name: rakazo-llm-famille}
             # PLT-988 : optionnel, le mot de passe du proprietaire suffit a demarrer sans OIDC.
             - secretRef: {name: rakazo-oidc, optional: true}
+          env:
+            # PLT-1112 : la recherche de connecteurs de l interface ne rend que « Maison » (route catalogue-maison de
+            # mcp-gateway). Ici et pas dans rakazo-config : le worker garde l annuaire public pour les bots.
+            - {name: INTEGRATIONS_CATALOG_URL, value: "https://mcp.smadja.dev/"}
           ports:
             - {name: http, containerPort: 3100}
           startupProbe:
