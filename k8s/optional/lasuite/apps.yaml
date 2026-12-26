@@ -202,8 +202,8 @@ spec:
           envVars:
             DJANGO_CONFIGURATION: Production
             DJANGO_SETTINGS_MODULE: drive.settings
-            DJANGO_ALLOWED_HOSTS: drive.smadja.dev
-            DJANGO_CSRF_TRUSTED_ORIGINS: https://drive.smadja.dev
+            DJANGO_ALLOWED_HOSTS: fichiers.smadja.dev,drive.smadja.dev
+            DJANGO_CSRF_TRUSTED_ORIGINS: https://fichiers.smadja.dev
             DJANGO_SECRET_KEY:
               secretKeyRef:
                 name: lasuite-drive-runtime
@@ -225,8 +225,8 @@ spec:
             OIDC_RP_SIGN_ALGO: RS256
             # Un compte local par personne authentifiee (sub hashe par Authentik).
             OIDC_CREATE_USER: "true"
-            LOGIN_REDIRECT_URL: https://drive.smadja.dev
-            LOGOUT_REDIRECT_URL: https://drive.smadja.dev
+            LOGIN_REDIRECT_URL: https://fichiers.smadja.dev
+            LOGOUT_REDIRECT_URL: https://fichiers.smadja.dev
             DB_HOST: lasuite-drive-db-rw.lasuite.svc.cluster.local
             DB_NAME: drive
             DB_USER: drive
@@ -253,11 +253,11 @@ spec:
               secretKeyRef:
                 name: lasuite-drive-runtime
                 key: AWS_S3_SECRET_ACCESS_KEY
-            MEDIA_BASE_URL: https://drive.smadja.dev
+            MEDIA_BASE_URL: https://fichiers.smadja.dev
             WOPI_CLIENTS: "collabora"
             WOPI_COLLABORA_DISCOVERY_URL: https://office.smadja.dev/hosting/discovery
             WOPI_COLLABORA_OPTIONS: '{"SupportsRename": False}'
-            WOPI_SRC_BASE_URL: https://drive.smadja.dev
+            WOPI_SRC_BASE_URL: https://fichiers.smadja.dev
             # Refus inter-user : l'API externe ne lit ni ne partage les items
             # d'un tiers, elle ne rend que l'identite de l'appelant.
             EXTERNAL_API: '{"items":{"enabled":True,"actions":["list","retrieve","children","upload_ended"]},"item_access":{"enabled":False,"actions":[]},"item_invitation":{"enabled":False,"actions":[]},"users":{"enabled":True,"actions":["get_me"]}}'

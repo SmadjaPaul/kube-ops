@@ -1,0 +1,18 @@
+# Production seulement : la recette (lasuite-e2e) ne rend pas ce fichier.
+# Ancien nom : l'API et les medias y restent servis ; les pages renvoient vers fichiers, seule adresse de connexion.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: lasuite-drive-ancien
+  namespace: lasuite
+spec:
+  parentRefs: [{name: internal, namespace: gateway}]
+  hostnames: [drive.smadja.dev]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /api}
+        - path: {type: PathPrefix, value: /external_api}
+      backendRefs: [{name: personal-drive-backend, port: 80}]
+    - matches: [{path: {type: PathPrefix, value: /media/}}]
+      backendRefs: [{name: lasuite-media, port: 8083}]
+    - filters: [{type: RequestRedirect, requestRedirect: {hostname: fichiers.smadja.dev, statusCode: 302}}]

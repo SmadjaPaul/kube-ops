@@ -23,7 +23,7 @@ spec:
           server_name: office.smadja.dev:443
           extra_params: "--o:ssl.enable=false --o:ssl.termination=true --o:admin_console.enable=false"
           aliasgroups:
-            - host: "https://drive.smadja.dev:443"
+            - host: "https://fichiers.smadja.dev:443"
           existingSecret:
             enabled: true
             secretName: lasuite-office-admin

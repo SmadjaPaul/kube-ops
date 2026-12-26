@@ -130,7 +130,7 @@ spec:
             - {name: DOCS_HOST, value: docs.smadja.dev}
             - {name: DOCS_BUCKET, value: homelab-lasuite-docs}
             - {name: DOCS_BACKEND, value: personal-docs-backend.lasuite.svc.cluster.local}
-            - {name: DRIVE_HOST, value: drive.smadja.dev}
+            - {name: DRIVE_HOST, value: fichiers.smadja.dev}
             - {name: DRIVE_BUCKET, value: homelab-lasuite-drive}
             - {name: DRIVE_BACKEND, value: personal-drive-backend.lasuite.svc.cluster.local}
             - name: DOCS_S3_ENDPOINT
