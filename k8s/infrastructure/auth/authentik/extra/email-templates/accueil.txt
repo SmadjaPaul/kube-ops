@@ -1,6 +1,6 @@
 {% load i18n %}{% language 'fr' %}{% autoescape off %}Bonjour{% if user.name %} {{ user.name }}{% endif %},
 
-C'est Paul. Je t'ouvre smadja.dev, mon espace privé pour mes proches.
+C'est Paul. Je t'ouvre smadja.dev, mon espace privé pour mes proches, avec un assistant personnel. Il s'appuie sur MiniMax, un service extérieur qui lit ce que tu lui écris et connaît ton prénom : l'utiliser, c'est l'accepter.
 
 1. Choisis ton mot de passe (lien valable {{ expires|timeuntil }}) :
 {{ url }}
@@ -11,7 +11,7 @@ C'est Paul. Je t'ouvre smadja.dev, mon espace privé pour mes proches.
 
 4. Écris-lui : « Bonjour, aide-moi à démarrer. Montre-moi mes applications. »
 
-Il sait à quoi servent tes applications, te dit si elles marchent et me transmet tes demandes. Pour tout le reste, demande-lui : il te guide. Ne lui écris jamais un mot de passe.
+Il connaît tes applications et leur état, me transmet tes demandes et te guide pour tout. Ne lui donne aucun mot de passe.
 
 Un souci ? Dis-le-moi.
 

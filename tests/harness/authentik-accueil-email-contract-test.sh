@@ -49,12 +49,16 @@ for name, body in (("html", html), ("txt", text)):
     sent = sent.replace("&nbsp;", " ")
     for needle in ("{{ user.name }}", "{{ url }}", "{{ expires|timeuntil }}", "{% language 'fr' %}",
                    "C'est Paul. Je t'ouvre", "À très vite,", "Choisis ton mot de passe", "« Continuer avec Authentik »",
-                   "te dit si elles marchent et me transmet tes demandes", "demande-lui : il te guide",
-                   "Ne lui écris jamais un mot de passe", "Dis-le-moi"):
+                   "Il connaît tes applications et leur état, me transmet tes demandes et te guide pour tout",
+                   "Ne lui donne aucun mot de passe", "Dis-le-moi"):
         assert needle in sent, f"{name}: missing {needle}"
-    # Short on purpose: 120 words at most. Devices, travel, security, approach and MiniMax are told by the assistant.
+    # Short on purpose: 120 words at most. Devices, travel, security and approach are told by the assistant.
     words = re.sub(r"{%.*?%}", "", text, flags=re.S).split()
     assert len([w for w in words if re.search(r"\w", w)]) <= 120, f"{name}: {len(words)} words"
+    # D-2026-12-25-02: the person knows and accepts the outside AI service before anything reaches it. Opening Rakazo already
+    # sends the first name, so the notice comes before that address, and before the message to copy.
+    notice = sent.index("Il s'appuie sur MiniMax, un service extérieur qui lit ce que tu lui écris et connaît ton prénom : l'utiliser, c'est l'accepter.")
+    assert notice < sent.index("https://ai.smadja.dev") and notice < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
     # Written for people who do not live at Paul's, by Paul himself.
     assert not re.search(r"(?i)enceinte|lumière|foyer|maison|Paul (veut|a |héberge|décide)|pseudonym|anonyme|chiffr", sent), f"{name}: wording"
     # Not connected today: the e-mail never says that the assistant reads files or passwords.

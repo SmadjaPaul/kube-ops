@@ -645,7 +645,7 @@ L'e-mail tient en 120 mots (contrat). Le reste est dit par l'assistant :
 
 | Information | Où |
 |---|---|
-| MiniMax, prénom, démarche, « si tu oublies » | `config.yaml`, bloc `accueil`, `pourquoi` |
+| MiniMax et prénom (aussi dans l'e-mail, avant le premier message : D-2026-12-25-02), démarche, « si tu oublies » | `config.yaml`, bloc `accueil`, `pourquoi` |
 | Étranger, demande de voyage | même bloc, `etranger` et `voyage` |
 | Applications par appareil | `accueil.json`, champ `installer` ; méthode dans le bloc `accueil` |
 | Sécurité, sauvegardes et limites | `accueil.json`, `securite`, par l'outil `get_securite` |
