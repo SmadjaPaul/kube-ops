@@ -36,8 +36,12 @@ entries:
       meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/trek.png
       provider: !KeyOf trek_provider
       policy_engine_mode: any
-  # Administrateurs seulement : la première connexion crée le compte administrateur de TREK.
-  # family et friends viennent ensuite, avec l'accès extérieur.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf trek_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf trek_application, group: !Find [authentik_core.group, [name, "friends"]]}
+    attrs: {order: 20}
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf trek_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 100}

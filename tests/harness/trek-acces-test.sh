@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 politique=k8s/applications/catalog/trek/networkpolicy.yaml
 blueprint=k8s/infrastructure/auth/authentik/extra/blueprints/apps-trek.yaml
-groupes='["authentik-admins"]'
+groupes='["family", "friends", "authentik-admins"]'
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
