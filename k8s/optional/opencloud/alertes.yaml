@@ -1,0 +1,33 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: opencloud
+  namespace: opencloud
+  labels:
+    # Label exigé par le ruleSelector du Prometheus.
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: opencloud
+spec:
+  groups:
+    - name: opencloud.rules
+      rules:
+        - alert: OpencloudVolumeRemplissage
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#opencloudvolumeremplissage
+            summary: L'espace Fichiers dépasse 70 % de son volume.
+            description: "Rempli à {{ $value | humanizePercentage }} : agrandir le volume de 200 Gio."
+          expr: |-
+            1 - kubelet_volume_stats_available_bytes{namespace="opencloud", persistentvolumeclaim="opencloud-data"}
+              / kubelet_volume_stats_capacity_bytes{namespace="opencloud", persistentvolumeclaim="opencloud-data"} > 0.7
+          for: 1h
+          labels: {severity: warning, automation: investigate}
+        - alert: OpencloudArrete
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#opencloudarrete
+            summary: L'espace Fichiers est arrêté depuis plus d'une heure et demie.
+            description: Aucun pod prêt. La coupure de la sauvegarde de nuit dure au plus une heure, plus la lecture des attributs.
+          expr: |-
+            kube_deployment_status_replicas_ready{namespace="opencloud", deployment="opencloud"} < 1
+          # Au-dessus de la coupure la plus longue : arrêt 3 min, copie 45, relance et démarrage 11, attributs.
+          for: 90m
+          labels: {severity: critical, automation: investigate}

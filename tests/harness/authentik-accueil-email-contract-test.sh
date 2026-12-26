@@ -58,6 +58,8 @@ for name, body in (("html", html), ("txt", text)):
                    "« Aide-moi à préparer mon téléphone. »", "un lien à la fois", "C'est toi qui installes",
                    "Rien n'est infaillible", "seulement en France", "avant de partir", "à Paul, qui décide"):
         assert needle in sent, f"{name}: missing {needle}"
+    # Written for people who do not live at Paul's: nothing about his household (« Maison » is the connector's name).
+    assert "sur son serveur, chez lui" in sent and not re.search(r"(?i)enceinte|lumière|foyer|à la maison", sent), f"{name}: household wording"
     # The person knows about the outside AI service before the message to copy.
     assert sent.index("intelligence artificielle extérieur") < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
 

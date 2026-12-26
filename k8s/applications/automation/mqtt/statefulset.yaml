@@ -15,6 +15,9 @@ spec:
     metadata:
       labels:
         app: mosquitto
+      annotations:
+        # PLT-1099 : messages retenus, classe REBUILDABLE ; jamais sauvegardés. Perdus avec le volume.
+        backup.velero.io/backup-volumes-excludes: data
     spec:
       initContainers:
         - name: create-mqtt-password

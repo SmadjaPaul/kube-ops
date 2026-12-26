@@ -17,8 +17,8 @@ spec:
       labels:
         app.kubernetes.io/name: polyfin
       annotations:
-        # PLT-264 : cache reconstructible hors Velero.
-        backup.velero.io/backup-volumes-excludes: cache
+        # PLT-1099 : aucun volume de Polyfin n'est copié par Velero.
+        backup.velero.io/backup-volumes-excludes: data,cache
     spec:
       automountServiceAccountToken: false
       # Scoped split-DNS fix: the configured AIOStreams manifest uses this

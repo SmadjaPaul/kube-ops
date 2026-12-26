@@ -247,10 +247,9 @@ for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
     if f["id"] != "matrix" and (not str(tile.get("meta_launch_url")).startswith("https://")
                                 or f["nom"] != tile["name"] and not f["nom"].startswith(tile["name"] + " (")):
         errors.append(f"fiches : {f['id']} s'appelle {f['nom']}, sa tuile {tile.get('name')}")
-# Polyfin sert aussi a la musique (demande de Paul, 26/12) ; les enceintes de la maison sont un autre usage.
+# Polyfin sert aussi a la musique (demande de Paul, 26/12).
 polyfin = next(f["sert_a"] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] == "polyfin")
-if "écouter de la musique, sur la télévision, l'ordinateur ou le téléphone" not in polyfin or "enceintes de la maison" not in polyfin \
-        or "de la musique" not in open(f"{app}/accueil-openapi.json").read():
+if "écouter de la musique, sur la télévision, l'ordinateur ou le téléphone" not in polyfin or "de la musique" not in open(f"{app}/accueil-openapi.json").read():
     errors.append("fiches : Polyfin et la musique")
 # Applications a installer (demande de Paul, 26/12) : lien officiel seulement, connexion toujours dite, serveur s'il differe de l'adresse. Derriere
 # la page de controle (Cloudflare Access), une application native echoue : aucune n'est proposee.
@@ -264,11 +263,11 @@ for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
     installables.add(f["id"])
     aide = dict(f["installer"])
     adresse, connexion = aide.pop("adresse", ""), aide.pop("connexion", "")
-    liens = [v for k, v in aide.items() if (f["id"], k) != ("rustical", "iphone_ipad_mac")]
+    liens = list(aide.values())
     if f["acces"] == "verification" or not connexion or not liens or not all(v.startswith(OFFICIELS) for v in liens) \
-            or adresse != {"rustical": "https://calendar.smadja.dev", "matrix": "smadja.dev"}.get(f["id"], ""):
+            or adresse != {"matrix": "smadja.dev"}.get(f["id"], ""):
         errors.append(f"fiches : installation de {f['id']}")
-if installables != {"rakazo", "immich", "rustical", "polyfin", "bookorbit", "matrix"}:
+if installables != {"rakazo", "immich", "polyfin", "bookorbit", "matrix"}:
     errors.append(f"fiches : applications a installer {sorted(installables)}")
 for wanted in ("Demande d'abord quel appareil", "un seul lien à la fois", "c'est la personne qui installe", "sans son accord", "Ne demande jamais un mot de passe",
                # Demarche et etranger (demande de Paul, 26/12) : honnete sur l'IA exterieure, aucune promesse d'ouverture.
@@ -276,6 +275,12 @@ for wanted in ("Demande d'abord quel appareil", "un seul lien à la fois", "c'es
                "ne promets pas l'ouverture", "Sans nom ni e-mail"):
     if wanted not in open(f"{app}/config.yaml").read():
         errors.append(f"accueil : consigne sans {wanted}")
+# Textes pour des proches qui n'habitent pas chez Paul (sa correction, 26/12) : rien sur les fonctions de sa maison, rien qui
+# ne marche que sur son reseau.
+bloc = re.search(r'"accueil": \{"consigne": .*?"\},', open(f"{app}/config.yaml").read(), re.S)
+interdits = re.findall(r"(?i)enceinte|lumi[eè]re|domotique|foyer|maison|calendar\.smadja", open(f"{app}/accueil.json").read() + (bloc.group(0) if bloc else "maison"))
+if interdits or "sur son serveur, chez lui" not in bloc.group(0):
+    errors.append(f"accueil : textes de la maison de Paul {interdits}")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:

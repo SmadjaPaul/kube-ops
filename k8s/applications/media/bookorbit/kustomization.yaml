@@ -3,12 +3,10 @@ kind: Kustomization
 namespace: media
 resources:
   - database.yaml
-  - backup.yaml
   - external-secret.yaml
   - app.yaml
   - networkpolicy.yaml
   - mcp.yaml
-  - backup-pre-reset-20261115.yaml
 
 configMapGenerator:
   - name: bookorbit-plugin-gutenberg-fr-candide

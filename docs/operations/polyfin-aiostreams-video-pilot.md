@@ -131,9 +131,9 @@ A separately tested provider change, release and explicit import by
 Polyfin-local UUID are required before declarative ownership.
 OpenTofu applies run through ARC in homelab-infra CI only; there is no production apply or import in this PR.
 
-## Backup before a Polyfin bump
+## Before a Polyfin bump
 
-Before any Polyfin version bump, take and verify a named on-demand CNPG Backup of
-`media/polyfin-db` (R2 store `polyfin-r2-store`), keep the previous
-`tag@sha256:digest` for rollback. Full procedure:
-`k8s/applications/media/polyfin/README.md`, section "Backup CNPG and pre-bump guard".
+Polyfin has no backup, by decision of Paul (26/12/2026): do not create one,
+not even on demand. Keep the previous `tag@sha256:digest`. If the new version
+migrates the database, there is no way back to the old one: read the release
+notes first.

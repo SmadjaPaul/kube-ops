@@ -17,7 +17,7 @@ Il affiche une carte « Maison ». Appuie sur « Connecter » et connecte-toi av
 
 Le lien a expiré ou ne marche plus ? Demande à Paul de te le renvoyer.
 
-Pourquoi cet espace ? Paul veut que ses proches aient moins de comptes chez les géants du web, gardent leurs données sur son serveur, à la maison, et laissent moins de prise aux pirates. Rien n'est infaillible, mais il veille dessus.
+Pourquoi cet espace ? Paul veut que ses proches aient moins de comptes chez les géants du web, gardent leurs données sur son serveur, chez lui, et laissent moins de prise aux pirates. Rien n'est infaillible, mais il veille dessus.
 
 Tu pars à l'étranger ? Par sécurité, presque tous les services marchent seulement en France. Préviens ton assistant avant de partir : de là-bas, il ne pourra sans doute pas te répondre. Il transmet ta demande à Paul, qui décide.
 
