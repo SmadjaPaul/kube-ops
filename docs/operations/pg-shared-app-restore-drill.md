@@ -463,6 +463,19 @@ sauvegarde ne sont donc pas vues, sauf une table clé absente ou vide. **`PASS` 
 
 Le script rend son verdict avant la coupure du Job (70 min). Un pod jamais démarré, lui, n'en laisse pas.
 
+### Résultat du troisième essai (26/12/2026)
+
+- kube-ops#3270 fusionnée à 13:18:52 UTC (`a3293830`).
+- Une seule copie : `Cluster` créé à 13:22:47 UTC, pod `postmill-restore-1` à 13:25:49 UTC.
+- Job `postmill-restore-verify-3` : `Complete`, donc `POSTMILL_RESTORE=PASS`.
+- Absence de la copie après le nettoyage : **à compléter**.
+
+Limites : le verdict est déduit du statut du Job ; son journal n'a pas été lu, les nombres ne sont pas
+relevés. La copie n'est pas comparée à la base en service.
+
+Retrait : PR 1 (la source) faite, à fusionner seulement après la preuve que la copie est absente. Les sections
+ci-dessous décrivent l'essai tel qu'il a été joué.
+
 ### Capacité, avant de fusionner
 
 La copie demande un volume de 20 Gi en `longhorn-drill`, sur le disque `fast` de la base vivante.
