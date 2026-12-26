@@ -1,0 +1,54 @@
+# Continue : si le hook échoue, les fichiers partent quand même et le backup sort PartiallyFailed.
+# L'image se déclare dans le patch de chaque application (`just app-test` la cherche là).
+# Sonde de disponibilité rapprochée : les applications se réveillent de zéro à la demande.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sqlite-copie
+spec:
+  template:
+    metadata:
+      annotations:
+        pre.hook.backup.velero.io/container: sauvegarde
+        pre.hook.backup.velero.io/command: '["python3","-I","/scripts/copie-sqlite.py"]'
+        pre.hook.backup.velero.io/timeout: 2m
+        pre.hook.backup.velero.io/on-error: Continue
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: sauvegarde
+          imagePullPolicy: IfNotPresent
+          command:
+            - python3
+            - -I
+            - -c
+            - "import signal, sys; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); signal.pause()"
+          readinessProbe:
+            exec:
+              command: ["test", "-r", "/scripts/copie-sqlite.py"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["test", "-r", "/scripts/copie-sqlite.py"]
+            periodSeconds: 60
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 1000m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: sqlite-copie
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: sqlite-copie
+          configMap:
+            name: sqlite-copie

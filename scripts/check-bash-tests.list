@@ -339,3 +339,5 @@ tests/harness/guide-probes-test.sh
 tests/harness/route-proof-test.sh
 # PRD-232 : hook de copie SQLite de l'agenda et script de restauration.
 tests/harness/rustical-copie-sqlite-test.sh
+# Composant de copie SQLite cohérente (Mealie, Trilium) : scripts et rendu.
+tests/harness/sqlite-copie-commune-test.sh
