@@ -16,7 +16,7 @@ spec:
       labels:
         app: mosquitto
       annotations:
-        # PLT-1099 : messages retenus, republiés par les appareils ; jamais sauvegardés.
+        # PLT-1099 : messages retenus, classe REBUILDABLE ; jamais sauvegardés. Perdus avec le volume.
         backup.velero.io/backup-volumes-excludes: data
     spec:
       initContainers:

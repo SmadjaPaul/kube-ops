@@ -10,6 +10,7 @@ fails if a bound IRREPLACEABLE or USEFUL volume is not selected.
 import importlib.util
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -38,6 +39,25 @@ NEVER = {
 VELERO_KEPT = {
     ('ntfy', 'ntfy-data'): 'holds the ntfy users',
     ('opencode', 'opencode-workspace-pvc'): 'may hold work not pushed yet',
+}
+# A backup setting is read only in these kinds of a plain `.yaml` manifest. Anywhere else (List,
+# kustomize patch, chart values, `.yml`, `.json`, policy) it is refused, except in UNREAD.
+BACKUP_WORDS = re.compile(r'recurring-job(-group)?\.longhorn\.io|recurringJobSelector|velero\.io|kind"?: *"?Schedule\b')
+READ_KINDS = {'PersistentVolumeClaim', 'StatefulSet', 'Cluster', 'Deployment', 'DaemonSet', 'Job', 'CronJob', 'Pod',
+              'RecurringJob', 'StorageClass', 'Schedule', 'Backup', 'Restore'}
+# These kinds only name the backup API, they back up nothing.
+MENTION_KINDS = {'AppProject', 'ClusterRole', 'Role', 'PrometheusRule', 'ValidatingAdmissionPolicy'}
+# Reviewed by hand on 2026-12-26, NOT checked here: a new line in these files escapes this check.
+UNREAD = {
+    'k8s/applications/platform/rustical-pilot/kustomization.yaml': 'deletes a Schedule',
+    'k8s/bootstrap/argocd-root/hermes-engineering-application.yaml': 'keeps hermes-data',
+    'k8s/bootstrap/argocd-root/hermes-personal-tenants-applicationset.yaml': 'keeps hermes-data',
+    'k8s/infrastructure/auth/authentik/values.yaml': 'excludes a volume',
+    'k8s/infrastructure/controllers/argocd/values.yaml': 'health check of a Backup',
+    'k8s/infrastructure/controllers/velero/drills/atelier-video-restauration.yaml': 'restore check',
+    'k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml': 'restore modifier',
+    'k8s/optional/hermes-engineering/values.json': 'keeps hermes-data',
+    'k8s/optional/hermes-personal/applicationset.template.json': 'keeps hermes-data',
 }
 # Pod rendered by a chart, absent from Git: its labels, for the Velero selectors.
 CHART_PODS = {
@@ -218,14 +238,51 @@ def kustomize_namespace(path):
     return 'default'
 
 
+def unread_forms():
+    """(path, form) of each backup setting written where check_never() does not read it."""
+    for path in sorted((ROOT / 'k8s').rglob('*')):
+        if path.suffix not in ('.yaml', '.yml', '.json') or not path.is_file():
+            continue
+        if {'oracle-a1', 'charts'} & set(path.parts) or oke_only(path):
+            continue
+        name = str(path.relative_to(ROOT))
+        text = re.sub(r'(?m)^\s*#.*$', '', path.read_text(encoding='utf-8'))
+        if name.startswith('k8s/infrastructure/controllers/velero/') and re.search(r'(?m)^\s*schedules:', text):
+            yield name, 'schedules of the Velero chart'
+        if name in UNREAD:
+            continue
+        for doc in re.split(r'(?m)^---.*$', text):
+            if not BACKUP_WORDS.search(doc):
+                continue
+            kind = re.search(r'(?m)^kind: *["\']?(\w+)', doc)
+            kind = kind.group(1) if kind else 'no kind'
+            if path.suffix != '.yaml':
+                yield name, path.suffix
+            elif kind not in READ_KINDS | MENTION_KINDS:
+                yield name, kind
+            elif kind == 'PersistentVolumeClaim' and not re.search(r'(?m)^spec:', doc):
+                yield name, 'partial PersistentVolumeClaim'
+            elif 'ephemeral:' in doc and 'recurring-job' in doc:
+                yield name, 'label of an ephemeral volume'
+
+
+def never_namespace(namespace):
+    return any(namespace == name or str(namespace).startswith(name + '-') for name in NEVER_NAMESPACES)
+
+
 def check_never(rows, errors):
-    """No implicit selection, and no rebuildable volume copied by Longhorn or Velero."""
+    """No implicit selection, and no rebuildable volume copied by Longhorn or Velero.
+
+    Returns the labels that select a Longhorn backup job.
+    """
     docs = list(homelab_docs())
+    for path, form in unread_forms():
+        errors.append(f'{path}: backup setting in a form this check does not read ({form})')
     never = {key for key, klass in rows.items() if klass == 'REBUILDABLE'} - set(VELERO_KEPT) | NEVER
     for key in sorted(set(VELERO_KEPT) & NEVER):
         errors.append(f'{"/".join(key)}: in both NEVER and VELERO_KEPT')
     for (namespace, pvc), klass in sorted(rows.items()):
-        if klass in KEEP and (namespace in NEVER_NAMESPACES or (namespace, pvc) in NEVER):
+        if klass in KEEP and (never_namespace(namespace) or (namespace, pvc) in NEVER):
             errors.append(f'{namespace}/{pvc}: {klass}, but this volume is never backed up (PLT-1099)')
     # Longhorn: the class of a new volume or the implicit `default` group must not select a backup job.
     jobs = [d for d in docs if d.get('kind') == 'RecurringJob'
@@ -234,6 +291,17 @@ def check_never(rows, errors):
     names = {job['metadata']['name'] for job in jobs}
     if 'default' in groups:
         errors.append('RecurringJob: a backup job selects the implicit `default` group')
+    if not jobs:
+        errors.append('no Longhorn backup RecurringJob in Git: nothing was checked')
+    # Every job and every group, not only the two of today.
+    chosen = {f'recurring-job.longhorn.io/{name}' for name in names} \
+        | {f'recurring-job-group.longhorn.io/{group}' for group in groups}
+    for namespace, pvc, labels, archive in manifests():
+        used = sorted(chosen & labels.keys())
+        if archive is None and used and not any(
+                name == pvc and namespace in (ns, None) and klass in KEEP and not never_namespace(ns)
+                and (ns, name) not in NEVER for (ns, name), klass in rows.items()):
+            errors.append(f"{namespace or '?'}/{pvc}: not kept, but labelled for a Longhorn backup ({', '.join(used)})")
     for doc in docs:
         if doc.get('kind') != 'StorageClass':
             continue
@@ -242,19 +310,23 @@ def check_never(rows, errors):
             if item.get('name') in (groups if item.get('isGroup') else names):
                 errors.append(f"StorageClass/{doc['metadata']['name']}: selects the backup job or group {item['name']}")
     # Velero: explicit namespaces only, and none of the volumes above in a copied pod.
-    schedules = [d for d in docs if d.get('kind') == 'Schedule' and str(d.get('apiVersion')).startswith('velero.io/')]
+    schedules = [d for d in docs if d.get('kind') in ('Schedule', 'Backup')
+                 and str(d.get('apiVersion')).startswith('velero.io/')]
     if not schedules:
-        return
+        errors.append('no Velero Schedule in Git: nothing was checked')
+        return chosen
     for doc in schedules:
-        name, template = doc['metadata']['name'], (doc.get('spec') or {}).get('template') or {}
+        kind, name, spec = doc['kind'], doc['metadata']['name'], doc.get('spec') or {}
+        template = spec if kind == 'Backup' else spec.get('template') or {}
         included = template.get('includedNamespaces') or ['*']
-        if any('*' in namespace for namespace in included):
-            errors.append(f'Schedule/{name}: includedNamespaces must name each namespace')
-        for namespace in sorted(set(included) & set(NEVER_NAMESPACES)):
-            errors.append(f'Schedule/{name}: namespace {namespace} is never backed up (PLT-1099)')
-        # A paused schedule or another storage location is still a copy to refuse.
-        doc['spec'].pop('paused', None)
-        template['storageLocation'] = 'r2'
+        # Velero also expands `?` and `[abc]`: a plain name only.
+        if not all(re.fullmatch(r'[a-z0-9-]+', namespace) for namespace in included):
+            errors.append(f'{kind}/{name}: includedNamespaces must name each namespace')
+        for namespace in sorted(filter(never_namespace, included)):
+            errors.append(f'{kind}/{name}: namespace {namespace} is never backed up (PLT-1099)')
+        # A one-off Backup, a paused Schedule, another storage location or namespace: still a copy to refuse.
+        doc['kind'], doc['metadata']['namespace'] = 'Schedule', 'velero'
+        doc['spec'] = {'template': {**template, 'storageLocation': 'r2'}}
     cov = coverage_module()
     pvcs, pods, templates, *_ = cov.collect({'git': docs}, [])
     pods += [{'ns': namespace, 'labels': labels, 'ann': {}, 'vols': [('data', pvc)]}
@@ -273,19 +345,20 @@ def check_never(rows, errors):
         hits, _ = cov.velero_cover({**volume, 'labels': {}}, pods, templates)
         if hits:
             errors.append(f"{namespace}/{pvc}: rebuildable, but copied by Velero ({', '.join(hits)})")
+    return chosen
 
 
 def classified(rows, namespace, pvc):
     return any(name == pvc and namespace in (ns, None) for ns, name in rows)
 
 
-def check_live(rows, items, errors, oke):
+def check_live(rows, items, errors, oke, job_labels):
     live = {}
     for volume in items:
         status = volume.get('status', {}).get('kubernetesStatus', {})
         if status.get('pvcName') and not status.get('lastPVCRefAt'):
             key = (status['namespace'], status['pvcName'])
-            live[key] = selected(volume['metadata'].get('labels') or {})
+            live[key] = any(volume['metadata'].get('labels', {}).get(label) == 'enabled' for label in job_labels)
     if not live:
         errors.append('no bound volume in the input: nothing was checked')
         return
@@ -330,14 +403,14 @@ def main():
     for namespace, pvc in sorted({(ns, pvc) for ns, pvc, _, _ in manifests()}, key=str):
         if not classified(rows, namespace, pvc):
             errors.append(f'{namespace}/{pvc}: declared volume without a data class')
-    check_never(rows, errors)
+    chosen = check_never(rows, errors)
     if sys.argv[1:2] == ['--volumes']:
         source = sys.stdin if sys.argv[2] == '-' else open(sys.argv[2], encoding='utf-8')
         try:
             items = json.load(source)['items']
         except (ValueError, KeyError, TypeError):
             items = []
-        check_live(rows, items, errors, oke)
+        check_live(rows, items, errors, oke, chosen)
     for error in errors:
         print(error, file=sys.stderr)
     print('BACKUP_OFFSITE_CONTRACT=' + ('FAIL' if errors else 'PASS'))

@@ -106,6 +106,11 @@ oke_case() { # <attendu> <classe> <mutation yq> [descripteur homelab]
   [[ -z "${4:-}" ]] || touch "$app/$4"
   [[ -z "$class" ]] || printf 'coffre\tcoffre-db-1\t%s\tfixture\n' "$class" >"$fixture/docs/operations/backup-coverage-classes.tsv"
   touch "$fixture/docs/operations/backup-coverage-classes.tsv"
+  # Le contrôle refuse de conclure sans planification ni tâche à lire.
+  printf 'apiVersion: velero.io/v1\nkind: Schedule\nmetadata: {name: daily}\nspec: {template: {includedNamespaces: [autre]}}\n' \
+    >"$fixture/k8s/schedule.yaml"
+  printf 'apiVersion: longhorn.io/v1beta2\nkind: RecurringJob\nmetadata: {name: persistent-offsite-backup-default-group}\nspec: {task: backup, groups: [offsite]}\n' \
+    >"$fixture/k8s/job.yaml"
   yq "$mutation" >"$app/database/cluster.yaml" <<'YAML'
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -210,7 +215,7 @@ jamais REBUILDABLE 'del(.spec.template.spec.volumes)' . . .
 refus 'stirling-pdf/stirling-config: no pod of Git mounts it'
 jamais REBUILDABLE . 'del(.spec.template.includedNamespaces)' . .
 refus 'Schedule/daily: includedNamespaces must name each namespace'
-for namespace in optio monitoring trivy-system; do
+for namespace in optio monitoring trivy-system arc-runners arc-runners-atlas; do
   jamais REBUILDABLE . ".spec.template.includedNamespaces += [\"$namespace\"]" . .
   refus "Schedule/daily: namespace $namespace is never backed up"
 done
@@ -218,6 +223,45 @@ jamais REBUILDABLE . . '.parameters.recurringJobSelector = "[{\"name\":\"offsite
 refus 'StorageClass/longhorn-bulk-scratch: selects the backup job or group offsite'
 jamais REBUILDABLE . . . '.spec.groups += ["default"]'
 refus 'RecurringJob: a backup job selects the implicit'
+# Labels : le nom de chaque tâche et chaque groupe, pas seulement les deux d'aujourd'hui.
+pvc='select(.kind == "PersistentVolumeClaim").metadata.labels'
+jamais REBUILDABLE "${pvc}[\"recurring-job.longhorn.io/persistent-offsite-backup-default-group\"] = \"enabled\"" . . .
+refus '?/stirling-config: not kept, but labelled for a Longhorn backup'
+jamais REBUILDABLE "${pvc}[\"recurring-job-group.longhorn.io/nouveau\"] = \"enabled\"" . . '.spec.groups += ["nouveau"]'
+refus '?/stirling-config: not kept, but labelled for a Longhorn backup'
+# Velero développe aussi ces motifs ; un Backup versionné copie autant qu'un Schedule.
+for motif in 'opti?' 'opt[i]o' 'opt*'; do
+  jamais REBUILDABLE . ".spec.template.includedNamespaces = [\"$motif\"]" . .
+  refus 'Schedule/daily: includedNamespaces must name each namespace'
+done
+backup='.kind = "Backup" | .spec = .spec.template'
+jamais REBUILDABLE . "$backup | .spec.includedNamespaces = [\"optio\"]" . .
+refus 'Backup/daily: namespace optio is never backed up'
+jamais REBUILDABLE 'del(.spec.template.metadata.annotations)' "$backup" . .
+refus 'stirling-pdf/stirling-config: rebuildable, but copied by Velero (daily)'
+# Rien à lire n'est pas une réussite.
+jamais REBUILDABLE . . . .
+rm "$fixture/k8s/schedule.yaml"
+refus 'no Velero Schedule in Git: nothing was checked'
+jamais REBUILDABLE . . . '.spec.task = "snapshot"'
+refus 'no Longhorn backup RecurringJob in Git: nothing was checked'
+# Formes non lues : un réglage de sauvegarde y est refusé.
+forme() { # <fichier> <forme attendue> ; contenu sur l'entrée standard
+  jamais REBUILDABLE . . . .
+  mkdir -p "$(dirname "$fixture/k8s/$1")"
+  cat >"$fixture/k8s/$1"
+  refus "k8s/$1: "
+  refus "($2)"
+}
+printf 'apiVersion: velero.io/v1\nkind: Schedule\nmetadata: {name: autre}\n' | forme autre.yml .yml
+printf 'apiVersion: v1\nkind: List\nitems:\n  - apiVersion: velero.io/v1\n    kind: Schedule\n' | forme liste.yaml List
+printf 'kind: Kustomization\npatches:\n  - patch: |-\n      - {op: add, path: /metadata/labels/recurring-job-group.longhorn.io~1offsite, value: enabled}\n' \
+  | forme patch/kustomization.yaml Kustomization
+printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: x, labels: {recurring-job-group.longhorn.io/offsite: enabled}}\n' \
+  | forme patch/pvc.yaml 'partial PersistentVolumeClaim'
+printf 'persistence:\n  labels: {recurring-job-group.longhorn.io/offsite: enabled}\n' | forme valeurs/values.yaml 'no kind'
+printf 'schedules:\n  tout: {schedule: "0 1 * * *"}\n' \
+  | forme infrastructure/controllers/velero/values.yaml 'schedules of the Velero chart'
 
 # PLT-1074 : à deux instances -1 et -2 (CNPG réutilise le premier numéro libre), à une seule -2.
 python3 - "$repo_root/scripts/backup-offsite-contract.py" <<'PY'
