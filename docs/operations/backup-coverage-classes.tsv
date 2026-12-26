@@ -38,11 +38,11 @@ matrix	matrix-synapse-postgresql-fast-1	IRREPLACEABLE	Matrix messages and rooms
 matrix	matrix-synapse-postgresql-fast-1-wal	IRREPLACEABLE	Matrix messages and rooms WAL
 mealie	mealie-data	IRREPLACEABLE	Family recipes
 media	aiostreams-data	USEFUL	AIOStreams user configurations (SQLite)
-media	bookorbit-data	USEFUL	BookOrbit app data (library index, settings)
-media	bookorbit-postgresql-1	USEFUL	BookOrbit database (users, reading progress)
+media	bookorbit-data	REBUILDABLE	BookOrbit app data, never backed up (owner decision, PLT-1099)
+media	bookorbit-postgresql-1	REBUILDABLE	BookOrbit database (users, reading progress), never backed up (owner decision, PLT-1099)
 media	media-share	REBUILDABLE	Re-downloadable media (2Ti)
-media	polyfin-data	USEFUL	Polyfin server configuration under /data, costly to rebuild by hand; users and watch state in polyfin-db (CNPG, PLT-602)
-media	polyfin-db-1	USEFUL	Polyfin database (R2 cutover PLT-227)
+media	polyfin-data	REBUILDABLE	Polyfin files under /data, never backed up (owner decision, PLT-1099)
+media	polyfin-db-1	REBUILDABLE	Polyfin database (users, watch state, settings), never backed up (owner decision, PLT-1099)
 monitoring	storage-loki-0	REBUILDABLE	Logs
 mqtt	data-mosquitto-0	REBUILDABLE	MQTT retained messages
 ntfy	ntfy-data	REBUILDABLE	Notification cache and users

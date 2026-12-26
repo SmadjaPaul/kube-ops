@@ -28,6 +28,11 @@ NEVER = {
     ('gpt-researcher', 'gpt-researcher-logs'),
     ('immich', 'redis-data-immich-redis-master-0'),
     ('karakeep', 'meilisearch-data-meilisearch-0'),
+    ('media', 'bookorbit-data'),
+    ('media', 'bookorbit-postgresql-1'),
+    ('media', 'polyfin-cache'),
+    ('media', 'polyfin-data'),
+    ('media', 'polyfin-db-1'),
     ('mqtt', 'data-mosquitto-0'),
     ('pinepods', 'pinepods-backups'),
     ('pinepods', 'pinepods-downloads'),
@@ -35,6 +40,11 @@ NEVER = {
     ('romm', 'romm-resources'),
     ('stirling-pdf', 'stirling-config'),
 }
+# Same decision for all of Polyfin and BookOrbit, databases included: no copy by CNPG or by a job either.
+NEVER_CLUSTERS = {('media', 'polyfin-db'), ('media', 'bookorbit-postgresql')}
+NEVER_APPS = re.compile(r'polyfin|bookorbit')
+NEVER_DATA = re.compile(r'\b(polyfin-(data|cache|db)|bookorbit-(data|postgresql))\b')
+CNPG_BACKUP = re.compile(r'isWALArchiver|barman|ScheduledBackup|kind"?: *"?(Backup|ObjectStore|VolumeSnapshot)\b')
 # Rebuildable, still copied by Velero on purpose. Never a volume of NEVER.
 VELERO_KEPT = {
     ('ntfy', 'ntfy-data'): 'holds the ntfy users',
@@ -63,6 +73,8 @@ UNREAD = {
 CHART_PODS = {
     ('immich', 'redis-data-immich-redis-master-0'): {
         'app.kubernetes.io/instance': 'immich-redis', 'app.kubernetes.io/name': 'redis'},
+    # Pods created by CNPG.
+    **{(namespace, f'{name}-1'): {'cnpg.io/cluster': name} for namespace, name in NEVER_CLUSTERS},
 }
 # A manifest without any of these declares no volume.
 VOLUME_WORDS = ('PersistentVolumeClaim', 'volumeClaimTemplates', 'postgresql.cnpg.io')
@@ -202,7 +214,7 @@ def coverage_module():
 def homelab_docs():
     """Every raw homelab manifest that takes part in a backup selection."""
     words = ('persistentVolumeClaim:', 'volumeClaimTemplates:', 'PersistentVolumeClaim', 'velero.io/v1',
-             'RecurringJob', 'StorageClass')
+             'RecurringJob', 'StorageClass', 'polyfin', 'bookorbit')
     stream, paths = [], []
     for path in sorted((ROOT / 'k8s').rglob('*.yaml')):
         if {'oracle-a1', 'charts'} & set(path.parts) or oke_only(path):
@@ -252,10 +264,13 @@ def unread_forms():
         if name in UNREAD:
             continue
         for doc in re.split(r'(?m)^---.*$', text):
-            if not BACKUP_WORDS.search(doc):
-                continue
             kind = re.search(r'(?m)^kind: *["\']?(\w+)', doc)
             kind = kind.group(1) if kind else 'no kind'
+            if NEVER_APPS.search(name + doc) and CNPG_BACKUP.search(doc) and (
+                    path.suffix != '.yaml' or kind in ('List', 'Kustomization', 'no kind')):
+                yield name, f'database backup of Polyfin or BookOrbit, {kind}'
+            if not BACKUP_WORDS.search(doc):
+                continue
             if path.suffix != '.yaml':
                 yield name, path.suffix
             elif kind not in READ_KINDS | MENTION_KINDS:
@@ -270,12 +285,33 @@ def never_namespace(namespace):
     return any(namespace == name or str(namespace).startswith(name + '-') for name in NEVER_NAMESPACES)
 
 
+def check_never_apps(docs, errors):
+    """Polyfin and BookOrbit: no database archive, no backup object, no job that reads their data."""
+    for doc in docs:
+        kind, meta, spec = doc.get('kind'), doc['metadata'], doc.get('spec') or {}
+        api, text = str(doc.get('apiVersion')), json.dumps(doc)
+        name = f"{kind}/{meta.get('name')}"
+        cluster = (meta['namespace'], str((spec.get('cluster') or {}).get('name')))
+        if kind == 'Cluster' and (meta['namespace'], meta.get('name')) in NEVER_CLUSTERS:
+            if spec.get('plugins') or spec.get('backup'):
+                errors.append(f'{name}: WAL archive or backup of a database that is never backed up (PLT-1099)')
+            if 'backup.velero.io' in json.dumps(spec.get('inheritedMetadata')):
+                errors.append(f'{name}: Velero annotation on a database that is never backed up (PLT-1099)')
+        elif kind in ('ScheduledBackup', 'Backup') and api.startswith('postgresql.cnpg.io/') and cluster in NEVER_CLUSTERS:
+            errors.append(f'{name}: copies a database that is never backed up (PLT-1099)')
+        elif kind == 'ObjectStore' and meta['namespace'] == 'media' and NEVER_APPS.search(text):
+            errors.append(f'{name}: backup store of an application that is never backed up (PLT-1099)')
+        elif kind in ('Job', 'CronJob', 'VolumeSnapshot') and meta['namespace'] == 'media' and NEVER_DATA.search(text):
+            errors.append(f'{name}: reads data that is never backed up (PLT-1099)')
+
+
 def check_never(rows, errors):
     """No implicit selection, and no rebuildable volume copied by Longhorn or Velero.
 
     Returns the labels that select a Longhorn backup job.
     """
     docs = list(homelab_docs())
+    check_never_apps(docs, errors)
     for path, form in unread_forms():
         errors.append(f'{path}: backup setting in a form this check does not read ({form})')
     never = {key for key, klass in rows.items() if klass == 'REBUILDABLE'} - set(VELERO_KEPT) | NEVER
@@ -297,7 +333,7 @@ def check_never(rows, errors):
     chosen = {f'recurring-job.longhorn.io/{name}' for name in names} \
         | {f'recurring-job-group.longhorn.io/{group}' for group in groups}
     for namespace, pvc, labels, archive in manifests():
-        used = sorted(chosen & labels.keys())
+        used = sorted(label for label in chosen if labels.get(label) == 'enabled')  # the only value Longhorn selects
         if archive is None and used and not any(
                 name == pvc and namespace in (ns, None) and klass in KEEP and not never_namespace(ns)
                 and (ns, name) not in NEVER for (ns, name), klass in rows.items()):

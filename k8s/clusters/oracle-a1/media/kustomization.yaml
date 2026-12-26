@@ -59,30 +59,6 @@ patches:
       apiVersion: postgresql.cnpg.io/v1
       kind: Cluster
       metadata: {name: polyfin-db}
-  - target: {kind: ObjectStore, name: polyfin-r2-store}
-    patch: |-
-      $patch: delete
-      apiVersion: barmancloud.cnpg.io/v1
-      kind: ObjectStore
-      metadata: {name: polyfin-r2-store}
-  - target: {kind: ExternalSecret, name: polyfin-cnpg-r2-credentials}
-    patch: |-
-      $patch: delete
-      apiVersion: external-secrets.io/v1
-      kind: ExternalSecret
-      metadata: {name: polyfin-cnpg-r2-credentials}
-  - target: {kind: ScheduledBackup, name: polyfin-postgresql-weekly}
-    patch: |-
-      $patch: delete
-      apiVersion: postgresql.cnpg.io/v1
-      kind: ScheduledBackup
-      metadata: {name: polyfin-postgresql-weekly}
-  - target: {kind: Backup, name: polyfin-r2-initial-20261115}
-    patch: |-
-      $patch: delete
-      apiVersion: postgresql.cnpg.io/v1
-      kind: Backup
-      metadata: {name: polyfin-r2-initial-20261115}
   - target: {kind: CiliumNetworkPolicy, name: polyfin-pilot}
     patch: |-
       $patch: delete

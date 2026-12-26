@@ -111,7 +111,6 @@ tests/agent-guard/agent-memory-entry-test.sh
 # namespace optio : la CI joue ce garde-fou comme la porte locale.
 tests/agent-guard/optio-credential-secret-test.sh
 tests/harness/agent-e2e-run-test.sh
-tests/harness/polyfin-backup-coverage-contract-test.sh
 # Le test qui refuse qu'un groupe disparaisse de la liste CI doit lui aussi etre joue par la
 # CI : sans lui, la liste CI peut perdre ses gardes sans que la CI vire au rouge.
 tests/harness/check-bash-tests-ci-contract-test.sh
@@ -288,7 +287,6 @@ tests/harness/optio-triage-watch-test.sh
 tests/harness/orilue-sql-first-contract-test.sh
 tests/harness/pg-shared-homelab-isolation-guard-test.sh
 tests/harness/plan-replay-retry-test.sh
-tests/harness/polyfin-pre-bump-backup-retirement-contract-test.sh
 tests/harness/polyfin-private-pilot-admission-test.sh
 tests/harness/preview-isolation-contract-test.sh
 tests/harness/previews-appset-descriptors-test.sh

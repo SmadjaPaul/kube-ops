@@ -115,7 +115,6 @@ agent_guard_tests=(
   tests/agent-guard/kubectl-ro-in-cluster-test.sh
   tests/agent-guard/agent-memory-entry-test.sh
   tests/harness/agent-e2e-run-test.sh
-  tests/harness/polyfin-backup-coverage-contract-test.sh
 )
 for entry in "${agent_guard_tests[@]}"; do
   grep -qxF "$entry" "$ci_list" || fail "reason=not_in_ci_list entry=$entry"

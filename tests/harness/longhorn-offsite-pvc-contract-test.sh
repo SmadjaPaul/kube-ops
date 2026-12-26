@@ -263,6 +263,107 @@ printf 'persistence:\n  labels: {recurring-job-group.longhorn.io/offsite: enable
 printf 'schedules:\n  tout: {schedule: "0 1 * * *"}\n' \
   | forme infrastructure/controllers/velero/values.yaml 'schedules of the Velero chart'
 
+# PLT-1099 : Polyfin et BookOrbit ne sont copiés par rien, bases comprises. Un cas par voie.
+media() { # <application> <volume> <base> <mutation du volume, du pod et de la base>
+  jamais REBUILDABLE . '.spec.template.orLabelSelectors = [{"matchLabels": {"app": "autre"}}] | .spec.template.includedNamespaces += ["media"]' . .
+  # Le contrôle exige les deux applications : celle qui n'est pas en cause reste saine.
+  une_app polyfin polyfin-data polyfin-db .
+  une_app bookorbit bookorbit-data bookorbit-postgresql .
+  printf 'media\t%s\tREBUILDABLE\tfixture\n' polyfin-cache polyfin-data polyfin-db-1 bookorbit-data bookorbit-postgresql-1 \
+    >>"$fixture/docs/operations/backup-coverage-classes.tsv"
+  une_app "$@"
+}
+une_app() {
+  mkdir -p "$fixture/k8s/$1"
+  printf 'namespace: media\n' >"$fixture/k8s/$1/kustomization.yaml"
+  APP="$1" VOLUME="$2" BASE="$3" yq "(.. | select(tag == \"!!str\")) |= envsubst | $4" >"$fixture/k8s/$1/app.yaml" <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: "${VOLUME}", namespace: media, labels: {}}
+spec: {accessModes: [ReadWriteOnce]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: polyfin-cache, namespace: media}
+spec: {accessModes: [ReadWriteOnce]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "${APP}", namespace: media}
+spec:
+  template:
+    metadata: {labels: {app: "${APP}"}}
+    spec: {volumes: [{name: data, persistentVolumeClaim: {claimName: "${VOLUME}"}}, {name: cache, persistentVolumeClaim: {claimName: polyfin-cache}}]}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: "${BASE}", namespace: media}
+spec: {instances: 1, storage: {size: 5Gi}, inheritedMetadata: {labels: {recurring-job-group.longhorn.io/offsite: disabled}}}
+YAML
+}
+ajout() { cat >"$fixture/k8s/ajout.yaml"; } # objet ajouté, sur l'entrée standard
+for triplet in 'polyfin polyfin-data polyfin-db' 'bookorbit bookorbit-data bookorbit-postgresql'; do
+  read -r app volume base <<<"$triplet"
+  media "$app" "$volume" "$base" .
+  python3 "$fixture/scripts/backup-offsite-contract.py" >/dev/null
+  media "$app" "$volume" "$base" "select(.kind == \"PersistentVolumeClaim\").metadata.labels = {\"$label\"}"
+  refus "media/$volume: REBUILDABLE but selected for Longhorn backup"
+  media "$app" "$volume" "$base" "select(.kind == \"Cluster\").spec.inheritedMetadata.labels = {\"$label\"}"
+  refus "media/$base-1: REBUILDABLE but selected for Longhorn backup"
+  media "$app" "$volume" "$base" .
+  sed -i.bak $'s/\tREBUILDABLE\t/\tUSEFUL\t/' "$fixture/docs/operations/backup-coverage-classes.tsv"
+  refus "media/$volume: USEFUL, but this volume is never backed up"
+  refus "media/$base-1: USEFUL, but this volume is never backed up"
+  # Velero : un Schedule du namespace qui prend le pod de l'application ou celui de la base.
+  media "$app" "$volume" "$base" .
+  yq -i 'del(.spec.template.orLabelSelectors)' "$fixture/k8s/schedule.yaml"
+  refus "media/$volume: rebuildable, but copied by Velero (daily)"
+  refus "media/$base-1: rebuildable, but copied by Velero (daily)"
+  media "$app" "$volume" "$base" 'select(.kind == "Deployment").spec.template.metadata.annotations["backup.velero.io/backup-volumes"] = "data"'
+  yq -i "del(.spec.template.orLabelSelectors) | .spec.template.defaultVolumesToFsBackup = false" "$fixture/k8s/schedule.yaml"
+  refus "media/$volume: rebuildable, but copied by Velero (daily)"
+  media "$app" "$volume" "$base" 'select(.kind == "Cluster").spec.inheritedMetadata.annotations["backup.velero.io/backup-volumes"] = "pgdata"'
+  refus "Cluster/$base: Velero annotation on a database that is never backed up"
+  # CNPG : archive WAL, sauvegarde native, planifiée ou ponctuelle, magasin d'objets.
+  media "$app" "$volume" "$base" 'select(.kind == "Cluster").spec.plugins = [{"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true}]'
+  refus "Cluster/$base: WAL archive or backup of a database that is never backed up"
+  media "$app" "$volume" "$base" 'select(.kind == "Cluster").spec.backup.barmanObjectStore.destinationPath = "s3://x"'
+  refus "Cluster/$base: WAL archive or backup of a database that is never backed up"
+  for kind in ScheduledBackup Backup; do
+    media "$app" "$volume" "$base" .
+    ajout <<<"{apiVersion: postgresql.cnpg.io/v1, kind: $kind, metadata: {name: copie, namespace: media}, spec: {cluster: {name: $base}}}"
+    refus "$kind/copie: copies a database that is never backed up"
+  done
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: barmancloud.cnpg.io/v1, kind: ObjectStore, metadata: {name: copie, namespace: media}, spec: {configuration: {destinationPath: s3://x/$app}}}"
+  refus 'ObjectStore/copie: backup store of an application that is never backed up'
+  # Restic, dump et snapshot : une tâche qui lit le volume ou la base.
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: restic, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {volumes: [{name: d, persistentVolumeClaim: {claimName: $volume}}]}}}}}}"
+  refus 'CronJob/restic: reads data that is never backed up'
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: dump, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {containers: [{name: d, command: [pg_dump, -h, $base-rw]}]}}}}}}"
+  refus 'CronJob/dump: reads data that is never backed up'
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: snapshot.storage.k8s.io/v1, kind: VolumeSnapshot, metadata: {name: s, namespace: media}, spec: {source: {persistentVolumeClaimName: $volume}}}"
+  refus 'VolumeSnapshot/s: reads data that is never backed up'
+  # Patch kustomize qui remet l'archive : forme non lue, donc refusée.
+  media "$app" "$volume" "$base" .
+  printf 'kind: Kustomization\nnamespace: media\npatches:\n  - patch: |-\n      - {op: add, path: /spec/plugins, value: [{isWALArchiver: true}]}\n' \
+    >"$fixture/k8s/$app/kustomization.yaml"
+  refus 'database backup of Polyfin or BookOrbit, Kustomization'
+done
+
+# Une erreur de rendu recopiée dans la table de couverture ne porte aucun chemin local.
+python3 - "$repo_root" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('cov', sys.argv[1] + '/scripts/backup-coverage-static.py')
+cov = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cov)
+_, _, err = cov.run(['sh', '-c', 'echo "open $HOME/Library/x $PWD/k8s/y" >&2; exit 1'])
+sys.exit(err != 'open ~/Library/x k8s/y\n')
+PY
+
 # PLT-1074 : à deux instances -1 et -2 (CNPG réutilise le premier numéro libre), à une seule -2.
 python3 - "$repo_root/scripts/backup-offsite-contract.py" <<'PY'
 import runpy, sys
