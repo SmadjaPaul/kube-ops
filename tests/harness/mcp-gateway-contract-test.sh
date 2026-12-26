@@ -228,8 +228,8 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
         for b in config["binds"] if b["port"] == 3001 for l in b["listeners"] for r in l["routes"]] != [json.load(open(f"{app}/accueil.json"))]:
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
-# figure ici. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
+# figure ici. vikunja : abandonnee, jamais proposee par l'assistant. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
+SANS_FICHE = {"cloudflare", "vikunja", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
 family = []
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -2831,7 +2831,7 @@ def play_accueil(work):
         {"application": "Forme (SparkyFitness)", "etat": "inconnu", **nothing},
         {"application": "Messagerie (Element)", "etat": "marche", "depuis": None, "mesure": "2025-12-25T21:59:10Z"}]
     mine = ["immich", "paperless", "mealie", "matrix-mas", "sparkyfitness", "cloudflare", "mcp-famille-demandes",
-            "lasuite-docs-e2e", "nouvelle-appli"]
+            "lasuite-docs-e2e", "vikunja", "vikunja-pro", "nouvelle-appli"]
     gateway = subprocess.Popen([binary, "-f", path], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, env=dict(os.environ))
     try:
         for _ in range(100):
