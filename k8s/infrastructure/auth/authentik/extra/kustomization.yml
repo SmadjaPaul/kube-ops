@@ -18,10 +18,6 @@ resources:
   - backstage-oidc-externalsecret.yaml
   # PRD-231 : client OIDC du coffre (Secret optionnel).
   - vaultwarden-oidc-externalsecret.yaml
-  # PRD-52 : clients OIDC La Suite Docs et Drive (secrets generes dans le cluster, PRD-155).
-  - lasuite-oidc-externalsecret.yaml
-  # PRD-52 : clients OIDC de la recette La Suite E2E (secrets generes dans le cluster).
-  - lasuite-e2e-oidc.yaml
   # PRD-151 : client OIDC Miniflux (secret genere dans le cluster).
   - miniflux-oidc-externalsecret.yaml
   # PLT-988 : client OIDC Rakazo (secret genere dans le cluster).
@@ -102,9 +98,6 @@ configMapGenerator:
       # PLT-825 : OIDC prive Grist (Personal Data Capture) ; le secret client est genere
       # par Authentik, il n'est jamais pose en clair dans Git.
       - ./blueprints/apps-grist.yaml
-      - ./blueprints/apps-lasuite-docs.yaml
-      - ./blueprints/apps-lasuite-drive.yaml
-      - ./blueprints/apps-lasuite-e2e.yaml
       - ./blueprints/apps-opencloud.yaml
       - ./blueprints/apps-agent-fichiers.yaml
       - ./blueprints/apps-opencloud-essai.yaml

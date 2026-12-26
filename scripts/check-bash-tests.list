@@ -74,8 +74,6 @@ tests/harness/db-storage-tier-guard-test.sh
 # PRD-150 : une base applicative de pg-shared-homelab porte le meme nom de Secret partout
 # (role gere, source generee, liste blanche du lecteur, Job d'isolation).
 tests/harness/pg-shared-homelab-app-database-contract-test.sh
-# PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
-tests/harness/lasuite-secrets-contract-test.sh
 # PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
 # (PostgreSQL jetable, donnees fictives).
 tests/harness/pg-shared-app-restore-grants-test.sh
@@ -220,12 +218,9 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
 tests/harness/factory-cost-report-test.sh
-# PRD-148 : cloisonnement multi-utilisateur de l'espace La Suite (OIDC, refus inter-user, routes privees, endpoints admin, NetworkPolicies, limites).
-tests/harness/lasuite-isolation-contract-test.sh
+# PRD-155 : aucun mot de passe e2e dans un runner de PR (depot public).
+tests/harness/pr-runner-e2e-secrets-test.sh
 
-# PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
-# la porte locale le joue comme la CI.
-tests/harness/lasuite-wopi-contract-test.sh
 # Espace Fichiers (OpenCloud) : comptes, quotas, volume garde, sauvegarde coherente.
 tests/harness/opencloud-contract-test.sh
 # Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
@@ -251,9 +246,6 @@ tests/harness/rhdh-observability-contract-test.sh
 # instantané JSON local ; la porte locale le joue comme la CI.
 tests/harness/matrix-usage-report-test.sh
 
-# PRD-52 : le rendu Kustomize E2E reste isolé des namespaces, routes, clusters et buckets de production.
-tests/harness/lasuite-e2e-contract-test.sh
-tests/harness/lasuite-e2e-contract-test.sh
 
 # PLT-730 : plan de retrait à blanc de Matrix (périmètre, ordre, refus hors
 # périmètre et export incomplet) relu sur fixtures synthétiques.
