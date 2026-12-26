@@ -342,6 +342,20 @@ diff <(yq -o=json k8s/applications/platform/agentgateway/cost-catalog.yaml | jq 
   exit 1
 }
 
+# PLT-1117: Loki keeps the delivery readings 90 days. A renamed container would silently fall back to 168h.
+dora_stream="$(yq -r '.spec.jobTemplate.spec.template.spec.containers[0].name as $c
+  | "{namespace=\"" + .metadata.namespace + "\", container=\"" + $c + "\"}"' k8s/infrastructure/monitoring/factory-dora/cronjob.yaml)"
+[[ "$(dora_stream="$dora_stream" yq -r '.loki.limits_config.retention_stream[] | select(.selector == strenv(dora_stream)) | .period' \
+  k8s/infrastructure/monitoring/loki/values.yaml)" == "2160h" ]] || {
+  echo "Loki does not keep the factory-dora stream for 2160h" >&2
+  exit 1
+}
+# The data contract (agent-harness docs/data-contracts/cout-delai-ticket.odcs.yaml) promises this schedule and this retention.
+[[ "$(yq -r '.spec.schedule + " " + .spec.timeZone' k8s/infrastructure/monitoring/factory-dora/cronjob.yaml)" == "40 4 * * * Europe/Paris" ]] || {
+  echo "factory-dora schedule differs from the data contract: change both" >&2
+  exit 1
+}
+
 # Negative cases: each change must be refused, or the exception above is too wide.
 refuse_delivery() { # <case> <jq change of the Factory Optio dashboard>
   jq "(.panels[] | select(.title == \"CI green on first pass\")) |= ($2)" "$factory_dashboard_json" >"$mutated_json"
