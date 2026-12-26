@@ -73,6 +73,8 @@ mise run check
 ```
 
 Sans `AGENTGATEWAY_BIN`, les gardes ne sont pas jouées (`NOT_TESTED`). Les amonts du test sont factices.
+La CI les joue (job `passerelle-mcp`) : `<cas> code=L<ligne>` donne la ligne dans le second bloc Python. Une montée
+d’agentgateway change aussi `scripts/ci-install-agentgateway.sh`.
 
 ## Preuve après fusion
 

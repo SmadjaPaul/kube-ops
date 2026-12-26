@@ -406,8 +406,10 @@ expect_rc 1
 final="$(yq -r '.jobs.validate.steps[0].run' "$workflow")"
 for a in success failure cancelled skipped ''; do
   for b in success failure cancelled skipped ''; do
-    run_launcher env NPM_CHECK="$a" CONTRATS="$b" bash -e -c "$final"
-    if [[ "$a$b" == successsuccess ]]; then expect_rc 0; else expect_rc 1; fi
+    for c in success failure cancelled skipped ''; do
+      run_launcher env NPM_CHECK="$a" CONTRATS="$b" PASSERELLE="$c" bash -e -c "$final"
+      if [[ "$a$b$c" == successsuccesssuccess ]]; then expect_rc 0; else expect_rc 1; fi
+    done
   done
 done
 
