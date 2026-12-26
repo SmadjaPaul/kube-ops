@@ -344,14 +344,15 @@ notifications:
             {{.context.argocdUrl}}/applications/{{.app.metadata.name}}
   triggers:
     # The previews project (per-PR environments) is excluded: it is noisy by
-    # design. oncePer keeps one message per revision.
+    # design. oncePer: one message per failed revision for a sync, one per transition to Degraded for health.
+    # Every app follows main: per revision, an app that stays Degraded alerted again at each merge (PLT-1099).
     trigger.on-sync-failed: |
       - when: app.status.operationState != nil and app.status.operationState.phase in ['Error', 'Failed'] and app.spec.project != 'previews'
         oncePer: app.status.operationState.syncResult.revision
         send: [app-sync-failed]
     trigger.on-health-degraded: |
       - when: app.status.health.status == 'Degraded' and app.spec.project != 'previews'
-        oncePer: app.status.sync.revision
+        oncePer: app.status.health.lastTransitionTime
         send: [app-health-degraded]
   subscriptions:
     - recipients:
