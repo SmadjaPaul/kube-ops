@@ -221,10 +221,11 @@ spec:
             limits: { cpu: "1", memory: 1Gi }
           volumeMounts:
             - { name: inngest-tmp, mountPath: /tmp }
-        # Premiere installation : l'organisation nait apres le demarrage du pod. Reessaie chaque minute, puis dort.
+        # Premiere installation : l'organisation nait apres le demarrage du pod. Reessaie
+        # chaque minute pendant 30 minutes, puis toutes les 10 minutes, et dort quand tout est pose.
         - name: register-ai-attente
           image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
-          command: ["sh", "-c", "trap 'exit 0' TERM; until node /patch/register-ai.cjs --attente & wait $!; do sleep 60 & wait $!; done; sleep infinity & wait"]
+          command: ["sh", "-c", "trap 'exit 0' TERM; n=0; until node /patch/register-ai.cjs --attente & wait $!; do n=$((n+1)); sleep $((n < 30 ? 60 : 600)) & wait $!; done; sleep infinity & wait"]
           env:
             - name: DATABASE_URL
               valueFrom: { secretKeyRef: { name: postmill-db, key: DATABASE_URL } }

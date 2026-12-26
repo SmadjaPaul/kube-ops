@@ -71,6 +71,9 @@ def declaration(w):
             "droit de lecture": sorted(n.removeprefix(own) for n in w["rbac"]),
             "ExternalSecret de Postmill": sorted(d["secretKey"] for d in w["postmill"])}.items():
         check(got == sorted(ids), f"{what} : {got} au lieu de {sorted(ids)}")
+    caps = sorted(f"{i}={k['budgets'][0]['limit'].get('amount')}" for k, i in zip(persons, ids) if k.get("budgets"))
+    check(w["annotation"].split() == caps, f"checksum/agentgateway-personnes : {w['annotation']!r} au lieu de {' '.join(caps)!r} ; "
+          "sans elle, un niveau change ou une cle revoquee n'est pas applique a coup sur")
     check(w["listed"] == bool(w["generated"]), "personnes-keys.yaml : charge par kustomization.yaml si et seulement s'il declare une cle")
     check(all(m.get("optional") is True for m in w["mounted"]), "envFrom : le Secret d'une personne bloque la passerelle")
     for d in w["generated"]:
@@ -89,6 +92,8 @@ depot = {
     "text": open(source).read(), "keys": delivered["llm"]["policies"]["apiKey"]["keys"],
     "generated": docs(person_file) if os.path.exists(person_file) else [],
     "listed": "personnes-keys.yaml" in docs(f"{app}/kustomization.yaml")[0]["resources"],
+    "annotation": str(next(d for d in resources if d["kind"] == "Deployment")["spec"]["template"]["metadata"]["annotations"]
+                      .get("checksum/agentgateway-personnes") or ""),
     "rbac": [n for n in next(d for d in docs(f"{app}/eso-k8s-reader-rbac.yaml") if d["kind"] == "Role")["rules"][0]["resourceNames"]
              if is_person(n)],
     "mounted": [e["secretRef"] for e in pod["envFrom"] if is_person(e["secretRef"]["name"])],
@@ -110,18 +115,19 @@ def exemple(i):
                         "onBudgetExceeded": "Block"}]}
     return {"text": f'# niveaux-jetons: decouverte=200000\n- key: "${{{env(i)}:-}}"\n',
             "keys": [{"key": "$X", "metadata": {"name": "postmill", "owner": "postmill"}}, key], "generated": [generator, secret],
-            "listed": True, "rbac": [own + i], "mounted": [{"name": own + i, "optional": True}],
+            "listed": True, "annotation": f"{i}=200000", "rbac": [own + i], "mounted": [{"name": own + i, "optional": True}],
             "postmill": [{"secretKey": i, "remoteRef": {"key": own + i, "property": env(i)}}]}
 
 
 # Zero personne passe ; un reste a un seul endroit, ou une cle mal ecrite, est refuse.
 une = exemple("p-111111111111")
-zero = dict(une, text="", keys=une["keys"][:1], generated=[], listed=False, rbac=[], mounted=[], postmill=[])
+zero = dict(une, text="", keys=une["keys"][:1], generated=[], listed=False, annotation="", rbac=[], mounted=[], postmill=[])
 check(declaration(une) == [], f"temoin : une declaration correcte est refusee {declaration(une)}")
 check(declaration(zero) == [], f"temoin : zero personne est refuse {declaration(zero)}")
-for part in ("generated", "listed", "rbac", "mounted", "postmill"):
+for part in ("generated", "listed", "annotation", "rbac", "mounted", "postmill"):
     check(declaration(dict(zero, **{part: une[part]})), f"temoin : zero personne, mais un reste est accepte ({part})")
     check(declaration(dict(une, **{part: zero[part]})), f"temoin : une personne incomplete est acceptee ({part})")
+check(declaration(dict(une, annotation="p-111111111111=500000")), "temoin : un niveau change sans l'annotation est accepte")
 good = une["keys"][1]
 for what, bad in {
         "owner mal ecrit": dict(good, metadata={"name": good["metadata"]["name"], "owner": "persone"}),
@@ -135,7 +141,9 @@ for what, bad in {
 # --- L'identite : l'identifiant vient du `uid` d'Authentik, register-ai.cjs lit le `sub` recu par Postmill. Ils sont egaux
 # tant que le fournisseur est en hashed_user_id et que le scope openid rend `request.user.uid`.
 def identite(provider, scopes):
-    return (re.findall(r"^ *sub_mode: *(\S+)", provider, re.M) == ["hashed_user_id"]
+    mappings = re.search(r"^( *)property_mappings:\n((?:\1 +- .*\n)+)", provider, re.M)
+    return (bool(mappings) and '!Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]' in mappings.group(2)
+            and re.findall(r"^ *sub_mode: *(\S+)", provider, re.M) == ["hashed_user_id"]
             and re.findall(r'"sub": *(.+?),?$', scopes, re.M) == ["request.user.uid"])
 
 
@@ -143,6 +151,7 @@ blueprints = "k8s/infrastructure/auth/authentik/extra/blueprints"
 provider, scopes = (open(f"{blueprints}/{f}.yaml").read() for f in ("apps-postmill", "oauth-scopes"))
 check(identite(provider, scopes), "Authentik : le `sub` donne a Postmill n'est plus le `uid` ; les identifiants des personnes ne valent plus rien")
 for bad in ((provider.replace("hashed_user_id", "user_email"), scopes), (re.sub(r" *sub_mode: .*\n", "", provider), scopes),
+            (re.sub(r".*scope_name, \"openid\".*\n", "", provider), scopes), (provider.replace('"openid"', '"autre"'), scopes),
             (provider, scopes.replace("request.user.uid", "request.user.email"))):
     check(not identite(*bad), "temoin : un autre `sub` est accepte")
 if errors:

@@ -297,7 +297,7 @@ data:
                     rolling: 24h
                   onBudgetExceeded: Block
             # PLT-1115: one key per person, common to all their services (docs/platform/acces-ia-par-personne.md).
-            # `name` = neutral id derived from the verified Authentik account. Level = the budget amount, one line:
+            # `name` = neutral id derived from the verified Authentik account. Level = the budget amount, copied in `checksum/agentgateway-personnes`:
             # niveaux-jetons: decouverte=200000 normal=500000 eleve=1000000
             # Keep the budget name: the usage of the day follows the key and this name.
             # `:-` and `optional` below: without this Secret the gateway still starts, and nobody has this key.
@@ -624,7 +624,10 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-1115-personnes-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1
+        # PLT-1115: the persons and their daily cap, copied from the keys above. A changed level or a revoked key
+        # restarts the gateway; the test refuses a difference.
+        checksum/agentgateway-personnes: p-38a9e05a83a2=200000
     spec:
       automountServiceAccountToken: false
       securityContext:

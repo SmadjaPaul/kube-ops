@@ -12,9 +12,23 @@ const { createRequire } = require('node:module');
 
 const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|PLUSIEURS_ORGANISATIONS|ORGANISATION_NON_RECONNUE|ILLISIBLE|ECHEC_IMAGE|IDENTIFIANT_INVALIDE|ESPACE_)/;
 let retry = false; // une personne pas encore venue, ou une base muette : nouvel essai avec --attente
+const attente = process.argv.includes('--attente');
+const journal = [];
+// La boucle d'attente relance ce script : elle n'ecrit que si le resultat change. Etat en memoire (/dev/shm, inscriptible
+// meme si la racine est en lecture seule), lie au demarrage du conteneur : un conteneur neuf ecrit toujours.
+const ETAT = '/dev/shm/register-ai-attente';
+const dejaEcrit = (text) => {
+  try {
+    const etat = `${fs.readFileSync('/proc/1/stat', 'utf8').split(' ')[21]}\n${text}`;
+    if (fs.existsSync(ETAT) && fs.readFileSync(ETAT, 'utf8') === etat) return true;
+    fs.writeFileSync(ETAT, etat);
+  } catch { /* pas d'etat : on ecrit */ }
+  return false;
+};
 const done = (code) => {
-  console.log(`POSTMILL_IA=${code}`);
-  process.exit(process.argv.includes('--attente') && (retry || !DEFINITIF.test(code)) ? 1 : 0);
+  const text = [...journal, `POSTMILL_IA=${code}`].join('\n');
+  if (!attente || !dejaEcrit(text)) console.log(text);
+  process.exit(attente && (retry || !DEFINITIF.test(code)) ? 1 : 0);
 };
 // Image montee de version, module introuvable : meme la, Postmill doit demarrer.
 process.on('uncaughtException', () => done('ECHEC_IMAGE'));
@@ -102,7 +116,7 @@ async function registerPersons(folder) {
   const names = folder && fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => !name.startsWith('.')) : [];
   if (!names.length) {
     // Secret pas encore copie (volume optionnel) : --attente reessaie, le kubelet remplit le dossier ensuite.
-    if (folder) { console.log('POSTMILL_IA_PERSONNE=aucune'); retry = true; }
+    if (folder) { journal.push('POSTMILL_IA_PERSONNE=aucune'); retry = true; }
     return;
   }
   const prisma = new PrismaClient();
@@ -113,7 +127,7 @@ async function registerPersons(folder) {
         code = await registerPerson(prisma, name, fs.readFileSync(`${folder}/${name}`, 'utf8').trim());
       } catch (error) { code = failure(error); }
       const label = /^[\w-]+$/.test(name) ? name : 'invalide';
-      console.log(`POSTMILL_IA_PERSONNE=${label}:${code}`);
+      journal.push(`POSTMILL_IA_PERSONNE=${label}:${code}`);
       if (!DEFINITIF.test(code)) retry = true;
     }
   } finally {

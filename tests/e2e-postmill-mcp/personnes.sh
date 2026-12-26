@@ -79,6 +79,15 @@ personnes_scenario() {
   pose INCHANGE 0 sub-h=15=ESPACE_DU_HOMELAB
   sql "update \"User\" u set \"providerName\"=g.\"providerName\", \"providerId\"=g.\"providerId\" from garde g where g.id=u.id; drop table garde" >/dev/null
 
+  # Boucle d'attente, etat inchange : une seule ecriture en trois essais ; un etat nouveau est ecrit.
+  rm -rf "$work/personnes"; mkdir "$work/personnes"; chmod a+rX "$work/personnes"
+  egal "attente : etat inchange ecrit une fois, nouvel etat ecrit" "$(DATABASE_URL=postgresql://postgres:banc@pg:5432/postmill ENCRYPTION_KEY=$enckey \
+    LLM_API_KEY=$(cat "$work/llm-2") docker run --rm --network "$net" --read-only --user 1000:1000 --cap-drop ALL \
+    -e DATABASE_URL -e ENCRYPTION_KEY -e LLM_API_KEY -v "$work/personnes:/personnes:ro" \
+    -v "$PWD/k8s/applications/catalog/postmill:/patch:ro" --entrypoint sh "$postmill" -c \
+    'for i in 1 2 3; do PERSONS_DIR=/personnes node /patch/register-ai.cjs --attente; done; node /patch/register-ai.cjs --attente; echo $?')" \
+    $'POSTMILL_IA_PERSONNE=aucune\nPOSTMILL_IA=INCHANGE\nPOSTMILL_IA=INCHANGE\n0'
+
   # Dossier vide (Secret pas encore copie, ou declaration retiree) : le script ne repose rien et reessaie ; la passerelle refuse la cle (agentgateway-personne-test.sh).
   pose INCHANGE 1
   egal "declaration retiree : rien repose" "$(lignes alice)" "$ligne"

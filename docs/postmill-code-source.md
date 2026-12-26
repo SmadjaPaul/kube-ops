@@ -22,7 +22,7 @@ Les fichiers ci-dessous sont ceux de la branche `main` de ce dépôt, que le dé
 |---|---|---|---|
 | [`patch-bluesky.cjs`](../k8s/applications/catalog/postmill/patch-bluesky.cjs) | Correctif du code de Postmill : connexion Bluesky et message d'erreur | 2026-12-24 (kube-ops#3006, #3088) | `f10fbb0e97a71912e00aa39c688df5ac14e79c0fb93873f2a07e2fb20fb47917` |
 | [`patch-images.cjs`](../k8s/applications/catalog/postmill/patch-images.cjs) | Correctif du code de Postmill : génération d'images par le fournisseur « OpenAI Compatible » | 2026-12-25 (PLT-1084) | `35f3c9ba1c699eebf186d700999dc94d2c9ad80a0d92b30689aa3104749553ac` |
-| [`register-ai.cjs`](../k8s/applications/catalog/postmill/register-ai.cjs) | Script ajouté : enregistre un fournisseur de modèles et, s'il est absent, le modèle d'image par défaut dans la base au démarrage ; pose la clé de chaque personne déclarée dans son espace | 2026-12-24 (kube-ops#3019), 2026-12-25 (PLT-1084), 2026-12-26 (PLT-1115) | `2be19517d5cac03783cfafcb604ccc603af724cd7e71310eabedb43da57b94b0` |
+| [`register-ai.cjs`](../k8s/applications/catalog/postmill/register-ai.cjs) | Script ajouté : enregistre un fournisseur de modèles et, s'il est absent, le modèle d'image par défaut dans la base au démarrage ; pose la clé de chaque personne déclarée dans son espace | 2026-12-24 (kube-ops#3019), 2026-12-25 (PLT-1084), 2026-12-26 (PLT-1115) | `17ee6f8b26220193d7403ca5fc077d6e7a606579fd97207bc2166efd27333379` |
 | [`nginx.conf`](../k8s/applications/catalog/postmill/nginx.conf) | Configuration nginx remplacée : cookie, deux routes fermées, lien « Code source » ajouté aux pages | 2026-12-23 à 2026-12-24 (kube-ops#2987, #3056, PLT-1089) | `d60982a782e065c9e8bfa0794b91e7c99f39cd48512618eb4c4548f168fed549` |
 
 Fichiers et dossiers de l'image remplacés au démarrage
@@ -34,7 +34,7 @@ Fichiers et dossiers de l'image remplacés au démarrage
 - `/app/docker/nginx.prod.conf` : notre `nginx.conf`.
 - `/app/apps/frontend/.next` : copie inscriptible du dossier de l'image, sans changement de notre part.
 
-Commandes de démarrage : `3598cd9410a3e16b5e24b952ed1b8eae37d944f395f7a13d2446221a63d5913c`
+Commandes de démarrage : `0781c1596bb0f7e7d4e789c50010d3e66938d88d9a6c5792f82c13f813985d44`
 (SHA-256 des lignes `command` et `args` de `deployment.yaml`, sans leur retrait). Elles lancent
 `patch-bluesky.cjs`, `patch-images.cjs` et `register-ai.cjs` ; aucune autre ne modifie le code de Postmill.
 
