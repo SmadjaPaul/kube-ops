@@ -124,6 +124,27 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/livenessProbe
         value: {tcpSocket: {port: 6379}, initialDelaySeconds: 15, periodSeconds: 20, failureThreshold: 3}
+      # No RDB snapshots: 4.5 GB/day on the etcd disk, for a dump no restart can load (/data is the
+      # image's own volume, new for each container). Runs live in Postgres (upstream docs/redis.md).
+      # Remove this if redis.persistence is enabled: the chart then sets its own args.
+      - op: add
+        path: /spec/template/spec/containers/0/args
+        value: [redis-server, --save, ""]
+  # The API registers its periodic jobs in Redis at boot only: when the Redis Deployment changes,
+  # start the API after it (sync wave) and change redis-rollout to restart it.
+  - target: {group: apps, version: v1, kind: Deployment, name: optio-api}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: optio-api
+        annotations:
+          argocd.argoproj.io/sync-wave: "1"
+      spec:
+        template:
+          metadata:
+            annotations:
+              optio.smadja.dev/redis-rollout: "1"
   # No NetworkPolicy from Optio: its per-repo "restricted" policy (utils/agent-network-policy.ts)
   # opens 0.0.0.0/0 minus private ranges, and policies add up, which would void the FQDN allow-list
   # of networkpolicy.yaml. Without the right, a repo set to "restricted" fails to start (fail closed).
