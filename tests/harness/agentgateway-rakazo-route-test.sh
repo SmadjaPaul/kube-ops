@@ -34,7 +34,7 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
   # Routes of the other agents, each with its own identity. The only other routes are those of $mine, by exact name.
-  ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
+  ["paul-claude-code", "optio", "claude-cloud", "engineering"] as $others
   # Routes of Rakazo: OAuth client and admitted upstreams. An upstream belongs to one domain only.
   | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
   | {"paul-agent": {client: "mcp-paul-agent", targets: [$ha,

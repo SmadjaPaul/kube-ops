@@ -201,17 +201,12 @@ REDIRECTS = {
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
-    "mcp-paul-hermes": [
-        {"matching_mode": "strict", "url": "http://127.0.0.1:8457/callback"},
-        {"matching_mode": "strict", "url": "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant"},
-    ],
     "mcp-paul-agent-postmill": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8460/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
     "mcp-engineering": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
-        {"matching_mode": "strict", "url": "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering"},
     ],
 }
 
@@ -879,7 +874,7 @@ for route in routes:
         if (note.get("kind"), note.get("methods"), " ".join(note.get("condition", "").split()),
                 " ".join(note.get("transform", "").split()), bool(note.get("reject"))) != PIPELINE_NOTE:
             errors.append(f"{name}: avertissement de runContentPipeline absent ou modifie")
-    if name in ("paul-claude-code", "paul-hermes", "paul-agent", "famille-demandes", *(f"{p}-agent" for p in PROCHES)):
+    if name in ("paul-claude-code", "paul-agent", "famille-demandes", *(f"{p}-agent" for p in PROCHES)):
         processors, accueil = processors[:-len(ACCUEIL_STEPS)], processors[-len(ACCUEIL_STEPS):]
         if [(g.get("methods"), " ".join(g.get("condition", "").split()), bool(g.get("reject"))) for g in accueil] != ACCUEIL_STEPS:
             errors.append(f"{name}: gardes de « mes applications » absentes ou modifiees")
@@ -900,7 +895,7 @@ for route in routes:
                 or steps[7][4] != FAMILLE_ANSWER or not steps[1][4].startswith(FAMILLE_QUERY) or steps[8][4].count(FAMILLE_OWN) != 1:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
         processors = []
-    if name in ("paul-claude-code", "paul-hermes", "paul-agent", *(f"{p}-agent" for p in PROCHES)):
+    if name in ("paul-claude-code", "paul-agent", *(f"{p}-agent" for p in PROCHES)):
         *processors, recipe = processors
         if (recipe.get("kind"), recipe.get("methods"), " ".join(recipe.get("condition", "").split()),
                 " ".join(recipe.get("transform", "").split()), bool(recipe.get("reject"))) != MEALIE_RECIPE:
@@ -1220,10 +1215,9 @@ for person in PROCHES:
     if bound != [f"mcp_{person}_agent_application"]:
         errors.append(f"{person}: groupe lie a autre chose qu'a son agent : {bound}")
 
-# The Engineering group is defined once in its own blueprint. Actual membership
+# The Engineering group is defined once, in the blueprint of the gateway. Actual membership
 # is a runtime acceptance gate (one member, Paul), not evidence from this test.
-engineering_entries = yaml.load(open("k8s/infrastructure/auth/authentik/extra/blueprints/apps-hermes-engineering.yaml"), Loader)["entries"]
-owner_groups = [e for e in engineering_entries + entries
+owner_groups = [e for e in entries
                 if e["model"] == "authentik_core.group"
                 and e["identifiers"].get("name") == "hermes-engineering-owner"]
 if len(owner_groups) != 1 or owner_groups[0]["attrs"].get("is_superuser") is not False:

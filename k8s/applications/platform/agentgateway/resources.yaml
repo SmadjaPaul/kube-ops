@@ -81,37 +81,6 @@ data:
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
-            # PLT-775: first Personal Hermes tenant. This identity can call only
-            # personal/default and has an independent daily token cap.
-            - key: "$HERMES_PERSONAL_T6E91C2A8_AGENTGATEWAY_KEY"
-              metadata:
-                name: hermes-personal-t-6e91c2a8
-                owner: personal
-              allowedModels:
-                - personal/default
-              budgets:
-                - name: hermes-personal-t-6e91c2a8-daily-tokens
-                  limit:
-                    unit: Tokens
-                    amount: 5000000
-                  window:
-                    rolling: 24h
-                  onBudgetExceeded: Block
-            # PLT-746: separate Engineering identity; 50M tokens per fixed UTC day (Paul, 13/12/2026); no PAYG route.
-            - key: "$HERMES_ENGINEERING_AGENTGATEWAY_KEY"
-              metadata:
-                name: hermes-engineering
-                owner: engineering
-              allowedModels:
-                - engineering/default
-              budgets:
-                - name: hermes-engineering-daily-tokens
-                  limit:
-                    unit: Tokens
-                    amount: 50000000
-                  window:
-                    rolling: 24h
-                  onBudgetExceeded: Block
             # PLT-339 (D-2026-11-25-05, MANDAT 30): Optio agent pods, workspace "passerelle". Generated
             # key, see optio-key.yaml. text/strong = MiniMax (mechanical tickets, builder fallback).
             # No paid alias: code/frontier (Claude API) was removed for the January 2027 trial (PAYG cap 10 EUR/month).
@@ -352,28 +321,6 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
-        # PLT-775: Personal has its own capability alias and API key budget, while
-        # reusing the existing MiniMax-M4 provider credential. Factory aliases and
-        # defaults above remain unchanged.
-        - name: personal/default
-          provider:
-            custom:
-              formats:
-                - type: completions
-          params:
-            baseUrl: https://api.minimax.io/v1
-            model: MiniMax-M4
-            apiKey: "$MINIMAX_API_KEY"
-        # PLT-746: same subscription upstream, separate identity and blocking cap.
-        - name: engineering/default
-          provider:
-            custom:
-              formats:
-                - type: completions
-          params:
-            baseUrl: https://api.minimax.io/v1
-            model: MiniMax-M4
-            apiKey: "$MINIMAX_API_KEY"
         # PLT-768: reviewer capability, admitted by the review-gate key only. Same MiniMax-M4 route
         # and subscription credential as above: no PAYG, no fallback. Nothing requests it by default.
         - name: review/default
@@ -574,7 +521,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-978-sentinel-retired-librechat-retired-v1-review-gate-700k-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-978-sentinel-retired-librechat-hermes-retired-v1-review-gate-700k-v1
         # PLT-1115: the persons and their daily cap, copied from the keys above. A changed level or a revoked key
         # restarts the gateway; the test refuses a difference.
         checksum/agentgateway-personnes: p-38a9e05a83a2=200000
@@ -605,9 +552,6 @@ spec:
             - secretRef: {name: llm-optio--pi}
             # PLT-676: generated key of the Pi review Jobs (review-llm-key.yaml).
             - secretRef: {name: llm-factory-review}
-            # PLT-775: generated key of the first Personal Hermes tenant.
-            - secretRef: {name: llm-hermes-t-6e91c2a8}
-            - secretRef: {name: llm-hermes-engineering}
             # PLT-985: generated key of the personal agent Rakazo (rakazo-key.yaml).
             - secretRef: {name: llm-rakazo}
             # PLT-1057: generated key of the family share of Rakazo (rakazo-key.yaml).
@@ -687,12 +631,6 @@ spec:
             k8s:io.kubernetes.pod.namespace: hindsight-personal
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
-    # PLT-775: first personal Hermes tenant; key policy further restricts it to personal/default.
-    - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: hermes-t-6e91c2a8
-      toPorts:
-        - ports: [{port: "4000", protocol: TCP}]
     # PLT-959: Karakeep web pod only; the key is checked by the gateway.
     - fromEndpoints:
         - matchLabels:
@@ -708,13 +646,6 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: rakazo
             app: rakazo-worker
-      toPorts:
-        - ports: [{port: "4000", protocol: TCP}]
-    # PLT-746: Engineering namespace only. The bearer key is enforced separately by the key list above (allowedModels, budget).
-    - fromEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: hermes-engineering
-            app.kubernetes.io/instance: hermes
       toPorts:
         - ports: [{port: "4000", protocol: TCP}]
     # PLT-453: ARC runners of agent-harness; the key is checked by the gateway.
