@@ -16,4 +16,12 @@ Bonjour, aide-moi à démarrer. Connecte https://mcp.smadja.dev/famille/demandes
 Il affiche une carte « Maison ». Appuie sur « Connecter » et connecte-toi avec le même compte : il connaît alors tes applications. Rien ne se passe ? Autorise les fenêtres surgissantes pour ai.smadja.dev, puis appuie de nouveau sur « Connecter ».
 
 Le lien a expiré ou ne marche plus ? Demande à Paul de te le renvoyer.
+
+Pourquoi cet espace ? Paul veut que ses proches aient moins de comptes chez les géants du web, gardent leurs données sur son serveur, à la maison, et laissent moins de prise aux pirates. Rien n'est infaillible, mais il veille dessus.
+
+Tu pars à l'étranger ? Par sécurité, presque tous les services marchent seulement en France. Préviens ton assistant avant de partir : de là-bas, il ne pourra sans doute pas te répondre. Il transmet ta demande à Paul, qui décide.
+
+Plus tard, sur tes appareils : certains services ont aussi une application. Selon tes accès, sur téléphone : ton assistant, les photos, les livres, la messagerie, et les films, séries et musique. Sur ordinateur : ton assistant et la messagerie. Le reste s'ouvre dans le navigateur.
+
+Commence par l'application de ton assistant, Rakazo : https://rakazo.com/download. Indique-lui le serveur https://ai.smadja.dev, puis écris : « Aide-moi à préparer mon téléphone. » Il te demande ton appareil et te guide, un lien à la fois. C'est toi qui installes.
 {% endautoescape %}{% endlanguage %}

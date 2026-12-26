@@ -53,6 +53,11 @@ for name, body in (("html", html), ("txt", text)):
                    "« Connecter »", "intelligence artificielle extérieur",
                    "Demande à Paul"):
         assert needle in sent, f"{name}: missing {needle}"
+    # Apps on the person's devices: official page only, and the person installs (the assistant cannot do it on a phone).
+    for needle in ("les films, séries et musique", "Sur ordinateur : ton assistant et la messagerie", "https://rakazo.com/download",
+                   "« Aide-moi à préparer mon téléphone. »", "un lien à la fois", "C'est toi qui installes",
+                   "Rien n'est infaillible", "seulement en France", "avant de partir", "à Paul, qui décide"):
+        assert needle in sent, f"{name}: missing {needle}"
     # The person knows about the outside AI service before the message to copy.
     assert sent.index("intelligence artificielle extérieur") < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
 

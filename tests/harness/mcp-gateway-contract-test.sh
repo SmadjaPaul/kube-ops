@@ -252,6 +252,30 @@ polyfin = next(f["sert_a"] for f in json.load(open(f"{app}/accueil.json"))["fich
 if "écouter de la musique, sur la télévision, l'ordinateur ou le téléphone" not in polyfin or "enceintes de la maison" not in polyfin \
         or "de la musique" not in open(f"{app}/accueil-openapi.json").read():
     errors.append("fiches : Polyfin et la musique")
+# Applications a installer (demande de Paul, 26/12) : lien officiel seulement, connexion toujours dite, serveur s'il differe de l'adresse. Derriere
+# la page de controle (Cloudflare Access), une application native echoue : aucune n'est proposee.
+OFFICIELS = ("https://apps.apple.com/fr/app/", "https://play.google.com/store/apps/details?id=", "https://rakazo.com/download", "https://element.io/download")
+installables = set()
+for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
+    if "mobile" in f:
+        errors.append(f"fiches : {f['id']} garde l'ancien champ mobile")
+    if "installer" not in f:
+        continue
+    installables.add(f["id"])
+    aide = dict(f["installer"])
+    adresse, connexion = aide.pop("adresse", ""), aide.pop("connexion", "")
+    liens = [v for k, v in aide.items() if (f["id"], k) != ("rustical", "iphone_ipad_mac")]
+    if f["acces"] == "verification" or not connexion or not liens or not all(v.startswith(OFFICIELS) for v in liens) \
+            or adresse != {"rustical": "https://calendar.smadja.dev", "matrix": "smadja.dev"}.get(f["id"], ""):
+        errors.append(f"fiches : installation de {f['id']}")
+if installables != {"rakazo", "immich", "rustical", "polyfin", "bookorbit", "matrix"}:
+    errors.append(f"fiches : applications a installer {sorted(installables)}")
+for wanted in ("Demande d'abord quel appareil", "un seul lien à la fois", "c'est la personne qui installe", "sans son accord", "Ne demande jamais un mot de passe",
+               # Demarche et etranger (demande de Paul, 26/12) : honnete sur l'IA exterieure, aucune promesse d'ouverture.
+               "Rien n'est infaillible", "extérieur, MiniMax", "avant de partir", "c'est lui qui décide", "Montre le récapitulatif et attends un oui",
+               "ne promets pas l'ouverture", "Sans nom ni e-mail"):
+    if wanted not in open(f"{app}/config.yaml").read():
+        errors.append(f"accueil : consigne sans {wanted}")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:
@@ -2957,7 +2981,7 @@ def play_accueil(work):
             for who, answer in (("a", got), ("b", other)):
                 for f in (answer or {}).get("applications", []):
                     sheet = sheets[f["application"]]
-                    check(all(f.get(k) == sheet.get(v) for k, v in (("adresse", "adresse"), ("essai", "essai"), ("reglages", "reglages"), ("deja_en_place", "lien"))),
+                    check(all(f.get(k) == sheet.get(v) for k, v in (("adresse", "adresse"), ("essai", "essai"), ("reglages", "reglages"), ("installer", "installer"), ("deja_en_place", "lien"))),
                           f"{name} : fiche de {who} {f}")
                 text = json.dumps(answer, ensure_ascii=False)
                 shown = {f["application"] for f in (answer or {}).get("applications", [])}
