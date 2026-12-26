@@ -28,7 +28,6 @@ ACTIONS_OK = {"creer_signet_si_absent", "ajouter_a_la_liste"}
 # Chaque regle de capture : intention, types de collecte, categorie et liste attendues.
 ATTENDU = {"capture-regarder": ("regarder", ("rss", "youtube"), "regarder", "inbox"), "capture-apprendre": ("apprendre", ("rss", "github"), "apprendre", "a_lire"), "capture-extraire": ("extraire", ("rss",), "extraire", "inbox")}
 CAPTURE = {"mecanisme": "integration_native_miniflux_karakeep", "lecture_automatique": False, "jeton_api_cree": "aucun"}
-HERMES = {"profil_oauth": "k8s/infrastructure/auth/authentik/extra/blueprints/apps-hermes-personal.yaml", "jeton_api": "aucun"}
 charge = lambda chemin: yaml.safe_load(open(chemin, encoding="utf-8"))
 sauf = lambda obtenu, attendu, raison: [] if obtenu == attendu else [f"{raison} attendu={attendu} obtenu={obtenu}"]
 
@@ -59,11 +58,6 @@ def controler(m, f):  # tous les controles du contrat sur un modele et des liste
     capture = m.get("capture") or {}
     out += sauf(sorted(capture.keys()), sorted(CAPTURE), "reason=capture_incomplete")
     out += sauf({k: capture.get(k) for k in CAPTURE}, CAPTURE, "reason=capture_non_native")
-    hermes = m.get("hermes") or {}
-    out += sauf(sorted(hermes.keys()), sorted(HERMES), "reason=hermes_incomplet")
-    out += sauf(hermes.get("jeton_api"), "aucun", "reason=jeton_hermes_autorise")
-    profil = str(hermes.get("profil_oauth") or "")
-    out += [f"reason=profil_oauth_absent path={profil}"] if not os.path.isfile(os.path.join(racine, profil)) else []
     # Les flux : un filtre sur le champ url, une regle unique par intention et type, un signet par flux.
     sources = f.get("sources") or []
     out += sauf(sorted({s.get("type") for s in sources}), sorted(TYPES), "reason=types_incomplets")
@@ -117,8 +111,7 @@ MUTATIONS = [
     ("etat_modifie", "etats", lambda c: c["m"]["states"][0].update(id="autre")), ("rang_modifie", "rangs", lambda c: c["m"]["states"][0].update(rank=2)), ("liste_etrangere", "liste_etrangere", lambda c: c["m"]["states"][1].update(list="inbox")),
     ("categorie_modifiee", "categories", lambda c: c["m"]["categories"][0].update(name="autre")), ("lecture_automatique", "capture_non_native", lambda c: c["m"]["capture"].update(lecture_automatique=True)),
     ("mecanisme_non_natif", "capture_non_native", lambda c: c["m"]["capture"].update(mecanisme="collecteur_propre")), ("jeton_cree", "capture_non_native", lambda c: c["m"]["capture"].update(jeton_api_cree="APP_MINIFLUX_API_TOKEN")),
-    ("capture_incomplete", "capture_incomplete", lambda c: c["m"]["capture"].pop("lecture_automatique")), ("jeton_hermes", "jeton_hermes_autorise", lambda c: c["m"]["hermes"].update(jeton_api="APP_HERMES_API_TOKEN")),
-    ("profil_oauth_absent", "profil_oauth_absent", lambda c: c["m"]["hermes"].update(profil_oauth="k8s/inexistant.yaml")), ("hermes_incomplet", "hermes_incomplet", lambda c: c["m"]["hermes"].pop("profil_oauth")),
+    ("capture_incomplete", "capture_incomplete", lambda c: c["m"]["capture"].pop("lecture_automatique")),
     ("filtre_champ_etranger", "champ_de_filtre_inconnu", lambda c: c["f"]["sources"][0]["feeds"][0]["filter"].update(field="title")), ("filtre_motif_etranger", "filtre_ne_selectionne_pas_son_flux", lambda c: c["f"]["sources"][0]["feeds"][0]["filter"].update(pattern="^https://autre\\.invalid/")),
     ("filtre_trop_large", "filtre_trop_large", lambda c: c["f"]["sources"][0]["feeds"][0]["filter"].update(pattern="^https://")), ("flux_type_sans_regle", "flux_sans_regle_unique", lambda c: c["f"]["sources"][0].update(type="github")),
     ("source_type_inconnu", "types_incomplets", lambda c: c["f"]["sources"][1].update(type="ftp")), ("intention_inconnue", "intention_inconnue", lambda c: c["f"]["sources"][0].update(intention="inconnue")),
@@ -132,7 +125,7 @@ for nom, attendre, appliquer in MUTATIONS:
 
 # Le plan de tests et les invariants annonces sont ecrits dans le contrat.
 doc = open(doc_path, encoding="utf-8").read()
-for marqueur in ("Plan de tests save API/UI", "API save", "UI save", "NOT_TESTED", "RUNTIME", "marquage lu", "OAuth", "intégration native", "non qualifiée", "CIDR", "DNS", "redirections", "egress", "serveur", "Reste (lot 2)", "PLT-801", "PLT-804", "PLT-814", "PLT-815"):
+for marqueur in ("Plan de tests save API/UI", "API save", "UI save", "NOT_TESTED", "RUNTIME", "marquage lu", "intégration native", "non qualifiée", "CIDR", "DNS", "redirections", "egress", "serveur", "Reste (lot 2)", "PLT-801", "PLT-804", "PLT-814", "PLT-815"):
     err += [f"reason=doc_sans_marqueur marqueur={marqueur}"] if marqueur not in doc else []
 
 if err:

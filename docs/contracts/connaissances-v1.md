@@ -12,8 +12,7 @@ règle unique de sa même intention et de son même type : un signet par flux, c
 trois règles partagent leurs invariants (`&base`) : `on_replay: noop`, actions exactement `creer_signet_si_absent` et
 `ajouter_a_la_liste`, `mark_read: false` (le marquage lu reste humain), `mass_import: false`,
 `deletes_human_additions: false`, scope `signets_crees_par_la_regle`. La capture passe par l'**intégration native**
-Miniflux vers Karakeep : aucun jeton API n'est créé dans ce lot, et Hermes garde son profil OAuth Authentik existant
-(`apps-hermes-personal.yaml`, authorization_code + PKCE) — aucun jeton `APP_HERMES_API_TOKEN`.
+Miniflux vers Karakeep : aucun jeton API n'est créé dans ce lot.
 
 ## Ce que ce lot ne couvre pas
 

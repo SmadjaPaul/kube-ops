@@ -28,7 +28,7 @@ Une seule clé sert aux agents Optio et à la porte `factory-review`. Quota vide
 - **Mesure absente ou périmée** : une tâche au plus, comme avant. La réserve n'est alors pas garantie.
 - **Retour du quota** : les lancements reprennent au premier passage après le reset.
 
-Limites : seul le dispatch s'arrête. Hermes, LibreChat, le triage, les travaux planifiés et la reprise native d'Optio peuvent encore prendre la réserve. `hermes-engineering` a un budget passerelle de 50 M jetons par 24 h : cette clé peut vider la réserve à elle seule. La passerelle ne sait pas la garantir : ses budgets sont en jetons et par clé, sans part réservée, alors que MiniMax compte en pourcentage.
+Limites : seul le dispatch s'arrête. Le triage, les travaux planifiés et la reprise native d'Optio peuvent encore prendre la réserve. La passerelle ne sait pas la garantir : ses budgets sont en jetons et par clé, sans part réservée, alors que MiniMax compte en pourcentage.
 
 Qui consomme (Prometheus du homelab). Vers Grafana Cloud, seul le total par clé sur 24 h glissantes est configuré : `api_key:agentgateway_tokens:increase1d` (réception à vérifier après la fusion, PLT-1115). Le détail par modèle et les fenêtres MiniMax restent locaux.
 

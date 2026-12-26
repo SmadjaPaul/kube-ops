@@ -83,9 +83,7 @@ catalog:
     aliases:
       - text/research
       - text/strongest
-      - personal/default
       - review/default
-      - engineering/default
       - code/strong
       - personal/rakazo-minimax
       - personal/famille

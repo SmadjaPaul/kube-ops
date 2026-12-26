@@ -60,8 +60,6 @@ MENTION_KINDS = {'AppProject', 'ClusterRole', 'Role', 'PrometheusRule', 'Validat
 # Reviewed by hand on 2026-12-26, NOT checked here: a new line in these files escapes this check.
 UNREAD = {
     'k8s/applications/platform/rustical-pilot/kustomization.yaml': 'deletes a Schedule',
-    'k8s/bootstrap/argocd-root/hermes-engineering-application.yaml': 'keeps hermes-data',
-    'k8s/bootstrap/argocd-root/hermes-personal-tenants-applicationset.yaml': 'keeps hermes-data',
     'k8s/infrastructure/auth/authentik/values.yaml': 'excludes a volume',
     'k8s/infrastructure/controllers/argocd/values.yaml': 'health check of a Backup',
     'k8s/infrastructure/controllers/velero/drills/atelier-video-restauration.yaml': 'restore check',
@@ -82,7 +80,6 @@ VOLUME_WORDS = ('PersistentVolumeClaim', 'volumeClaimTemplates', 'postgresql.cnp
 OUTSIDE = {
     ('wellness', 'sparkyfitness-server-backup'): 'external chart, label set on the PVC',
     ('wellness', 'sparkyfitness-server-uploads'): 'external chart, label set on the PVC',
-    ('hermes-t-6e91c2a8', 'hermes-data'): 'declared by the Hermes ApplicationSet',
 }
 
 
