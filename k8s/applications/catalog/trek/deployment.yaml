@@ -50,8 +50,8 @@ spec:
             - { name: TREK_PLACES_CONTRIBUTE, value: "off" }
             - { name: TREK_SERVICES, value: "off" }
             - { name: FLIGHT_LIVE_ENABLED, value: "false" }
-            # Immich est joint par son adresse interne (Photo Providers). Réglage global de TREK
-            # (aucune liste d'hôtes en 5.3.0) : networkpolicy.yaml borne les destinations.
+            # Immich (Photo Providers) est joint par son adresse interne ;
+            # networkpolicy.yaml fixe les destinations.
             - { name: ALLOW_INTERNAL_NETWORK, value: "true" }
           ports:
             - { name: http, containerPort: 3000 }
