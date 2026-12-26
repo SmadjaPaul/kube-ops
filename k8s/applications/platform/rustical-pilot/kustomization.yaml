@@ -11,6 +11,7 @@ configMapGenerator:
   - name: rustical-sauvegarde
     files:
       - copie-sqlite.py
+      - restaurer-sqlite.py
 patches:
   # PSA restricted enforced (PLT-392): the rendered workloads already satisfy it (app-test static).
   - target:

@@ -9,15 +9,24 @@ import sqlite3
 import sys
 import threading
 
-DONNEES = "/var/lib/rustical"
+DONNEES = os.environ.get("RUSTICAL_DONNEES", "/var/lib/rustical")
 BASE = os.path.join(DONNEES, "db.sqlite3")
 DOSSIER = os.path.join(DONNEES, "sauvegarde")
+CIBLE = os.path.join(DOSSIER, "db.sqlite3")
+PARTIEL = CIBLE + ".partiel"
 DELAI_S = 90
+
+
+def nettoyer():
+    for suffixe in ("", "-journal", "-wal", "-shm"):
+        if os.path.exists(PARTIEL + suffixe):
+            os.unlink(PARTIEL + suffixe)
 
 
 def abandonner():
     # SQLite réessaie sans fin une base verrouillée : borne, sous le `timeout` du hook.
     os.write(2, b"copie abandonnee : base verrouillee ou disque trop lent\n")
+    nettoyer()
     os._exit(1)
 
 
@@ -26,13 +35,18 @@ def main():
     minuteur.daemon = True
     minuteur.start()
     os.makedirs(DOSSIER, mode=0o700, exist_ok=True)
-    cible = os.path.join(DOSSIER, "db.sqlite3")
-    partiel = cible + ".partiel"
-    if os.path.exists(partiel):
-        os.unlink(partiel)
+    nettoyer()
+    try:
+        copier()
+    finally:
+        nettoyer()  # après un échec ; après un succès, le partiel est déjà renommé
+    print("copie coherente ecrite", os.path.getsize(CIBLE), "octets")
+
+
+def copier():
     # mode=rw : une base absente fait échouer le hook au lieu d'en créer une vide.
     origine = sqlite3.connect(f"file:{BASE}?mode=rw", uri=True)
-    copie = sqlite3.connect(partiel)
+    copie = sqlite3.connect(PARTIEL)
     try:
         origine.backup(copie)
         copie.execute("pragma journal_mode=delete")
@@ -41,10 +55,9 @@ def main():
     finally:
         copie.close()
         origine.close()
-    with open(partiel, "rb") as f:
+    with open(PARTIEL, "rb") as f:
         os.fsync(f.fileno())
-    os.replace(partiel, cible)
-    print("copie coherente ecrite", os.path.getsize(cible), "octets")
+    os.replace(PARTIEL, CIBLE)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ spec:
   template:
     metadata:
       annotations:
+        kubectl.kubernetes.io/default-container: rustical
         pre.hook.backup.velero.io/container: sauvegarde
         pre.hook.backup.velero.io/command: '["python3","-I","/scripts/copie-sqlite.py"]'
         pre.hook.backup.velero.io/timeout: 2m
