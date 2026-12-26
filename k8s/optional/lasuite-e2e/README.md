@@ -111,6 +111,19 @@ Bloquant, à livrer avant l'activation :
 
 Geste du propriétaire : décider l'activation. Ensuite un agent livre les points 1 à 4, puis la PR du point 5, que le propriétaire merge.
 
+## Drive en veille
+
+`../lasuite/veille.yaml` met Drive à zéro réplique et endort sa base. Volume, bucket, archives R2 et secrets restent ; la copie restic des médias continue. Docs reste en service. Les routes de `fichiers.smadja.dev` et de `drive.smadja.dev` partent : OpenCloud reprend la première.
+
+Avant : télécharger les fichiers de Drive et comparer leur nombre et leurs SHA-256. Après la fusion, dans cet ordre (base endormie, le Job `migrate` de Drive attendrait sans fin) :
+
+1. Dans `lasuite`, synchroniser seulement l'Application `personal-drive`.
+2. Synchroniser `personal-drive` avec élagage : seuls ses quatre CronJobs partent.
+3. Dans `lasuite`, synchroniser seulement `Cluster/lasuite-drive-db` et `ScheduledBackup/lasuite-drive-db-daily` : la base s'endort.
+4. Dans `lasuite`, synchroniser avec élagage seulement `HTTPRoute/lasuite-drive` et `HTTPRoute/lasuite-drive-ancien`. Jamais d'élagage de l'application entière.
+
+Reprise : retirer d'abord la route d'OpenCloud sur `fichiers.smadja.dev`, passer l'hibernation à `"off"` et synchroniser la base, puis annuler ce changement et synchroniser `lasuite` et `personal-drive`. Un revert seul peut laisser la base endormie : vérifier l'annotation.
+
 ## Nettoyage borné
 
 Le nettoyage est une opération propriétaire après revue des ressources. D'abord retirer `lasuite-e2e-application.yaml` et son entrée de la Kustomization racine par PR, pour que l'Application parente ne soit pas recréée. Vérifier ensuite que le namespace porte `kube-ops.dev/environment=e2e` et que les destinations des trois Applications sont toutes `e2e-lasuite`. Supprimer uniquement les Applications `e2e-personal-docs`, `e2e-personal-drive`, `e2e-personal-office` et le namespace `e2e-lasuite`. Ne jamais supprimer `lasuite`, une base ou une Application sans le préfixe `e2e-`.

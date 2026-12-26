@@ -88,15 +88,6 @@ config:
         follow_redirects: false
         preferred_ip_protocol: ip4
         fail_if_header_not_matches: [{header: Location, regexp: sharelink_notfound}]
-    http_app_drive:
-      prober: http
-      timeout: 10s
-      http:
-        valid_status_codes: [200]
-        follow_redirects: false
-        preferred_ip_protocol: ip4
-        fail_if_body_not_matches_regexp: ['"status": ?"(ok|warning)"']
-        headers: {Host: drive.smadja.dev}
     http_app_docs:
       prober: http
       timeout: 10s
@@ -311,16 +302,6 @@ serviceMonitor:
       url: http://paperless.paperless.svc/share/sonde
       module: http_app_paperless
       additionalMetricsRelabels: {app: paperless}
-      labels: {release: kube-prometheus-stack, qa_level: l2}
-    - name: guide-drive-backend
-      url: http://personal-drive-backend.lasuite.svc/__heartbeat__
-      module: http_app_drive
-      additionalMetricsRelabels: {app: lasuite-drive}
-      labels: {release: kube-prometheus-stack, qa_level: l2}
-    - name: guide-drive-frontend
-      url: http://personal-drive-frontend.lasuite.svc/
-      module: http_app
-      additionalMetricsRelabels: {app: lasuite-drive}
       labels: {release: kube-prometheus-stack, qa_level: l2}
     - name: guide-docs-backend
       url: http://personal-docs-backend.lasuite.svc/__heartbeat__
