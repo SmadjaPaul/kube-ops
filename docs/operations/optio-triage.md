@@ -124,6 +124,25 @@ si le réglage le dit (réversible, voir « Archivage des tickets finis »).
 7. **Archivage** (dernière étape, sans modèle) — voir « Archivage des tickets finis ».
 8. **Bilan** — une ligne par ticket touché, puis un JSON de compteurs (dont les jetons) dans le journal du travail.
 
+## Tickets d'investigation Grafana (PLT-976)
+
+Un ticket est de ce type si son créateur Linear figure dans `investigation_creators` de `scripts/optio/pi-release.json`.
+Cette liste reçoit l'identité de l'application Linear « Alertes Grafana », jamais celle d'une personne. Sans cette
+liste, aucun ticket n'est de ce type. Ne l'ajoute pas dans `ordinary_creators`.
+
+Les tickets d'alerte actuels portent la ligne `Exécutant: agent local` (homelab-infra
+`terraform/grafana-cloud/linear-ticket.tf`) : le triage ne les donne pas au modèle, et la règle ci-dessous ne les
+atteint pas.
+
+Le triage l'admet seulement si le modèle répond `take` avec `kube-ops` ou `homelab-infra`, et si le ticket porte une
+seule ligne « Empreinte d'alerte : … » et un seul lien de rapport. Avant `wip:optio`, il remplace le titre et la
+description : le worker reçoit `cluster/alerte locale` (sans alerte locale, un condensé du nom de la règle) et le lien,
+jamais le nom de la règle ni le rapport. Tout autre verdict devient une demande à Paul, au texte fixe. Le critère de fin
+est l'alerte résolue après la fusion (niveau RUNTIME, mesure sur la voie locale).
+
+Quand des identités d'investigation sont configurées et que l'origine d'un ticket est illisible, aucun verdict ne
+s'applique à ce ticket, découpage compris. Il en va de même si `pi-release.json` est illisible.
+
 ## Archivage des tickets finis
 
 Un ticket archivé ne compte plus dans la limite de tickets de Linear. Il garde sa description, ses commentaires et

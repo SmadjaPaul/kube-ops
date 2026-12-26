@@ -6,7 +6,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
 - PVC déclarés : 84
-- PVC couverts vers R2 : 59
+- PVC couverts vers R2 : 57
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -26,7 +26,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | gpt-researcher | gpt-researcher-logs | longhorn-fast | 5Gi | gpt-researcher | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Logs |
 | gpt-researcher | gpt-researcher-my-docs | longhorn-fast | 10Gi | gpt-researcher | Velero(velero-daily-gpt-researcher) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — User research documents |
 | gpt-researcher | gpt-researcher-outputs | longhorn-fast | 10Gi | gpt-researcher | Velero(velero-daily-gpt-researcher) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Generated reports |
-| grist | grist-data | longhorn-fast | 10Gi | grist | Velero(velero-daily-grist) + Longhorn(persistent-offsite-backup,persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Documents personnels Grist (SQLite dans /persist/docs) et base d'instance, non reconstruibles |
+| grist | grist-data | longhorn-fast | 10Gi | grist | Velero(velero-daily-grist) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Documents personnels Grist (SQLite dans /persist/docs) et base d'instance, non reconstruibles |
 | headwind-mdm | headwind-mdm-data | longhorn-fast | 2Gi | headwind-mdm | Velero(velero-daily-headwind-mdm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — MDM agent APKs and plugin files; database in pg-shared-homelab |
 | hermes-engineering | hermes-data | longhorn-fast | 5Gi | Application/hermes-engineering | **aucune** | Velero: workload replicas=0; Longhorn(persistent-offsite-backup) only while attached; workload replicas=0 | UNCLASSIFIED |
 | hindsight-personal | hindsight-db-1 | longhorn-bulk | 10Gi | personal-hindsight | CNPG(R2) | - | IRREPLACEABLE — Agent memory database |
@@ -82,8 +82,8 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | romm | romm-library | longhorn-bulk | 100Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — ROM library, hard to rebuild |
 | romm | romm-postgresql-1 | longhorn-fast | 10Gi | romm | CNPG(R2) | - | USEFUL — RomM metadata database |
 | romm | romm-postgresql-1-wal | longhorn-fast | 5Gi | romm | CNPG(R2) | - | USEFUL — RomM metadata database WAL |
-| romm | romm-redis-data | longhorn-fast | 2Gi | romm | Velero(velero-daily-romm) | Longhorn: no default-group backup job | REBUILDABLE — Cache |
-| romm | romm-resources | longhorn-bulk | 20Gi | romm | Velero(velero-daily-romm) | Longhorn: no default-group backup job | REBUILDABLE — Scraped metadata and covers |
+| romm | romm-redis-data | longhorn-fast | 2Gi | romm | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Cache |
+| romm | romm-resources | longhorn-bulk | 20Gi | romm | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Scraped metadata and covers |
 | rustical-pilot | rustical-data | longhorn-fast | 1Gi | rustical-pilot | **aucune** | Velero: no pod mounts it; Longhorn: no default-group backup job | RETIRED — Previous pilot PVC, replaced by rustical-data-bulk, no pod |
 | rustical-pilot | rustical-data-bulk | longhorn-bulk | 1Gi | rustical-pilot | Velero(velero-daily-rustical-pilot) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Calendars and contacts (pilot, synthetic data today) |
 | silverbullet | silverbullet-data | longhorn-fast | 5Gi | silverbullet | Velero(velero-daily-silverbullet) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Personal and agent Markdown notes |
