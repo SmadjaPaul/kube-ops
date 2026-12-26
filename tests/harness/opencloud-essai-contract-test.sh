@@ -32,6 +32,10 @@ eq 'images sans digest' '' "$(q 'select(.kind == "Deployment") | .spec.template.
 eq 'une version du serveur' 1 "$(yq ea -N -r 'select(.kind == "Deployment") | .spec.template.spec | (.initContainers + .containers)[].image | select(test("/opencloud:"))' "$r" | sort -u | wc -l | tr -d ' ')"
 
 env_of() { q "select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"$1\") | .env[] | select(.name == \"$2\") | .value"; }
+eq 'langue par défaut' fr "$(env_of opencloud OC_DEFAULT_LANGUAGE)"
+for client in DESKTOP ANDROID IOS; do
+  eq "portées $client" openid,profile,email,groups,offline_access "$(env_of opencloud "WEBFINGER_${client}_OIDC_CLIENT_SCOPES")"
+done
 eq 'mot de passe refusé' false "$(env_of opencloud PROXY_ENABLE_BASIC_AUTH)"
 eq 'TLS vérifié' false "$(env_of opencloud OC_INSECURE)"
 eq 'outils MCP' spaces,files,search "$(env_of mcp OPENCLOUD_MCP_TOOLSETS)"
@@ -39,7 +43,7 @@ eq 'aucun jeton MCP dans le pod' '' "$(env_of mcp OPENCLOUD_USER)$(env_of mcp OP
 eq 'client OIDC' "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.client_id' "$bp")" "$(env_of opencloud OC_OIDC_CLIENT_ID)"
 eq 'émetteur OIDC' "https://auth.smadja.dev/application/o/$(q '.entries[] | select(.model == "authentik_core.application") | .identifiers.slug' "$bp")/" "$(env_of opencloud OC_OIDC_ISSUER)"
 eq 'client public' public "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.client_type' "$bp")"
-eq 'redirections' 'http://127\.0\.0\.1:[0-9]+=regex https://opencloud-essai.smadja.dev/=strict https://opencloud-essai.smadja.dev/oidc-callback.html=strict https://opencloud-essai.smadja.dev/oidc-silent-redirect.html=strict' \
+eq 'redirections' 'http://127\.0\.0\.1:[0-9]+=regex https://opencloud-essai.smadja.dev/=strict https://opencloud-essai.smadja.dev/oidc-callback.html=strict https://opencloud-essai.smadja.dev/oidc-silent-redirect.html=strict oc://android.opencloud.eu=strict oc://ios.opencloud.eu=strict' \
   "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.redirect_uris[] | .url + "=" + .matching_mode' "$bp")"
 eq 'renouvellement borné' days=5 "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.refresh_token_validity' "$bp")"
 # Accès figé : un groupe (administration) et trois comptes de test nommés ; jamais un groupe de la famille.
