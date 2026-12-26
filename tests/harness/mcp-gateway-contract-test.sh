@@ -783,14 +783,30 @@ for name in ("paul-agent", "famille-demandes"):
 # Recettes : cinq lectures de Mealie, avec la cle que la personne depose elle-meme ; aucune cle tenue par la passerelle.
 RECETTES_TOOLS = "searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList"
 RAKAZO["recettes"] = ("recettes", "mcp-recettes", {"recettes": (RECETTES_TOOLS, MEALIE_URL, None)})
-RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^[A-Za-z0-9._-]{20,2000}$")'] + [
+RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^([A-Za-z0-9_-]{10,900}\\.){2}[A-Za-z0-9_-]{10,200}$")'] + [
     g for t in RECETTES_TOOLS.split() for g in GUARDRAILS if g.startswith(f'mcp.params.name.endsWith("{t}") &&')]
-if config["config"].get("sensitiveHeaders") != ["x-recettes-key"]:
-    errors.append("recettes: l'en-tete de la cle doit etre masque dans les journaux")
-if [(r["name"], t["policies"]) for r in routes for b in r["backends"] for t in b["mcp"]["targets"] if "x-recettes-key" in json.dumps(t)] != [
-        ("recettes", {"requestHeaderModifier": {"remove": ["x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-                      "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}})]:
-    errors.append("recettes: cle de la personne non convertie, non retiree avant l'amont, ou lue par une autre route")
+# Photos : quatre lectures d'Immich, meme modele. Une application de plus a cle personnelle : une ligne ici, une dans CLES (plus bas).
+RAKAZO["photos"] = ("photos", "mcp-photos", {
+    "photos": ("searchPhotos searchPhotosByText listAlbums findPerson", "openapi https://photos.smadja.dev /config/immich-openapi.json", None)})
+CLES_ENTETES = ["x-recettes-key", "x-cle-personnelle"]
+CLES_POLITIQUES = {
+    "recettes": {"requestHeaderModifier": {"remove": CLES_ENTETES}, "http": {"requestTimeout": "19s"},
+                 "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}},
+    "photos": {"requestHeaderModifier": {"remove": ["authorization", *CLES_ENTETES]}, "http": {"requestTimeout": "19s"},
+               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}}}
+if config["config"].get("sensitiveHeaders") != CLES_ENTETES:
+    errors.append("cles personnelles: les en-tetes doivent etre masques dans les journaux")
+if {r["name"]: t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if any(h in json.dumps(t) for h in CLES_ENTETES)} != CLES_POLITIQUES:
+    errors.append("cles personnelles: cle non convertie, non retiree avant l'amont, ou lue par une autre route")
+for r in routes:  # toute route d'une personne retire ces en-tetes ; les deux routes qui les lisent les retirent avant l'amont
+    if r["name"] in RAKAZO and (set(CLES_ENTETES) <= set(r["policies"].get("requestHeaderModifier", {}).get("remove", []))) == (r["name"] in CLES_POLITIQUES):
+        errors.append(f"{r['name']}: cle personnelle retiree au mauvais endroit")
+photos_api = json.load(open(f"{app}/immich-openapi.json"))
+if {(p, m, op["operationId"]) for p, item in photos_api["paths"].items() for m, op in item.items()} != {
+        ("/search/metadata", "post", "searchPhotos"), ("/search/smart", "post", "searchPhotosByText"),
+        ("/albums", "get", "listAlbums"), ("/search/person", "get", "findPerson")} or photos_api["servers"] != [{"url": "/api"}]:
+    errors.append("photos: le fichier OpenAPI doit porter les quatre lectures revues, et rien d'autre")
 CLIENT = {name: spec[1] for name, spec in RAKAZO.items()}
 oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
 if {CLIENT.get(n, f"mcp-{n}") for n in oauth_names} != set(REDIRECTS):
@@ -907,6 +923,15 @@ for route in routes:
         if [(g.get("methods"), bool(g.get("transform"))) for g in processors] != [({"tools/call": "response"}, True)] * 2:
             errors.append("fichiers: mise en forme des reponses absente")
         processors = []
+    if name == "photos":  # cle, trois gardes d'arguments, visibilite imposee, trois listes blanches : jouees par play_cle
+        shape = [(*g.get("methods", {}).items(), bool(g.get("reject")), bool(g.get("transform"))) for g in processors]
+        call, answer = ("tools/call", "request"), ("tools/call", "response")
+        if shape != [(call, True, False)] * 4 + [(call, False, True)] + [(answer, False, True)] * 3 \
+                or processors[0]["condition"] != '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9]{30,43}$")' \
+                or '"visibility": "timeline"' not in processors[4]["transform"] \
+                or re.search("exif|atitude|city|original|checksum|thumb|owner|mail|descr|albumUsers", str(processors[5:])):
+            errors.append("photos: garde de la cle, des arguments ou liste blanche des reponses absente ou modifiee")
+        processors = []
     if name in ("claude-cloud", "paul-agent-postmill"):
         # L'avertissement est le dernier processeur ; les gardes restent dans `processors`, comparees a expected_guards.
         note = processors[-1] if processors else {}
@@ -930,7 +955,7 @@ for route in routes:
                 ("expression", call, FAMILLE_CREATE, False), ("expression", listing, "", False),
                 ("expression", answer, FAMILLE_CREATE.replace("params", "tool"), False),
                 ("expression", answer, FAMILLE_READ.replace("params", "tool"), False)] \
-                or pol.get("requestHeaderModifier") != {"remove": ["cookie", "traceparent", "tracestate", "baggage"]} \
+                or pol.get("requestHeaderModifier") != {"remove": ["cookie", "traceparent", "tracestate", "baggage", *CLES_ENTETES]} \
                 or steps[3][4] != FAMILLE_CLEAN or not steps[5][4].startswith(FAMILLE_TICKET) or '" + jwt.sub + "' not in steps[5][4] \
                 or steps[7][4] != FAMILLE_ANSWER or not steps[1][4].startswith(FAMILLE_QUERY) or steps[8][4].count(FAMILLE_OWN) != 1:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
@@ -956,7 +981,7 @@ for route in routes:
                        if name == "plateforme-rakazo"
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "photos") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1148,7 +1173,7 @@ for route in routes:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if name in ("paul-agent", "fichiers") and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
             continue  # aucun credential envoye : verifie exactement plus haut
-        if name == "recettes" and value is None:
+        if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
         if target["name"] in ACCUEIL and value is None:
             continue
@@ -1531,6 +1556,11 @@ if {(p, m, op["operationId"], tuple(a["name"] for a in op.get("parameters", []))
 if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("MCP_FICHIERS_CLIENT_SECRET") != {
         "name": "mcp-gateway-fichiers", "key": "client-secret", "optional": True}:
     errors.append("fichiers: le secret d'echange doit etre facultatif")
+if "immich-openapi.json" not in load(f"{app}/kustomization.yaml")[0]["configMapGenerator"][0]["files"]:
+    errors.append("photos: fichier OpenAPI absent de la configuration montee")
+if [r for r in gateway_egress if "'server'" in str(r) and "immich" in str(r)] != [{"toEndpoints": [{"matchLabels": {
+        "k8s:io.kubernetes.pod.namespace": "immich", "app.kubernetes.io/name": "server"}}], "toPorts": [{"ports": [{"port": "2283", "protocol": "TCP"}]}]}]:
+    errors.append("photos: sortie reseau differente du seul serveur Immich")
 if [r for r in gateway_egress if "opencloud" in str(r)] != [{"toEndpoints": [{"matchLabels": {
         "k8s:io.kubernetes.pod.namespace": "opencloud", "app.kubernetes.io/name": "opencloud"}}],
         "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]:
@@ -2928,9 +2958,10 @@ def play_isolation(work, upstream):
         for name in persons:
             before = len(hits)
             got = post(name, tokens[name], "tools/call", read,
-                       extra={"x-user": "autre", "remote-user": "autre", "x-api-key": "autre", "cookie": "a=b"})
+                       extra={"x-user": "autre", "remote-user": "autre", "x-api-key": "autre", "cookie": "a=b",
+                              "x-cle-personnelle": "autre", "x-recettes-key": "autre"})
             seen = hits[before:]
-            if got != 200 or not seen or any(tokens[name] in json.dumps(h) or "cookie" in h for h in seen) \
+            if got != 200 or not seen or any(tokens[name] in json.dumps(h) or {"cookie", "x-cle-personnelle", "x-recettes-key"} & set(h) for h in seen) \
                     or any(h.get("authorization") != "Bearer fake" for h in seen):
                 errors.append(f"isolation: lecture de {name} avec son jeton : {got}, {seen}")
         # Matrice complete : le jeton d'une route est refuse sur toutes les autres, sans rien en amont.
@@ -3739,54 +3770,113 @@ def play_catalogue(work):
     return errors
 
 
-def play_recettes(work):
-    """Recettes : vraie route, Mealie factice, deux personnes et deux cles (factices)."""
+# Applications a cle personnelle. Marque : ce qui, dans une reponse, dit de quel compte elle vient. Cles factices.
+QUI = {"alice": "a11ce000-0000-4000-8000-000000000001", "bob": "b0b00000-0000-4000-8000-000000000002"}
+FUITE = "FUITE-A-RETIRER"
+
+
+def immich(path, who):
+    """Reponses d'Immich v3.4.3, avec les champs qui ne doivent pas sortir."""
+    if path.startswith("/api/albums"):
+        return [{"id": QUI[who], "albumName": "Vacances", "assetCount": 3, "startDate": "2026-07-01T00:00:00.000Z", "endDate": "2026-07-09T00:00:00.000Z",
+                 "description": FUITE, "albumUsers": [{"user": {"email": FUITE, "name": FUITE}}]}, {"id": QUI[who], "albumName": "Vide", "assetCount": 0}]
+    if path.startswith("/api/search/person"):
+        return [{"id": QUI[who], "name": "Zoé", "birthDate": FUITE, "thumbnailPath": FUITE}]
+    return {"albums": {"items": []}, "assets": {"total": 1, "nextPage": "101" if "smart" in path else "2", "nextCursor": FUITE, "items": [{
+        "id": QUI[who], "localDateTime": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "ownerId": FUITE, "originalPath": FUITE,
+        "originalFileName": FUITE, "checksum": FUITE, "thumbhash": FUITE, "people": [{"name": FUITE}],
+        "exifInfo": {"latitude": FUITE, "longitude": FUITE, "city": FUITE, "description": FUITE}}]}}
+
+
+def piege(node, field):
+    """La meme reponse, avec un objet a la place de la valeur de ce champ."""
+    if isinstance(node, list):
+        return [piege(n, field) for n in node]
+    return {k: {"x": FUITE} if k == field else piege(v, field) for k, v in node.items()} if isinstance(node, dict) else node
+
+
+MEALIE_READS = {f"mealie_{t}" for t in "searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList".split()}
+MOIS = {"takenAfter": "2026-07-01T00:00:00Z", "takenBefore": "2026-08-01T00:00:00Z", "size": 20}
+CLES = {
+    "recettes": {
+        "header": "X-Recettes-Key", "schema": "mealie-openapi.json", "recu": lambda key: ("authorization", f"Bearer {key}"),
+        "cle": lambda p: f"CLE-FACTICE.{p}-0123456789.signature-{p}", "refus": "Clé Mealie absente", "reponse": lambda path, who: {"compte": QUI[who]},
+        "lectures": [(t.removeprefix("mealie_"), a) for t, a in REST_OK if t in MEALIE_READS],
+        "refuses": [(t.removeprefix("mealie_"), a) for t, a in REST_OK + REST_KO if t.startswith("mealie_") and (t, a) not in [
+            x for x in REST_OK if x[0] in MEALIE_READS]]},
+    "photos": {
+        "header": "X-Cle-Personnelle", "schema": "immich-openapi.json", "recu": lambda key: ("x-api-key", key),
+        "cle": lambda p: f"CLEFACTICE{p}0123456789012345678901", "refus": "Clé Immich absente", "reponse": immich,
+        "fixe": "Photos indisponibles", "champs": {"searchPhotos": "id localDateTime type nextPage", "searchPhotosByText": "id localDateTime type nextPage",
+                                                   "listAlbums": "id albumName assetCount startDate endDate", "findPerson": "id name"},
+        "lectures": [("searchPhotos", {"body": {**MOIS, "personIds": [ID], "page": 2}}), ("searchPhotos", {"body": {"size": 1, "albumIds": [ID]}}),
+                     ("searchPhotosByText", {"body": {**MOIS, "query": "dog"}}), ("listAlbums", {}), ("findPerson", {"query": {"name": "Zoé"}})],
+        "refuses": [("searchPhotos", {"body": {**MOIS, **more}}) for more in (
+            {"size": 21}, {"size": 0}, {"page": 0}, {"page": 101}, {"takenAfter": "hier"}, {"personIds": ["x"]}, {"albumIds": [ID] * 6}, {"withExif": True},
+            {"withPeople": True}, {"visibility": "archive"}, {"withDeleted": True}, {"cursor": "x"}, {"query": "dog"}, {"city": "Lyon"})] + [
+            ("searchPhotos", {}), ("searchPhotos", {"body": {}}), ("searchPhotos", {"body": [MOIS]}),
+            ("searchPhotosByText", {"body": MOIS}), ("searchPhotosByText", {"body": {**MOIS, "query": "x" * 201}}),
+            ("searchPhotosByText", {"body": {**MOIS, "query": "dog", "visibility": "archive"}}),
+            ("listAlbums", {"query": {"shared": "true"}}), ("findPerson", {}), ("findPerson", {"query": {"name": "x" * 101}}),
+            ("findPerson", {"query": {"name": "Zoé", "withHidden": "true"}}), ("getAssetInfo", {"path": {"id": ID}}),
+            ("deleteAssets", {"body": {"ids": [ID]}})]},
+}
+
+
+def play_cle(name, work):
+    """Vraie route, amont factice, deux personnes et deux cles : chacune lit son compte, et rien d'autre ne sort ni ne part."""
     jwks, sign = signer(work)
-    errors, port, seen = Echecs(), free_port(), []
-    keys = {p: f"CLE-FACTICE-{p}-0123456789" for p in ("alice", "bob")}
-    accounts = {f"Bearer {key}": p for p, key in keys.items()}
+    errors, port, seen, spec = Echecs(), free_port(), [], CLES[name]
+    keys = {p: spec["cle"](p) for p in (*QUI, "inconnue", "forme", "vide", "html", "panne", "objet")}
+    champ = [""]
+    accounts = {spec["recu"](key): p for p, key in keys.items() if p != "inconnue"}
     sent = dict(keys)
     if os.environ.get("CONTRAT_ROUGE") == "cle_echangee":  # essai negatif : bob porte la cle d'alice
         sent["bob"] = keys["alice"]
+    others = {s["header"]: s["cle"]("alice") for n, s in CLES.items() if n != name}  # cles d'une autre application
 
-    class Mealie(BaseHTTPRequestHandler):
+    class Upstream(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
         def answer(self):
-            seen.append((self.command, self.path, {k.lower(): v for k, v in self.headers.items()}))
-            who = accounts.get(self.headers.get("Authorization"))
-            body = json.dumps({"compte": who} if who else {"detail": "refus"}).encode()
-            self.send_response(200 if who else 401)
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            body = self.rfile.read(int(headers.get("content-length") or 0)).decode()
+            seen.append((self.command, self.path, body, headers))
+            who = next((p for received, p in accounts.items() if received in headers.items()), None)
+            reply = {"message": FUITE} if who in (None, "forme", "panne", "vide", "html") else \
+                piege(spec["reponse"](self.path, "alice"), champ[0]) if who == "objet" else spec["reponse"](self.path, who)
+            body = {"vide": b"", "html": f"<html>{FUITE}</html>".encode()}.get(who, json.dumps(reply).encode())
+            self.send_response({None: 401, "panne": 500}.get(who, 200))
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
         do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
 
-    mealie = ThreadingHTTPServer(("127.0.0.1", 0), Mealie)
-    threading.Thread(target=mealie.serve_forever, daemon=True).start()
-    route = json.loads(json.dumps(routes["recettes"]))
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes[name]))
     route["policies"]["mcpAuthentication"]["jwks"] = jwks
     route["matches"].append({"path": {"exact": "/mcp"}})  # chemin de rpc()
-    api = route["backends"][0]["mcp"]["targets"][0]["openapi"]
-    api.update(host=f"http://127.0.0.1:{mealie.server_address[1]}", schema={"file": os.path.abspath(f"{app}/mealie-openapi.json")})
-    path = os.path.join(work, "recettes.json")
+    route["backends"][0]["mcp"]["targets"][0]["openapi"].update(
+        host=f"http://127.0.0.1:{upstream.server_address[1]}", schema={"file": os.path.abspath(f"{app}/{spec['schema']}")})
+    path = os.path.join(work, f"{name}.json")
     with open(path, "w") as f:
         json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
                               "readinessAddr": f"127.0.0.1:{free_port()}"},
                    "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
 
     def ask(person, method, params, key):
-        auth = routes["recettes"]["policies"]["mcpAuthentication"]
+        auth = routes[name]["policies"]["mcpAuthentication"]
         token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, "sub": person})
         return json.dumps(rpc(port, method, params, headers={
-            "Authorization": f"Bearer {token}", **({"X-Recettes-Key": key} if key is not None else {})}), ensure_ascii=False)
+            "Authorization": f"Bearer {token}", **others, **({spec["header"]: key} if key is not None else {})}), ensure_ascii=False)
 
     def call(person, tool, arguments, key):
-        return ask(person, "tools/call", {"name": f"recettes_{tool}", "arguments": arguments}, key)
+        return ask(person, "tools/call", {"name": f"{name}_{tool}", "arguments": arguments}, key)
 
-    log = open(os.path.join(work, "recettes.log"), "w+")
+    log = open(os.path.join(work, f"{name}.log"), "w+")
     gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ))
     try:
         for _ in range(100):
@@ -3796,42 +3886,70 @@ def play_recettes(work):
                 break
             except OSError:
                 pass
-        reads = [(t.removeprefix("mealie_"), a) for t, a in REST_OK if t in {
-            "mealie_searchRecipes", "mealie_readRecipe", "mealie_listMealPlan", "mealie_listShoppingLists", "mealie_readShoppingList"}]
+        reads, tools = spec["lectures"], {t for t, _ in spec["lectures"]}
         listed = json.loads(ask("alice", "tools/list", {}, keys["alice"])).get("result", {}).get("tools", [])
-        if len(reads) != 5 or {t["name"] for t in listed} != {f"recettes_{t}" for t, _ in reads}:
-            errors.append("recettes: outils listes differents des cinq lectures")
+        if {t["name"] for t in listed} != {f"{name}_{t}" for t in tools}:
+            errors.append(f"{name}: outils listes differents des lectures revues")
         answers = []
         for tool, arguments in reads:  # les deux personnes alternent : aucune cle ne reste d'un appel a l'autre
             for person, other in (("alice", "bob"), ("bob", "alice")):
                 answers.append(call(person, tool, arguments, sent[person]))
-                if person not in answers[-1] or other in answers[-1]:
-                    errors.append(f"recettes: {tool} de {person} rend un autre compte : {answers[-1][:200]}")
-        if {m for m, _, _ in seen} != {"GET"} or len(seen) != 10 or any(
-                "x-recettes-key" in h or "eyJ" in json.dumps(h) for _, _, h in seen):
-            errors.append("recettes: autre methode, en-tete de la cle ou jeton Authentik recu par Mealie")
-        answers.append(call("alice", "searchRecipes", {}, "CLE-INCONNUE-0123456789"))
-        if "compte" in answers[-1] or len(seen) != 11:
-            errors.append("recettes: une cle inconnue de Mealie donne une lecture")
-        # Rien ne part vers Mealie : cle absente, vide ou mal collee, ecriture, argument hors des gardes, cle dans les arguments.
-        for key in (None, "", " ", "Bearer " + keys["alice"]):
-            answers.append(call("alice", "searchRecipes", {}, key))
-            if "Clé Mealie absente" not in answers[-1]:
-                errors.append(f"recettes: refus peu clair sans cle valable : {answers[-1][:200]}")
-        refused = [(t.removeprefix("mealie_"), a) for t, a in REST_OK + REST_KO if t.startswith("mealie_")]
-        for tool, arguments in [x for x in refused if x not in reads] + [("searchRecipes", {"header": {"X-Recettes-Key": keys["bob"]}})]:
+                if QUI[person] not in answers[-1] or QUI[other] in answers[-1]:
+                    errors.append(f"{name}: {tool} de {person} rend un autre compte : {answers[-1][:200]}")
+        operations = {(m.upper(), p.split("{")[0]) for p, item in json.load(open(f"{app}/{spec['schema']}"))["paths"].items()
+                      for m, op in item.items() if op["operationId"] in tools}
+        if len(seen) != 2 * len(reads) or any(
+                not any(m == command and url.startswith("/api" + p) for m, p in operations) for command, url, _, _ in seen):
+            errors.append(f"{name}: autre operation recue par l'application")
+        if any(h.lower() in headers for _, _, _, headers in seen for h in (spec["header"], *others)) \
+                or any(secret in json.dumps(headers) for _, _, _, headers in seen for secret in ("eyJ", *others.values())):
+            errors.append(f"{name}: en-tete de la cle, cle d'une autre application ou jeton Authentik recu par l'application")
+        if name == "photos" and any(json.loads(body).get("visibility") != "timeline" for command, _, body, _ in seen if command == "POST"):
+            errors.append("photos: recherche ouverte aux photos archivees ou masquees")
+        if name == "photos":  # formes exactes : la suite de page est un texte chez Immich, un nombre pour l'assistant, 100 au plus
+            texts = [json.loads(json.loads(a)["result"]["content"][0]["text"]) for a in answers[::2]]
+            lien, mois = "https://photos.smadja.dev", "2026-07-0{}T00:00:00.000Z"
+            photo = {"photos": [{"date": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "lien": f"{lien}/photos/{QUI['alice']}"}], "suite": 2}
+            album = {"id": QUI["alice"], "lien": f"{lien}/albums/{QUI['alice']}"}
+            if texts != [photo, photo, {**photo, "suite": None}] + [[{**album, "nom": "Vacances", "nombre": 3, "debut": mois.format(1), "fin": mois.format(9)},
+                                        {**album, "nom": "Vide", "nombre": 0, "debut": None, "fin": None}],
+                                       [{"id": QUI["alice"], "nom": "Zoé", "lien": f"{lien}/people/{QUI['alice']}"}]]:
+                errors.append(f"photos: reponse differente de la forme revue : {texts}")
+        before = len(seen)
+        # Reponse vide, page HTML, panne, objet a la place d'un texte : une erreur, jamais le contenu recu.
+        bad = [(key, *reads[0], "") for key in ("vide", "html", "panne")] + [
+            ("objet", t, a, c) for t, a in reads for c in spec["champs"][t].split()] if "fixe" in spec else []
+        for key, tool, arguments, champ[0] in bad:
+            answers.append(call("alice", tool, arguments, keys[key]))
+            if any(mark in answers[-1] for mark in QUI.values()) or not re.search('"isError": true|"error"', answers[-1]):
+                errors.append(f"{name}: {tool} {key} {champ[0]} : pas d'erreur : {answers[-1][:200]}")
+            before += 1
+        for key in ("inconnue", "forme") if "fixe" in spec else ("inconnue",):  # refus de l'application, puis reponse inattendue
+            answers.append(call("alice", *reads[0], keys[key]))
+            if any(mark in answers[-1] for mark in QUI.values()) or spec.get("fixe", "") not in answers[-1]:
+                errors.append(f"{name}: cle {key} : reponse differente du texte prevu")
+            before += 1
+        if "fixe" in spec and any(FUITE in a for a in answers):
+            errors.append(f"{name}: champ non revu dans une reponse")
+        # Rien ne part vers l'application : cle absente, vide, mal collee ou d'une autre application, argument hors des gardes.
+        for key in (None, "", " ", "Bearer " + keys["alice"], *others.values()):
+            answers.append(call("alice", *reads[0], key))
+            if spec["refus"] not in answers[-1]:
+                errors.append(f"{name}: refus peu clair sans cle valable : {answers[-1][:200]}")
+        for tool, arguments in spec["refuses"] + [(reads[0][0], {**reads[0][1], "header": {spec["header"]: keys["bob"]}})]:
             answers.append(call("alice", tool, arguments, keys["alice"]))
-            if "compte" in answers[-1]:
-                errors.append(f"recettes: {tool} {arguments} non refuse")
-        if len(seen) != 11:
-            errors.append(f"recettes: {len(seen) - 11} appel(s) refuse(s) mais recu(s) par Mealie")
+            if any(mark in answers[-1] for mark in QUI.values()):
+                errors.append(f"{name}: {tool} {arguments} non refuse")
+        if len(seen) != before:
+            errors.append(f"{name}: {len(seen) - before} appel(s) refuse(s) mais recu(s) par l'application")
         log.seek(0)
-        if "CLE-" in log.read() or any("CLE-" in a for a in answers):
-            errors.append("recettes: cle visible dans le journal ou dans une reponse")
+        journal = log.read()
+        if any(key in text for key in (*keys.values(), *others.values()) for text in (journal, *answers)):
+            errors.append(f"{name}: cle visible dans le journal ou dans une reponse")
     finally:
         gateway.terminate()
         gateway.wait(timeout=20)
-        mealie.shutdown()
+        upstream.shutdown()
     return errors
 
 
@@ -3852,7 +3970,8 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_fichiers(work)
     errors += play_accueil(work)
     errors += play_catalogue(work)
-    errors += play_recettes(work)
+    for name in CLES:
+        errors += play_cle(name, work)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)

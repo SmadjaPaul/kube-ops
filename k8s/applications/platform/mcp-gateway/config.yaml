@@ -20,8 +20,8 @@
 config:
   logging:
     format: json
-  # Mealie key that each person puts in their own connector (/recettes/mcp): hidden from logs and traces.
-  sensitiveHeaders: [x-recettes-key]
+  # Key that each person puts in their own connector (/recettes/mcp, /photos/mcp): hidden from logs and traces.
+  sensitiveHeaders: [x-recettes-key, x-cle-personnelle]
   metrics:
     fields:
       add:
@@ -664,7 +664,7 @@ binds:
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers
-                remove: [cookie]
+                remove: [cookie, x-recettes-key, x-cle-personnelle]
               timeout: &timeouts
                 requestTimeout: 60s
             backends: &paul_backends
@@ -1134,7 +1134,7 @@ binds:
                   targets: [*ha_target]
           # Recipes of the person in Mealie, five reads. Mealie knows no Authentik token, so each person puts their own
           # Mealie key in their own connector (X-Recettes-Key): the key names the account. Exception to « no service token at
-          # the agent », agreed by Paul on 26/12 for the recipes only. docs/operations/recettes-assistant.md.
+          # the agent », agreed by the owner on 26/12 for the recipes and the photos. docs/operations/recettes-assistant.md.
           - name: recettes
             matches:
               - path: {exact: /recettes/mcp}
@@ -1160,9 +1160,10 @@ binds:
                       "listShoppingLists", "readShoppingList"]
               mcpGuardrails:
                 processors:
+                  # A Mealie key is a JWT: the key of another application (letters and digits only) stops here.
                   - kind: expression
                     methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-recettes-key"], "").matches(r"^[A-Za-z0-9._-]{20,2000}$")'
+                    condition: '!default(request.headers["x-recettes-key"], "").matches(r"^([A-Za-z0-9_-]{10,900}\.){2}[A-Za-z0-9_-]{10,200}$")'
                     reject: "Clé Mealie absente ou mal collée : dans ce connecteur, l'en-tête X-Recettes-Key doit porter la clé seule."
                   - *recettes_recherche
                   - *recettes_lecture
@@ -1170,7 +1171,7 @@ binds:
                   - *recettes_listes
                   - *recettes_liste
               localRateLimit: *limits
-              requestHeaderModifier: *headers
+              requestHeaderModifier: {remove: [cookie]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1183,10 +1184,131 @@ binds:
                         schema: {file: /config/mealie-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [x-recettes-key]
+                          remove: [x-recettes-key, x-cle-personnelle]
                         backendAuth:
                           key:
                             expression: request.headers["x-recettes-key"]
+                        http:
+                          requestTimeout: 19s
+          # Photos of the person in Immich, four reads. Same model as the recipes: the key of the person names the account.
+          # Next application of this kind: copy this block, with its own identity, schema, key format and guards; the header
+          # X-Cle-Personnelle stays. Agreed by the owner on 26/12. docs/operations/photos-assistant.md.
+          - name: photos
+            matches:
+              - path: {exact: /photos/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/photos/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/photos/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-photos/
+                audiences: [mcp-photos]
+                clientId: mcp-photos
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/photos/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "photos" && mcp.tool.name in ["searchPhotos", "searchPhotosByText", "listAlbums", "findPerson"]
+              mcpGuardrails:
+                processors:
+                  # An Immich key has letters and digits only: a Mealie key (three parts with dots) stops here.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9]{30,43}$")'
+                    reject: "Clé Immich absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule."
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("searchPhotos") || mcp.params.name.endsWith("searchPhotosByText")) &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) &&
+                      type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["takenAfter", "takenBefore", "page", "size"] ||
+                      k in (mcp.params.name.endsWith("ByText") ? ["query"] : ["personIds", "albumIds"])) &&
+                      has(mcp.params.arguments.body.size) && type(mcp.params.arguments.body.size) == uint &&
+                      mcp.params.arguments.body.size >= 1u && mcp.params.arguments.body.size <= 20u &&
+                      (!has(mcp.params.arguments.body.page) || (type(mcp.params.arguments.body.page) == uint && mcp.params.arguments.body.page >= 1u &&
+                      mcp.params.arguments.body.page <= 100u)) &&
+                      ["takenAfter", "takenBefore"].all(k, !(k in mcp.params.arguments.body) || (type(mcp.params.arguments.body[k]) == string &&
+                      mcp.params.arguments.body[k].matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))) &&
+                      ["personIds", "albumIds"].all(k, !(k in mcp.params.arguments.body) || (type(mcp.params.arguments.body[k]) == list &&
+                      size(mcp.params.arguments.body[k]) >= 1 && size(mcp.params.arguments.body[k]) <= 5 && mcp.params.arguments.body[k].all(i,
+                      type(i) == string && i.matches(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")))) &&
+                      (!mcp.params.name.endsWith("ByText") || (has(mcp.params.arguments.body.query) && type(mcp.params.arguments.body.query) == string &&
+                      size(mcp.params.arguments.body.query) >= 1 && size(mcp.params.arguments.body.query) <= 200)))
+                    reject: only the declared photo search arguments, with a size of 20 at most
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: 'mcp.params.name.endsWith("listAlbums") && has(mcp.params.arguments) && size(mcp.params.arguments) > 0'
+                    reject: listAlbums takes no argument
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("findPerson") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) &&
+                      type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k == "name") &&
+                      has(mcp.params.arguments.query.name) && type(mcp.params.arguments.query.name) == string &&
+                      size(mcp.params.arguments.query.name) >= 1 && size(mcp.params.arguments.query.name) <= 100)
+                    reject: only a name
+                  # Archived and hidden photos stay out of a search.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: 'mcp.params.name.endsWith("searchPhotos") || mcp.params.name.endsWith("searchPhotosByText")'
+                    transform: >-
+                      mcp.params.merge({"arguments": {"body": mcp.params.arguments.body.merge({"visibility": "timeline"})}})
+                  # Allow list of the answer: no place, path, file name, checksum, thumbnail, owner or e-mail leaves the gateway.
+                  # Each value is converted: an object in place of a text stops the answer. A refusal by Immich becomes a fixed text.
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name in ["searchPhotos", "searchPhotosByText"]'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).assets.items.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text).assets].map(r, {
+                      "photos": r.items.map(a, {"date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id}),
+                      "suite": r.nextPage == null || int(r.nextPage) > 100 ? null : int(r.nextPage)})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : vérifie la clé et ses trois droits, ou redemande dans une minute."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "listAlbums"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson(json(mcp.result.content[0].text).data.map(a, {
+                      "id": a.id, "nom": string(a.albumName), "nombre": int(a.assetCount),
+                      "debut": default(a.startDate, null) == null ? null : string(a.startDate),
+                      "fin": default(a.endDate, null) == null ? null : string(a.endDate),
+                      "lien": "https://photos.smadja.dev/albums/" + a.id}))}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : vérifie la clé et ses trois droits, ou redemande dans une minute."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "findPerson"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson(json(mcp.result.content[0].text).data.map(a, {
+                      "id": a.id, "nom": string(a.name), "lien": "https://photos.smadja.dev/people/" + a.id}))}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : vérifie la clé et ses trois droits, ou redemande dans une minute."}]}
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: photos
+                      openapi:
+                        host: https://photos.smadja.dev
+                        schema: {file: /config/immich-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-recettes-key, x-cle-personnelle]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                            location: {header: {name: x-api-key}}
                         http:
                           requestTimeout: 19s
           # PLT-1112: the connector directory that the Rakazo API asks (INTEGRATIONS_CATALOG_URL, api.yaml). The answer is
@@ -1398,7 +1520,7 @@ binds:
                     "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} :
                     {"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})
               # No trace context of the caller goes upstream, neither as headers nor, from them, in `_meta`.
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1470,6 +1592,7 @@ binds:
                     {"isError": true, "content": [{"type": "text", "text": "Rien à lire : fichier absent, vide, ou qui n'est pas du texte."}]}
               localRateLimit:
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
+              requestHeaderModifier: *headers
             backends:
               - mcp:
                   prefixMode: always

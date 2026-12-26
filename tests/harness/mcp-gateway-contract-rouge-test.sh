@@ -82,10 +82,11 @@ else
   echo "NOT_TESTED garde perdue, meme jeton : AGENTGATEWAY_BIN absent"
 fi
 
-# Cle echangee : bob porte la cle d'alice. Seul le cas des recettes doit echouer.
+# Cle echangee : bob porte la cle d'alice. Les routes a cle personnelle doivent echouer, toutes et elles seules.
 if [[ -n ${AGENTGATEWAY_BIN:-} ]]; then
-  attendre "cle Mealie echangee" 1 '^FAIL recettes code=L[1-9][0-9]*$' env CONTRAT_ROUGE=cle_echangee bash "$contract"
-  if awk '/^FAIL / && !/^FAIL recettes code=L/ {autre = 1} END {exit !autre}' "$work/sortie"; then
+  attendre "cle personnelle echangee" 1 '^FAIL recettes code=L[1-9][0-9]*$' env CONTRAT_ROUGE=cle_echangee bash "$contract"
+  grep -Eq '^FAIL photos code=L[1-9][0-9]*$' "$work/sortie" || { echo "FAIL cle echangee : la route photos n'echoue pas" >&2; failed=1; }
+  if awk '/^FAIL / && !/^FAIL (recettes|photos) code=L/ {autre = 1} END {exit !autre}' "$work/sortie"; then
     echo "FAIL cle echangee : une autre route echoue aussi" >&2; failed=1
   fi
 fi

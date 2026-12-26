@@ -7,9 +7,9 @@ est dans [`config.yaml`](../../k8s/applications/platform/mcp-gateway/config.yaml
 
 - Une clé dédiée par service, aux droits les plus faibles que le service permet. La passerelle la tient ; si
   l'adaptateur doit la lire lui-même, il la porte et seule la passerelle le joint. Aucun jeton de service chez l'agent.
-- Une exception, accord de Paul du 26/12/2026, pour les recettes seulement : sur `/recettes/mcp`, chaque personne dépose
-  sa propre clé Mealie dans son connecteur ([recettes-assistant.md](recettes-assistant.md)). Tout autre service demande
-  un nouvel accord.
+- Une exception, accords du propriétaire du 26/12/2026, pour les recettes et les photos seulement : chaque personne dépose sa
+  propre clé dans son connecteur ([recettes-assistant.md](recettes-assistant.md),
+  [photos-assistant.md](photos-assistant.md)). Tout autre service demande un nouvel accord.
 - Refus par défaut : un outil absent des règles est refusé.
 - Outils nommés un par un. Élargir un droit modifie aussi le test de contrat, dans la même revue.
 - Pas de compte de service par agent : un nouvel agent réutilise les clés tenues par la passerelle.
