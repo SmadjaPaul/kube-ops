@@ -55,6 +55,7 @@ paperless	paperless-postgresql-1	IRREPLACEABLE	Document metadata database
 pinepods	pinepods-backups	REBUILDABLE	Application export copies, DB on CNPG
 pinepods	pinepods-db-1	USEFUL	Podcast subscriptions and progress
 pinepods	pinepods-downloads	REBUILDABLE	Re-downloadable episodes
+changedetection	changedetection-data	USEFUL	Watched pages and their change history, costly to rebuild
 postmill	postmill-uploads	USEFUL	Media uploaded to Postmill before the move to R2; this volume keeps its backup
 postmill	postmill-valkey	USEFUL	Inngest queue with scheduled posts
 atelier-video	atelier-video-donnees	USEFUL	SQLite database, source videos and renders; consistent DB copy by Velero pre-hook; cluster restore not proven

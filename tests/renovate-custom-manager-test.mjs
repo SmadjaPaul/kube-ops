@@ -28,11 +28,11 @@ test('canonical Docker annotation keeps datasource and depName separate', () => 
 test('digest-pinned Docker annotation keeps the release tag discoverable', () => {
   const groups = extract(
     yamlManager,
-    'image: ghcr.io/moodiness/polyfin:0.117.2@sha256:7747f5f7695b83162bc1396128f5735d861615f2ddb9fc8aa8beb605efde236b # renovate: datasource=docker depName=ghcr.io/moodiness/polyfin',
+    'image: ghcr.io/moodiness/polyfin:0.126.0@sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8 # renovate: datasource=docker depName=ghcr.io/moodiness/polyfin',
   );
   assert.deepEqual(
     { datasource: groups?.datasource, depName: groups?.depName, currentValue: groups?.currentValue },
-    { datasource: 'docker', depName: 'ghcr.io/moodiness/polyfin', currentValue: '0.117.2' },
+    { datasource: 'docker', depName: 'ghcr.io/moodiness/polyfin', currentValue: '0.126.0' },
   );
 });
 

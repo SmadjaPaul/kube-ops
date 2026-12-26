@@ -310,7 +310,8 @@ serviceMonitor:
       additionalMetricsRelabels: {app: grist}
       labels: {release: kube-prometheus-stack, qa_level: l2}
     - name: guide-polyfin
-      url: http://polyfin.media.svc/readyz
+      # Polyfin >= 0.118 answers 403 to a name it does not know: .svc alone is refused, .local is accepted.
+      url: http://polyfin.media.svc.cluster.local/readyz
       module: http_app_ok
       additionalMetricsRelabels: {app: polyfin}
       labels: {release: kube-prometheus-stack, qa_level: l2}
