@@ -27,6 +27,8 @@ entries:
       domain: authentik-default
     attrs:
       branding_title: smadja.dev
+      # Langue par defaut des pages, quelle que soit celle du navigateur ; le reglage d'une personne passe avant.
+      attributes: {settings: {locale: fr}}
       branding_logo: /static/dist/assets/icons/icon_left_brand.svg
       branding_favicon: /static/dist/assets/icons/icon.png
       branding_default_flow_background: /static/dist/assets/images/flow_background.jpg

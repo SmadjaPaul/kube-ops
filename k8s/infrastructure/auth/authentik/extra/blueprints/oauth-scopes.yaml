@@ -12,7 +12,7 @@ entries:
       name: "authentik default OAuth Mapping: OpenID 'openid'"
     attrs:
       scope_name: openid
-      description: OpenID Connect identifier
+      description: Reconnaître ton compte
       expression: |
         return {
           "sub": request.user.uid,
@@ -23,7 +23,7 @@ entries:
       name: "authentik default OAuth Mapping: OpenID 'profile'"
     attrs:
       scope_name: profile
-      description: User profile information
+      description: Lire ton prénom et ton nom d'utilisateur
       expression: |
         return {
           "name": request.user.name,
@@ -35,7 +35,7 @@ entries:
       name: "authentik default OAuth Mapping: OpenID 'email'"
     attrs:
       scope_name: email
-      description: Email address
+      description: Lire ton adresse e-mail
       expression: |
         return {
           "email": request.user.email,
