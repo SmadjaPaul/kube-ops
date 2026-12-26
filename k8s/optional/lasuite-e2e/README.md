@@ -117,9 +117,10 @@ Geste du propriétaire : décider l'activation. Ensuite un agent livre les point
 
 Après la fusion, dans cet ordre (bases endormies, le Job `migrate` de Docs attendrait sans fin) :
 
-1. Dans `lasuite`, synchroniser seulement l'Application `personal-docs` et les Deployments `lasuite-media` et `lasuite-valkey`.
-2. Synchroniser `personal-docs`.
-3. Dans `lasuite`, synchroniser seulement les `Cluster` et `ScheduledBackup` de Docs et de yhub : les bases s'endorment. Jamais d'élagage de l'application entière.
+1. Dans `lasuite`, synchroniser seulement l'Application `personal-docs`.
+2. Sans saisie depuis une minute, synchroniser `personal-docs`, puis attendre la fin de ses Jobs et l'arrêt de ses pods.
+3. Dans `lasuite`, synchroniser seulement les Deployments `lasuite-media` et `lasuite-valkey` : yhub garde les dernières saisies dans Valkey, sans persistance, avant de les écrire en base.
+4. Dans `lasuite`, synchroniser seulement les `Cluster` et `ScheduledBackup` de Docs et de yhub : les bases s'endorment. Jamais d'élagage de l'application entière.
 
 Reprise de Docs : passer l'hibernation de `lasuite-docs-db` et `lasuite-yhub-db` à `"off"` et les synchroniser, puis annuler ce changement et synchroniser `lasuite` et `personal-docs`. Un revert seul peut laisser une base endormie : vérifier l'annotation. Drive se reprend à part : sa route `fichiers.smadja.dev` peut être prise par OpenCloud.
 
