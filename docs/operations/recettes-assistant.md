@@ -1,9 +1,34 @@
 # Recettes lues par l'assistant (Mealie)
 
 Cinq lectures : chercher une recette, la lire, voir les menus prévus, voir les listes de courses, en lire une. Aucune
-écriture. Route `https://mcp.smadja.dev/recettes/mcp`, ouverte au groupe `family`.
+écriture. Deux voies, jusqu'à la preuve de la première :
+
+| Voie | Adresse | Clé |
+|---|---|---|
+| « Mes applications » | `https://mcp.smadja.dev/famille/demandes/mcp` | Compte technique `assistant`, tenue par la passerelle |
+| Connecteur Recettes | `https://mcp.smadja.dev/recettes/mcp` | Celle de la personne |
 
 ## Fiche pour la personne
+
+Aucune clé à créer. Avec le connecteur « Mes applications », demande « Quelles recettes avons-nous ? ».
+
+- Mealie dort quand personne ne s'en sert : si la première réponse manque, redemande une minute après.
+- L'assistant lit les recettes, les menus et les listes de courses de la maison. Il ne change rien.
+- Les recettes n'apparaissent pas ? Mealie doit être dans tes applications. Demande à ton assistant de prévenir Paul.
+
+## Recettes par « Mes applications »
+
+- Qui lit : une personne dont le jeton vérifié porte `mealie` dans `apps`, la liste de ses applications. Sans elle, les outils
+  n'existent pas pour elle.
+- Condition : un seul foyer et un seul groupe dans Mealie, celui du compte technique. Un second foyer demande de revoir cette voie avant de le créer.
+- Clé : `APP_MCP_GATEWAY_FAMILY_MEALIE_TOKEN` (Doppler `cluster/prd`), compte `assistant`, sans administration, invitation,
+  gestion ni organisation. Jamais la clé d'une personne.
+- Limite : 120 lectures par heure et par personne. Une erreur de Mealie devient un texte fixe.
+- Ordre : la clé dans Doppler, puis la fusion. Sans la clé, la synchronisation attend et l'ancien pod sert.
+- Preuve, NOT_TESTED avant la mise en service : une personne avec Mealie lit une recette ; une personne sans Mealie ne voit pas les outils.
+- Retour arrière : annuler le commit, supprimer la clé dans Mealie, puis dans Doppler, puis le compte `assistant`.
+
+## Connecteur Recettes, avec ta clé
 
 1. Ouvre Mealie, puis ton profil, « Jetons API ». Crée un jeton nommé « Assistant » et copie-le : il ne s'affiche qu'une fois.
 2. Dans ton assistant : Connexions, connecteur personnalisé, « Moi uniquement ». Adresse : `https://mcp.smadja.dev/recettes/mcp`.
@@ -25,7 +50,7 @@ Ne donne ta clé à personne et ne l'écris jamais dans une conversation. Pour a
 
 L'exception à la règle « aucun jeton de service chez l'agent » est écrite dans [mcp-ajouter.md](mcp-ajouter.md).
 
-## Mise en service
+## Mise en service du connecteur Recettes
 
 1. Fusionner l'identité `mcp-recettes`, puis attendre que `https://auth.smadja.dev/application/o/mcp-recettes/jwks/`
    réponde 200 : la passerelle lit ces clés au chargement.
