@@ -1,7 +1,7 @@
 # Coffre de mots de passe (Vaultwarden)
 
-Statut au 2026-12-26 : en service sur OKE, sans route. Base restaurée une fois hors Oracle. Aucun vrai mot de passe avant
-toute la liste « Avant de vraies données » et l'accord de Paul. Décision : D-2026-12-25-06. Suivi : PRD-231.
+Statut au 2026-12-26 : en service sur OKE, ouvert à <https://coffre.smadja.dev>. Base restaurée une fois hors Oracle. Aucun vrai
+mot de passe avant toute la liste « Avant de vraies données » et l'accord de Paul. Décision : D-2026-12-25-06. Suivi : PRD-231.
 
 - Manifestes : `k8s/applications/tools/vaultwarden`. `base` et `database` ne dépendent d'aucun cluster ; `oke` porte le
   volume, le dossier de l'archive, le mandataire de confiance et la source des secrets.
@@ -11,6 +11,9 @@ toute la liste « Avant de vraies données » et l'accord de Paul. Décision : D
 - Réseau : seul le tunnel Cloudflare d'OKE atteint le pod (`oke/networkpolicy.yaml`). Nom public, refus de `/admin` et
   exception au blocage par pays : homelab-infra, `terraform/cloudflare/oracle-a1.tf`.
 - Santé : `/alive` prend une connexion à la base ; base perdue = pod non prêt = alerte.
+
+Contrôles du 2026-12-26, depuis Internet (RUNTIME, PASS) : `/alive` répond 200 ; `/admin` et ses variantes d'écriture sont
+refusés (404 ou 422) ; l'inscription directe est refusée (400) ; les autres noms publics gardent leur contrôle d'accès.
 
 ## Changer d'emplacement
 
@@ -91,6 +94,7 @@ Avant de vraies données, retirer les lignes d'essai du service, puis refaire un
 ## Retour arrière
 
 Fermer l'accès seul, données gardées : `enable_oracle_a1_vaultwarden = false` (homelab-infra), puis revert de l'ouverture réseau.
+Le revert de l'ouverture réseau seul (`oke/networkpolicy.yaml`) ferme aussi l'accès : le tunnel n'atteint plus le pod.
 
 Un revert seul laisse l'application et la base en marche : Argo CD n'efface rien (`preserveResourcesOnDeletion`), les deux
 places de pods et les 50 Go restent pris. Dans l'ordre :
