@@ -7,13 +7,13 @@ Choisir mon mot de passe (ouvre ce lien) :
 
 Une première page te demande de confirmer : c'est normal. Le lien reste valable pendant {{ expires|timeuntil }}.
 
+À savoir : l'assistant fait appel à un service d'intelligence artificielle extérieur. Ce que tu lui écris lui est transmis.
+
 Ensuite, va sur https://ai.smadja.dev, ton assistant t'attend et te guide. Pour commencer, copie ce message et envoie-le-lui :
 
 Bonjour, aide-moi à démarrer. Connecte https://mcp.smadja.dev/famille/demandes/mcp sous le nom Maison, puis montre-moi mes applications.
 
 Il affiche une carte « Maison ». Appuie sur « Connecter » et connecte-toi avec le même compte : il connaît alors tes applications.
-
-À savoir : l'assistant fait appel à un service d'intelligence artificielle extérieur. Ce que tu lui écris lui est transmis.
 
 Le lien a expiré ou ne marche plus ? Demande à Paul de te le renvoyer.
 {% endautoescape %}{% endlanguage %}

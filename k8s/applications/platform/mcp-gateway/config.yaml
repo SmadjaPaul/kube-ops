@@ -622,7 +622,7 @@ binds:
                       d.fiches.filter(f, f.id in ["mealie", "romm", "stirling-pdf"] && (has(f.slug) ? f.slug : f.id) in jwt.apps)
                       .map(f, f.nom).with(noms, size(noms) == 0 ? {} : {"a_dire_une_fois":
                       "Bon à savoir : certaines applications s'endorment quand personne ne s'en sert. Pour toi : " + noms.join(", ") +
-                      ". Quand tu en ouvres une, elle se réveille, et cela peut prendre jusqu'à une minute. Si la page tarde ou affiche une erreur, attends un peu, puis recharge-la : ce n'est pas une panne."})))}]}))
+                      ". Quand tu en ouvres une, elle se réveille, et cela peut prendre jusqu'à une minute. Si la page tarde ou affiche une erreur, attends un peu, puis recharge-la : ce n'est pas une panne. Si ça dure plus de deux minutes, dis-le-moi."})))}]}))
                   # Trois series calculees par Prometheus (guide-apps-rules.yaml) ; rien d'autre ne sort. Une reponse
                   # illisible ou une serie absente donne « inconnu ». L'assistant lui-meme n'y est pas : s'il repond, il marche.
                   - &accueil_etat

@@ -2858,7 +2858,8 @@ def play_accueil(work):
             # La consigne d'accueil est dans la description ; Rakazo n'en montre que 500 caracteres dans une recherche d'outil.
             told = tools.get(LIST, "")
             check(len(told) <= 500, f"{name} : consigne d'accueil de {len(told)} caracteres")
-            for wanted in ("comment démarrer", "par son prénom", "`essai`", "`a_dire_une_fois`", "Ne pas proposer Gmail"):
+            for wanted in ("comment démarrer", "par son prénom", "`essai`", "`a_dire_une_fois`",
+                           "Demande son accord avant de relier ses données", "Ne pas proposer Gmail"):
                 check(wanted in told, f"{name} : consigne d'accueil sans {wanted}")
             a, b = token(name, f"a-{name}", mine), token(name, f"b-{name}", ["grist"])
             got = said(post(name, a, LIST))
@@ -2869,7 +2870,7 @@ def play_accueil(work):
                   and got.get("a_dire_une_fois") == (
                       "Bon à savoir : certaines applications s'endorment quand personne ne s'en sert. Pour toi : Recettes (Mealie). "
                       "Quand tu en ouvres une, elle se réveille, et cela peut prendre jusqu'à une minute. "
-                      "Si la page tarde ou affiche une erreur, attends un peu, puis recharge-la : ce n'est pas une panne."),
+                      "Si la page tarde ou affiche une erreur, attends un peu, puis recharge-la : ce n'est pas une panne. Si ça dure plus de deux minutes, dis-le-moi."),
                   f"{name} : veille de a {got}")
             three = said(post(name, token(name, "v", ["romm", "stirling-pdf", "mealie"]), LIST))
             check(three and "Pour toi : Recettes (Mealie), Jeux rétro (RomM), Outils PDF (Stirling)." in three.get("a_dire_une_fois", ""),

@@ -53,6 +53,8 @@ for name, body in (("html", html), ("txt", text)):
                    "« Connecter »", "intelligence artificielle extérieur",
                    "Demande à Paul"):
         assert needle in sent, f"{name}: missing {needle}"
+    # The person knows about the outside AI service before the message to copy.
+    assert sent.index("intelligence artificielle extérieur") < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
 
 # Negative: the first name is always escaped in HTML.
 assert not re.search(r"\|\s*safe|autoescape\s+off|{%\s*include|{%\s*extends", html), "html must keep autoescape"
