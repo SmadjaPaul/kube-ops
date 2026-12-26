@@ -226,8 +226,10 @@ check_names() {
   jq -e --arg oroute "$2" --arg old "$3.smadja.dev" --arg nroute "$4" --arg new "$5.smadja.dev" \
     --argjson backend "$6" --arg ir "$7" --arg login "${8:-}" --arg ltype "${9:-Exact}" '
     def rt($n): [.[] | select(.kind == "HTTPRoute" and .metadata.name == $n)][0];
+    # Pas de scheme : Cilium ne redirige alors que les visites hors HTTPS, donc 404 pour toutes les autres.
     def redirige: .filters == [(.filters[0])] and .filters[0].type == "RequestRedirect"
-      and .filters[0].requestRedirect.hostname == $new and .filters[0].requestRedirect.statusCode == 302;
+      and .filters[0].requestRedirect.hostname == $new and .filters[0].requestRedirect.statusCode == 302
+      and (.filters[0].requestRedirect | has("scheme") | not);
     rt($nroute).spec.hostnames == [$new]
     and ([rt($nroute).spec.rules[].backendRefs[] | [.name, .namespace, .port]] == [$backend])
     and rt($oroute).spec.hostnames == [$old]

@@ -56,7 +56,7 @@ spec:
         - path: {type: Exact, value: /api/login/openid}
       filters:
         - type: RequestRedirect
-          requestRedirect: {scheme: https, hostname: jeux.smadja.dev, statusCode: 302}
+          requestRedirect: {hostname: jeux.smadja.dev, statusCode: 302}
     - filters:
         - type: RequestRedirect
-          requestRedirect: {scheme: https, hostname: jeux.smadja.dev, statusCode: 302}
+          requestRedirect: {hostname: jeux.smadja.dev, statusCode: 302}
