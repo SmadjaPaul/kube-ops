@@ -17,6 +17,8 @@ JOB = 'recurring-job.longhorn.io/persistent-offsite-backup'
 SOURCE = 'recurring-job.longhorn.io/source'
 # Namespaces whose volume names are generated and never backed up.
 DYNAMIC = ('optio', 'arc-runners', 'pr-')
+# A manifest without any of these declares no volume.
+VOLUME_WORDS = ('PersistentVolumeClaim', 'volumeClaimTemplates', 'postgresql.cnpg.io')
 # Selection not declared as a PVC or CNPG Cluster manifest.
 OUTSIDE = {
     ('librechat', 'librechat-librechat-images'): 'external chart, label set on the PVC',
@@ -72,7 +74,7 @@ def manifests():
         if 'oracle-a1' in path.parts or 'charts' in path.parts:
             continue  # Longhorn runs on homelab only
         text = path.read_text(encoding='utf-8')
-        if not any(word in text for word in ('PersistentVolumeClaim', 'volumeClaimTemplates', 'postgresql.cnpg.io')):
+        if not any(word in text for word in VOLUME_WORDS):
             continue
         out = subprocess.run(['yq', '-o=json', '-I=0', '.', str(path)],
                              check=True, capture_output=True, text=True).stdout
@@ -100,6 +102,39 @@ def manifests():
                 for template in spec.get('volumeClaimTemplates') or []:
                     name = f"{template['metadata']['name']}-{meta['name']}-0"
                     yield namespace, name, template['metadata'].get('labels') or {}, archive
+
+
+def homelab_app(path):
+    """This manifest belongs to an application deployed on homelab."""
+    for parent in path.parents:
+        if (parent / 'argocd-app.yaml').exists():
+            return True
+        if (parent / 'argocd-app.oracle-a1.yaml').exists() or parent == ROOT:
+            break
+    return False
+
+
+def borrowed():
+    """(kustomization, reference) of each homelab inclusion of an OKE folder.
+
+    OKE folder: clusters/oracle-a1, skipped by manifests(), or volumes of an application marked OKE,
+    checked as OKE only. Either way the homelab volume would escape the check.
+    """
+    k8s = ROOT / 'k8s'
+    for path in sorted([*k8s.rglob('kustomization.yaml'), *k8s.rglob('kustomization.yml')]):
+        if {'oracle-a1', 'charts'} & set(path.parts) or oke_only(path):
+            continue
+        out = subprocess.run(['yq', '((.resources // []) + (.components // []) + (.bases // []))[]', str(path)],
+                             check=True, capture_output=True, text=True).stdout
+        for ref in out.splitlines():
+            if '://' in ref:
+                continue
+            target = (path.parent / ref).resolve()
+            files = [target] if target.is_file() else target.rglob('*.y*ml')
+            # Outside an application, a kustomization only groups applications: it deploys nothing.
+            if 'oracle-a1' in target.parts or homelab_app(path) and any(
+                    oke_only(f) and any(word in f.read_text(encoding='utf-8') for word in VOLUME_WORDS) for f in files):
+                yield path.relative_to(ROOT), ref
 
 
 def declared():
@@ -141,6 +176,13 @@ def check_live(rows, items, errors, oke):
 def main():
     rows, found, errors = classes(), declared(), []
     oke = {(ns, pvc): archive for ns, pvc, _, archive in manifests() if archive is not None}
+    homelab = {(ns, pvc) for ns, pvc, _, archive in manifests() if archive is None} | set(OUTSIDE)
+    # Une cle OKE masquerait le volume homelab de meme nom : echec, pas de priorite a l'un.
+    for namespace, pvc in sorted(oke, key=str):
+        if (namespace, pvc) in homelab or (None, pvc) in homelab:
+            errors.append(f'{namespace}/{pvc}: declared on both homelab and OKE')
+    for path, ref in borrowed():
+        errors.append(f'{path}: includes {ref}, a folder this check skips on homelab')
     for (namespace, pvc), klass in sorted(rows.items()):
         in_git = (namespace, pvc) in found or (None, pvc) in found
         if (namespace, pvc) in oke:
