@@ -343,3 +343,5 @@ tests/harness/rustical-route-contract-test.sh
 tests/harness/rustical-sso-contract-test.sh
 # PRD-232 : hook de copie SQLite de l'agenda et script de restauration.
 tests/harness/rustical-copie-sqlite-test.sh
+# PRD-233 : changedetection.io derrière Authentik, sans chemin exempté.
+tests/harness/changedetection-acces-test.sh

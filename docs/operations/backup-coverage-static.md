@@ -6,7 +6,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
 - PVC déclarés : 84
-- PVC couverts vers R2 : 57
+- PVC couverts vers R2 : 58
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -17,6 +17,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | atelier-video | atelier-video-modeles | longhorn-fast | 2Gi | atelier-video | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Transcription model, downloaded again with a pinned SHA-256 |
 | auth | authentik-postgresql-restored-1 | longhorn-fast | 40Gi | auth | CNPG(R2) | - | IRREPLACEABLE — Authentik identity database |
 | auth | authentik-postgresql-restored-1-wal | longhorn-fast | 30Gi | auth | CNPG(R2) | - | IRREPLACEABLE — Authentik identity database WAL |
+| changedetection | changedetection-data | longhorn-fast | 2Gi | changedetection | Velero(velero-daily-changedetection) + Longhorn(persistent-offsite-backup) | - | USEFUL — Watched pages and their change history, costly to rebuild |
 | databases | pg-shared-homelab-1 | longhorn-fast | 20Gi | database | CNPG(R2) | - | USEFUL — Shared database (Optio, Miniflux) |
 | databases | pg-shared-homelab-1-wal | longhorn-fast | 5Gi | database | CNPG(R2) | - | USEFUL — Shared database WAL |
 | e2e-lasuite | e2e-lasuite-docs-db-1 | longhorn-fast | 5Gi | optional | **aucune** | CNPG WAL=? base=? | DRILL — End-to-end test database |
