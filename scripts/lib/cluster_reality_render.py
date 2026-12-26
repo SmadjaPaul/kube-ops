@@ -324,7 +324,6 @@ for f in ("k8s/bootstrap/argocd-root/infrastructure-applicationset.yaml",):
         for g in (doc or {}).get("spec", {}).get("generators", []):
             for d in g.get("git", {}).get("directories", []):
                 roots.add(d["path"].rstrip("/"))
-roots.add("k8s/optional/hermes-personal")  # hermes-personal-tenants ApplicationSet
 for a in apps:  # any other live Application path
     for src in [a["spec"].get("source", {})] + (a["spec"].get("sources") or []):
         p = src.get("path", "")

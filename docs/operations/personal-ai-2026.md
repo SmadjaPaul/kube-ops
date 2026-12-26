@@ -1,5 +1,8 @@
 # Personal AI pilot — OpenClaw, Hindsight, LibreChat (10 November 2026)
 
+Update 26 December 2026: LibreChat and Hermes are removed from this repository.
+The text below about them is history; Hindsight stays.
+
 Update 7 December 2026 (PLT-777): OpenClaw is abandoned. Its manifests and
 images are removed from this repository; the OpenClaw text below is history.
 
