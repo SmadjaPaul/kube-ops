@@ -13,7 +13,7 @@ une personne nommée. Aucune écriture, aucune image. Route `https://mcp.smadja.
 
 La clé est personnelle : ne la partage pas. Colle-la seulement dans le connecteur Photos. Pour la retirer, supprime-la dans Photos.
 
-La même procédure, pas à pas, sort de l'outil `get_guides_liaison` (`accueil.json`, `liaisons`) pour qui a l'application Photos.
+La même procédure, pas à pas, sort avec le guide de Photos, par l'outil `get_guide_application` (`accueil.json`, `liaisons`).
 La personne n'y arrive pas : après son oui, l'assistant envoie `liaison: photos` et `confirmation: true` par l'outil des demandes.
 La passerelle écrit le ticket. Le propriétaire fait ensuite la liaison avec la personne, depuis le compte de la personne.
 
