@@ -2,6 +2,8 @@
 # manifeste agentgateway). Seule cette serie part vers Grafana Cloud (alloy/values.yaml) ; le detail par modele reste
 # dans le Prometheus local. `input` contient les lectures de cache de MiniMax, comme le plafond.
 # Estimation : le compteur du plafond (fenetre fixe, 00:00 UTC) est dans la passerelle. Les deux se comparent a 00:00 UTC.
+# `increase` perd la premiere valeur d'une serie neuve : apres un redemarrage de la passerelle, le total est
+# sous-estime et une cle peut afficher 0. Une cle sans trafic est absente, pas a 0.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

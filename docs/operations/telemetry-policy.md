@@ -187,7 +187,8 @@ Local Prometheus and Loki stay the full-fidelity store.
   Prometheus `/federate` with an explicit `match[]` allowlist (nodes, pods,
   workloads, PVC, `up`, firing `ALERTS`, Argo CD, CNPG, Velero, Longhorn,
   cert-manager, ARC, `probe_success` of the blackbox targets, one series each,
-  `api_key:agentgateway_tokens:increase1d`: LLM tokens over 24 h per gateway key). `sample_limit = 8000` rejects a whole scrape above
+  `api_key:agentgateway_tokens:increase1d`: LLM tokens per gateway key over a sliding 24 h; the cap of a key differs,
+  its fixed window restarts at 00:00 UTC). `sample_limit = 8000` rejects a whole scrape above
   8,000 samples; it does not bound series churn over time, so the runtime
   budget check below is the authority. Label `cluster="homelab"`.
 - Logs: warning/error lines of the allowlisted namespaces (a line with an
