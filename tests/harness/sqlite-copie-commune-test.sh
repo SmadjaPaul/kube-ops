@@ -71,7 +71,14 @@ verifier() { # <racine> <application> <base> <volume> <uid du sidecar>
     | ($c.env[] | select(.name == "SQLITE_BASE") | .value) == $base
       and any($c.volumeMounts[]; .name == $volume and (.mountPath as $m | $base | startswith($m + "/")))
       and ($c.securityContext.runAsUser // $t.spec.securityContext.runAsUser) == $uid
-      and $t.spec.securityContext.runAsNonRoot == true
+      and $c.securityContext.runAsNonRoot == true
+      and $c.securityContext.allowPrivilegeEscalation == false
+      and $c.securityContext.readOnlyRootFilesystem == true
+      # Un non-root hérité du pod empêcherait un conteneur root de démarrer.
+      and all(($t.spec.initContainers // [])[], $t.spec.containers[];
+            .securityContext.runAsUser != 0 or $t.spec.securityContext.runAsNonRoot != true
+            or .securityContext.runAsNonRoot == false)
+      and ($app != "mealie" or $t.spec.securityContext.runAsNonRoot == true)
       and $c.resources.limits.cpu == "1000m"
       and ($c.image | test("^python:.+@sha256:[a-f0-9]{64}$"))
       and $t.metadata.annotations["pre.hook.backup.velero.io/container"] == "sauvegarde"

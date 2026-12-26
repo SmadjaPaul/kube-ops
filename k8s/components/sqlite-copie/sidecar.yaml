@@ -1,5 +1,5 @@
 # Continue : si le hook échoue, les fichiers partent quand même et le backup sort PartiallyFailed.
-# L'image se déclare dans le patch de chaque application (`just app-test` la cherche là).
+# Chaque patch d'application redit l'image : `just app-test` la cherche dans ses fichiers.
 # Sonde de disponibilité rapprochée : les applications se réveillent de zéro à la demande.
 apiVersion: apps/v1
 kind: Deployment
@@ -14,11 +14,10 @@ spec:
         pre.hook.backup.velero.io/timeout: 2m
         pre.hook.backup.velero.io/on-error: Continue
     spec:
-      securityContext:
-        runAsNonRoot: true
+      # Non-root au conteneur, pas au pod : une application peut garder ses conteneurs root.
       containers:
         - name: sauvegarde
-          imagePullPolicy: IfNotPresent
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
           command:
             - python3
             - -I
@@ -40,6 +39,7 @@ spec:
               cpu: 1000m
               memory: 128Mi
           securityContext:
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
