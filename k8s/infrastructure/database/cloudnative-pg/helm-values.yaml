@@ -18,3 +18,10 @@ additionalEnv:
   # Montée de l'opérateur : 300 s entre deux bases, pour ne pas tout redémarrer d'un coup.
   - name: CLUSTERS_ROLLOUT_DELAY
     value: "300"
+
+# Sans demande, le pod est BestEffort : premier tue sous pression memoire.
+# Maximum observe sur 30 jours : 194 Mio ; p95 CPU : 19m.
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
