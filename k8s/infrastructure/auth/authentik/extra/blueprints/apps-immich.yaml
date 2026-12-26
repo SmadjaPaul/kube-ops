@@ -37,7 +37,11 @@ entries:
       redirect_uris:
         - url: https://immich.smadja.dev/auth/login
           matching_mode: strict
+        - url: https://photos.smadja.dev/auth/login
+          matching_mode: strict
         - url: https://immich.smadja.dev/user-settings
+          matching_mode: strict
+        - url: https://photos.smadja.dev/user-settings
           matching_mode: strict
         - url: app.immich:///oauth-callback
           matching_mode: strict

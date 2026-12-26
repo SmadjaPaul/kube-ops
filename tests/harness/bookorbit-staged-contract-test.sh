@@ -83,7 +83,7 @@ if grep -rFq -- 'bookorbit.smadja.dev' k8s; then
   exit 1
 fi
 assert_equals 'OIDC redirect URIs' "$(grep -o '{url: [^,]*' "$oidc_blueprint" | tr -d '"' | paste -sd' ' -)" \
-  '{url: https://book.smadja.dev/oauth2-callback {url: bookorbit://oauth2-callback'
+  '{url: https://book.smadja.dev/oauth2-callback {url: https://livres.smadja.dev/oauth2-callback {url: bookorbit://oauth2-callback'
 assert_contains 'meta_launch_url: https://book.smadja.dev' "$oidc_blueprint"
 assert_contains 'OIDC' "$pkg/README.md"
 # PRD-123/#2605: desired-state admission is current; user workflow remains unproven.
