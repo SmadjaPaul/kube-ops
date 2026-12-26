@@ -42,6 +42,11 @@ docker pull -q "$postmill" >/dev/null
 grep -q '^PATCH_IMAGES=ECHEC' <<<"$(patch "SRC=/patched/openai-compatible-metadata.js" deux.js)" || ko "code change non signale"
 echo "OK correctif applique sur l'image, code change signale"
 
+# Comme en production, avec le correctif de l'agent : il change aussi le chemin du texte simple.
+docker run --rm --network none --read-only --user 1000:1000 --cap-drop ALL -v "$PWD/$app:/patch:ro" -v "$work/patched:/patched" \
+  --entrypoint node "$postmill" /patch/patch-agent.cjs "${meta%/*}/ai.adapter.js" /patched/adapter.js | grep -qx PATCH_AGENT=applique ||
+  ko "correctif de l'agent non applique"
+
 # Autorite jetable : Postmill croit parler en HTTPS a llm.smadja.dev.
 (
   cd "$work/ca"
@@ -104,7 +109,7 @@ ia() { # <code attendu> : l'initContainer register-ai
 }
 default() { sql "select \"providerId\"||'/'||coalesce(model,'') from \"OrgDefaultModel\" where domain='media' and category='text-to-image'"; }
 
-start_postmill -v "$work/patched/openai-compatible-metadata.js:$meta:ro"
+start_postmill -v "$work/patched/openai-compatible-metadata.js:$meta:ro" -v "$work/patched/adapter.js:${meta%/*}/ai.adapter.js:ro"
 client register >/dev/null || ko "inscription"
 ia AJOUTE_PRINCIPAL
 [ "$(default)" = openai-compatible/chatgpt-image-latest ] || ko "defaut : $(default)"
@@ -159,3 +164,5 @@ grep -q 'No default configured for category: text-to-image' <<<"$out" || ko "err
 grep -q texte-simule <<<"$(client text)" || ko "texte apres retour arriere"
 echo "OK retour arriere : erreur claire pour l'image, texte servi"
 echo "POSTMILL_IMAGES=PASS"
+
+bash $here/agent.sh

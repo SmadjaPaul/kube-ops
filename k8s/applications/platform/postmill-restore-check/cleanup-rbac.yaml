@@ -19,7 +19,7 @@ rules:
     verbs: [get, delete]
   - apiGroups: [batch]
     resources: [jobs]
-    resourceNames: [postmill-restore-verify]
+    resourceNames: [postmill-restore-verify-2]
     verbs: [get]
   # Preuve que la copie est partie : le PVC ne disparaît qu'après le pod.
   - apiGroups: [""]
