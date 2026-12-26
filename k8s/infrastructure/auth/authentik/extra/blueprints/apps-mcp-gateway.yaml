@@ -9,6 +9,21 @@ version: 1
 metadata:
   name: Apps - MCP gateway
 entries:
+  # Ecran d'autorisation vu par un proche : meme etape que le flux d'Authentik, avec un titre en francais. Le flux d'amont
+  # (« Redirecting to ... ») reste a son blueprint, qui remettrait son titre a chaque montee de version.
+  - id: mcp_autorisation_flow
+    model: authentik_flows.flow
+    identifiers: {slug: mcp-autorisation}
+    attrs:
+      name: Autorisation d'un assistant
+      title: "Relier %(app)s à ton assistant"
+      designation: authorization
+      authentication: require_authenticated
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf mcp_autorisation_flow
+      stage: !Find [authentik_stages_consent.consentstage, [name, default-provider-authorization-consent]]
+    attrs: {order: 0}
   - id: mcp_owner_paul
     model: authentik_core.group
     identifiers: {name: hermes-personal-t-6e91c2a8-owner}
@@ -188,7 +203,7 @@ entries:
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/famille-demandes}
     attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      authorization_flow: !KeyOf mcp_autorisation_flow
       invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
       client_type: public
