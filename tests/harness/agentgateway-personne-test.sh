@@ -47,7 +47,8 @@ for key in persons:
     i = key["metadata"]["name"]
     amount = key["budgets"][0]["limit"]["amount"]
     check(re.fullmatch(r"p-[0-9a-f]{12}", i) and set(key["metadata"]) == {"name", "owner"}, f"{i} : identifiant neutre seulement")
-    check(key["key"] == f"${{{env(i)}:-}}", f"{i} : reference de cle, vide si le Secret manque")
+    # Dans le texte livre, guillemets compris : sans eux, un Secret absent donne `null` et la passerelle ne demarre pas.
+    check(f'- key: "${{{env(i)}:-}}"\n' in open(source).read(), f"{i} : reference de cle, entre guillemets et vide par defaut")
     check(key["allowedModels"] == ["text/fast", "text/strong", "chatgpt-image-latest"], f"{i} : modeles permis")
     check(key["budgets"] == [{"name": "personne-daily-tokens", "limit": {"unit": "Tokens", "amount": amount},
                               "window": {"rolling": "24h"}, "onBudgetExceeded": "Block"}] and amount in levels,
@@ -151,7 +152,8 @@ def start(limit, without=(), images=20, absent=False):
             if "personne" in rule["condition"]:
                 rule.update(maxTokens=images, tokensPerFill=images)
     with open(f"{work}/gateway.yaml", "w") as out:
-        json.dump(config, out)
+        # YAML et guillemets, comme la livraison : en JSON, la passerelle refuse la reference vide au demarrage.
+        out.write(re.sub(r"key: (\$\{\w+:-\})", r'key: "\1"', yaml.safe_dump(config)))
     network = ["--network", "host"] if LINUX else [a for p in (llm, stats, ready) for a in ("-p", f"127.0.0.1:{p}:{p}")]
     subprocess.run(["docker", "run", "-d", "--name", name, "--user", f"{os.getuid()}:{os.getgid()}", *network,
                     "-v", f"{work}:/work", "-w", "/work/data", image, "-f", "/work/gateway.yaml"],
