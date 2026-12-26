@@ -99,13 +99,13 @@ spec:
         frontend:
           replicas: 1
           image: {repository: lasuite/impress-frontend, tag: v6.0.4}
-          resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 512Mi}}
           envVars:
             NEXT_PUBLIC_API_ORIGIN: https://docs.smadja.dev
         yhub:
           replicas: 1
-          resources: {requests: {cpu: 25m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
-          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 10m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}}
+          resources: {requests: {cpu: 25m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
           initDbJobAnnotations: {argocd.argoproj.io/hook: Sync}
           initDb: {resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 256Mi}}}
           image: {repository: lasuite/impress-yhub, tag: v6.0.4}
@@ -132,7 +132,7 @@ spec:
             # Cles publiques de Django ({URL}/api/v1.0/jwks), par le nom public comme yhub.
             COLLABORATION_BACKEND_BASE_URL: https://docs.smadja.dev
         jwtKeys: {enabled: true, job: {annotations: {argocd.argoproj.io/hook: Sync}, resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}}}
-        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
+        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {cpu: "1", memory: 512Mi}}}
         ingress: {enabled: false}
         ingressCollaborationWS: {enabled: false}
         ingressCollaborationApi: {enabled: false}
@@ -265,7 +265,7 @@ spec:
         frontend:
           replicas: 1
           image: {repository: lasuite/drive-frontend, tag: v0.25.3}
-          resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 512Mi}}
         ingress: {enabled: false}
         ingressAdmin: {enabled: false}
         ingressMedia: {enabled: false}
