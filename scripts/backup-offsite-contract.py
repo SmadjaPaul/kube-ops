@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """PLT-264: Longhorn R2 backups are opt-in and must match the data classes.
 
+PLT-1099: a rebuildable volume is copied by nothing, neither Longhorn nor Velero.
+
 Without argument: Git only (CI). With `--volumes FILE|-`: also reads
 `kubectl get volumes.longhorn.io -n longhorn-system -o json` (read only) and
 fails if a bound IRREPLACEABLE or USEFUL volume is not selected.
 """
+import importlib.util
 import json
 import pathlib
 import subprocess
@@ -17,6 +20,30 @@ JOB = 'recurring-job.longhorn.io/persistent-offsite-backup'
 SOURCE = 'recurring-job.longhorn.io/source'
 # Namespaces whose volume names are generated and never backed up.
 DYNAMIC = ('optio', 'arc-runners', 'pr-')
+# PLT-1099 (owner decision, 2026-12-26): never backed up again, by any mechanism. A new data
+# class does not reopen the backup: this list changes only with a new decision.
+NEVER_NAMESPACES = ('optio', 'monitoring', 'trivy-system', 'arc-runners')
+NEVER = {
+    ('gpt-researcher', 'gpt-researcher-logs'),
+    ('immich', 'redis-data-immich-redis-master-0'),
+    ('karakeep', 'meilisearch-data-meilisearch-0'),
+    ('mqtt', 'data-mosquitto-0'),
+    ('pinepods', 'pinepods-backups'),
+    ('pinepods', 'pinepods-downloads'),
+    ('romm', 'romm-redis-data'),
+    ('romm', 'romm-resources'),
+    ('stirling-pdf', 'stirling-config'),
+}
+# Rebuildable, still copied by Velero on purpose. Never a volume of NEVER.
+VELERO_KEPT = {
+    ('ntfy', 'ntfy-data'): 'holds the ntfy users',
+    ('opencode', 'opencode-workspace-pvc'): 'may hold work not pushed yet',
+}
+# Pod rendered by a chart, absent from Git: its labels, for the Velero selectors.
+CHART_PODS = {
+    ('immich', 'redis-data-immich-redis-master-0'): {
+        'app.kubernetes.io/instance': 'immich-redis', 'app.kubernetes.io/name': 'redis'},
+}
 # A manifest without any of these declares no volume.
 VOLUME_WORDS = ('PersistentVolumeClaim', 'volumeClaimTemplates', 'postgresql.cnpg.io')
 # Selection not declared as a PVC or CNPG Cluster manifest.
@@ -143,6 +170,111 @@ def declared():
             if labels.get(SOURCE) == 'enabled' and selected(labels)}
 
 
+def coverage_module():
+    """scripts/backup-coverage-static.py: one reading of the Velero selection rules."""
+    path = ROOT / 'scripts/backup-coverage-static.py'
+    spec = importlib.util.spec_from_file_location('backup_coverage_static', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def homelab_docs():
+    """Every raw homelab manifest that takes part in a backup selection."""
+    words = ('persistentVolumeClaim:', 'volumeClaimTemplates:', 'PersistentVolumeClaim', 'velero.io/v1',
+             'RecurringJob', 'StorageClass')
+    stream, paths = [], []
+    for path in sorted((ROOT / 'k8s').rglob('*.yaml')):
+        if {'oracle-a1', 'charts'} & set(path.parts) or oke_only(path):
+            continue
+        text = path.read_text(encoding='utf-8')
+        if any(word in text for word in words):
+            stream.append(f'manifest_index: {len(paths)}\n---\n{text}\n')
+            paths.append(path)
+    # One yq for all: a marker document before each manifest keeps its path.
+    out = subprocess.run(['yq', '-o=json', '-I=0', '.'], input='---\n'.join(stream),
+                         check=True, capture_output=True, text=True).stdout
+    path = None
+    for line in out.splitlines():
+        doc = json.loads(line)
+        if isinstance(doc, dict) and 'manifest_index' in doc:
+            path = paths[doc['manifest_index']]
+        elif isinstance(doc, dict) and isinstance(doc.get('metadata'), dict):
+            if not doc['metadata'].get('namespace'):
+                doc['metadata']['namespace'] = kustomize_namespace(path)
+            yield doc
+
+
+def kustomize_namespace(path):
+    """Namespace set by the nearest kustomization of this manifest, else `default`."""
+    for parent in path.parents:
+        kustomization = parent / 'kustomization.yaml'
+        if kustomization.exists():
+            for line in kustomization.read_text(encoding='utf-8').splitlines():
+                if line.startswith('namespace:'):
+                    return line.split(':', 1)[1].split('#')[0].strip().strip('"\'')
+        if parent == ROOT:
+            break
+    return 'default'
+
+
+def check_never(rows, errors):
+    """No implicit selection, and no rebuildable volume copied by Longhorn or Velero."""
+    docs = list(homelab_docs())
+    never = {key for key, klass in rows.items() if klass == 'REBUILDABLE'} - set(VELERO_KEPT) | NEVER
+    for key in sorted(set(VELERO_KEPT) & NEVER):
+        errors.append(f'{"/".join(key)}: in both NEVER and VELERO_KEPT')
+    for (namespace, pvc), klass in sorted(rows.items()):
+        if klass in KEEP and (namespace in NEVER_NAMESPACES or (namespace, pvc) in NEVER):
+            errors.append(f'{namespace}/{pvc}: {klass}, but this volume is never backed up (PLT-1099)')
+    # Longhorn: the class of a new volume or the implicit `default` group must not select a backup job.
+    jobs = [d for d in docs if d.get('kind') == 'RecurringJob'
+            and str((d.get('spec') or {}).get('task')).startswith('backup')]
+    groups = {group for job in jobs for group in job['spec'].get('groups') or []}
+    names = {job['metadata']['name'] for job in jobs}
+    if 'default' in groups:
+        errors.append('RecurringJob: a backup job selects the implicit `default` group')
+    for doc in docs:
+        if doc.get('kind') != 'StorageClass':
+            continue
+        selector = (doc.get('parameters') or {}).get('recurringJobSelector')
+        for item in json.loads(selector) if selector else []:
+            if item.get('name') in (groups if item.get('isGroup') else names):
+                errors.append(f"StorageClass/{doc['metadata']['name']}: selects the backup job or group {item['name']}")
+    # Velero: explicit namespaces only, and none of the volumes above in a copied pod.
+    schedules = [d for d in docs if d.get('kind') == 'Schedule' and str(d.get('apiVersion')).startswith('velero.io/')]
+    if not schedules:
+        return
+    for doc in schedules:
+        name, template = doc['metadata']['name'], (doc.get('spec') or {}).get('template') or {}
+        included = template.get('includedNamespaces') or ['*']
+        if any('*' in namespace for namespace in included):
+            errors.append(f'Schedule/{name}: includedNamespaces must name each namespace')
+        for namespace in sorted(set(included) & set(NEVER_NAMESPACES)):
+            errors.append(f'Schedule/{name}: namespace {namespace} is never backed up (PLT-1099)')
+        # A paused schedule or another storage location is still a copy to refuse.
+        doc['spec'].pop('paused', None)
+        template['storageLocation'] = 'r2'
+    cov = coverage_module()
+    pvcs, pods, templates, *_ = cov.collect({'git': docs}, [])
+    pods += [{'ns': namespace, 'labels': labels, 'ann': {}, 'vols': [('data', pvc)]}
+             for (namespace, pvc), labels in CHART_PODS.items()]
+    for pod in pods:
+        pod['replicas'] = 1  # a stopped workload may start again
+    covered = {namespace for template in templates for namespace in template.get('includedNamespaces') or []}
+    for namespace, pvc in sorted(never):
+        volume = pvcs.get((namespace, pvc))
+        if namespace not in covered:
+            continue
+        if not volume or not any(p['ns'] == namespace and pvc in [c for _, c in p['vols']] for p in pods):
+            errors.append(f'{namespace}/{pvc}: no pod of Git mounts it, its Velero exclusion cannot be checked')
+            continue
+        # The label of the PVC does not stop the file copy of a pod volume: the pod must exclude it.
+        hits, _ = cov.velero_cover({**volume, 'labels': {}}, pods, templates)
+        if hits:
+            errors.append(f"{namespace}/{pvc}: rebuildable, but copied by Velero ({', '.join(hits)})")
+
+
 def classified(rows, namespace, pvc):
     return any(name == pvc and namespace in (ns, None) for ns, name in rows)
 
@@ -198,6 +330,7 @@ def main():
     for namespace, pvc in sorted({(ns, pvc) for ns, pvc, _, _ in manifests()}, key=str):
         if not classified(rows, namespace, pvc):
             errors.append(f'{namespace}/{pvc}: declared volume without a data class')
+    check_never(rows, errors)
     if sys.argv[1:2] == ['--volumes']:
         source = sys.stdin if sys.argv[2] == '-' else open(sys.argv[2], encoding='utf-8')
         try:

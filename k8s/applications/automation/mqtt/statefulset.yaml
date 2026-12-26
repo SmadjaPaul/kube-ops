@@ -15,6 +15,9 @@ spec:
     metadata:
       labels:
         app: mosquitto
+      annotations:
+        # PLT-1099 : messages retenus, republiés par les appareils ; jamais sauvegardés.
+        backup.velero.io/backup-volumes-excludes: data
     spec:
       initContainers:
         - name: create-mqtt-password

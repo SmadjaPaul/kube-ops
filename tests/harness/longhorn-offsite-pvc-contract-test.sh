@@ -88,6 +88,9 @@ if rg -n 'atlantis-servicemonitor|atlantis-observability|atlantis-pilot' \
   exit 1
 fi
 
+# PLT-1099: the class of the Longhorn chart selects no job either.
+[[ "$(yq -r '.persistence.recurringJobSelector.enable // false' "$values")" == 'false' ]]
+
 # PLT-264: opt-in selection must match docs/operations/backup-coverage-classes.tsv.
 python3 "$repo_root/scripts/backup-offsite-contract.py"
 
@@ -98,7 +101,7 @@ oke_case() { # <attendu> <classe> <mutation yq> [descripteur homelab]
   local want="$1" class="$2" mutation="$3" got=PASS app="$fixture/k8s/applications/tools/coffre"
   rm -rf "${fixture:?}/"*
   mkdir -p "$fixture/scripts" "$fixture/docs/operations" "$app/database"
-  cp "$repo_root/scripts/backup-offsite-contract.py" "$fixture/scripts/"
+  cp "$repo_root/scripts/backup-offsite-contract.py" "$repo_root/scripts/backup-coverage-static.py" "$fixture/scripts/"
   touch "$app/argocd-app.oracle-a1.yaml"
   [[ -z "${4:-}" ]] || touch "$app/$4"
   [[ -z "$class" ]] || printf 'coffre\tcoffre-db-1\t%s\tfixture\n' "$class" >"$fixture/docs/operations/backup-coverage-classes.tsv"
@@ -149,6 +152,72 @@ mkdir -p "$homelab"
 touch "$homelab/argocd-app.yaml"
 printf 'resources:\n  - ../coffre/database\n' >"$homelab/kustomization.yml"
 refus 'k8s/applications/tools/coffre-homelab/kustomization.yml: includes ../coffre/database'
+
+# PLT-1099 : jamais sauvegardé. Chaque voie de retour, dans Longhorn ou dans Velero, est un échec nommé.
+jamais() { # <classe> <mutation du volume et du pod> <mutation du Schedule> <mutation de la StorageClass> <mutation du job>
+  rm -rf "${fixture:?}/"*
+  mkdir -p "$fixture/scripts" "$fixture/docs/operations" "$fixture/k8s/app"
+  cp "$repo_root/scripts/backup-offsite-contract.py" "$repo_root/scripts/backup-coverage-static.py" "$fixture/scripts/"
+  printf 'stirling-pdf\tstirling-config\t%s\tfixture\n' "$1" >"$fixture/docs/operations/backup-coverage-classes.tsv"
+  printf 'namespace: stirling-pdf\n' >"$fixture/k8s/app/kustomization.yaml"
+  yq "$2" >"$fixture/k8s/app/app.yaml" <<'YAML'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: stirling-config, labels: {}}
+spec: {accessModes: [ReadWriteOnce]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: stirling-pdf}
+spec:
+  replicas: 0
+  template:
+    metadata: {annotations: {backup.velero.io/backup-volumes-excludes: config}}
+    spec: {volumes: [{name: config, persistentVolumeClaim: {claimName: stirling-config}}]}
+YAML
+  yq "$3" >"$fixture/k8s/schedule.yaml" <<'YAML'
+apiVersion: velero.io/v1
+kind: Schedule
+metadata: {name: daily, namespace: velero}
+spec: {template: {includedNamespaces: [stirling-pdf], defaultVolumesToFsBackup: true, storageLocation: r2}}
+YAML
+  yq "$4" >"$fixture/k8s/class.yaml" <<'YAML'
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: longhorn-bulk-scratch}
+provisioner: driver.longhorn.io
+parameters: {}
+YAML
+  yq "$5" >"$fixture/k8s/job.yaml" <<'YAML'
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata: {name: persistent-offsite-backup-default-group, namespace: longhorn-system}
+spec: {task: backup, groups: [offsite]}
+YAML
+}
+jamais REBUILDABLE . . . .
+python3 "$fixture/scripts/backup-offsite-contract.py" >/dev/null
+label='recurring-job.longhorn.io/source": "enabled", "recurring-job-group.longhorn.io/offsite": "enabled'
+jamais REBUILDABLE "select(.kind == \"PersistentVolumeClaim\").metadata.labels = {\"$label\"}" . . .
+refus 'stirling-pdf/stirling-config: REBUILDABLE but selected for Longhorn backup'
+jamais USEFUL "select(.kind == \"PersistentVolumeClaim\").metadata.labels = {\"$label\"}" . . .
+refus 'stirling-pdf/stirling-config: USEFUL, but this volume is never backed up'
+jamais REBUILDABLE 'del(.spec.template.metadata.annotations)' . . .
+refus 'stirling-pdf/stirling-config: rebuildable, but copied by Velero (daily)'
+jamais REBUILDABLE 'del(.spec.template.metadata.annotations)' '.spec.paused = true' . .
+refus 'stirling-pdf/stirling-config: rebuildable, but copied by Velero (daily)'
+jamais REBUILDABLE 'del(.spec.template.spec.volumes)' . . .
+refus 'stirling-pdf/stirling-config: no pod of Git mounts it'
+jamais REBUILDABLE . 'del(.spec.template.includedNamespaces)' . .
+refus 'Schedule/daily: includedNamespaces must name each namespace'
+for namespace in optio monitoring trivy-system; do
+  jamais REBUILDABLE . ".spec.template.includedNamespaces += [\"$namespace\"]" . .
+  refus "Schedule/daily: namespace $namespace is never backed up"
+done
+jamais REBUILDABLE . . '.parameters.recurringJobSelector = "[{\"name\":\"offsite\",\"isGroup\":true}]"' .
+refus 'StorageClass/longhorn-bulk-scratch: selects the backup job or group offsite'
+jamais REBUILDABLE . . . '.spec.groups += ["default"]'
+refus 'RecurringJob: a backup job selects the implicit'
 
 # PLT-1074 : à deux instances -1 et -2 (CNPG réutilise le premier numéro libre), à une seule -2.
 python3 - "$repo_root/scripts/backup-offsite-contract.py" <<'PY'
