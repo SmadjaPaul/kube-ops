@@ -444,8 +444,15 @@ Mémoire : PostgreSQL restauré a la limite du Cluster (1 Gi), le plugin barman-
 
 Fusionner à un moment calme : la restauration lit R2 et écrit sur le disque de la base vivante.
 
-1. Dans les 10 min : `app-postmill-restore-drill` et `app-postmill-restore-check` sont `Synced` à la
-   révision fusionnée. Le Job `postmill-restore-verify-2` existe et `postmill-restore-verify` a disparu.
+1. Dans les 10 min : `app-postmill-restore-drill` est `Synced` à la révision fusionnée et le Job
+   `postmill-restore-verify-2` existe. Lire `status.operationState.retryCount` de cette application
+   (`get_application` ; champ absent = 0). Au-dessus de 0, la synchronisation a été rejouée et la copie
+   a pu être recréée (hook `BeforeHookCreation` de `cluster.yaml`, jusqu'à 3 nouveaux essais) : prévenir
+   Paul. La cause du premier échec de synchronisation du 25/12 reste inconnue.
+   `app-postmill-restore-check` peut rester en cours et `OutOfSync` bien après 10 min, ancien Job
+   `postmill-restore-verify` encore présent : avec `PruneLast=true`, Argo peut attendre que le Job `-2`
+   soit `Healthy` avant de retirer l'ancien. C'est attendu (déduit du code d'Argo CD, non observé) :
+   ne rien synchroniser à la main.
 2. Dans les 20 min : le CronJob `postmill-restore-cleanup` a lancé un Job enfant après la fusion, qui
    rend `reason=cluster_too_young`. Sans passage planifié, la suppression n'aura pas lieu : prévenir Paul.
    Un Job de restauration ou un pod `postmill-restore-1` doit être visible (Grafana Cloud ci-dessous).
