@@ -180,4 +180,180 @@ if cmp -s "$work/job.sh" "$work/job.mutant.sh"; then fail "reason=job_mutation_d
 run_case mutation-job 1 "$work/parameters" "$work/job.mutant.sh" 0
 leaks "$work/mutation-job/out" || fail "reason=job_mutation_not_detected"
 
+# --- PLT-1088 : l'essai Postmill garde ces protections, ne lit que `postmill` et `postmillinngest`,
+# et ne sort que des nombres et un verdict. Joué sur le Job de contrôle.
+# $1 dossier du Job sous k8s/ ; $2 nom du Job ; $3 verdicts d'échec permis ; $4 bases lues en plus.
+postmill_job() {
+echo "postmill job=$2"
+pm="$work/$2"
+data="$pm/data"
+mkdir -p "$data" "$pm/sock"
+# Le Cluster a quitté le rendu (PR 1 du retrait) : ses réglages se lisent dans le fichier qui l'a créé.
+cp "$repo_root/k8s/applications/platform/postmill-restore-drill/cluster.yaml" "$pm/render.yaml"
+yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
+  "$pm/render.yaml" >"$pm/parameters"
+kustomize build "$repo_root/k8s/$1" >"$pm/check.yaml"
+yq -r "select(.kind == \"Job\" and .metadata.name == \"$2\") | .spec.template.spec.containers[0].args[0]" \
+  "$pm/check.yaml" >"$pm/job.sh"
+[ -s "$pm/job.sh" ] || fail "reason=postmill_job_missing $2"
+mkdir "$pm/secret"
+echo postgres >"$pm/secret/username"
+echo fictif >"$pm/secret/password"
+sed "s|/secret/|$pm/secret/|g" "$pm/job.sh" >"$pm/job.local.sh"
+mv "$pm/job.local.sh" "$pm/job.sh"
+# Les réglages `orilue`, plus `terse` au serveur et `terse` + `panic` aux sessions du Job.
+[ "$(sort "$pm/parameters")" = "$({ cat "$work/parameters"; echo log_error_verbosity=terse; } | sort)" ] ||
+  fail "reason=postmill_server_log_settings"
+expected="$(grep '^export PGOPTIONS=' "$work/job.sh")"
+expected="${expected%\'} -c log_error_verbosity=terse -c log_min_messages=panic'"
+[ "$(grep '^export PGOPTIONS=' "$pm/job.sh")" = "$expected" ] || fail "reason=postmill_session_log_settings"
+grep -q '^ *pg_restore --exit-on-error ' "$pm/job.sh" || fail "reason=postmill_restore_continues_on_error"
+grep -qx 'exec 2>/dev/null' "$pm/job.sh" || fail "reason=postmill_stderr_not_discarded"
+[ "$(yq -r 'select(.kind == "Cluster") | .spec.storage.storageClass' "$pm/render.yaml")" = longhorn-drill ] ||
+  fail "reason=postmill_copy_survives_removal"
+
+[ "${#as_pg[@]}" = 0 ] || chown -R nobody:nogroup "$pm"
+opts=""
+while IFS= read -r line; do opts="$opts -c $line"; done <"$pm/parameters"
+(cd "$pm" && "${as_pg[@]+"${as_pg[@]}"}" "$bindir/initdb" -D "$data" -U postgres -A trust --no-sync >/dev/null)
+# Journal au format CNPG (collecteur, csvlog) : lisible en entier après l'arrêt.
+pm_start() {
+  rm -rf "${data:?}/log" "$data/server.log"
+  (cd "$pm" && "${as_pg[@]+"${as_pg[@]}"}" "$bindir/pg_ctl" -D "$data" -w -l "$data/server.log" \
+    -o "-k $pm/sock -c listen_addresses= -c fsync=off -c logging_collector=on -c log_destination=csvlog $opts" \
+    start >/dev/null)
+}
+pm_stop() {
+  "${as_pg[@]+"${as_pg[@]}"}" "$bindir/pg_ctl" -D "$data" -m fast stop >/dev/null
+  cat "$data/server.log" "$data"/log/*.csv >"$pm/server.all"
+}
+pm_start
+sql() { "$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$pm/sock" -U postgres "$@"; }
+for db in postmill postmillinngest; do
+  sql -c "create role $db login" -c "create database $db owner $db"
+done
+for table in User Organization File ApiKey; do
+  sql -d postmill -c "set role postmill; create table \"$table\" (v text); insert into \"$table\" values ('$secret')"
+done
+sql -d postmillinngest -c "set role postmillinngest; create table runs (v text); insert into runs values ('$secret'), ('$secret')"
+sql -c 'alter system set log_connections = on'
+pm_stop
+pm_start
+
+# Le dump ne passe que par le tube : pg_restore note que son entrée est un tube et qu'aucun fichier
+# n'existe dans le répertoire temporaire du Job.
+mkdir "$pm/shim" "$pm/jobtmp"
+cat >"$pm/shim/pg_restore" <<SHIM
+#!/usr/bin/env bash
+[ -p /dev/stdin ] && : >>"$pm/piped"
+[ -z "\$(find "$pm/jobtmp" -type f)" ] || : >>"$pm/dump-file"
+[ -z "\${RESTORE_EXIT:-}" ] || exit "\$RESTORE_EXIT"
+exec "$bindir/pg_restore" "\$@"
+SHIM
+# DUMP_CUT : flux coupé à N octets ; DUMP_EXIT : code de sortie imposé après le flux.
+cat >"$pm/shim/pg_dump" <<SHIM
+#!/usr/bin/env bash
+if [ -n "\${DUMP_CUT:-}" ]; then
+  "$bindir/pg_dump" "\$@" | head -c "\$DUMP_CUT"
+else
+  "$bindir/pg_dump" "\$@"
+fi
+rc=\$?
+exit "\${DUMP_EXIT:-\$rc}"
+SHIM
+chmod +x "$pm/shim/pg_restore" "$pm/shim/pg_dump"
+
+run_job() { # $1 script ; sortie dans $pm/out, message de fin du conteneur dans $pm/end
+  PATH="$pm/shim:$bindir:$PATH" PGHOST="$pm/sock" PGUSER=postgres TERMINATION_LOG="$pm/end" \
+    TMPDIR="$pm/jobtmp" bash -ec "$(cat "$1")" >"$pm/out" 2>&1
+}
+verdicts=$3
+only_numbers() {
+  if grep -Evq "^(postmill(inngest)?_(tables|rows)=[0-9]+|postmill_table_[A-Za-z]+=[0-9]+|POSTMILL_RESTORE=(PASS|($verdicts) reason=[a-z_]+))\$" "$pm/out"; then return 1; fi
+}
+
+run_job "$pm/job.sh" || fail "reason=postmill_nominal $(tail -1 "$pm/out")"
+{ only_numbers && grep -qx 'POSTMILL_RESTORE=PASS' "$pm/out" && grep -qx 'postmill_rows=4' "$pm/out" &&
+  grep -qx 'postmillinngest_rows=2' "$pm/out" && grep -qx 'postmill_table_ApiKey=1' "$pm/out"; } ||
+  fail "reason=postmill_nominal_output"
+grep -q 'POSTMILL_RESTORE=PASS' "$pm/end" || fail "reason=postmill_termination_message"
+{ [ -e "$pm/piped" ] && [ ! -e "$pm/dump-file" ] && [ -z "$(find "$pm/jobtmp" -type f)" ]; } ||
+  fail "reason=postmill_dump_on_disk"
+if grep -Eq 'mktemp|pg_dump .* (-f|--file)' "$pm/job.sh"; then fail "reason=postmill_dump_on_disk"; fi
+pm_stop
+read_dbs=$(sed -n 's/.*connection authorized:.* database=\([a-z_]*\).*/\1/p' "$pm/server.all" | sort -u | tr '\n' ' ')
+[ "$read_dbs" = "$4postmill postmill_relu postmillinngest postmillinngest_relu " ] ||
+  fail "reason=postmill_databases_read $read_dbs"
+
+drop_relu() {
+  sql -c 'drop database if exists postmill_relu' -c 'drop database if exists postmillinngest_relu'
+}
+# $1 cas, $2 raison attendue ; le reste : réglages des doublures. Un bout du tube en échec : jamais
+# PASS, et la raison désigne le bon bout.
+broken_pipe_case() {
+  local name=$1 want=$2
+  shift 2
+  pm_start
+  drop_relu
+  # shellcheck disable=SC2163 # "$@" porte des affectations NOM=valeur
+  if (export "$@"; run_job "$pm/job.sh"); then fail "reason=postmill_${name}_accepted"; fi
+  pm_stop
+  { grep -qx "POSTMILL_RESTORE=FAIL reason=$want" "$pm/out" && only_numbers; } ||
+    fail "reason=postmill_${name}_output $(tail -1 "$pm/out")"
+}
+broken_pipe_case flux_coupe pg_dump_postmill DUMP_CUT=2000 DUMP_EXIT=1
+# Flux complet et comptes égaux, mais pg_dump sort en échec : seul son code le dit.
+broken_pipe_case dump_en_echec pg_dump_postmill DUMP_EXIT=1
+broken_pipe_case restore_en_echec pg_restore_postmill DUMP_EXIT=141 RESTORE_EXIT=1
+# Mutation : sans le code de pg_dump, le même échec passe.
+# shellcheck disable=SC2016 # motifs littéraux du script du Job
+sed -e '/case "\${status\[0\]}"/d' -e '/\[ "\${status\[0\]}" = 0 \]/d' "$pm/job.sh" >"$pm/job.status.sh"
+if cmp -s "$pm/job.sh" "$pm/job.status.sh"; then fail "reason=postmill_status_mutation_did_not_apply"; fi
+pm_start
+drop_relu
+(export DUMP_EXIT=1; run_job "$pm/job.status.sh") || fail "reason=postmill_status_mutation_not_detected"
+pm_stop
+
+# Ligne fautive à la relecture : la contrainte accepte la source et refuse la copie, et l'erreur cite
+# la valeur dans son message même (`invalid input syntax`), que `terse` ne retire pas.
+pm_start
+drop_relu
+sql -d postmill >/dev/null <<'SQL'
+set role postmill;
+create function refuse_relu(v text) returns boolean language plpgsql as
+  $$ begin if current_database() = 'postmill_relu' then perform v::int; end if; return true; end $$;
+alter table "User" add constraint refuse_relu check (public.refuse_relu(v));
+SQL
+pm_stop
+
+# $1 script du Job : le joue sur un journal serveur vide, la restauration doit échouer.
+run_failing_job() {
+  pm_start
+  sql -c 'drop database if exists postmill_relu'
+  if run_job "$1"; then fail "reason=postmill_failure_accepted"; fi
+  pm_stop
+  grep -qx 'POSTMILL_RESTORE=FAIL reason=pg_restore_postmill' "$pm/out" || fail "reason=postmill_failure_output"
+}
+run_failing_job "$pm/job.sh"
+only_numbers || fail "reason=postmill_failure_output_not_numbers"
+if grep -qF "$secret" "$pm/out" "$pm/end" "$pm/server.all"; then fail "reason=postmill_value_leaked"; fi
+
+# Mutations : la valeur est bien dans la ligne fautive. Sans `panic`, le journal serveur la porte
+# malgré `terse` ; sans le rejet de stderr, le journal du Job la porte.
+sed 's| -c log_min_messages=panic||' "$pm/job.sh" >"$pm/job.messages.sh"
+sed '/^exec 2>\/dev\/null$/d' "$pm/job.sh" >"$pm/job.stderr.sh"
+for mutant in messages stderr; do
+  if cmp -s "$pm/job.sh" "$pm/job.$mutant.sh"; then fail "reason=postmill_${mutant}_mutation_did_not_apply"; fi
+done
+run_failing_job "$pm/job.messages.sh"
+grep -qF "$secret" "$pm/server.all" || fail "reason=postmill_messages_mutation_not_detected"
+run_failing_job "$pm/job.stderr.sh"
+grep -qF "$secret" "$pm/out" || fail "reason=postmill_stderr_mutation_not_detected"
+}
+
+# Tout Job qui lit le mot de passe superutilisateur de la copie est joué : aucun n'échappe au test.
+readers=$(grep -rl 'postmill-restore-superuser' "$repo_root/k8s" | xargs grep -l '^kind: Job$' | sed "s|^$repo_root/k8s/||" | sort)
+[ "$readers" = "optional/postmill-restore-verify/verify-job.yaml" ] || fail "reason=postmill_job_not_covered $readers"
+postmill_job optional/postmill-restore-verify postmill-restore-verify-3 'CONNECT_FAIL|EMPTY|INCOMPLETE|FAIL' 'postgres '
+
 echo "ORILUE_RESTORE_DRILL_LOGS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"
