@@ -52,7 +52,9 @@ Contrôle : `bash tests/harness/conso-par-personne-test.sh` (vrai SQL, PostgreSQ
 
 ## Retour arrière
 
-1. Revert de la PR. Argo CD retire les Jobs, les requêtes, l'alerte et le tableau, mais pas la fonction : elle est dans les bases.
+1. Revert de la PR. Argo CD retire les requêtes, l'alerte et le tableau, mais ni la fonction, qui est dans les bases, ni les
+   deux Jobs : ce sont des hooks, qu'il n'élague pas. Les supprimer à la main : Job `immich-conso-releve` (namespace `immich`)
+   et Job `rakazo-conso-releve` (namespace `databases`).
 2. Dans chaque base (`immich`, `rakazo`), avec le compte propriétaire, retirer les droits et le schéma. Aucune donnée n'y est
    rangée :
 
