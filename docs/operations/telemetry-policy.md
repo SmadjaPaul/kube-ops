@@ -158,6 +158,7 @@ name, plus a request/correlation id where a request spans services.
 |---|---|---|
 | Prometheus | 10d, 14 GB cap | alerts and dashboards use windows of 5m to 3d |
 | Loki | 168h | enough for incident review; logs are reconstructible and not backed up |
+| Loki, stream `factory-dora` | 90d | daily delivery reading, about 45 KB a week, compared week by week (PLT-1117); not backed up |
 | Tempo | 168h | candidate for removal, see backlog |
 
 ## Backlog (not delivered)
