@@ -280,6 +280,7 @@ tests/harness/kube-preflight-test.sh
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
 tests/harness/ma-reconcile-test.sh
 tests/harness/mcp-gateway-contract-test.sh
+tests/harness/mcp-gateway-contract-rouge-test.sh
 tests/harness/oke-bootstrap-test.sh
 tests/harness/optio-canceled-pagination-test.sh
 tests/harness/optio-orphan-pvc-janitor-test.sh
