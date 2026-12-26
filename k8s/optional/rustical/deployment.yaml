@@ -50,8 +50,9 @@ spec:
               value: '["openid", "profile", "email", "groups"]'
             - name: RUSTICAL_OIDC__ALLOW_SIGN_UP
               value: "true"
+            # PRD-232: single sign-on only for the web page. DAV clients keep their app tokens.
             - name: RUSTICAL_FRONTEND__ALLOW_PASSWORD_LOGIN
-              value: "true"
+              value: "false"
           envFrom:
             - secretRef:
                 name: rustical-oidc
