@@ -2,8 +2,9 @@
 # `postmill-restore` s'il existe et a au moins 2100 s avec un contrôle fini (Complete ou Failed), ou au
 # moins 4500 s sinon. Elle agit donc aussi sur une copie arrivée tard ou recréée, tant que l'essai est
 # dans Git. 2100 s : plus qu'une synchronisation Argo (controller.sync.timeout.seconds, 1800 s).
-# Une exécution ne réussit (CLEANUP=PASS) que si le Cluster et le PVC sont absents ET que le contrôle
-# est Complete (la copie a donc été vue). Toute autre fin est un échec : la suivante recommence.
+# Une exécution réussit si le Cluster et le PVC sont absents ET que le contrôle est fini : `copy=absent`, puis
+# `control=passed` (Job Complete) ou `control=failed` (Job Failed). Toute autre fin est un échec : la suivante
+# recommence. Un succès du CronJob ne dit donc pas que le contrôle a réussi : lire le message.
 # activeDeadlineSeconds coupe une seule exécution bloquée, pour que `Forbid` n'arrête pas les autres.
 apiVersion: batch/v1
 kind: CronJob
@@ -52,7 +53,7 @@ spec:
                   # Pas de --request-timeout : sans kubeconfig, cette option fait ignorer à kubectl l'accès du
                   # pod, et il vise localhost:8080 (kubernetes/kubernetes#93474). Borne : activeDeadlineSeconds.
                   k() { kubectl -n postmill-restore-drill "$@"; }
-                  verify() { k get jobs.batch postmill-restore-verify-2 --ignore-not-found -o json; }
+                  verify() { k get jobs.batch postmill-restore-verify-3 --ignore-not-found -o json; }
                   # $1 : JSON du Job de contrôle (vide : absent) ; $2 : filtre sur le type de condition.
                   conditions() { printf '%s' "${1:-null}" | jq "[.status.conditions[]? | select(.status == \"True\" and ($2))] | length"; }
                   # Verdict au journal et dans le message de fin du conteneur, lisible dans Argo : code seul.
@@ -77,9 +78,13 @@ spec:
                   left=$(k get persistentvolumeclaims postmill-restore-1 --ignore-not-found -o name) || stop pvc_unreadable
                   [ -z "$left" ] || stop pvc_still_present
                   job=$(verify) || stop verify_unreadable
-                  complete=$(conditions "$job" '.type == "Complete"') || stop verify_unreadable
-                  [ "$complete" != 0 ] || stop copy_never_proven_seen
-                  verdict 'CLEANUP=PASS cluster=absent pvc=absent'
+                  passed=$(conditions "$job" '.type == "Complete"') || stop verify_unreadable
+                  failed=$(conditions "$job" '.type == "Failed"') || stop verify_unreadable
+                  if [ "$passed" != 0 ]; then control=passed
+                  elif [ "$failed" != 0 ]; then control=failed
+                  else stop control_not_finished
+                  fi
+                  verdict "CLEANUP=PASS copy=absent control=$control"
               volumeMounts:
                 - {name: tmp, mountPath: /tmp}
           volumes:

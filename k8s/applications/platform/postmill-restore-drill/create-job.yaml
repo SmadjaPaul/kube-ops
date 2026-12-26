@@ -1,0 +1,67 @@
+# Une seule copie par essai. Ce Job n'est pas un hook : Argo le crée une fois, puis une relance, un délai de
+# synchronisation dépassé ou un nouveau commit le laissent en place. Il n'a pas de TTL : fini, il ne rejoue
+# pas, donc une copie supprimée par le nettoyage ne revient pas. `kubectl create` ne remplace jamais un
+# objet : si le Cluster existe, l'API répond `AlreadyExists`. activeDeadlineSeconds :
+# aucune création plus de 10 min après le début du Job. Un nouvel essai demande un Job d'un autre nom.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postmill-restore-create-3
+  namespace: postmill-restore-drill
+  annotations:
+    # Après la politique réseau et le manifeste (vague 0).
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postmill-restore-create
+    spec:
+      restartPolicy: Never
+      serviceAccountName: postmill-restore-create
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: create
+          image: docker.io/alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          env:
+            - {name: HOME, value: /tmp}
+          command: [bash, -c]
+          args:
+            - |
+              set -uo pipefail
+              # Code seul au journal et dans le message de fin du conteneur.
+              verdict() { echo "$1"; printf '%s' "$1" >"${TERMINATION_LOG:-/dev/termination-log}" || true; }
+              if out=$(kubectl -n postmill-restore-drill create -f /manifest/cluster.yaml 2>&1); then
+                verdict 'COPY_CREATE=PASS copy=created'
+                exit 0
+              fi
+              # AlreadyExists : le Cluster existe, sans dire lequel (réponse perdue à l'essai précédent,
+              # ancienne copie ou copie en cours de suppression). Son absence se lit avant la fusion (runbook).
+              case "$out" in
+                *'(AlreadyExists)'*) verdict 'COPY_CREATE=PASS copy=already_there'; exit 0 ;;
+              esac
+              # Pas une preuve d'absence : l'API a pu créer le Cluster sans que sa réponse arrive. Le contrôle et
+              # le nettoyage lisent le Cluster lui-même, pas ce verdict.
+              verdict 'COPY_CREATE=NOT_PASS reason=create_failed'
+              exit 1
+          volumeMounts:
+            - {name: manifest, mountPath: /manifest, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: manifest, configMap: {name: postmill-restore-cluster}}
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
