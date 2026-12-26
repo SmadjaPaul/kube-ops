@@ -90,5 +90,13 @@ if [[ -n ${AGENTGATEWAY_BIN:-} ]]; then
     echo "FAIL cle echangee : une autre route echoue aussi" >&2; failed=1
   fi
 fi
+
+# Recettes du foyer : la regle perd la liste signee dans le jeton. Seule la route de la famille doit echouer.
+if [[ -n ${AGENTGATEWAY_BIN:-} ]]; then
+  attendre "recettes sans la liste du jeton" 1 '^FAIL famille-demandes code=L[1-9][0-9]*$' env CONTRAT_ROUGE=recettes_sans_garde bash "$contract"
+  if awk '/^FAIL / && !/^FAIL famille-demandes code=L/ {autre = 1} END {exit !autre}' "$work/sortie"; then
+    echo "FAIL recettes sans la liste du jeton : une autre route echoue aussi" >&2; failed=1
+  fi
+fi
 echo "MCP_GATEWAY_CONTRACT_ROUGE=$([[ $failed == 0 ]] && echo PASS || echo FAIL)"
 exit "$failed"

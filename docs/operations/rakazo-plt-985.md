@@ -613,6 +613,8 @@ création et modification ; la route n’expose que la création et la lecture d
 le Secret `mcp-gateway-famille-linear` manque, le nouveau pod attend et l'ancien sert les autres routes (un replica,
 stratégie par défaut, ExternalSecret une vague avant).
 
+La même route donne cinq lectures des recettes à qui a Mealie dans ses applications : [recettes-assistant.md](recettes-assistant.md).
+
 Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son compte Authentik :
 
 | Champ | Valeur |
