@@ -1,0 +1,30 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sensitive-rbac-rule
+policies:
+- ../../../policy/static/sensitive.yaml
+resources:
+- resources.yaml
+results:
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["read-configmaps"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["empty-role"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["wildcard-verb"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ClusterRole", "policy": "sensitive-rbac-rule", "resources": ["wildcard-resource"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["wildcard-group"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["read-secrets"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["exec"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["wildcard-subresource"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["write-rbac"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["write-workload"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ClusterRole", "policy": "sensitive-rbac-rule", "resources": ["write-namespace"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ClusterRole", "policy": "sensitive-rbac-rule", "resources": ["write-volume"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ClusterRole", "policy": "sensitive-rbac-rule", "resources": ["read-namespace"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "ClusterRole", "policy": "sensitive-rbac-rule", "resources": ["write-crd"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ClusterRole", "policy": "sensitive-rbac-rule", "resources": ["write-apiservice"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ClusterRole", "policy": "sensitive-rbac-rule", "resources": ["approve-csr"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["write-route"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["read-route"], "result": "pass"}
+- {"isValidatingPolicy": true, "kind": "Role", "policy": "sensitive-rbac-rule", "resources": ["impersonate"], "result": "fail"}
+- {"isValidatingPolicy": true, "kind": "ClusterRole", "policy": "sensitive-rbac-rule", "resources": ["aggregation"], "result": "fail"}

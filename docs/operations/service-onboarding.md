@@ -25,6 +25,16 @@ Authority: [AGENTS.md](../../AGENTS.md). Keep upstream Kubernetes/Helm/Kustomize
 1. Add the app, prove it and merge it: `.agents/skills/deploy-a-service/SKILL.md` (sections Files and Q7).
 2. Retirement: first remove its address ([order](../golden-paths/acces-reseau.md#retirer-ou-revenir-en-arrière), UniFi before the resolver). Then delete the app folder, its line in the domain `kustomization.yaml` and in `scripts/affected-tests.conf`. Removing `argocd-app.yaml` never deletes the live resources (`preserveResourcesOnDeletion`); `scripts/argo-orphan-inventory.sh` (read-only) lists what stays. Before that, remove imports before deleting old manifests, classify retained state separately, check Argo prune ownership and existing PVC/PV and backup inventory. Never infer permission to erase data. Authentik keeps an application and its provider after you remove them from the blueprints: add both to `k8s/infrastructure/auth/authentik/extra/blueprints/apps-retired.yaml` (`state: absent`) and keep their lines in `authentik-objects.inventory.tsv`; `npm run check:authentik-retirements` enforces it.
 
+### Objets sensibles
+
+`scripts/policy-check.sh` demande que certains objets du rendu figurent dans `policy/sensitive.tsv` : droits, routes
+publiques, exceptions de politique, ressources payantes (règles : `policy/static/sensitive.yaml`). Un objet ajouté ou
+modifié donne `SENSITIVE_OBJECTS=FAIL` et son nom. Lancer `bash scripts/check-sensitive-objects.sh --update`, commiter
+le registre avec le manifeste, et laisser la PR en brouillon : son merge revient à Paul. Une montée de chart qui change
+des droits suit la même règle. Le retrait d'un volume est jugé par `stateful-plan`.
+Quand le contrôle passe, la CI nomme les objets inscrits par la PR (annotation et résumé du job `npm check`).
+Un nouveau chemin déployé par Argo CD doit être couvert par une racine de `scripts/check-sensitive-objects.sh`.
+
 ## Existing exception (2026-10-21)
 
 The former `k8s/applications/restore` ApplicationSet path (absent from Git) was removed from the ApplicationSet; the ApplicationSet uses `preserveResourcesOnDeletion`, so any live `apps-restore` Application keeps its resources and needs a separate operator decision. Listmonk and Twenty have no Git manifest and no Argo Application; their Released `Retain` PVs (for example `twenty/twenty-postgresql-1`) are data to keep. Paperclip has no Git manifest; its Released `Retain` PV `paperclip-data` still holds rollback data. Dormant manifest deletion remains subject to an operator decision.

@@ -1,0 +1,11 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sensitive-policy-exception
+policies:
+- ../../../policy/static/sensitive.yaml
+resources:
+- resources.yaml
+results:
+- {"isValidatingPolicy": true, "kind": "PolicyException", "policy": "sensitive-policy-exception", "resources": ["exception"], "result": "fail"}

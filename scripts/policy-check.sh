@@ -124,8 +124,13 @@ if [[ $mode == update ]]; then
     cat "$work/current.tsv"
   } >"$BASELINE"
   echo "POLICY_BASELINE=UPDATED violations=$(wc -l <"$work/current.tsv" | tr -d ' ')"
+  bash scripts/check-sensitive-objects.sh --update
   exit 0
 fi
+
+# Objets sensibles (PLT-1064) : registre policy/sensitive.tsv, sur les racines demandees et toutes celles hors V1.
+sensitive=0
+if [[ $requested == all ]]; then bash scripts/check-sensitive-objects.sh || sensitive=1; else bash scripts/check-sensitive-objects.sh "${roots[@]}" || sensitive=1; fi
 
 grep -vE '^#|^$' "$BASELINE" | sort -u >"$work/baseline.tsv"
 comm -13 "$work/baseline.tsv" "$work/current.tsv" >"$work/new.tsv"
@@ -147,4 +152,5 @@ if [[ -s "$work/new.tsv" ]]; then
   echo "Corriger le manifeste (regle dans k8s/CLAUDE.md). Le message de chaque regle : grep -A1 'name: <politique>' des fichiers de politique." >&2
   exit 1
 fi
+((sensitive == 0)) || { echo "POLICY_CHECK=FAIL sensitive_objects" >&2; exit 1; }
 echo "POLICY_CHECK=PASS violations=$(wc -l <"$work/current.tsv" | tr -d ' ') baseline=$(wc -l <"$work/baseline.tsv" | tr -d ' ') roots=${#roots[@]} duration_seconds=$elapsed"

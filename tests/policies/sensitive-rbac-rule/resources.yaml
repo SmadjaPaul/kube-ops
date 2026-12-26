@@ -1,0 +1,40 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "read-configmaps", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["configmaps", "pods"], "verbs": ["get", "list", "watch"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "empty-role", "namespace": "demo"}, "rules": []}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "wildcard-verb", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["*"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": {"name": "wildcard-resource", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["*"], "verbs": ["get"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "wildcard-group", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": ["*"], "resources": ["configmaps"], "verbs": ["get"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "read-secrets", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "exec", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["pods/exec"], "verbs": ["create"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "wildcard-subresource", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["pods/*"], "verbs": ["create"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "write-rbac", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": ["rbac.authorization.k8s.io"], "resources": ["roles"], "verbs": ["patch"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "write-workload", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["patch"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": {"name": "write-namespace", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["namespaces"], "verbs": ["create"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": {"name": "write-volume", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["persistentvolumes"], "verbs": ["patch"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": {"name": "read-namespace", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["namespaces", "persistentvolumes"], "verbs": ["get", "list"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": {"name": "write-crd", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": ["apiextensions.k8s.io"], "resources": ["customresourcedefinitions"], "verbs": ["update"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": {"name": "write-apiservice", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": ["apiregistration.k8s.io"], "resources": ["apiservices"], "verbs": ["create"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": {"name": "approve-csr", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": ["certificates.k8s.io"], "resources": ["certificatesigningrequests/approval"], "verbs": ["update"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "write-route", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": ["gateway.networking.k8s.io"], "resources": ["httproutes"], "verbs": ["patch"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "read-route", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": ["gateway.networking.k8s.io"], "resources": ["httproutes"], "verbs": ["watch"]}]}
+---
+{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "impersonate", "namespace": "demo"}, "rules": [{"apiGroups": ["batch"], "resources": ["jobs"], "verbs": ["get"]}, {"apiGroups": [""], "resources": ["users"], "verbs": ["impersonate"]}]}
+---
+{"aggregationRule": {"clusterRoleSelectors": []}, "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": {"name": "aggregation", "namespace": "demo"}, "rules": []}

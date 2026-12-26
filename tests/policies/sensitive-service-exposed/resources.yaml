@@ -1,0 +1,6 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+{"apiVersion": "v1", "kind": "Service", "metadata": {"name": "clusterip", "namespace": "app"}, "spec": {"ports": [{"port": 80}], "selector": {"a": "b"}, "type": "ClusterIP"}}
+---
+{"apiVersion": "v1", "kind": "Service", "metadata": {"name": "loadbalancer", "namespace": "app"}, "spec": {"ports": [{"port": 80}], "selector": {"a": "b"}, "type": "LoadBalancer"}}
+---
+{"apiVersion": "v1", "kind": "Service", "metadata": {"name": "nodeport", "namespace": "app"}, "spec": {"ports": [{"port": 80}], "selector": {"a": "b"}, "type": "NodePort"}}

@@ -151,7 +151,14 @@ done
 # Before the contract test: its render cache pulls Helm charts into the copy, which the guard cannot parse.
 (cd "$c" && bash tests/harness/pg-shared-homelab-isolation-guard-test.sh >"$tmp/iso.out" 2>&1) || { tail -20 "$tmp/iso.out" >&2; fail "isolation guard on the scaffold result"; }
 (cd "$c" && bash tests/harness/eso-generated-secrets-contract-test.sh >"$tmp/contract.out" 2>&1) || { tail -20 "$tmp/contract.out" >&2; fail "eso-generated-secrets-contract-test on the scaffold result"; }
-(cd "$c" && V1_CONTRACT_ROOTS=k8s/infrastructure/auth,k8s/infrastructure/database,k8s/applications/tools bash scripts/policy-check.sh >"$tmp/policy.out" 2>&1) || { tail -30 "$tmp/policy.out" >&2; fail "policy-check on the scaffold result"; }
+# The scaffold widens two reader Roles: the sensitive register must name exactly these, and no other rule may fail
+# (another new violation ends policy-check with new_violations=N instead of sensitive_objects).
+if (cd "$c" && V1_CONTRACT_ROOTS=k8s/infrastructure/auth,k8s/infrastructure/database,k8s/applications/tools bash scripts/policy-check.sh >"$tmp/policy.out" 2>&1); then
+  fail "policy-check did not report the widened Roles"
+fi
+[[ $(tail -1 "$tmp/policy.out") == "POLICY_CHECK=FAIL sensitive_objects" &&
+  $(sed -nE 's/^  homelab (sensitive-.*)/\1/p' "$tmp/policy.out") == $'sensitive-rbac-rule -> auth/Role/eso-k8s-auth-reader\nsensitive-rbac-rule -> databases/Role/eso-k8s-databases-reader' ]] ||
+  { tail -30 "$tmp/policy.out" >&2; fail "policy-check on the scaffold result"; }
 
 # --- 5. mutation: the contract must notice a missing resourceNames insertion -----------------
 mut="$tmp/mutant"; mkdir -p "$mut"

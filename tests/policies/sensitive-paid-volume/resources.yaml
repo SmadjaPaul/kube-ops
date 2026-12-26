@@ -1,0 +1,40 @@
+# Généré par tests/policies/gen-tests.py : ne pas éditer à la main.
+{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": {"name": "local-class", "namespace": "demo"}, "spec": {"storageClassName": "longhorn-fast"}}
+---
+{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": {"name": "static-volume", "namespace": "demo"}, "spec": {"storageClassName": ""}}
+---
+{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": {"name": "oci-class", "namespace": "demo"}, "spec": {"storageClassName": "oci-bv"}}
+---
+{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": {"name": "default-class", "namespace": "demo"}, "spec": {"accessModes": ["ReadWriteOnce"]}}
+---
+{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "statefulset-local", "namespace": "demo"}, "spec": {"template": {"spec": {"volumes": []}}, "volumeClaimTemplates": [{"metadata": {"name": "data"}, "spec": {"storageClassName": "longhorn-bulk"}}]}}
+---
+{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "statefulset-claim", "namespace": "demo"}, "spec": {"template": {"spec": {"volumes": []}}, "volumeClaimTemplates": [{"metadata": {"name": "data"}, "spec": {"storageClassName": "longhorn-bulk"}}, {"metadata": {"name": "data"}, "spec": {"storageClassName": "oci-bv"}}]}}
+---
+{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "statefulset-ephemeral", "namespace": "demo"}, "spec": {"template": {"spec": {"volumes": [{"ephemeral": {"volumeClaimTemplate": {"spec": {"storageClassName": "oci-bv"}}}, "name": "work"}]}}}}
+---
+{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "deployment-empty-dir", "namespace": "demo"}, "spec": {"template": {"spec": {"volumes": [{"emptyDir": {}, "name": "tmp"}, {"ephemeral": {"volumeClaimTemplate": {"spec": {"storageClassName": "longhorn-bulk-scratch"}}}, "name": "work"}]}}}}
+---
+{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "deployment-ephemeral", "namespace": "demo"}, "spec": {"template": {"spec": {"volumes": [{"ephemeral": {"volumeClaimTemplate": {"spec": {"storageClassName": "oci-bv"}}}, "name": "work"}]}}}}
+---
+{"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": "job-ephemeral", "namespace": "demo"}, "spec": {"template": {"spec": {"volumes": [{"ephemeral": {"volumeClaimTemplate": {"spec": {"storageClassName": "oci-bv"}}}, "name": "work"}]}}}}
+---
+{"apiVersion": "batch/v1", "kind": "CronJob", "metadata": {"name": "cronjob-ephemeral", "namespace": "demo"}, "spec": {"jobTemplate": {"spec": {"template": {"spec": {"volumes": [{"ephemeral": {"volumeClaimTemplate": {"spec": {"storageClassName": "oci-bv"}}}, "name": "work"}]}}}}}}
+---
+{"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "pod-ephemeral", "namespace": "demo"}, "spec": {"volumes": [{"ephemeral": {"volumeClaimTemplate": {"spec": {"storageClassName": "oci-bv"}}}, "name": "work"}]}}
+---
+{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "database-local", "namespace": "demo"}, "spec": {"storage": {"storageClass": "longhorn-fast"}, "walStorage": {"storageClass": "longhorn-fast"}}}
+---
+{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "database-oci", "namespace": "demo"}, "spec": {"storage": {"storageClass": "oci-bv"}}}
+---
+{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "database-wal", "namespace": "demo"}, "spec": {"storage": {"storageClass": "longhorn-fast"}, "walStorage": {"storageClass": "oci-bv"}}}
+---
+{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "database-default", "namespace": "demo"}, "spec": {"storage": {"size": "1Gi"}}}
+---
+{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": {"name": "database-tablespace", "namespace": "demo"}, "spec": {"storage": {"storageClass": "longhorn-fast"}, "tablespaces": [{"name": "t", "storage": {"storageClass": "oci-bv"}}]}}
+---
+{"apiVersion": "monitoring.coreos.com/v1", "kind": "Prometheus", "metadata": {"name": "prometheus-oci", "namespace": "demo"}, "spec": {"storage": {"volumeClaimTemplate": {"metadata": {"name": "data"}, "spec": {"storageClassName": "oci-bv"}}}}}
+---
+{"apiVersion": "storage.k8s.io/v1", "kind": "StorageClass", "metadata": {"name": "class-longhorn", "namespace": "demo"}, "provisioner": "driver.longhorn.io"}
+---
+{"apiVersion": "storage.k8s.io/v1", "kind": "StorageClass", "metadata": {"name": "class-other", "namespace": "demo"}, "provisioner": "blockvolume.csi.oraclecloud.com"}

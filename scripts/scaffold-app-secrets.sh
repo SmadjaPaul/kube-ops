@@ -557,5 +557,5 @@ echo "Reloader: on the consumer Deployment, secret.reloader.stakater.com/reload:
 for m in ${manual[@]+"${manual[@]}"}; do echo "TODO: $m"; done
 echo "Doppler: ${doppler_notes[*]:+see below}${doppler_notes[*]:-nothing to create or copy by hand for T1, T3, T4, T5 (generated in the cluster).}"
 for n in ${doppler_notes[@]+"${doppler_notes[@]}"}; do echo "  - $n"; done
-echo "Next: mise run check; kustomize build --enable-helm on each touched root; open the PR as draft."
+echo "Next: bash scripts/check-sensitive-objects.sh --update (widened Roles: merge reserved to Paul); mise run check; kustomize build --enable-helm on each touched root; open the PR as draft."
 ((write)) || echo "Dry-run: nothing written. Re-run with --write."
