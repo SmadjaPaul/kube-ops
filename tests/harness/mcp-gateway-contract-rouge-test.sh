@@ -81,5 +81,13 @@ elif [[ ${AGENTGATEWAY_REQUIRED:-} == 1 ]]; then
 else
   echo "NOT_TESTED garde perdue, meme jeton : AGENTGATEWAY_BIN absent"
 fi
+
+# Cle echangee : bob porte la cle d'alice. Seul le cas des recettes doit echouer.
+if [[ -n ${AGENTGATEWAY_BIN:-} ]]; then
+  attendre "cle Mealie echangee" 1 '^FAIL recettes code=L[1-9][0-9]*$' env CONTRAT_ROUGE=cle_echangee bash "$contract"
+  if awk '/^FAIL / && !/^FAIL recettes code=L/ {autre = 1} END {exit !autre}' "$work/sortie"; then
+    echo "FAIL cle echangee : une autre route echoue aussi" >&2; failed=1
+  fi
+fi
 echo "MCP_GATEWAY_CONTRACT_ROUGE=$([[ $failed == 0 ]] && echo PASS || echo FAIL)"
 exit "$failed"

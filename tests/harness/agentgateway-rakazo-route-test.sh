@@ -65,6 +65,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
        ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
        ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"]]},
+     "recettes": {client: "mcp-recettes", targets: [["recettes", "https://mealie.smadja.dev"]]},
      # PLT-1075 (D-2026-12-22-09): Postmill drafts for the personal agent, its own client.
      "paul-agent-postmill": {client: "mcp-paul-agent-postmill", targets: [
        ["postmill", "http://postmill.postmill.svc.cluster.local/api/mcp"]]},
