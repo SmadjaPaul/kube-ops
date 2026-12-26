@@ -101,7 +101,7 @@ grep -q 'name: pg-demoapp-ns' "$c/$p/cluster.yaml" || fail "managed role not add
 [[ $(yq -r '.spec.managed.roles[-1].name' "$c/$p/cluster.yaml") == demoapp ]] || fail "managed role name (appended last)"
 yq -e '.spec.envFrom' "$c/$a/values.yaml" >/dev/null 2>&1 || true
 grep -A2 'name: oidc-demoapp-ns' "$c/$a/values.yaml" | grep -q 'optional: true' || fail "envFrom entry lacks optional: true"
-grep -q 'authentik-blueprint-librechat,oidc-demoapp-ns"' "$c/$a/values.yaml" || fail "Reloader list not extended"
+grep -Eq 'secret\.reloader\.stakater\.com/reload: "[^"]+,oidc-demoapp-ns"' "$c/$a/values.yaml" || fail "Reloader list not extended"
 for f in demoapp-oidc-externalsecret demoapp-db-externalsecret demoapp-session-generated-secret; do
   grep -q -- "- $f.yaml" "$c/$d/kustomization.yaml" || fail "app kustomization lacks $f"
 done
