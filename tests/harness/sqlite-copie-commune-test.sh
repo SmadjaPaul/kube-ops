@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Composant components/sqlite-copie (Mealie, Trilium) : le hook ne laisse aucun fichier partiel et
+# Composant components/sqlite-copie (Mealie, Trilium, TREK) : le hook ne laisse aucun fichier partiel et
 # garde la dernière bonne copie en cas d'échec ; la restauration la remet en place sans rien
 # supprimer ; le rendu de chaque application vise sa base et garde la ConfigMap dans le backup.
 # Statique : fichiers temporaires et rendu Kustomize local, aucun accès cluster.
@@ -89,5 +89,6 @@ verifier() { # <racine> <application> <base> <volume> <uid du sidecar>
 }
 verifier k8s/applications/web/trilium trilium /home/node/trilium-data/document.db trilium-data 1000
 verifier k8s/applications/catalog/mealie mealie /app/data/mealie.db data 911
+verifier k8s/applications/catalog/trek trek /app/data/travel.db data 1000
 
 echo "SQLITE_COPIE_COMMUNE_TEST=PASS"

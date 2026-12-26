@@ -1,0 +1,6 @@
+# PRD-233 : TREK a un OIDC natif (Authentik) ; la racine sert la page de connexion (200).
+# La sonde runtime vise une API protégée.
+auth: oidc
+auth_probe: /api/trips
+exceptions:
+  observability: "TREK n'expose pas de /metrics ; couverture générique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

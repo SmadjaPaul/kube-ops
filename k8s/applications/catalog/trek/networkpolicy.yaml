@@ -1,0 +1,43 @@
+# PRD-233 : toute la politique du namespace (exclu de clusterwide-dns-kubeapi).
+# Sortie : DNS et Authentik seulement. Les services externes de TREK (recherche de lieux, météo,
+# devises) sont coupés ; les fonds de carte viennent du navigateur, pas du pod.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: trek, namespace: trek }
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "3000" }
+    # KEDA HTTP add-on: the interceptor (namespace keda) relays the request to the woken pod.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: keda
+            app.kubernetes.io/name: http-add-on
+            app.kubernetes.io/component: interceptor
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "3000" }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    # OIDC : auth.smadja.dev résout sur le VIP de la Gateway interne, puis le serveur Authentik.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "9000" }

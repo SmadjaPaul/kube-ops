@@ -31,4 +31,11 @@ grep -q 'namespace "arc-runners-kube-ops" is not a destination of AppProject "ap
   || { cat "$tmp/out" >&2; fail "nested Application namespace not reported"; }
 grep -q 'runner-application.yaml' "$tmp/out" || fail "offending file not named"
 
+# 4. destination sans server ni name (ligne perdue dans une fusion)
+rm -rf "$tmp/sans" && cp -R "$fixtures/ok" "$tmp/sans"
+projet="$(grep -rl '^kind: AppProject' "$tmp/sans/k8s" | sort | head -1)"
+yq -i 'with(select(.kind == "AppProject"); del(.spec.destinations[0].server))' "$projet"
+if bash "$check" "$tmp/sans" >"$tmp/out" 2>&1; then fail "destination without server must be rejected"; fi
+grep -q 'has neither server nor name' "$tmp/out" || { cat "$tmp/out" >&2; fail "destination without server not reported"; }
+
 echo "OK: argo project namespace contract"
