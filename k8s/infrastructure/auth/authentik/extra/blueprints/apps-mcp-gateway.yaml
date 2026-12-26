@@ -24,7 +24,7 @@ entries:
     attrs:
       name: "MCP gateway: offline_access"
       scope_name: offline_access
-      description: Keep the agent signed in without a new interaction
+      description: Garder la connexion, sans te la redemander à chaque fois
       expression: return {}
   # PLT-1112 : « mes applications ». La liste des applications que la personne du jeton peut ouvrir, calculee ici avec
   # le moteur de politiques d'Authentik ; rien d'autre ne sort. Attachee aux deux seuls clients qui la lisent. Portee
@@ -36,7 +36,7 @@ entries:
     attrs:
       name: "MCP gateway: applications of the person"
       scope_name: offline_access
-      description: Voir la liste des applications que vous pouvez ouvrir
+      description: Voir la liste des applications que tu peux ouvrir
       expression: |
         try:
             from authentik.core.apps import AppAccessWithoutBindings
@@ -239,7 +239,7 @@ entries:
     model: authentik_core.application
     identifiers: {slug: mcp-famille-demandes}
     attrs:
-      name: Demandes de la famille
+      name: Mes applications
       group: IA
       meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_famille_demandes_provider

@@ -11,7 +11,7 @@ admises : demande de Paul du 26/12/2026. Suivi : PRD-231.
   administrateurs (`authentik-admins`), avec ou sans agent (`apps-vaultwarden.yaml`). Rien à faire par personne ; la
   tuile « Mots de passe » paraît seule. Ni inscription directe, ni page d'administration. Le mot de passe maître marche sans Authentik.
 - Ouvert à tous ne veut pas dire prêt : la tuile dit « en essai ». Retirer cette phrase avec la dernière ligne de la liste
-  « Avant de vraies données », et écrire alors la fiche du guide des applications.
+  « Avant de vraies données », et dans la fiche du guide des applications (`accueil.json` et sa copie), qui le dit aussi.
 - Réseau : seul le tunnel Cloudflare d'OKE atteint le pod (`oke/networkpolicy.yaml`). Nom public, refus de `/admin` et
   exception au blocage par pays : homelab-infra, `terraform/cloudflare/oracle-a1.tf`.
 - Santé : `/alive` prend une connexion à la base ; base perdue = pod non prêt = alerte.
