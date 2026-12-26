@@ -8,6 +8,8 @@ toute la liste « Avant de vraies données » et l'accord de Paul. Décision : D
 - État : tout est dans PostgreSQL (`vaultwarden-db`). Pièces jointes et envois sont fermés, `/data` est temporaire.
 - Entrée : première connexion par Authentik, réservée à un groupe. Ni inscription directe, ni page d'administration. Le mot
   de passe maître marche sans Authentik.
+- Réseau : seul le tunnel Cloudflare d'OKE atteint le pod (`oke/networkpolicy.yaml`). Nom public, refus de `/admin` et
+  exception au blocage par pays : homelab-infra, `terraform/cloudflare/oracle-a1.tf`.
 - Santé : `/alive` prend une connexion à la base ; base perdue = pod non prêt = alerte.
 
 ## Changer d'emplacement
@@ -87,6 +89,8 @@ Avant de vraies données, retirer les lignes d'essai du service, puis refaire un
 `base -c 'DROP SCHEMA essai CASCADE'`. Ensuite, ne plus jouer `seed.sql` : l'empreinte seule suffit pour rejouer l'essai.
 
 ## Retour arrière
+
+Fermer l'accès seul, données gardées : `enable_oracle_a1_vaultwarden = false` (homelab-infra), puis revert de l'ouverture réseau.
 
 Un revert seul laisse l'application et la base en marche : Argo CD n'efface rien (`preserveResourcesOnDeletion`), les deux
 places de pods et les 50 Go restent pris. Dans l'ordre :

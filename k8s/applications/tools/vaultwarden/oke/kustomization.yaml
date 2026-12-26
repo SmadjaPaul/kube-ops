@@ -1,7 +1,7 @@
-# Tout ce qui depend d'OKE : volume, dossier de l'archive, mandataire de confiance, source des secrets.
+# Tout ce qui depend d'OKE : volume, dossier de l'archive, mandataire de confiance, source des secrets, entree du tunnel.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
-resources: [external-secrets.yaml]
+resources: [external-secrets.yaml, networkpolicy.yaml]
 configMapGenerator:
   - name: vaultwarden-config
     namespace: vaultwarden

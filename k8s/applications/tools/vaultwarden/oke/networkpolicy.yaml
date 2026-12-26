@@ -1,0 +1,13 @@
+# Seule entree du coffre : le tunnel Cloudflare d'OKE. Le nom public et son retrait sont dans homelab-infra
+# (terraform/cloudflare/oracle-a1.tf, enable_oracle_a1_vaultwarden). S'ajoute a `default-deny`, qui reste ferme.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: vaultwarden-tunnel, namespace: vaultwarden}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: vaultwarden}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": cloudflared, app.kubernetes.io/name: cloudflared}
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
