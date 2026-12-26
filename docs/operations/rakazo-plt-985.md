@@ -649,9 +649,10 @@ L'e-mail tient en 140 mots (contrat). Le reste est dit par l'assistant :
 
 | Information | Où |
 |---|---|
-| MiniMax et prénom (aussi dans l'e-mail, avant le premier message : D-2026-12-25-02), démarche, « si tu oublies » | `config.yaml`, bloc `accueil`, `pourquoi` |
-| Étranger, demande de voyage | même bloc, `etranger` et `voyage` |
-| Applications par appareil | `accueil.json`, champ `installer` ; méthode dans le bloc `accueil` |
+| MiniMax et prénom (aussi dans l'e-mail, avant le premier message : D-2026-12-25-02) | `config.yaml`, bloc `accueil`, `a_savoir` : dans la liste, donc sans second appel |
+| Démarche, « si tu oublies » | `accueil.json`, `mot_accueil`, `pourquoi`, par l'outil `get_mot_accueil` |
+| Étranger, demande de voyage | même outil, `etranger` et `voyage` |
+| Applications par appareil | `accueil.json`, champ `installer` ; méthode par l'outil `get_mot_accueil`, `installer` |
 | Sécurité, sauvegardes et limites | `accueil.json`, `securite`, par l'outil `get_securite` |
 | Guide d'une application, 600 caractères au plus | `accueil.json`, `guides`, par l'outil `get_guide_application` : une application à la fois, parmi celles de la personne |
 | Relier ses photos, pas à pas | `accueil.json`, `liaisons`, rendu avec le guide de Photos ([photos-assistant.md](photos-assistant.md)) |
