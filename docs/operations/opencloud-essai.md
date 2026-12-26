@@ -36,6 +36,9 @@ Fusionner le jour de la synchro.
 
 Si l'étape 7 échoue (droits du volume, attributs étendus) : arrêt, corriger par PR, ne rien changer à la main.
 
+DNS : ajouter les deux noms au résolveur exact (kube-ops), le prouver, puis à `split_dns_forward` (homelab-infra).
+Sinon le routeur rend aussi l'adresse IPv6 publique et le navigateur reçoit un 404.
+
 ## Préparation du jour 1
 
 Comptes existants seulement ([agent-e2e-accounts.md](agent-e2e-accounts.md)) : `test-userready` (A),
@@ -116,13 +119,14 @@ Agent, une PR :
    politique du routeur NetBird ; régénérer `backup-coverage-static.md` ; supprimer ce document.
 2. Authentik : supprimer le blueprint ne supprime pas les objets. Déclarer l'application puis le provider dans
    `apps-retired.yaml` (`state: absent`), retirer `apps-opencloud-essai.yaml`, **garder** les 2 lignes d'inventaire.
+3. DNS, ordre inverse de l'ajout : retirer les deux noms de `split_dns_forward` et appliquer, puis les retirer du résolveur.
 
 L'Application n'a pas de finalizer : son retrait laisse ses ressources en place.
 
 Paul :
 
-3. `just kubectl delete namespace opencloud-essai` (geste destructif). Le volume part avec (classe `Delete`).
-4. Supprimer les fichiers de jeton et netrc locaux s'ils ont été créés sur son poste ; déconnecter le client de bureau.
+4. `just kubectl delete namespace opencloud-essai` (geste destructif). Le volume part avec (classe `Delete`).
+5. Supprimer les fichiers de jeton et netrc locaux s'ils ont été créés sur son poste ; déconnecter le client de bureau.
 
 Ce qui reste après : les 2 lignes d'inventaire Authentik et les 2 entrées `state: absent` ; les comptes de test
 Authentik, inchangés ; les métriques et journaux jusqu'à leur rétention. Vérifier (agent) : plus d'Application,
