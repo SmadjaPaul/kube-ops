@@ -127,14 +127,18 @@ si le réglage le dit (réversible, voir « Archivage des tickets finis »).
 ## Tickets d'investigation Grafana (PLT-976)
 
 Un ticket est de ce type si son créateur Linear figure dans `investigation_creators` de `scripts/optio/pi-release.json`.
-Cette liste reçoit l'identité d'une application ou d'un compte dédié (PLT-974), jamais celle d'une personne. Sans cette
+Cette liste reçoit l'identité de l'application Linear « Alertes Grafana », jamais celle d'une personne. Sans cette
 liste, aucun ticket n'est de ce type. Ne l'ajoute pas dans `ordinary_creators`.
+
+Les tickets d'alerte actuels portent la ligne `Exécutant: agent local` (homelab-infra
+`terraform/grafana-cloud/linear-ticket.tf`) : le triage ne les donne pas au modèle, et la règle ci-dessous ne les
+atteint pas.
 
 Le triage l'admet seulement si le modèle répond `take` avec `kube-ops` ou `homelab-infra`, et si le ticket porte une
 seule ligne « Empreinte d'alerte : … » et un seul lien de rapport. Avant `wip:optio`, il remplace le titre et la
-description : le worker reçoit l'empreinte et le lien, pas le rapport. Tout autre verdict devient une demande à Paul, au
-texte fixe. Le critère de fin est l'alerte résolue après la fusion (niveau RUNTIME, mesure sur la voie locale). Les
-consignes d'investigation (PLT-975) doivent écrire la ligne d'empreinte et le lien sous cette forme.
+description : le worker reçoit l'empreinte (`nom, cluster, alerte locale`, sans ponctuation libre) et le lien, pas le
+rapport. Tout autre verdict devient une demande à Paul, au texte fixe. Le critère de fin est l'alerte
+résolue après la fusion (niveau RUNTIME, mesure sur la voie locale).
 
 ## Archivage des tickets finis
 

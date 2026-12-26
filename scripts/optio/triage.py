@@ -83,7 +83,9 @@ REPO_LINE = re.compile(r"^[ \t]*d[ée]p[ôo]t[ \t]*:[ \t]*([A-Za-z0-9._-]*[A-Za-
 _GAP = r"(?:(?!\n)[\W\d_]){0,20}"  # up to 20 characters that are not letters: bullet, number, box, quote
 # PLT-976: a ticket written by a Grafana investigation (creator listed in pi-release.json) is untrusted text.
 INVESTIGATION_REPOS = ("kube-ops", "homelab-infra")
-ALERT_LINE = re.compile(r"^[ \t]*empreinte d['’]alerte[ \t]*:[ \t]*`?([0-9a-f]{16})`?[ \t]*$", re.I | re.M)
+# The line is « name, cluster, local alert », as homelab-infra terraform/grafana-cloud/linear-ticket.tf writes it.
+ALERT_LINE = re.compile(r"^[ \t]*empreinte d['’]alerte[ \t]*:[ \t]*"
+                        r"([\w .()-]{1,120}, [\w .()-]{0,60},(?: [\w .()-]{1,120})?)[ \t]*$", re.I | re.M)
 REPORT_URL = re.compile(r"https://smadja\.grafana\.net/a/grafana-assistant-app/investigations/"
                         r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\w/?#&=%-])")
 INVESTIGATION_REQUEST = {
@@ -1585,7 +1587,7 @@ class Triage:
         """PLT-976: the worker gets the alert fingerprint and the report link, never the report: the ticket
         text is replaced before the label, and nothing else of the verdict or of the ticket is kept."""
         text = unicodedata.normalize("NFC", issue.get("description") or "")
-        alerts = {found.lower() for found in ALERT_LINE.findall(text)}
+        alerts = {found.rstrip(" ,") for found in ALERT_LINE.findall(text)}
         reports = set(REPORT_URL.findall(text))
         if len(alerts) != 1 or len(reports) != 1:
             self.block(issue, INVESTIGATION_UNREADABLE)
