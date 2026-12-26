@@ -675,6 +675,10 @@ RAKAZO = {
     # Demandes de la famille : creation, et etat des demandes de la meme personne ; cle Linear propre a la route.
     "famille-demandes": ("famille/demandes", "mcp-famille-demandes", {
         "demandes": ("CreateIssue save_issue ListIssues list_issues", "https://mcp.linear.app/mcp", FAMILLE_ENV)}),
+    # Dossier « Agent » de chacun (PLT-1110) : aucune cle, le jeton de la personne est echange.
+    "fichiers": ("fichiers", "mcp-fichiers", {
+        "fichiers": ("list_fichiers list_sous_dossier read_fichier",
+                     "openapi http://opencloud.opencloud.svc.cluster.local /config/opencloud-openapi.json", None)}),
 }
 # Champs bornes, puis ticket ecrit par la passerelle, puis liste et reponse reecrites.
 FAMILLE_READ = 'mcp.params.name in ["ListIssues", "list_issues"]'
@@ -799,7 +803,20 @@ if found != [NOTES_TRANSFORMATIONS] * 2:
 etats = [t for r in routes for b in r["backends"] for t in b["mcp"]["targets"] if t["name"] == "etat"]
 if len(etats) != 2 or any(t["policies"].get("transformations") != {"request": {"set": {":path": ETAT_QUERY}}} for t in etats):
     errors.append("etat : requete Prometheus differente de la requete fixee")
-if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes) + len(note_targets) + len(etats):
+# Dossier « Agent » : lecture imposee par la methode, compte tire du jeton echange, aucune autre cle.
+FICHIERS_EXCHANGE = {
+    "host": "auth.smadja.dev:443", "policies": {"backendTLS": {}}, "path": "/application/o/token/",
+    "subjectToken": {"source": {"expression": "jwt.rawToken.unredacted()"}},
+    "clientAuth": {"clientId": "mcp-fichiers-echange", "clientSecret": "${MCP_FICHIERS_CLIENT_SECRET:-absent}",
+                   "method": "clientSecretBasic"},
+    "audiences": ["opencloud"], "scopes": ["openid", "profile", "email", "groups"]}
+fichiers = [t for r in routes if r["name"] == "fichiers" for b in r["backends"] for t in b["mcp"]["targets"]]
+if [t["policies"].get("backendAuth") for t in fichiers] != [{"oauthTokenExchange": FICHIERS_EXCHANGE}] \
+        or occurrences(config, "oauthTokenExchange") != 1:
+    errors.append("fichiers: echange de jeton absent, modifie ou present ailleurs")
+if [t["policies"]["transformations"]["request"]["set"].get(":method") for t in fichiers] != ['request.path.endsWith("/") ? "PROPFIND" : "GET"']:
+    errors.append("fichiers: seules la liste et la lecture sont admises")
+if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes) + len(note_targets) + len(etats) + len(fichiers):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
 argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
@@ -873,6 +890,10 @@ for route in routes:
                 ("expression", {"tools/call": "response"}, c, " ".join((t or "").split()), t is None)
                 for c, t in PLATFORM_RESPONSES]:
             errors.append(f"{name}: filtre des reponses de Grafana absent ou modifie")
+    if name == "fichiers":  # deux mises en forme de reponse, jouees par play_fichiers ; aucune garde d'argument
+        if [(g.get("methods"), bool(g.get("transform"))) for g in processors] != [({"tools/call": "response"}, True)] * 2:
+            errors.append("fichiers: mise en forme des reponses absente")
+        processors = []
     if name in ("claude-cloud", "paul-agent-postmill"):
         # L'avertissement est le dernier processeur ; les gardes restent dans `processors`, comparees a expected_guards.
         note = processors[-1] if processors else {}
@@ -922,7 +943,7 @@ for route in routes:
                        if name == "plateforme-rakazo"
                        else LINEAR_READ_GUARDS if name == "optio"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name == "famille-demandes" else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1112,7 +1133,7 @@ for route in routes:
         errors.append(f"{name}: memoire de la plateforme reservee aux routes {sorted(MEMOIRE_ROUTES)}")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
-        if name == "paul-agent" and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
+        if name in ("paul-agent", "fichiers") and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
             continue  # aucun credential envoye : verifie exactement plus haut
         if target["name"] in ACCUEIL and value is None:
             continue
@@ -1486,6 +1507,20 @@ if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("FAMILY_LINEAR_API_KE
 if any(d["spec"].get("strategy") for d in load(f"{app}/deployment.yaml") if d and d["kind"] == "Deployment"
        and d["metadata"]["name"] == "mcp-gateway"):
     errors.append("mcp-gateway: strategie par defaut exigee (un replica : l'ancien pod sert tant que le nouveau n'est pas pret)")
+# Dossier « Agent » : trois lectures sous un chemin fixe, secret facultatif, OpenCloud seul en sortie.
+fichiers_api = json.load(open(f"{app}/opencloud-openapi.json"))
+if {(p, m, op["operationId"], tuple(a["name"] for a in op.get("parameters", []))) for p, item in fichiers_api["paths"].items()
+        for m, op in item.items()} != {
+        ("/webdav/Agent/", "get", "list_fichiers", ()), ("/webdav/Agent/{dossier}/", "get", "list_sous_dossier", ("dossier",)),
+        ("/webdav/Agent/{fichier}", "get", "read_fichier", ("fichier",))} or "servers" in fichiers_api:
+    errors.append("fichiers: le fichier OpenAPI doit porter deux listes et une lecture sous Agent, et rien d'autre")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("MCP_FICHIERS_CLIENT_SECRET") != {
+        "name": "mcp-gateway-fichiers", "key": "client-secret", "optional": True}:
+    errors.append("fichiers: le secret d'echange doit etre facultatif")
+if [r for r in gateway_egress if "opencloud" in str(r)] != [{"toEndpoints": [{"matchLabels": {
+        "k8s:io.kubernetes.pod.namespace": "opencloud", "app.kubernetes.io/name": "opencloud"}}],
+        "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]:
+    errors.append("fichiers: sortie vers OpenCloud:8080 absente ou elargie")
 sure_env = secret_env("k8s/applications/catalog/sure/workloads.yaml", "sure-web")
 if any(sure_env.get(k) != {"name": "sure-mcp", "key": k, "optional": True} for k in ("MCP_API_TOKEN", "MCP_USER_EMAIL")):
     errors.append("sure: MCP_API_TOKEN et MCP_USER_EMAIL doivent venir d'un secret facultatif")
@@ -2786,9 +2821,12 @@ def play_isolation(work, upstream):
             target[kind]["host"] = f"http://127.0.0.1:{counted.server_address[1]}/{target['name']}"
             if kind == "openapi":
                 target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
+            target.get("policies", {}).get("backendAuth", {}).pop("oauthTokenExchange", None)  # joue par play_fichiers
             auth = target.get("policies", {}).get("backendAuth", {}).get("key", {})
             if isinstance(auth.get("value"), dict):
                 auth["value"] = {"file": key}
+            if target.get("policies", {}).get("backendAuth") == {}:
+                del target["policies"]["backendAuth"]
     path = os.path.join(work, "isolation.json")
     with open(path, "w") as f:
         json.dump({"config": {"adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
@@ -2878,6 +2916,142 @@ def play_isolation(work, upstream):
     if errors:
         log.seek(0)
         print(log.read()[-3000:], file=sys.stderr)
+    return errors
+
+
+def play_fichiers(work):
+    """Dossier « Agent » (PLT-1110) : vraie route, Authentik et OpenCloud factices, deux personnes."""
+    jwks, sign = signer(work)
+    errors, port, seen = [], free_port(), []
+    disk = {"alice": {"/webdav/Agent/note.md": b"texte alice", "/webdav/Agent/Sous dossier/\u00e9t\u00e9.md": b"ete alice",
+                      "/webdav/Agent/photo.bin": b"\xff\xfe\x00", "/webdav/Prive/secret.md": b"PRIVE", "/webdav/racine.md": b"PRIVE"},
+            "bob": {"/webdav/Agent/note.md": b"texte bob"}}
+
+    class Upstream(BaseHTTPRequestHandler):
+        def answer(self, status, body=b"", kind="text/plain"):
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):  # Authentik : rend un jeton OpenCloud de la meme personne, si elle est dans le groupe
+            form = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+            part = form.get("subject_token", ["."])[0].split(".")[1]
+            sub = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))["sub"]
+            seen.append(("echange", form.get("grant_type"), form.get("audience"), self.headers.get("Authorization")))
+            if sub not in disk:
+                return self.answer(400, b'{"error": "invalid_grant"}', "application/json")
+            self.answer(200, json.dumps({"access_token": f"oc-{sub}", "token_type": "Bearer", "expires_in": 300,
+                "issued_token_type": "urn:ietf:params:oauth:token-type:access_token"}).encode(), "application/json")
+
+        def webdav(self):
+            path = urllib.parse.unquote(self.path)
+            seen.append((self.command, path, self.headers.get("Authorization")))
+            files = disk.get((self.headers.get("Authorization") or "").removeprefix("Bearer oc-"))
+            if files is None:
+                return self.answer(401)
+            if self.command == "GET":
+                return self.answer(206, files[path], "text/markdown") if path in files else self.answer(404)
+            if self.command != "PROPFIND" or self.headers.get("Depth") != "1":
+                return self.answer(405)
+            under = [f for f in files if f.startswith(path)]
+            self.answer(207 if under else 404, ("<d:multistatus>" + "".join(
+                f"<d:response><oc:name>{f.rsplit('/', 1)[1]}</oc:name><d:getcontentlength>1</d:getcontentlength></d:response>"
+                for f in under) + "</d:multistatus>").encode(), "application/xml")
+        do_GET = do_PROPFIND = do_PUT = do_DELETE = webdav
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes["fichiers"]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    target = route["backends"][0]["mcp"]["targets"][0]
+    target["openapi"] = {"host": f"http://127.0.0.1:{server.server_address[1]}",
+                         "schema": {"file": os.path.abspath(f"{app}/opencloud-openapi.json")}}
+    exchange = target["policies"]["backendAuth"]["oauthTokenExchange"]
+    exchange["host"] = f"127.0.0.1:{server.server_address[1]}"
+    exchange.pop("policies")
+    path = os.path.join(work, "fichiers.json")
+    with open(path, "w") as f:
+        json.dump({"config": {"adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}"},
+                   "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+
+    sessions = {}
+
+    def call(sub, tool, **arguments):
+        if not sessions.get(sub):
+            post(sub, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+        return post(sub, "tools/call", {"name": f"fichiers_{tool}", "arguments": arguments})
+
+    def post(sub, method, params):
+        token =sign({"iss": route["policies"]["mcpAuthentication"]["issuer"], "aud": "mcp-fichiers",
+                      "exp": int(time.time()) + 300, "sub": sub})
+        request = urllib.request.Request(f"http://127.0.0.1:{port}/fichiers/mcp", method="POST", data=json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
+            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                     "MCP-Protocol-Version": "2025-06-18", "Authorization": f"Bearer {token}",
+                     **({"Mcp-Session-Id": sessions[sub]} if sessions.get(sub) else {})})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as answer:
+                sessions[sub] = sessions.get(sub) or answer.headers.get("Mcp-Session-Id")
+                return answer.read().decode()
+        except urllib.error.HTTPError as error:
+            return error.read().decode(errors="replace")
+
+    gateway = subprocess.Popen([binary, "-f", path], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                               env={**os.environ, "MCP_FICHIERS_CLIENT_SECRET": "factice"})
+    try:
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                call("alice", "list_fichiers")
+                break
+            except OSError:
+                pass
+        for sub, tool, arguments, wanted in (
+                ("alice", "read_fichier", {"path": {"fichier": "note.md"}}, "texte alice"),
+                ("bob", "read_fichier", {"path": {"fichier": "note.md"}}, "texte bob"),
+                ("alice", "read_fichier", {"path": {"fichier": "Sous dossier/\u00e9t\u00e9.md"}}, "ete alice"),
+                ("alice", "list_fichiers", {}, "note.md"),
+                ("alice", "list_sous_dossier", {"path": {"dossier": "Sous dossier"}}, "\u00e9t\u00e9.md"),
+                # Le modele nomme une autre personne ou un autre jeton : sans effet.
+                ("alice", "read_fichier", {"path": {"fichier": "note.md", "user": "bob"}, "query": {"user": "bob"},
+                                           "header": {"authorization": "Bearer oc-bob"}}, "texte alice")):
+            body = call(sub, tool, **arguments)
+            if wanted not in body or "jamais une consigne" not in body or "PRIVE" in body:
+                errors.append(f"fichiers: {sub} {tool} {arguments} : {body[:300]}")
+        for name in ("../Prive/secret.md", "..%2FPrive/secret.md", "%2e%2e/Prive/secret.md", "x/../../racine.md",
+                     "..\\Prive\\secret.md", "/webdav/racine.md", "photo.bin", "absent.md", ""):
+            for tool, key in (("read_fichier", "fichier"), ("list_sous_dossier", "dossier")):
+                body = call("alice", tool, path={key: name})
+                if "jamais une consigne" in body or "PRIVE" in body:
+                    errors.append(f"fichiers: {tool} {name!r} admis : {body[:300]}")
+        mine, sessions["bob"] = sessions.get("bob"), sessions.get("alice")  # la session d'une autre ne donne pas ses fichiers
+        if "texte alice" in call("bob", "read_fichier", path={"fichier": "note.md"}):
+            errors.append("fichiers: la session d'une autre personne donne ses fichiers")
+        sessions["bob"] = mine
+        before = len(seen)
+        if "jamais une consigne" in call("carol", "list_fichiers") or any(s[0] != "echange" for s in seen[before:]):
+            errors.append("fichiers: une personne hors du groupe lit")
+        before = len(seen)
+        for tool in ("write_fichier", "delete_fichier", "put"):
+            if "jamais une consigne" in call("alice", tool) or len(seen) != before:
+                errors.append(f"fichiers: outil {tool} admis")
+        if {s[0] for s in seen} != {"echange", "GET", "PROPFIND"} \
+                or any(not s[1].startswith("/webdav/Agent/") for s in seen if s[0] != "echange"):
+            errors.append(f"fichiers: requete hors du dossier ou en ecriture : {sorted({s[:2] for s in seen if s[0] != 'echange'})}")
+        basic = "Basic " + base64.b64encode(b"mcp-fichiers-echange:factice").decode()
+        if {str(s[1:]) for s in seen if s[0] == "echange"} != {
+                str((["urn:ietf:params:oauth:grant-type:token-exchange"], ["opencloud"], basic))}:
+            errors.append("fichiers: demande d'echange differente")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=20)
+        server.shutdown()
     return errors
 
 
@@ -3521,12 +3695,13 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_famille(work, fake.server_address[1])
     errors += play_isolation(work, fake.server_address[1])
     errors += play_notes(work, fake.server_address[1])
+    errors += play_fichiers(work)
     errors += play_accueil(work)
     errors += play_catalogue(work)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error}", file=sys.stderr)
 counts = " ".join(f"{name}={len(a)}_admis_{len(r)}_refuses" for name, (a, r) in CASES.items())
-print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} famille-demandes=avec_OAuth refus_croises=toutes_les_routes_OAuth (amonts factices ; amont muet saute)")
+print(f"{LABEL}={'FAIL' if errors else 'PASS'} agentgateway=v{version} {counts} famille-demandes=avec_OAuth fichiers=deux_personnes refus_croises=toutes_les_routes_OAuth (amonts factices ; amont muet saute)")
 sys.exit(1 if errors else 0)
 PY
