@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# grep : 0 = trouvé, 1 = rien, 2 et plus = erreur, qui fait échouer le contrôle.
+found() {
+  local rc=0
+  grep "$@" >/dev/null || rc=$?
+  [[ $rc -le 1 ]] || { echo "found: grep en erreur (code $rc)" >&2; exit "$rc"; }
+  return "$rc"
+}
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 blueprint="$repo/k8s/infrastructure/auth/authentik/extra/blueprints/apps-miniflux.yaml"
 external="$repo/k8s/infrastructure/auth/authentik/extra/secrets.yml"
@@ -39,7 +46,7 @@ grep -Fq 'creationPolicy: Orphan' "$source_es"
 grep -Fq 'MINIFLUX_OIDC_CLIENT_SECRET: "{{ .password }}"' "$source_es"
 grep -Fq -- '- oidc-miniflux' "$rbac"
 grep -Fq './miniflux-oidc-externalsecret.yaml' "$extra" || grep -Fq 'miniflux-oidc-externalsecret.yaml' "$extra"
-if rg -n 'remoteRef:.*optional:' "$external"; then
+if found -E 'remoteRef:.*optional:' "$external"; then
   echo 'ESO remoteRef does not support optional; isolate the optional Secret instead' >&2
   exit 1
 fi
@@ -83,7 +90,7 @@ grep -Fq 'tests/harness/miniflux-authentik-blueprint-contract-test.sh' "$ci_list
 grep -Fq 'name: k8s-auth' "$app"
 grep -Fq 'key: oidc-miniflux' "$app"
 grep -Fq 'OAUTH2_CLIENT_ID: miniflux' "$app"
-if rg -n 'client_secret: [^!]' "$blueprint"; then
+if found -E 'client_secret: [^!]' "$blueprint"; then
   echo 'Miniflux client secret must come from the runtime environment' >&2
   exit 1
 fi
