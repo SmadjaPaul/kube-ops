@@ -2,6 +2,13 @@
 
 set -euo pipefail
 
+# grep : 0 = trouvé, 1 = rien, 2 et plus = erreur, qui fait échouer le contrôle.
+found() {
+  local rc=0
+  grep "$@" >/dev/null || rc=$?
+  [[ $rc -le 1 ]] || { echo "found: grep en erreur (code $rc)" >&2; exit "$rc"; }
+  return "$rc"
+}
 catalog="k8s/infrastructure/monitoring/prometheus-stack/grafana-catalog.yaml"
 factory_optio="k8s/infrastructure/monitoring/prometheus-stack/grafana-factory-optio.yaml"
 agentgateway="k8s/infrastructure/monitoring/prometheus-stack/grafana-agentgateway.yaml"
@@ -588,7 +595,7 @@ jq -e '
   exit 1
 }
 
-if rg -n -i 'nodes-aix|nodes-darwin|loki-dashboards|bloom-build|bloom-gateway|defaultDashboardsEnabled: true' \
+if found -i -E 'nodes-aix|nodes-darwin|loki-dashboards|bloom-build|bloom-gateway|defaultDashboardsEnabled: true' \
   k8s/infrastructure/monitoring/prometheus-stack/grafana-catalog.yaml; then
   echo "disabled upstream catalogue leaked into curated catalogue" >&2
   exit 1
