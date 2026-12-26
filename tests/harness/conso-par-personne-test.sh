@@ -122,6 +122,13 @@ sql -U rakazo -d rakazo -c 'ALTER TABLE usage_records ALTER COLUMN "inputTokens"
 releve "$shared/rakazo-conso.yaml" | sql -U rakazo -d rakazo
 [ "$(lire "$shared/rakazo-conso.yaml" conso_ia rakazo | sort)" = "$(sort <<<"$ia")" ] || fail "reason=rejeu"
 
+# Le retour arrière de la documentation ne laisse ni schéma ni droit.
+awk '/^```sql$/ {f=1; next} /^```$/ {f=0} f' docs/platform/conso-par-personne.md >"$work/retour.sql"
+sed '/^-- Base rakazo/,$d' "$work/retour.sql" | sql -U immich -d immich
+sql -U rakazo -d rakazo <"$work/retour.sql"
+refuse cnpg_metrics_exporter rakazo 'SELECT 1'
+[ "$(sql -U postgres -d immich -c "SELECT count(*) FROM pg_namespace WHERE nspname = 'conso'")" = 0 ] || fail "reason=retour_arriere"
+
 # Chaque requête a sa fenêtre d'un relevé par jour, et chaque Cluster la charge après la liste par défaut.
 for case in "$immich/conso.yaml $immich/database.yaml immich" "$shared/rakazo-conso.yaml $shared/cluster.yaml rakazo"; do
   read -r file cluster app <<<"$case"

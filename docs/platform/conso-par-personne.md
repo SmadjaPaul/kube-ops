@@ -30,6 +30,9 @@ La règle de partage du coût n'est pas choisie : le tableau n'affiche aucun mon
 
 ## Identifiant
 
+C'est un **pseudonyme**, pas un anonymat : avec la liste, ou en recoupant les volumes, on retrouve la personne. Les métriques
+restent donc des données personnelles, lues par l'administration seulement, et ne partent pas vers Grafana Cloud.
+
 `c-…` : compte relié à Authentik, le même dans les deux applications. `l-…` : compte local d'une application. Aucun nom, e-mail
 ni `sub` n'est dans Git ou dans les métriques. Pour savoir qui est `c-…`, un administrateur lit l'`uid` du compte dans
 Authentik et calcule l'empreinte, puis garde la liste hors de Git et de Grafana :
@@ -46,3 +49,19 @@ Exposer dans Prometheus une métrique dont le nom finit par `conso_stockage_octe
 `conso_ia_jetons{app,personne,mois,type}`. Le tableau l'additionne sans changement. Pour une base CNPG, copier `conso.yaml` d'Immich.
 
 Contrôle : `bash tests/harness/conso-par-personne-test.sh` (vrai SQL, PostgreSQL jetable, deux comptes fictifs).
+
+## Retour arrière
+
+1. Revert de la PR. Argo CD retire les Jobs, les requêtes, l'alerte et le tableau, mais pas la fonction : elle est dans les bases.
+2. Dans chaque base (`immich`, `rakazo`), avec le compte propriétaire, retirer les droits et le schéma. Aucune donnée n'y est
+   rangée :
+
+```sql
+REVOKE EXECUTE ON FUNCTION conso.releve() FROM cnpg_metrics_exporter;
+REVOKE USAGE ON SCHEMA conso FROM cnpg_metrics_exporter;
+DROP SCHEMA conso CASCADE;
+-- Base rakazo seulement :
+REVOKE CONNECT ON DATABASE rakazo FROM cnpg_metrics_exporter;
+```
+
+Les points déjà relevés s'effacent de Prometheus en 10 jours.

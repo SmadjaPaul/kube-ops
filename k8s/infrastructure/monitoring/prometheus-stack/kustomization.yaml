@@ -43,6 +43,8 @@ resources:
   # Alertes Authentik, à la place de celles du chart.
   - authentik-rules.yaml
   - guide-apps-rules.yaml
+  # PLT-1121 : relevé de consommation par compte absent.
+  - conso-rules.yaml
 
 # PRD-205 : le registre des echeances est publie dans le cluster (lecture sans Git).
 configMapGenerator:
