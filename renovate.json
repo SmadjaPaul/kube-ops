@@ -296,6 +296,16 @@
       ]
     },
     {
+      "description": "mise : l ARG MISE_VERSION de l image runner et la version de jdx/mise-action montent dans une seule PR (apres le lot GitHub Actions, qu elle remplace).",
+      "groupName": "mise (image runner et workflows)",
+      "matchDatasources": [
+        "github-releases"
+      ],
+      "matchPackageNames": [
+        "jdx/mise"
+      ]
+    },
+    {
       "description": "Images conteneurs sans etat : un lot (digests, patch, minor)",
       "groupName": "Images conteneurs",
       "matchDatasources": [

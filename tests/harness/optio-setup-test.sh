@@ -86,7 +86,7 @@ while [ \$# -gt 0 ]; do
 done
 echo "\$url" >>"$tmp/curl.log"
 case "\$url" in
-  https://github.com/jdx/mise/releases/download/v2026.12.2/mise-v2026.12.2-linux-*) cp "$fx/\${FAKE_MISE_ASSET:-mise}" "\$out" ;;
+  https://github.com/jdx/mise/releases/download/v2026.12.17/mise-v2026.12.17-linux-*) cp "$fx/\${FAKE_MISE_ASSET:-mise}" "\$out" ;;
   https://codeload.github.com/SmadjaPaul/dev-toolchain/tar.gz/*) [ -n "\${FAKE_TOOLCHAIN_DOWN:-}" ] && exit 22; cp "$fx/dev-toolchain.tar.gz" "\$out" ;;
   *) echo "hote non prevu: \$url" >&2; exit 22 ;;
 esac
