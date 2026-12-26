@@ -33,7 +33,7 @@ metadata:
   namespace: lasuite
 spec:
   parentRefs: [{name: internal, namespace: gateway}]
-  hostnames: [drive.smadja.dev]
+  hostnames: [fichiers.smadja.dev]
   rules:
     - matches:
         - path: {type: PathPrefix, value: /api}

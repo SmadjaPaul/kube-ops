@@ -48,7 +48,7 @@ if grep -Eqi 'HETZNER|hetzner|your-objectstorage' "$pkg/backup.yaml" "$pkg/datab
   echo "BOOKORBIT_STAGE=FAIL: BookOrbit backups must target R2 only, not Hetzner" >&2
   exit 1
 fi
-# PRD-122 : seule exposition admise = une HTTPRoute book.smadja.dev sur internal + external,
+# PRD-122 : seule exposition admise = deux HTTPRoute (livres, et book l'ancien nom) sur internal + external,
 # publiee par le tunnel Cloudflare (homelab-infra D-2026-11-30-03 : l'exposition n'exige pas
 # Cloudflare Access, l'authentification BookOrbit reste le seul controle ; Access, MANDAT 28,
 # reste permis et facultatif). L'ancien nom n'est servi nulle part.
@@ -60,9 +60,12 @@ assert_equals() {
   fi
 }
 route='select(.kind == "HTTPRoute")'
-assert_equals 'route count' "$(yq -N "$route | .metadata.name" "$pkg"/*.yaml)" 'bookorbit'
-assert_equals 'parents' "$(yq -N "$route | .spec.parentRefs[] | .namespace + \"/\" + .name" "$pkg/app.yaml" | sort | paste -sd, -)" 'gateway/external,gateway/internal'
-assert_equals 'hostnames' "$(yq -N "$route | .spec.hostnames[]" "$pkg/app.yaml")" 'book.smadja.dev'
+assert_equals 'route count' "$(yq -N "$route | .metadata.name" "$pkg"/*.yaml)" $'bookorbit\nbookorbit-ancien'
+for pair in bookorbit=livres bookorbit-ancien=book; do
+  named="$route | select(.metadata.name == \"${pair%=*}\")"
+  assert_equals "parents ${pair%=*}" "$(yq -N "$named | .spec.parentRefs[] | .namespace + \"/\" + .name" "$pkg/app.yaml" | sort | paste -sd, -)" 'gateway/external,gateway/internal'
+  assert_equals "hostnames ${pair%=*}" "$(yq -N "$named | .spec.hostnames[]" "$pkg/app.yaml")" "${pair#*=}.smadja.dev"
+done
 assert_contains 'smadja.cloudflareaccess.com' "$pkg/app.yaml"
 assert_contains 'Rollback: remove `external` first' "$pkg/app.yaml"
 # PRD-139 / D-2026-11-30-03 : les commentaires de l'app doivent citer la decision en vigueur
@@ -75,7 +78,7 @@ if grep -rEqi 'only behind the cloudflare access|derriere Cloudflare Access|prea
   exit 1
 fi
 for variable in APP_URL CLIENT_URL; do
-  assert_equals "$variable" "$(yq -N "select(.kind == \"Deployment\") | .spec.template.spec.containers[0].env[] | select(.name == \"$variable\") | .value" "$pkg/app.yaml")" 'https://book.smadja.dev'
+  assert_equals "$variable" "$(yq -N "select(.kind == \"Deployment\") | .spec.template.spec.containers[0].env[] | select(.name == \"$variable\") | .value" "$pkg/app.yaml")" 'https://livres.smadja.dev'
 done
 assert_contains 'auth_probe: /api/v1/opds' "$pkg/app-test.yaml"
 if grep -rFq -- 'bookorbit.smadja.dev' k8s; then
@@ -84,7 +87,7 @@ if grep -rFq -- 'bookorbit.smadja.dev' k8s; then
 fi
 assert_equals 'OIDC redirect URIs' "$(grep -o '{url: [^,]*' "$oidc_blueprint" | tr -d '"' | paste -sd' ' -)" \
   '{url: https://book.smadja.dev/oauth2-callback {url: https://livres.smadja.dev/oauth2-callback {url: bookorbit://oauth2-callback'
-assert_contains 'meta_launch_url: https://book.smadja.dev' "$oidc_blueprint"
+assert_contains 'meta_launch_url: https://livres.smadja.dev' "$oidc_blueprint"
 assert_contains 'OIDC' "$pkg/README.md"
 # PRD-123/#2605: desired-state admission is current; user workflow remains unproven.
 assert_contains 'admitted in desired state' "$pkg/README.md"
@@ -94,6 +97,7 @@ assert_contains 'Historical only: BookOrbit 3.2 / Decypharr v2.5' "$pkg/README.m
 assert_contains 'client_id: bookorbit' "$oidc_blueprint"
 assert_contains 'client_secret: !Env BOOKORBIT_CLIENT_SECRET' "$oidc_blueprint"
 assert_contains 'https://book.smadja.dev/oauth2-callback' "$oidc_blueprint"
+assert_contains 'https://livres.smadja.dev/oauth2-callback' "$oidc_blueprint"
 assert_contains 'bookorbit://oauth2-callback' "$oidc_blueprint"
 assert_contains 'APP_BOOKORBIT_OIDC_CLIENT_SECRET' "$oidc_secret"
 assert_contains 'apps-bookorbit.yaml' k8s/infrastructure/auth/authentik/extra/kustomization.yml

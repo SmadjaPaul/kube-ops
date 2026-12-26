@@ -10,7 +10,9 @@ spec:
     - name: external
       namespace: gateway
   hostnames:
+    # Les deux noms servent tout, sans renvoi : applications mobiles et liens partages gardent immich.
     - "immich.smadja.dev"
+    - "photos.smadja.dev"
   rules:
     - matches:
         - path:

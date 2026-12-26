@@ -256,6 +256,36 @@ check_names "$work/karakeep.yaml" karakeep-web karakeep karakeep-favoris favoris
 jq -e '[.[] | select(.kind == "HTTPRoute") | [.spec.hostnames, [.spec.rules[].backendRefs[].name]]]
   == [[["pinepods.smadja.dev", "podcasts.smadja.dev"], ["pinepods"]]]' \
   <(to_json "$work/pinepods.yaml") >/dev/null || fail "noms de pinepods"
+# Immich et SearXNG : une route, les deux noms, aucun renvoi (les applications mobiles gardent l ancien). <fichier> <ancien> <nouveau>
+check_two_names() {
+  to_json "$repo_root/$1" | jq -e --arg old "$2.smadja.dev" --arg new "$3.smadja.dev" '
+    [.[] | select(.kind == "HTTPRoute")] | length == 1 and .[0].spec.hostnames == [$old, $new]
+    and ([.[0].spec.rules[].filters[]?] == [])
+  ' >/dev/null
+}
+check_two_names k8s/applications/media/immich/http-route.yaml immich photos || fail "noms de immich"
+check_two_names k8s/applications/catalog/searxng/app.yaml search recherche || fail "noms de searxng"
+# BookOrbit n accepte qu un retour web (APP_URL) : book garde /api et /socket.io, le reste part vers
+# livres, sans scheme.
+to_json "$repo_root/k8s/applications/media/bookorbit/app.yaml" | jq -e '
+  [.[] | select(.kind == "HTTPRoute") | {key: .metadata.name, value: .spec}] | from_entries
+  | .bookorbit.hostnames == ["livres.smadja.dev"] and [.bookorbit.rules[].filters[]?] == []
+  and .["bookorbit-ancien"].hostnames == ["book.smadja.dev"]
+  and .["bookorbit-ancien"].rules == [
+    {"matches": [{"path": {"type": "PathPrefix", "value": "/api"}}, {"path": {"type": "PathPrefix", "value": "/socket.io"}}],
+     "backendRefs": [{"name": "bookorbit", "port": 80}]},
+    {"filters": [{"type": "RequestRedirect", "requestRedirect": {"hostname": "livres.smadja.dev", "statusCode": 302}}]}]
+' >/dev/null || fail "noms de bookorbit"
+# Drive (a la maison) : fichiers sert tout ; drive garde l API, et renvoie le reste sans scheme.
+jq -e '
+  [.[] | select(.kind == "HTTPRoute" and .metadata.name == "lasuite-drive-ancien")][0].spec as $old
+  | [.[] | select(.kind == "HTTPRoute" and .metadata.name == "lasuite-drive")][0].spec.hostnames == ["fichiers.smadja.dev"]
+  and $old.hostnames == ["drive.smadja.dev"]
+  and [$old.rules[].backendRefs[]?.name] == ["personal-drive-backend"]
+  and [$old.rules[] | select(.matches == null) | .filters[0].requestRedirect]
+    == [{"hostname": "fichiers.smadja.dev", "statusCode": 302}]
+' <(cat <(to_json "$repo_root/k8s/optional/lasuite/routes.yaml") <(to_json "$repo_root/k8s/optional/lasuite/routes-anciens.yaml") | jq -s add) \
+  >/dev/null || fail "noms de drive"
 check_internal_caller "$work/gpt-researcher.yaml" ||
   fail "gpt-researcher : l appel en cluster a searxng ne passe pas par le proxy KEDA (une requete a froid echouerait)"
 

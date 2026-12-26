@@ -4,6 +4,9 @@ metadata:
   labels:
     app.kubernetes.io/instance: immich
     app.kubernetes.io/name: server
+  annotations:
+    # Immich lit sa configuration (externalDomain) au demarrage : la relire quand le Secret change.
+    secret.reloader.stakater.com/reload: "immich-immich-config-secret"
   name: immich-server
   namespace: immich
 spec:

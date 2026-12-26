@@ -12,6 +12,7 @@ resources:
   - office-app.yaml
   - office-secret.yaml
   - routes.yaml
+  - routes-anciens.yaml
   - networkpolicy.yaml
   - office-route.yaml
   - media.yaml

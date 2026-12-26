@@ -70,9 +70,9 @@ spec:
             - name: PORT
               value: "3000"
             - name: APP_URL
-              value: https://book.smadja.dev
+              value: https://livres.smadja.dev
             - name: CLIENT_URL
-              value: https://book.smadja.dev
+              value: https://livres.smadja.dev
             - name: TZ
               value: Europe/Paris
             - name: PUID
@@ -239,8 +239,33 @@ spec:
     - { name: internal, namespace: gateway }
     - { name: external, namespace: gateway }
   hostnames:
-    - book.smadja.dev
+    - livres.smadja.dev
   rules:
     - backendRefs:
         - name: bookorbit
           port: 80
+---
+# Ancien nom, memes Gateways : l'API (application, OPDS, KOReader, Kobo) et les WebSocket y restent
+# servis ; les pages renvoient vers livres. BookOrbit n'accepte qu'un retour de connexion web,
+# APP_URL + /oauth2-callback : une connexion partie de book recevrait 400.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: bookorbit-ancien
+  namespace: media
+spec:
+  parentRefs:
+    - { name: internal, namespace: gateway }
+    - { name: external, namespace: gateway }
+  hostnames:
+    - book.smadja.dev
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /api }
+        - path: { type: PathPrefix, value: /socket.io }
+      backendRefs:
+        - name: bookorbit
+          port: 80
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: { hostname: livres.smadja.dev, statusCode: 302 }

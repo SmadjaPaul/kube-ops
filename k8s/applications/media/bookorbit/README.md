@@ -16,8 +16,10 @@
   Family-account access, denial for users without a group, and KOReader/OPDS
   credentials remain NOT_TESTED or NOT_PROVEN. This file does not establish
   current CNPG, ESO, backup, or Kindle catalogue/download/sync/offline health.
-- **Exposure (PRD-122):** desired state uses `book.smadja.dev` for `APP_URL` and
-  `CLIENT_URL`. The approved tunnel exposure does not require Cloudflare
+- **Exposure (PRD-122):** desired state uses `livres.smadja.dev` for `APP_URL` and
+  `CLIENT_URL`; `book.smadja.dev` keeps `/api` and `/socket.io` (app, OPDS, KOReader) and redirects the
+  pages to `livres.smadja.dev`: BookOrbit admits one web callback only. A PWA installed
+  from `book` must be installed again from `livres`. The approved tunnel exposure does not require Cloudflare
   Access (D-2026-11-30-03); BookOrbit authentication is the application
   control. Do not add a firewall rule or change exposure as part of this guide.
 - **Safety:** keep automated searching and unapproved source egress disabled;
