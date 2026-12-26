@@ -27,7 +27,7 @@ fi
 rules="$(yq -o=json -I=0 'select(.kind == "Role") | .rules' "$work/check.yaml" |
   jq -r '.[] | [(.apiGroups | join(",")), (.resources | join(",")), (.resourceNames | join(",")), (.verbs | join(","))] | join(" ")')"
 [ "$rules" = 'postgresql.cnpg.io clusters postmill-restore get,delete
-batch jobs postmill-restore-verify get
+batch jobs postmill-restore-verify-2 get
  persistentvolumeclaims postmill-restore-1 get' ] || fail "reason=role_rules"
 [ "$(yq -r 'select(.kind == "ClusterRole" or .kind == "ClusterRoleBinding") | .kind' "$work/check.yaml")" = "" ] ||
   fail "reason=cluster_wide_rights"
@@ -35,7 +35,7 @@ batch jobs postmill-restore-verify get
 # --- forme : un seul CronJob, sans arrêt possible de la planification.
 cron() { yq -r "select(.kind == \"CronJob\") | $1" "$work/check.yaml"; }
 [ "$(cron .metadata.name)" = postmill-restore-cleanup ] || fail "reason=cleanup_not_a_cronjob"
-[ "$(yq -r 'select(.kind == "Job") | .metadata.name' "$work/check.yaml")" = postmill-restore-verify ] ||
+[ "$(yq -r 'select(.kind == "Job") | .metadata.name' "$work/check.yaml")" = postmill-restore-verify-2 ] ||
   fail "reason=second_cleanup_mechanism"
 shape="$(yq -o=json -I=0 'select(.kind == "CronJob") | .spec' "$work/check.yaml" |
   jq -r '[.schedule, .concurrencyPolicy, .suspend // false, .startingDeadlineSeconds // "none", .jobTemplate.spec.activeDeadlineSeconds, .jobTemplate.spec.backoffLimit, .jobTemplate.spec.template.spec.restartPolicy] | map(tostring) | join(" ")')"
@@ -105,7 +105,7 @@ alive() { [ -n "$1" ] && [ "$NOW" -ge "$1" ] && ! awk -v b="$1" '$1 >= b { found
 born=''
 if alive "${CLUSTER_AGAIN:-}"; then born=$CLUSTER_AGAIN; elif alive "${CLUSTER_FROM:-60}"; then born=${CLUSTER_FROM:-60}; fi
 case "$args" in
-  *" get jobs.batch postmill-restore-verify "*)
+  *" get jobs.batch postmill-restore-verify-2 "*)
     [ -z "${VERIFY_ABSENT:-}" ] || exit 0
     condition=''
     [ "$NOW" -lt "${VERIFY_END:-999999}" ] || condition=${VERIFY_RESULT:-Complete}

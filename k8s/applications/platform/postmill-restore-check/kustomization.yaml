@@ -7,5 +7,5 @@ namespace: postmill-restore-drill
 resources:
   - networkpolicy.yaml
   - cleanup-rbac.yaml
-  - verify-job.yaml
+  - ../../../optional/postmill-restore-verify
   - cleanup-cronjob.yaml

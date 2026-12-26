@@ -181,7 +181,7 @@ run_case mutation-job 1 "$work/parameters" "$work/job.mutant.sh" 0
 leaks "$work/mutation-job/out" || fail "reason=job_mutation_not_detected"
 
 # --- PLT-1088 : l'essai Postmill garde ces protections, ne lit que `postmill` et `postmillinngest`,
-# et ne sort que des nombres et un verdict. Joué sur chaque Job : celui qui est branché et le corrigé.
+# et ne sort que des nombres et un verdict. Joué sur le Job de contrôle.
 # $1 dossier du Job sous k8s/ ; $2 nom du Job ; $3 verdicts d'échec permis ; $4 bases lues en plus.
 postmill_job() {
 echo "postmill job=$2"
@@ -352,9 +352,7 @@ grep -qF "$secret" "$pm/out" || fail "reason=postmill_stderr_mutation_not_detect
 
 # Tout Job qui lit le mot de passe superutilisateur de la copie est joué : aucun n'échappe au test.
 readers=$(grep -rl 'postmill-restore-superuser' "$repo_root/k8s" | xargs grep -l '^kind: Job$' | sed "s|^$repo_root/k8s/||" | sort)
-[ "$readers" = "applications/platform/postmill-restore-check/verify-job.yaml
-optional/postmill-restore-verify/verify-job.yaml" ] || fail "reason=postmill_job_not_covered $readers"
-postmill_job applications/platform/postmill-restore-check postmill-restore-verify 'FAIL|NOT_PROVEN' ''
+[ "$readers" = "optional/postmill-restore-verify/verify-job.yaml" ] || fail "reason=postmill_job_not_covered $readers"
 postmill_job optional/postmill-restore-verify postmill-restore-verify-2 'CONNECT_FAIL|EMPTY|INCOMPLETE|FAIL' 'postgres '
 
 echo "ORILUE_RESTORE_DRILL_LOGS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"
