@@ -22,6 +22,7 @@ import signal
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -36,7 +37,28 @@ def journal(message):
     print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), message, flush=True)
 
 
+def pause(secondes):
+    """Attente que SIGTERM coupe aussitôt : son gestionnaire lève SystemExit (voir `sauvegarder`).
+
+    L'événement n'est jamais levé : pendant la relance, SIGTERM est ignoré et l'attente doit durer.
+    """
+    threading.Event().wait(secondes)
+
+
 # --- Kubernetes -------------------------------------------------------------
+def client():
+    """HTTPS seulement, autorité du cluster : ni `file://`, ni redirection, ni proxy ; un refus lève HTTPError."""
+    ouvreur = urllib.request.OpenerDirector()
+    for gestionnaire in (
+        urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(COMPTE / "ca.crt"))),
+        urllib.request.HTTPErrorProcessor(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.UnknownHandler(),
+    ):
+        ouvreur.add_handler(gestionnaire)
+    return ouvreur
+
+
 def api(methode, chemin, corps=None):
     requete = urllib.request.Request(
         API + chemin,
@@ -47,8 +69,7 @@ def api(methode, chemin, corps=None):
             "Content-Type": "application/merge-patch+json",
         },
     )
-    contexte = ssl.create_default_context(cafile=str(COMPTE / "ca.crt"))
-    with urllib.request.urlopen(requete, timeout=30, context=contexte) as reponse:
+    with client().open(requete, timeout=30) as reponse:
         return json.load(reponse)
 
 
@@ -66,7 +87,7 @@ def attendre(condition, delai, message):
             pass  # API absente ou réponse coupée : nouvel essai jusqu'au délai.
         if time.monotonic() > fin:
             raise TimeoutError(message)
-        time.sleep(3)
+        pause(3)
 
 
 def arreter():
@@ -142,14 +163,13 @@ def interrompre(copie):
                 except ChildProcessError:
                     pass
                 os.killpg(copie.pid, 0)
-                time.sleep(0.2)
+                pause(0.2)
         except (ProcessLookupError, PermissionError):
             return  # plus personne dans le groupe
 
 
 def copier(env, delai):
-    commande = ["/bin/sh", "/scripts/backup-files.sh"]
-    copie = subprocess.Popen(commande, env=env, start_new_session=True)
+    copie = subprocess.Popen(["/bin/sh", "/scripts/backup-files.sh"], env=env, start_new_session=True)
     try:
         code = copie.wait(timeout=delai)
     except BaseException:
@@ -157,7 +177,7 @@ def copier(env, delai):
         interrompre(copie)
         raise
     if code:
-        raise subprocess.CalledProcessError(code, commande)
+        raise subprocess.CalledProcessError(code, "backup-files.sh")
 
 
 def a_chaud():
@@ -168,7 +188,7 @@ def a_chaud():
             return
         except subprocess.CalledProcessError:
             journal(f"etape=chaud essai={essai} FAIL")
-            time.sleep(60)
+            pause(60)
     raise RuntimeError("copie à chaud en échec : service laissé ouvert")
 
 
