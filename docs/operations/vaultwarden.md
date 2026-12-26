@@ -39,7 +39,7 @@ Chaque ligne est notée ici avec sa date ; une seule absente = pas de vraie donn
   et téléphone en ligne : un élément est relu. Le mode avion ne suffit pas : ici l'application joint le réseau, pas le coffre.
 - [ ] Double authentification : contrôlée compte par compte avec chaque personne, le serveur ne peut pas l'imposer à tous.
 - [x] Limite d'essais (2026-12-26) : par la route publique, un client est refusé (429) après 10 essais faux, et un autre client
-  passe encore. La limite suit la vraie adresse du client, et un en-tête ajouté par lui ne la change pas.
+  passe encore (IPv4 et IPv6 d'un même poste). La limite suit la vraie adresse ; un en-tête ajouté ne la change pas.
 - [ ] Les lignes d'essai de la base sont retirées (schéma `essai`).
 
 ## Prouver la restauration
