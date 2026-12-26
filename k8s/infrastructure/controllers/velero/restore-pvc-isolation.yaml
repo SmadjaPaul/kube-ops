@@ -25,6 +25,7 @@ data:
             # preflight refuse une source absente de cette liste.
             - karakeep
             - mealie
+            - trek
             - trilium
             - vikunja
             - silverbullet
@@ -52,6 +53,7 @@ data:
             - restore-polyfin
             - karakeep
             - mealie
+            - trek
             - trilium
             - vikunja
             - silverbullet

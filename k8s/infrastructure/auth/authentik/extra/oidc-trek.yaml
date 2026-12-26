@@ -1,0 +1,24 @@
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: oidc-trek, namespace: auth}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}   # no symbol: safe in a URL or a DSN
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: oidc-trek  # rotation: rename to oidc-trek-r2, same target.name (spec F3)
+  namespace: auth
+  annotations:
+    kube-ops.io/secret-class: T3
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: oidc-trek
+    creationPolicy: Orphan      # survives the deletion of the ExternalSecret; a loss is a visible failure (spec F2)
+    template:
+      engineVersion: v2
+      data:
+        TREK_OIDC_CLIENT_SECRET: "{{ .password }}"   # unique key in the envFrom of Authentik
+  dataFrom:
+    - sourceRef:
+        generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: oidc-trek}

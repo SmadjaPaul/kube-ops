@@ -1,0 +1,4 @@
+name: trek
+namespace: trek
+postMerge: notify
+preview: false

@@ -68,6 +68,8 @@ spec:
           - postmill
           # PRD-233: changedetection.io fetches user-supplied URLs. Its own policy is its whole egress.
           - changedetection
+          # PRD-233: TREK can fetch user-supplied URLs. Its own policy is its whole egress.
+          - trek
           # PLT-1085: the video workshop holds Postmill keys. Its own policy is its whole egress.
           - atelier-video
           # PLT-1088: restore island of the video workshop (restored personal content). Deny-all.

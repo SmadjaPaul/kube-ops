@@ -344,5 +344,6 @@ tests/harness/rustical-sso-contract-test.sh
 tests/harness/rustical-copie-sqlite-test.sh
 # PRD-233 : changedetection.io derrière Authentik, sans chemin exempté.
 tests/harness/changedetection-acces-test.sh
+tests/harness/trek-acces-test.sh
 # Composant de copie SQLite cohérente (Mealie, Trilium) : scripts et rendu.
 tests/harness/sqlite-copie-commune-test.sh
