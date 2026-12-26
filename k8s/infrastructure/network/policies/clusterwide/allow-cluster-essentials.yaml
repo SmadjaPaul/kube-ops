@@ -48,6 +48,8 @@ spec:
           - pg-shared-restore-drill
           # PLT-758: restored application data. The drill policy is its whole egress.
           - cnpg-restore-drill
+          # PRD-231: restored copy of the password vault. The drill policy is its whole egress.
+          - vaultwarden-restore-drill
           # PLT-1088: restored copy of pg-shared-homelab. The drill policy is its whole egress.
           - postmill-restore-drill
           # PLT-676 (option B): Pi review Jobs and their runner carry their own default-deny policies

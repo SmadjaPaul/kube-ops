@@ -22,7 +22,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kubernetes.pod.namespace"))' "$policy" > "$tmp/neg.yaml"
 # PLT-806: Miniflux integrations may target private addresses, so it must not inherit 10.0.0.0/8.
 # PLT-645: agent application namespaces must not reach the administration LAN through this baseline.
-for namespace in optio pg-shared-restore-drill cnpg-restore-drill miniflux \
+for namespace in optio pg-shared-restore-drill cnpg-restore-drill vaultwarden-restore-drill miniflux \
   open-connector librechat agentgateway hindsight-personal agent-observers \
   rakazo rakazo-sandboxes postmill-restore-drill restore-atelier-video; do
   if excluded "$tmp/neg.yaml" "$namespace"; then
