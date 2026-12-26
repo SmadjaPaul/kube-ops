@@ -23,6 +23,10 @@ La clé est personnelle : ne la partage pas. Colle-la seulement dans le connecte
 | Refus d'Immich | « Photos indisponibles », avec quoi vérifier |
 | Panne d'Immich ou réponse illisible | Un message d'erreur, sans contenu : redemander dans une minute |
 
+Une recherche inclut aussi les photos d'un partenaire affiché dans ta chronologie ; dans un album partagé, celles des autres
+participants. L'assistant en reçoit la date, le type et le lien, jamais le nom de leur propriétaire. Le nom d'un album partagé est
+transmis tel quel ; les personnes trouvées sont seulement celles nommées dans ton compte.
+
 Ni image, ni lieu, ni nom de fichier, ni courriel. Les photos archivées, masquées ou verrouillées restent hors des recherches.
 Dates, noms d'albums et de personnes partent au fournisseur du modèle (accord du propriétaire, 26/12/2026).
 La recherche par texte se fait en anglais ; la première peut échouer pendant le réveil du service.

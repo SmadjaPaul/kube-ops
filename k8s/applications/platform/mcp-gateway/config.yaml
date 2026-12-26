@@ -1269,7 +1269,7 @@ binds:
                       default(json(mcp.result.content[0].text).assets.items.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
                       {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text).assets].map(r, {
                       "photos": r.items.map(a, {"date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id}),
-                      "suite": r.nextPage == null ? null : int(r.nextPage)})[0])}]} :
+                      "suite": r.nextPage == null || int(r.nextPage) > 100 ? null : int(r.nextPage)})[0])}]} :
                       {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : vérifie la clé et ses trois droits, ou redemande dans une minute."}]}
                   - kind: expression
                     methods: {"tools/call": response}

@@ -3782,7 +3782,7 @@ def immich(path, who):
                  "description": FUITE, "albumUsers": [{"user": {"email": FUITE, "name": FUITE}}]}, {"id": QUI[who], "albumName": "Vide", "assetCount": 0}]
     if path.startswith("/api/search/person"):
         return [{"id": QUI[who], "name": "Zoé", "birthDate": FUITE, "thumbnailPath": FUITE}]
-    return {"albums": {"items": []}, "assets": {"total": 1, "nextPage": "2", "nextCursor": FUITE, "items": [{
+    return {"albums": {"items": []}, "assets": {"total": 1, "nextPage": "101" if "smart" in path else "2", "nextCursor": FUITE, "items": [{
         "id": QUI[who], "localDateTime": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "ownerId": FUITE, "originalPath": FUITE,
         "originalFileName": FUITE, "checksum": FUITE, "thumbhash": FUITE, "people": [{"name": FUITE}],
         "exifInfo": {"latitude": FUITE, "longitude": FUITE, "city": FUITE, "description": FUITE}}]}}
@@ -3906,12 +3906,12 @@ def play_cle(name, work):
             errors.append(f"{name}: en-tete de la cle, cle d'une autre application ou jeton Authentik recu par l'application")
         if name == "photos" and any(json.loads(body).get("visibility") != "timeline" for command, _, body, _ in seen if command == "POST"):
             errors.append("photos: recherche ouverte aux photos archivees ou masquees")
-        if name == "photos":  # formes exactes : la suite de page est un texte chez Immich, un nombre pour l'assistant
+        if name == "photos":  # formes exactes : la suite de page est un texte chez Immich, un nombre pour l'assistant, 100 au plus
             texts = [json.loads(json.loads(a)["result"]["content"][0]["text"]) for a in answers[::2]]
             lien, mois = "https://photos.smadja.dev", "2026-07-0{}T00:00:00.000Z"
             photo = {"photos": [{"date": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "lien": f"{lien}/photos/{QUI['alice']}"}], "suite": 2}
             album = {"id": QUI["alice"], "lien": f"{lien}/albums/{QUI['alice']}"}
-            if texts != [photo] * 3 + [[{**album, "nom": "Vacances", "nombre": 3, "debut": mois.format(1), "fin": mois.format(9)},
+            if texts != [photo, photo, {**photo, "suite": None}] + [[{**album, "nom": "Vacances", "nombre": 3, "debut": mois.format(1), "fin": mois.format(9)},
                                         {**album, "nom": "Vide", "nombre": 0, "debut": None, "fin": None}],
                                        [{"id": QUI["alice"], "nom": "Zoé", "lien": f"{lien}/people/{QUI['alice']}"}]]:
                 errors.append(f"photos: reponse differente de la forme revue : {texts}")
