@@ -5,8 +5,8 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 85
-- PVC couverts vers R2 : 58
+- PVC déclarés : 86
+- PVC couverts vers R2 : 56
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -35,7 +35,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | home-assistant | home-assistant-home-assistant-0 | longhorn-fast | 5Gi | hassio | Velero(velero-daily-home-assistant) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Home Assistant configuration and history |
 | immich | immich-postgresql-1 | longhorn-fast | 15Gi | immich | CNPG(R2) | - | IRREPLACEABLE — Photo library metadata, albums, faces |
 | immich | immich-postgresql-1-wal | longhorn-fast | 20Gi | immich | CNPG(R2) | - | IRREPLACEABLE — Photo library metadata WAL |
-| immich | library-immich-server-0 | longhorn-bulk | 100Gi | immich | Velero(velero-daily-immich) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Original photos and videos |
+| immich | library-immich-server-0 | longhorn-bulk | 100Gi | immich | Velero(velero-daily-immich) + restic(immich-restic-backup) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Original photos and videos |
 | immich | redis-data-immich-redis-master-0 | longhorn-fast | 1Gi | immich | **aucune** | Velero: pod not selected by any Schedule; Longhorn: PVC source labels name no backup job | REBUILDABLE — Job queue cache |
 | invoice-ninja | data-invoice-ninja-mysql-0 | longhorn-bulk | 10Gi | invoice-ninja | **aucune** | Velero: workload replicas=0; Longhorn(persistent-offsite-backup-default-group) only while attached; workload replicas=0 | IRREPLACEABLE — Invoices database (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate) |
 | invoice-ninja | invoice-ninja-public | longhorn-bulk | 1Gi | invoice-ninja | **aucune** | Velero: workload replicas=0; Longhorn(persistent-offsite-backup) only while attached; workload replicas=0 | USEFUL — Public assets and logos (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate) |
@@ -43,9 +43,9 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | invoice-ninja | invoice-ninja-storage | longhorn-bulk | 5Gi | invoice-ninja | **aucune** | Velero: pod not selected by any Schedule; Longhorn(persistent-offsite-backup) only while attached; workload replicas=0 | IRREPLACEABLE — Invoice PDFs and documents (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate) |
 | karakeep | data-web-0 | longhorn-fast | 5Gi | karakeep | Velero(velero-daily-karakeep) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Bookmarks and archived pages |
 | karakeep | meilisearch-data-meilisearch-0 | longhorn-fast | 5Gi | karakeep | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Search index |
-| lasuite | lasuite-docs-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
-| lasuite | lasuite-drive-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
-| lasuite | lasuite-yhub-db-1 | longhorn-fast | 5Gi | lasuite | CNPG(R2) | - | PLANNED — Not deployed: classify and select before go-live |
+| lasuite | lasuite-docs-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
+| lasuite | lasuite-drive-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
+| lasuite | lasuite-yhub-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
 | librechat | librechat-librechat-images | longhorn-bulk | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — User uploaded files |
 | librechat | librechat-mongodb | longhorn-fast | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — Conversations and agent settings |
 | matrix | matrix-mas-postgresql-fast-1 | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database |
@@ -66,11 +66,12 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | music-assistant | music-assistant-data | longhorn-fast | 5Gi | music-assistant | Velero(velero-daily-music-assistant) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Music Assistant configuration |
 | ntfy | ntfy-data | longhorn-fast | 1Gi | ntfy | Velero(velero-daily-ntfy) | Longhorn: no default-group backup job | REBUILDABLE — Notification cache and users |
 | open-connector | open-connector-data | longhorn-bulk | 2Gi | open-connector | Velero(velero-daily-open-connector) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Connector state |
+| opencloud | opencloud-data | longhorn-bulk | 400Gi | opencloud | restic(opencloud-restic-backup) + Longhorn(persistent-offsite-backup-default-group) | Velero: pod not selected by any Schedule | IRREPLACEABLE — Family files, shares and accounts; nightly restic with the service stopped, restore proof required before real data |
 | opencloud-essai | opencloud-data | longhorn-bulk-scratch | 5Gi | opencloud-essai | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | DRILL — Disposable trial data |
 | opencode | opencode-data-pvc | longhorn-fast | 5Gi | opencode | Velero(velero-daily-opencode) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Agent sessions |
 | opencode | opencode-workspace-pvc | longhorn-fast | 10Gi | opencode | Velero(velero-daily-opencode) | Longhorn: no default-group backup job | REBUILDABLE — Git working copies |
-| paperless | paperless-data | longhorn-fast | 5Gi | paperless | Velero(velero-daily-paperless) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Document index and classifier |
-| paperless | paperless-media | longhorn-fast | 20Gi | paperless | Velero(velero-daily-paperless) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Original scanned documents |
+| paperless | paperless-data | longhorn-fast | 5Gi | paperless | Velero(velero-daily-paperless) + restic(paperless-restic-backup) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Document index and classifier |
+| paperless | paperless-media | longhorn-fast | 20Gi | paperless | Velero(velero-daily-paperless) + restic(paperless-restic-backup) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Original scanned documents |
 | paperless | paperless-postgresql-1 | longhorn-fast | 10Gi | paperless | CNPG(R2) | - | IRREPLACEABLE — Document metadata database |
 | pinepods | pinepods-backups | longhorn-fast | 3Gi | pinepods | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Application export copies, DB on CNPG |
 | pinepods | pinepods-db-1 | longhorn-fast | 60Gi | pinepods | CNPG(R2) | - | USEFUL — Podcast subscriptions and progress |

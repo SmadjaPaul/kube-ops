@@ -1,0 +1,54 @@
+# Continue : si le hook échoue, les fichiers partent quand même et le backup sort PartiallyFailed.
+# Chaque patch d'application redit l'image : `just app-test` la cherche dans ses fichiers.
+# Sonde de disponibilité rapprochée : les applications se réveillent de zéro à la demande.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sqlite-copie
+spec:
+  template:
+    metadata:
+      annotations:
+        pre.hook.backup.velero.io/container: sauvegarde
+        pre.hook.backup.velero.io/command: '["python3","-I","/scripts/copie-sqlite.py"]'
+        pre.hook.backup.velero.io/timeout: 2m
+        pre.hook.backup.velero.io/on-error: Continue
+    spec:
+      # Non-root au conteneur, pas au pod : une application peut garder ses conteneurs root.
+      containers:
+        - name: sauvegarde
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command:
+            - python3
+            - -I
+            - -c
+            - "import signal, sys; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); signal.pause()"
+          readinessProbe:
+            exec:
+              command: ["test", "-r", "/scripts/copie-sqlite.py"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["test", "-r", "/scripts/copie-sqlite.py"]
+            periodSeconds: 60
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 1000m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: sqlite-copie
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: sqlite-copie
+          configMap:
+            name: sqlite-copie

@@ -66,6 +66,7 @@ application	lasuite-docs-e2e
 application	lasuite-drive
 application	lasuite-drive-pro
 application	lasuite-drive-e2e
+application	opencloud
 application	opencloud-essai
 application	stirling-pdf
 application	sure
@@ -128,6 +129,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/lasuite-dr
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/opencloud
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-docs
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-drive
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/opencloud
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/mastra-factory
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/matrix-mas
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-external/zigbee2mqtt
