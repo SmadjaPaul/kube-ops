@@ -8,13 +8,11 @@ metadata:
   labels:
     app.kubernetes.io/part-of: personal-ai
 spec:
-  description: Hindsight and LibreChat personal AI pilot
+  description: Hindsight personal AI pilot
   sourceRepos:
     - ghcr.io/vectorize-io/charts
-    - ghcr.io/librechat-ai/librechat-chart
   destinations:
     - {server: https://kubernetes.default.svc, namespace: hindsight-personal}
-    - {server: https://kubernetes.default.svc, namespace: librechat}
   namespaceResourceWhitelist:
     - {group: "*", kind: "*"}
   clusterResourceWhitelist: []

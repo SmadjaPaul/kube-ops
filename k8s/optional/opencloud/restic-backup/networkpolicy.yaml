@@ -1,0 +1,35 @@
+# Sauvegarde, maintenance et essai de restauration : R2 et DNS. Entrée : aucune.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: opencloud-restic, namespace: opencloud}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: restic-backup}
+  enableDefaultDeny: {ingress: true, egress: true}
+  ingress: [{}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+          rules:
+            dns:
+              - matchPattern: "*.eu.r2.cloudflarestorage.com"
+              - matchName: kubernetes.default.svc.cluster.local
+    - toFQDNs:
+        # Point d'accès S3 européen de R2 ; l'identifiant du compte reste hors du dépôt.
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+      toPorts:
+        - ports: [{protocol: TCP, port: "443"}]
+---
+# La sauvegarde seule parle à l'API Kubernetes (arrêt et relance).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: opencloud-restic-api, namespace: opencloud}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: restic-backup, app.kubernetes.io/component: sauvegarde}
+  egress:
+    - toEntities: [kube-apiserver]

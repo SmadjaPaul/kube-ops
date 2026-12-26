@@ -14,7 +14,7 @@
     "minimax": {
       "percent_per_task": 10,
       "5h": [{"used": 50, "slots": 2}, {"used": 60, "slots": 1}, {"used": 70, "slots": 0}],
-      "weekly": [{"used": 80, "slots": 1}, {"used": 85, "slots": 0}]
+      "weekly": [{"used": 70, "slots": 1}, {"used": 75, "slots": 0}]
     },
     "pi_tokens": {"limit": 80000000, "per_task": 12000000},
     "review": {"needs_you_max": 5, "in_review_max": 10, "proof_title": "^(preuve|prouver|vérification|vérifier)( |$)"}

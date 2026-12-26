@@ -74,6 +74,20 @@ spec:
           volumeMounts:
             - { name: patch, mountPath: /patch, readOnly: true }
             - { name: patched, mountPath: /patched }
+        # PLT-1084 : agent par la passerelle, appel d'outil perdu dans la v2.0.0 (patch-agent.cjs).
+        - name: patch-agent
+          image: ghcr.io/postmill-ai/postmill-app:v2.0.0@sha256:d74a2747b00c0419a7e413c95e0fec3a46e1bbd6803b551c68a5a4d1887c1705
+          command: ["node", "/patch/patch-agent.cjs", "/app/apps/backend/dist/libraries/providers/openai-compatible/src/v1/ai.adapter.js", "/patched/openai-compatible-adapter.js"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          volumeMounts:
+            - { name: patch, mountPath: /patch, readOnly: true }
+            - { name: patched, mountPath: /patched }
         # PLT-1084 : fournisseur « OpenAI Compatible » avec la cle generee dans le cluster (register-ai.cjs).
         # Avant Postmill. Sort toujours en 0 ; base vide : voir register-ai-attente.
         - name: register-ai
@@ -183,6 +197,7 @@ spec:
             - { name: patched, mountPath: /app/apps/backend/dist/libraries/providers/bluesky/src/v1/social.adapter.js, subPath: bluesky.js, readOnly: true }
             - { name: patched, mountPath: /app/apps/backend/dist/libraries/nestjs-libraries/src/integrations/integration.missing.scopes.js, subPath: scopes-filter.js, readOnly: true }
             - { name: patched, mountPath: /app/apps/backend/dist/libraries/providers/openai-compatible/src/v1/metadata.js, subPath: openai-compatible-metadata.js, readOnly: true }
+            - { name: patched, mountPath: /app/apps/backend/dist/libraries/providers/openai-compatible/src/v1/ai.adapter.js, subPath: openai-compatible-adapter.js, readOnly: true }
         # Ecoute sur la boucle locale. Les ports connect (8289, 50052, 50053) ecoutent sur toutes les
         # interfaces : la CiliumNetworkPolicy n'admet que le port 5000.
         - name: inngest

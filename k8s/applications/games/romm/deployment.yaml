@@ -19,6 +19,9 @@ spec:
         app.kubernetes.io/name: romm
         app.kubernetes.io/part-of: games
         backup.smadja.dev/velero: "true"
+      annotations:
+        # Reconstructibles : cache Redis, jaquettes et fiches récupérées par RomM.
+        backup.velero.io/backup-volumes-excludes: resources,redis-data
     spec:
       enableServiceLinks: false
       securityContext:

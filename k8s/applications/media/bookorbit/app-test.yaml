@@ -2,7 +2,9 @@
 # par le PodMonitor central monitoring/cnpg-instances (k8s/infrastructure/monitoring/cnpg-podmonitor.yaml),
 # volontairement hors du dossier de l'app (un PodMonitor local sans label release n'est pas selectionne).
 # Le scrape depuis monitoring est autorise par la CiliumNetworkPolicy bookorbit-postgresql (port 9187).
+backup: none
 exceptions:
+  backup: "jamais sauvegarde, base comprise : decision du proprietaire du 26/12/2026 (PLT-1099)"
   observability: "base CNPG surveillee par le PodMonitor central monitoring/cnpg-instances ; l'app n'expose pas de metrics"
 # PRD-122 : route sur la gateway external, exposee par le tunnel Cloudflare. D-2026-11-30-03 :
 # l'exposition n'exige pas Cloudflare Access ; l'authentification BookOrbit reste le seul controle.

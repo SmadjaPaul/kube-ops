@@ -7,11 +7,11 @@ metadata:
   name: postmill-restore-drill
   namespace: postmill-restore-drill
 spec:
-  # Les pods de contrôle et de nettoyage ont leur propre politique, plus étroite
-  # (../postmill-restore-check).
+  # Les pods de création, de contrôle et de nettoyage ont leur propre politique, plus étroite (plus bas
+  # et ../postmill-restore-check).
   endpointSelector:
     matchExpressions:
-      - {key: app.kubernetes.io/name, operator: NotIn, values: [postmill-restore-cleanup, postmill-restore-verify]}
+      - {key: app.kubernetes.io/name, operator: NotIn, values: [postmill-restore-cleanup, postmill-restore-create, postmill-restore-verify]}
   ingress:
     - fromEndpoints:
         - matchLabels: {"k8s:io.kubernetes.pod.namespace": postmill-restore-drill}
@@ -46,3 +46,16 @@ spec:
         - matchPattern: "homelab-backup-cnpg.*.eu.r2.cloudflarestorage.com"
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+---
+# Création : l'API Kubernetes, rien d'autre. Entrée : aucune.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: postmill-restore-create
+  namespace: postmill-restore-drill
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: postmill-restore-create}
+  enableDefaultDeny: {ingress: true, egress: true}
+  egress:
+    - toEntities: [kube-apiserver]

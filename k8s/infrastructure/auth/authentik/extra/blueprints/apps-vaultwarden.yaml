@@ -1,6 +1,8 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
-# PRD-231 : connexion au coffre. La premiere connexion OIDC cree le compte : la liaison au groupe `coffre` decide seule
-# qui entre. Le groupe nait vide ; Paul y ajoute chaque personne. Le mot de passe maitre reste demande par l'application.
+# PRD-231 : connexion au coffre. La premiere connexion OIDC cree le compte : les liaisons de groupe decident
+# seules qui entre : toute personne des groupes family, friends, professional et administrateurs (Paul, 26/12/2026), avec ou
+# sans agent ; aucun membre a ajouter a la main.
+# Jamais un compte de service ou d'agent dans ces groupes. Le mot de passe maitre reste demande par l'application.
 version: 1
 metadata:
   name: Apps - Vaultwarden
@@ -37,11 +39,28 @@ entries:
     attrs:
       name: Mots de passe
       group: Foyer
-      meta_description: Coffre de mots de passe (Vaultwarden)
+      # L'avertissement part avec la derniere ligne de « Avant de vraies donnees » (docs/operations/vaultwarden.md).
+      meta_description: "Coffre de mots de passe (Vaultwarden). En essai : n'y mets pas encore de vrai mot de passe."
       meta_launch_url: https://coffre.smadja.dev
       provider: !KeyOf vaultwarden_provider
       policy_engine_mode: any
-  # Seule liaison. Pour fermer un acces : `state: absent` ; retirer l'entree laisse la liaison dans Authentik.
+  # Pour refuser une population : `state: absent` sur sa liaison (retirer l'entree la laisse dans Authentik) et la liste du
+  # test des populations, dans la meme PR. Toujours garder `authentik-admins`. Pour tout fermer : couper la route
+  # (docs/operations/vaultwarden.md, « Retour arriere »).
   - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf vaultwarden_application, group: !Find [authentik_core.group, [name, "coffre"]]}
+    identifiers: {target: !KeyOf vaultwarden_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 0}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf vaultwarden_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf vaultwarden_application, group: !Find [authentik_core.group, [name, "friends"]]}
+    attrs: {order: 20}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf vaultwarden_application, group: !Find [authentik_core.group, [name, "professional"]]}
+    attrs: {order: 30}
+  # Ancien groupe dedie, sans membre : le supprimer retire aussi sa liaison. Garder cette entree apres les liaisons ci-dessus :
+  # l'application n'est ainsi jamais sans liaison.
+  - model: authentik_core.group
+    state: absent
+    identifiers: {name: coffre}

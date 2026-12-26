@@ -35,8 +35,6 @@ data:
                   - title: Pilotage
                     links:
                       - { title: Grafana, url: "https://grafana.smadja.dev" }
-                      - { title: Prometheus, url: "https://prometheus.smadja.dev" }
-                      - { title: Alertes, url: "https://alertmanager.smadja.dev" }
                   - title: Quotidien
                     links:
                       - { title: Notes, url: "https://trilium.smadja.dev" }

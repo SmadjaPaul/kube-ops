@@ -8,17 +8,20 @@
 #
 # Verdicts (Job Complete = PASS, Failed = tout le reste) :
 #   PASS          copie lisible, relecture égale
-#   CONNECT_FAIL  connexion impossible en 40 min, ou copie perdue, relancée ou remplacée en route
+#   CONNECT_FAIL  connexion impossible en 40 min, ou copie perdue ou remplacée et contrôle non repris
 #   EMPTY         aucune table ou aucune ligne
 #   INCOMPLETE    base, table ou donnée clé absente, ou comptes différents
 #   FAIL          une étape du contrôle a échoué (raison = étape), ou 55 min dépassées (`timeout`)
 #
-# Délais, du plus court au plus long : connexion 2400 s, contrôle entier 3300 s, Job 4200 s. Le script rend
+# Copie perdue, relancée ou remplacée en route : le contrôle se reconnecte et recommence tout depuis zéro
+# (bases `_relu` supprimées, comptes refaits). Un verdict ne porte que sur une seule copie.
+#
+# Délais, du plus court au plus long : connexion 2400 s (3000 s après une reprise), contrôle entier 3300 s, Job 4200 s. Le script rend
 # donc toujours son verdict avant la coupure du Job, avec 15 min de marge pour le démarrage du pod.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: postmill-restore-verify-2
+  name: postmill-restore-verify-3
   namespace: postmill-restore-drill
 spec:
   backoffLimit: 0
@@ -90,20 +93,37 @@ spec:
                 return 1
               }
               started() { q postgres 'select pg_postmaster_start_time()'; }
-              # Une copie perdue, relancée ou remplacée en route ne dit rien des données.
+              # Une copie perdue, relancée ou remplacée en route ne dit rien des données : le contrôle sort sur
+              # un code de reprise, et un nouveau recommence depuis zéro.
+              restart() {
+                case "$1" in
+                  copy_replaced) exit 71 ;;
+                  lost_secret_missing) exit 72 ;;
+                  lost_password_refused) exit 73 ;;
+                  lost_name_unresolved) exit 74 ;;
+                  *) exit 75 ;;
+                esac
+              }
               same_copy() {
-                connect || verdict CONNECT_FAIL "lost_$why"
-                [ "$(started)" = "$copy_id" ] || verdict CONNECT_FAIL copy_replaced
+                connect || restart "lost_$why"
+                [ "$(started)" = "$copy_id" ] || restart copy_replaced
               }
               # Tout verdict sur les données ou sur une étape passe ici : la copie est encore la même.
               judge() { same_copy; verdict "$1" "$2"; }
               fail() { judge FAIL "$1"; }
               control() {
-                deadline=$(( $(date +%s) + 2400 ))
+                limit=$deadline
+                [ -z "$pending" ] || limit=$retry_deadline
                 until connect && copy_id=$(started) && [ -n "$copy_id" ]; do
-                  [ "$(date +%s)" -lt "$deadline" ] || verdict CONNECT_FAIL "$why"
+                  [ "$(date +%s)" -lt "$limit" ] || verdict CONNECT_FAIL "${pending:-$why}"
                   sleep 10
                 done
+                if [ -n "$pending" ]; then
+                  # Restes du contrôle précédent, si la copie est la même (PostgreSQL relancé).
+                  for db in postmill postmillinngest; do
+                    q postgres "drop database if exists ${db}_relu with (force)" >/dev/null || fail "drop_database_$db"
+                  done
+                fi
                 found=$(q postgres "select count(*) from pg_database where datname in ('postmill', 'postmillinngest')") || fail database_list
                 [ "$found" = 2 ] || judge INCOMPLETE database_missing
                 # Une ligne « schéma.table=nombre » par table ordinaire ; jamais affichée telle quelle.
@@ -142,16 +162,29 @@ spec:
                 emit 'POSTMILL_RESTORE=PASS'
               }
               # Le contrôle tourne à part : même bloqué dans un dump, le délai total laisse un verdict.
-              control &
-              control_pid=$!
+              deadline=$(( $(date +%s) + 2400 ))
+              retry_deadline=$(( deadline + 600 ))
               sleep 3300 &
               timer=$!
-              rc=0
-              wait -n -p ended "$control_pid" "$timer" || rc=$?
-              if [ "$ended" = "$control_pid" ]; then
-                kill "$timer" || true
-                exit "$rc"
-              fi
+              pending=''
+              while true; do
+                control &
+                control_pid=$!
+                rc=0
+                wait -n -p ended "$control_pid" "$timer" || rc=$?
+                [ "$ended" = "$control_pid" ] || break
+                case "$rc" in
+                  71) pending=copy_replaced ;;
+                  72) pending=lost_secret_missing ;;
+                  73) pending=lost_password_refused ;;
+                  74) pending=lost_name_unresolved ;;
+                  75) pending=lost_unreachable ;;
+                  *) kill "$timer" || true; exit "$rc" ;;
+                esac
+                # Les nombres déjà écrits ne valent plus : le message de fin repart à vide.
+                : >"${TERMINATION_LOG:-/dev/termination-log}" || true
+                echo "POSTMILL_RESTORE_RESTART reason=$pending"
+              done
               kill -KILL "$control_pid" || true
               wait "$control_pid" || true
               report=$(cat "${TERMINATION_LOG:-/dev/termination-log}") || report=''

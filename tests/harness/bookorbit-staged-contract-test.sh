@@ -26,26 +26,12 @@ fi
 assert_contains 'APP_BOOKORBIT_BOOK_REQUEST_ENCRYPTION_KEY' "$pkg/external-secret.yaml"
 assert_contains 'APP_BOOKORBIT_JWT_SECRET' "$pkg/external-secret.yaml"
 assert_contains 'APP_BOOKORBIT_AI_ENCRYPTION_KEY' "$pkg/external-secret.yaml"
-# Velero must back up only the BookOrbit data volume, not the shared 2-TiB media.
-if ! grep -Eq '^[[:space:]]*backup\.velero\.io/backup-volumes:[[:space:]]*"?data"?[[:space:]]*(#.*)?$' "$pkg/app.yaml"; then
-  echo "BOOKORBIT_BACKUP_SCOPE=FAIL: backup-volumes must be exactly 'data'" >&2
-  exit 1
-fi
-velero=k8s/infrastructure/controllers/velero/schedules/daily-bookorbit.yaml
-assert_contains 'defaultVolumesToFsBackup: false' "$velero"
-assert_contains 'snapshotVolumes: false' "$velero"
-if grep -Eq 'defaultVolumesToFsBackup: true|backup\.velero\.io/backup-volumes: (media|data,media)' "$velero" "$pkg/app.yaml"; then
-  echo "BOOKORBIT_BACKUP_SCOPE=FAIL: shared media volume may be backed up" >&2
-  exit 1
-fi
+# PLT-1099 (décision du 26/12/2026) : BookOrbit n'est jamais sauvegardé. Les voies de retour sont
+# refusées par tests/harness/longhorn-offsite-pvc-contract-test.sh.
+assert_contains 'backup.velero.io/backup-volumes-excludes: data,media' "$pkg/app.yaml"
 assert_contains 'bookorbit-postgresql' "$pkg/database.yaml"
-assert_contains 'bookorbit-postgresql-weekly' "$pkg/backup.yaml"
-assert_contains 'R2_CNPG_WRITER_ACCESS_KEY_ID' "$pkg/backup.yaml"
-assert_contains 'R2_CNPG_WRITER_SECRET_ACCESS_KEY' "$pkg/backup.yaml"
-assert_contains 'bookorbit-r2-store' "$pkg/database.yaml"
-assert_contains 'storageLocation: r2' "$velero"
-if grep -Eqi 'HETZNER|hetzner|your-objectstorage' "$pkg/backup.yaml" "$pkg/database.yaml" "$velero"; then
-  echo "BOOKORBIT_STAGE=FAIL: BookOrbit backups must target R2 only, not Hetzner" >&2
+if grep -Eqi 'barman|R2_CNPG|ScheduledBackup$' "$pkg"/*.yaml; then
+  echo "BOOKORBIT_BACKUP_SCOPE=FAIL: BookOrbit is never backed up (PLT-1099)" >&2
   exit 1
 fi
 # PRD-122 : seule exposition admise = deux HTTPRoute (livres, et book l'ancien nom) sur internal + external,

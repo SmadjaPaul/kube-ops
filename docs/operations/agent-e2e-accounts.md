@@ -11,7 +11,7 @@ Les autres documents renvoient ici.
 |---|---|---|---|
 | `test-userready` | `internal`, login interactif | E2E général. Choix par défaut. | `family` |
 | `e2e-user-secondary` | `internal`, login interactif | Second compte général (partage, refus entre deux utilisateurs). | `family` |
-| `e2e-user` | `internal`, login interactif | Seulement si le test exige ses groupes en plus (Argo CD, Grafana, Home Assistant). | `family`, `dev`, `Home Assistant Users`, `Grafana Users`, `Open WebUI Users` |
+| `e2e-user` | `internal`, login interactif | Seulement si le test exige ses groupes en plus (Argo CD, Home Assistant). | `family`, `dev`, `Home Assistant Users`, `Open WebUI Users` |
 | `agent-e2e` | `service_account`, jeton API | Service : crée et supprime les comptes temporaires. **Pas un login interactif** (mot de passe inutilisable). | `test-users` |
 
 - Aucun de ces comptes n'est superuser. Les trois comptes interactifs sont dans `family` ; `agent-e2e` n'y est pas.
@@ -26,11 +26,11 @@ Calcul depuis les liaisons de groupe lues dans Authentik le 14/12/2026. Ce n'est
 | Compte | Applications (slugs) |
 |---|---|
 | `test-userready`, `e2e-user-secondary` | `bookorbit`, `cloudflare`, `grist`, `lasuite-docs`, `lasuite-docs-e2e`, `lasuite-drive`, `lasuite-drive-e2e`, `librechat`, `matrix-mas`, `mealie`, `miniflux`, `ntfy`, `paperless`, `polyfin`, `romm`, `rustical`, `searxng`, `sparkyfitness`, `stirling-pdf`, `sure`, `vikunja` |
-| `e2e-user` | les mêmes, plus `argocd` (rôle `readonly`), `grafana` (rôle `Editor`), `home-assistant` |
+| `e2e-user` | les mêmes, plus `argocd` (rôle `readonly`), `home-assistant` |
 | `agent-e2e` | aucune |
 
-Les rôles Argo CD et Grafana viennent des valeurs Git. Les quatre comptes n'ont pas accès, faute de groupe, à
-`immich`, `karakeep`, `pinepods`, `opencode` ou `kubectl`. Classes d'accès : [authentik-access-model.md](authentik-access-model.md).
+Le rôle Argo CD vient des valeurs Git. Les quatre comptes n'ont pas accès, faute de groupe, à
+`grafana`, `immich`, `karakeep`, `pinepods`, `opencode` ou `kubectl`. Classes d'accès : [authentik-access-model.md](authentik-access-model.md).
 
 ## Secrets
 
@@ -120,7 +120,7 @@ Ne pas changer un mot de passe à la main dans Authentik : Doppler et Authentik 
 
 - `family` n'est pas un privilège minimal : il ouvre des applications avec des données réelles de la famille et des
   coûts (IA, `sure` pour les finances, `paperless`). Lire et écrire seulement les données synthétiques du test.
-- `e2e-user` ouvre la maison réelle (`home-assistant`) et Grafana en `Editor`. Aucune action qui change leur état.
+- `e2e-user` ouvre la maison réelle (`home-assistant`). Aucune action qui change son état.
 - Ces comptes persistent : un test laisse un état propre (session fermée, objets créés supprimés).
 - Aucun compte interactif n'a de MFA : le mot de passe seul donne l'accès. Ne jamais le copier hors de Doppler.
 

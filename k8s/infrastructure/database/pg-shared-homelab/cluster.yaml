@@ -153,6 +153,11 @@ spec:
         inRoles: [rakazo_app]
         passwordSecret:
           name: pg-rakazo--runtime
+  monitoring:
+    # Liste complete, dans l'ordre pose par l'operateur : sans la premiere entree, Argo verrait un ecart permanent.
+    customQueriesConfigMap:
+      - {name: cnpg-default-monitoring, key: queries}
+      - {name: rakazo-conso-queries, key: queries}
   storage:
     storageClass: longhorn-fast
     size: 20Gi

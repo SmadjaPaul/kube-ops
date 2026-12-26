@@ -29,8 +29,6 @@ invoice-ninja	invoice-ninja-redis	REBUILDABLE	Cache and queues (app retired 2026
 invoice-ninja	invoice-ninja-storage	IRREPLACEABLE	Invoice PDFs and documents (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate)
 karakeep	data-web-0	IRREPLACEABLE	Bookmarks and archived pages
 karakeep	meilisearch-data-meilisearch-0	REBUILDABLE	Search index
-librechat	librechat-librechat-images	USEFUL	User uploaded files
-librechat	librechat-mongodb	USEFUL	Conversations and agent settings
 matrix	matrix-mas-postgresql-fast-1	IRREPLACEABLE	Matrix identity (MAS) database
 matrix	matrix-mas-postgresql-fast-1-wal	IRREPLACEABLE	Matrix identity (MAS) database WAL
 matrix	matrix-synapse-media-fast	IRREPLACEABLE	Matrix uploaded media
@@ -38,11 +36,11 @@ matrix	matrix-synapse-postgresql-fast-1	IRREPLACEABLE	Matrix messages and rooms
 matrix	matrix-synapse-postgresql-fast-1-wal	IRREPLACEABLE	Matrix messages and rooms WAL
 mealie	mealie-data	IRREPLACEABLE	Family recipes
 media	aiostreams-data	USEFUL	AIOStreams user configurations (SQLite)
-media	bookorbit-data	USEFUL	BookOrbit app data (library index, settings)
-media	bookorbit-postgresql-1	USEFUL	BookOrbit database (users, reading progress)
+media	bookorbit-data	REBUILDABLE	BookOrbit app data, never backed up (owner decision, PLT-1099)
+media	bookorbit-postgresql-1	REBUILDABLE	BookOrbit database (users, reading progress), never backed up (owner decision, PLT-1099)
 media	media-share	REBUILDABLE	Re-downloadable media (2Ti)
-media	polyfin-data	USEFUL	Polyfin server configuration under /data, costly to rebuild by hand; users and watch state in polyfin-db (CNPG, PLT-602)
-media	polyfin-db-1	USEFUL	Polyfin database (R2 cutover PLT-227)
+media	polyfin-data	REBUILDABLE	Polyfin files under /data, never backed up (owner decision, PLT-1099)
+media	polyfin-db-1	REBUILDABLE	Polyfin database (users, watch state, settings), never backed up (owner decision, PLT-1099)
 monitoring	storage-loki-0	REBUILDABLE	Logs
 mqtt	data-mosquitto-0	REBUILDABLE	MQTT retained messages
 ntfy	ntfy-data	REBUILDABLE	Notification cache and users
@@ -55,6 +53,8 @@ paperless	paperless-postgresql-1	IRREPLACEABLE	Document metadata database
 pinepods	pinepods-backups	REBUILDABLE	Application export copies, DB on CNPG
 pinepods	pinepods-db-1	USEFUL	Podcast subscriptions and progress
 pinepods	pinepods-downloads	REBUILDABLE	Re-downloadable episodes
+changedetection	changedetection-data	USEFUL	Watched pages and their change history, costly to rebuild
+trek	trek-data	IRREPLACEABLE	Family trips, bookings and uploaded files (SQLite)
 postmill	postmill-uploads	USEFUL	Media uploaded to Postmill before the move to R2; this volume keeps its backup
 postmill	postmill-valkey	USEFUL	Inngest queue with scheduled posts
 atelier-video	atelier-video-donnees	USEFUL	SQLite database, source videos and renders; consistent DB copy by Velero pre-hook; cluster restore not proven
@@ -78,7 +78,6 @@ wellness	sparkyfitness-db-2	IRREPLACEABLE	Sport and health data
 databases	pg-shared-homelab-1	USEFUL	Shared database (Optio, Miniflux)
 databases	pg-shared-homelab-1-wal	USEFUL	Shared database WAL
 fleet	data-fleet-mysql-fast-0	USEFUL	Fleet device inventory
-hermes-t-6e91c2a8	hermes-data	IRREPLACEABLE	Personal agent memory and sessions
 media	qbittorrent-mam-config	USEFUL	Client configuration
 music-assistant	music-assistant-data	USEFUL	Music Assistant configuration
 wellness	sparkyfitness-server-backup	USEFUL	Application exports
@@ -97,13 +96,13 @@ e2e-lasuite	e2e-lasuite-drive-db-1	DRILL	End-to-end test database
 e2e-lasuite	e2e-lasuite-drive-db-restore-1	DRILL	Restore proof copy
 e2e-lasuite	e2e-lasuite-yhub-db-1	DRILL	End-to-end test database
 e2e-lasuite	e2e-lasuite-yhub-db-restore-1	DRILL	Restore proof copy
+opencloud	opencloud-data	IRREPLACEABLE	Family files, shares and accounts; nightly restic with the service stopped, restore proof required before real data
 opencloud-essai	opencloud-data	DRILL	Disposable trial data
 lasuite	lasuite-docs-db-1	PLANNED	Not deployed: classify and select before go-live
 lasuite	lasuite-drive-db-1	PLANNED	Not deployed: classify and select before go-live
 lasuite	lasuite-yhub-db-1	PLANNED	Not deployed: classify and select before go-live
 rustical	rustical-data	PLANNED	Not deployed: classify and select before go-live
 fleet	data-fleet-mysql-0	RETIRED	Previous HDD volume, replaced by data-fleet-mysql-fast-0
-plt-775-hermes-restore	hermes-restored	DRILL	Restore proof copy
 cnpg-restore-drill	bookorbit-restore-1	DRILL	Restore proof copy
 cnpg-restore-drill	synapse-restore-1	DRILL	Restore proof copy
 cnpg-restore-drill	synapse-restore-1-wal	DRILL	Restore proof copy

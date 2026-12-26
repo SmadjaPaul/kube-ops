@@ -20,7 +20,7 @@ spec:
         app.kubernetes.io/component: web
       annotations:
         # Downloads and generated backups are reproducible from the feed data.
-        backup.velero.io/backup-volumes-excludes: downloads,backups
+        backup.velero.io/backup-volumes-excludes: downloads,backups,cache,var-log-pinepods,var-log-nginx,var-lib-nginx
         # HOSTNAME vient de pinepods-config, lu au demarrage : changer cette valeur avec lui relance le pod.
         smadja.dev/hostname: podcasts.smadja.dev
     spec:

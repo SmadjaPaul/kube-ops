@@ -51,7 +51,52 @@ entries:
     attrs:
       order: 1
 
-  # The embedded outpost serves Hubble only. Add a provider to this list, never
+  # PRD-233: changedetection.io has a single shared password and no OIDC. It is
+  # declared here because the outpost list below must know every provider.
+  # No skip_path: its MCP and OAuth paths stay behind Authentik on this address.
+  - id: changedetection_proxy_provider
+    model: authentik_providers_proxy.proxyprovider
+    identifiers:
+      name: k8s.smadja.dev/catalog/changedetection
+    attrs:
+      authorization_flow:
+        !Find [
+          authentik_flows.flow,
+          [slug, "default-provider-authorization-implicit-consent"],
+        ]
+      invalidation_flow:
+        !Find [
+          authentik_flows.flow,
+          [slug, "default-provider-invalidation-flow"],
+        ]
+      mode: proxy
+      external_host: https://veille.smadja.dev
+      internal_host: http://changedetection.changedetection.svc.cluster.local
+      access_token_validity: hours=8
+      refresh_token_validity: days=30
+
+  - id: changedetection_application
+    model: authentik_core.application
+    identifiers:
+      slug: changedetection
+    attrs:
+      name: Veille
+      group: Personnel
+      meta_description: Alerte quand une page web change (changedetection.io)
+      meta_launch_url: https://veille.smadja.dev
+      provider: !KeyOf changedetection_proxy_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/changedetection.png
+      policy_engine_mode: any
+
+  - id: changedetection_application_admin_binding
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf changedetection_application
+      group: !Find [authentik_core.group, [name, "authentik-admins"]]
+    attrs:
+      order: 1
+
+  # The embedded outpost serves these providers only. Add a provider to this list, never
   # in a second entry: the list replaces the previous one.
   - model: authentik_outposts.outpost
     state: present
@@ -62,6 +107,7 @@ entries:
       type: proxy
       providers:
         - !KeyOf hubble_proxy_provider
+        - !KeyOf changedetection_proxy_provider
       config:
         log_level: info
         authentik_host: https://auth.smadja.dev

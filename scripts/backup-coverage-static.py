@@ -456,6 +456,11 @@ def main():
             else:
                 notes.append('Velero: ' + why)
             users = [x for x in pods if x['ns'] == p['ns'] and p['name'] in [c for _, c in x['vols']]]
+            # A CronJob `<app>-restic-backup` that mounts the volume copies it to R2 (k8s/components/restic-backup).
+            restic = [u['owner'].split('/')[1] for u in users
+                      if u['owner'].startswith('CronJob/') and u['owner'].endswith('-restic-backup')]
+            if restic:
+                cover.append('restic(' + ','.join(restic) + ')')
             lh, why = longhorn_cover(p, scs, rjobs)
             if lh:
                 if users and all(u['replicas'] == 0 or u['cron'] for u in users):

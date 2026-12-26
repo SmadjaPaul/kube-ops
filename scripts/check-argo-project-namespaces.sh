@@ -12,6 +12,8 @@
 #   2. Applications imbriquees (kind: Application sous k8s/, hors bootstrap et clusters/) :
 #      spec.destination.namespace doit correspondre a une destination du spec.project reference.
 #
+#   3. Chaque destination d'un AppProject porte `server` ou `name` : sans eux, Argo CD n'autorise rien.
+#
 # Jokers : destination `*`, `pr-*`, `?` (glob bash). `namespace: ''` ne correspond qu'au namespace vide
 # (il n'autorise donc rien d'explicite). Le projet `default` autorise tout.
 #
@@ -47,6 +49,10 @@ while IFS= read -r f; do
     [[ -n $name ]] || continue
     yq eval-all --no-doc "select(.kind == \"AppProject\" and .metadata.name == \"$name\") | .spec.destinations[] | .namespace // \"\"" "$f" \
       >"$tmp/proj/$name"
+    while IFS= read -r ns; do
+      echo "FAIL: destination \"$ns\" of AppProject \"$name\" has neither server nor name (${f#"$repo"/})" >&2
+      errors=$((errors + 1))
+    done < <(yq eval-all --no-doc "select(.kind == \"AppProject\" and .metadata.name == \"$name\") | .spec.destinations[] | select((has(\"server\") or has(\"name\")) | not) | .namespace // \"(vide)\"" "$f")
   done < <(yq eval-all --no-doc 'select(.kind == "AppProject") | .metadata.name' "$f")
 done < <(grep -rlE '^kind: AppProject' "$repo/k8s" --include='*.yaml' 2>/dev/null | grep -v "^$repo/k8s/clusters/" | sort)
 

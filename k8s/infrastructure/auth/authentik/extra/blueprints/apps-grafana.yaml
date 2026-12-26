@@ -58,6 +58,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "email"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "groups"]]
 
   - id: grafana_application
     model: authentik_core.application
@@ -71,13 +72,14 @@ entries:
       provider: !KeyOf grafana_provider
       policy_engine_mode: any
 
+  # Administrators only (docs/operations/authentik-access-model.md). Dropping an entry keeps the binding
+  # in Authentik, so the former one is removed explicitly.
   - id: grafana_users_policy_binding
     model: authentik_policies.policybinding
+    state: absent
     identifiers:
       target: !KeyOf grafana_application
       group: !Find [authentik_core.group, [name, "Grafana Users"]]
-    attrs:
-      order: 1
   - id: grafana_admins_policy_binding
     model: authentik_policies.policybinding
     identifiers:

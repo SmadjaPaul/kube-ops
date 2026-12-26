@@ -1,0 +1,22 @@
+# Espace Fichiers (OpenCloud). Synchro manuelle : la fusion seule ne démarre aucun pod.
+# Ordre de mise en service et retour arrière : docs/operations/opencloud.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opencloud
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: opencloud
+spec:
+  project: apps
+  source:
+    repoURL: https://github.com/SmadjaPaul/kube-ops.git
+    targetRevision: main
+    path: k8s/optional/opencloud
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: opencloud
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true

@@ -16,10 +16,12 @@ rules:
       - llm-optio   # PLT-339: Optio source (optio-key.yaml)
       - llm-optio--pi   # PLT-542: Optio Pi tasks source (optio-pi-key.yaml)
       - llm-factory-review   # PLT-676: Pi review Jobs source (review-llm-key.yaml)
-      - llm-hermes-t-6e91c2a8   # PLT-775: Personal Hermes source (hermes-personal-key.yaml)
+      # PLT-776: Hermes is retired, but two live ExternalSecrets still read these keys. Remove both
+      # lines once the namespaces hermes-t-6e91c2a8 and hermes-engineering are deleted.
+      - llm-hermes-t-6e91c2a8
+      - llm-hermes-engineering
       - llm-rakazo   # PLT-985: personal agent Rakazo source (rakazo-key.yaml)
       - llm-rakazo--famille   # PLT-1057: family share of Rakazo (rakazo-key.yaml)
-      - llm-hermes-engineering   # PLT-746: dedicated Engineering inference key
       - llm-factory-review-control   # PLT-768: factory-review gate source (review-llm-key.yaml)
       - llm-postmill   # PLT-1084: Postmill source (postmill-key.yaml)
       - llm-postmill--p-38a9e05a83a2   # PLT-1115: key of a person (personnes-keys.yaml)

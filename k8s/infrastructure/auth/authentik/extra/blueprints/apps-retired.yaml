@@ -176,3 +176,28 @@ entries:
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers: {name: "k8s.smadja.dev/services-media/sonarr"}
+  # LibreChat and Hermes (Paul, 2026-12-26). The two owner groups stay: apps-mcp-gateway.yaml uses them.
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: librechat}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal-ai/librechat"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: hermes-t-6e91c2a8}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal/hermes-t-6e91c2a8"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: hermes-engineering}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/engineering/hermes-engineering"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: mcp-paul-hermes}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/mcp/paul-hermes"}

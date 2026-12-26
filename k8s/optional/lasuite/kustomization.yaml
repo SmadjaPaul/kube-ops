@@ -18,3 +18,11 @@ resources:
   - media.yaml
   - media-networkpolicy.yaml
   - media-backup
+patches:
+  - path: veille.yaml
+  # Liste Helm : un patch de fusion la remplacerait entiere.
+  - target: {group: argoproj.io, kind: Application, name: personal-drive}
+    patch: |-
+      - op: replace
+        path: /spec/source/helm/valuesObject/backend/celeryWorkers/0/replicas
+        value: 0

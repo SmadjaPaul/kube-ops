@@ -200,6 +200,7 @@ render_repo_root k8s/applications/catalog/sure >"$work/sure.yaml" || fail "rendu
 render_repo_root k8s/applications/games/romm >"$work/romm.yaml" || fail "rendu romm impossible"
 render_repo_root k8s/applications/ai/gpt-researcher >"$work/gpt-researcher.yaml" || fail "rendu gpt-researcher impossible"
 render_repo_root k8s/applications/catalog/grist >"$work/grist.yaml" || fail "rendu grist impossible"
+render_repo_root k8s/applications/catalog/trek >"$work/trek.yaml" || fail "rendu trek impossible"
 
 check_app "$work/searxng.yaml" "$keda_dir" searxng searxng search.smadja.dev searxng 80 8080 "searxng" 1 ||
   fail "searxng : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
@@ -214,6 +215,10 @@ check_app "$work/romm.yaml" "$keda_dir" romm romm romm.smadja.dev romm 8080 8080
 # PLT-970 : grist (interne seulement) garde un replica, pour la meme raison.
 check_app "$work/grist.yaml" "$keda_dir" grist grist grist.smadja.dev grist 80 8484 "grist" 1 ||
   fail "grist : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
+
+# PRD-233 : trek (interne seulement) dort sans visite.
+check_app "$work/trek.yaml" "$keda_dir" trek trek voyages.smadja.dev trek 80 3000 "trek" ||
+  fail "trek : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 
 # --- noms par fonction ----------------------------------------------------------------------
 # Chaque nouveau nom atteint son application (et la reveille si elle a une InterceptorRoute) ; l'ancien
@@ -276,16 +281,11 @@ to_json "$repo_root/k8s/applications/media/bookorbit/app.yaml" | jq -e '
      "backendRefs": [{"name": "bookorbit", "port": 80}]},
     {"filters": [{"type": "RequestRedirect", "requestRedirect": {"hostname": "livres.smadja.dev", "statusCode": 302}}]}]
 ' >/dev/null || fail "noms de bookorbit"
-# Drive (a la maison) : fichiers sert tout ; drive garde l API, et renvoie le reste sans scheme.
-jq -e '
-  [.[] | select(.kind == "HTTPRoute" and .metadata.name == "lasuite-drive-ancien")][0].spec as $old
-  | [.[] | select(.kind == "HTTPRoute" and .metadata.name == "lasuite-drive")][0].spec.hostnames == ["fichiers.smadja.dev"]
-  and $old.hostnames == ["drive.smadja.dev"]
-  and [$old.rules[].backendRefs[]?.name] == ["personal-drive-backend"]
-  and [$old.rules[] | select(.matches == null) | .filters[0].requestRedirect]
-    == [{"hostname": "fichiers.smadja.dev", "statusCode": 302}]
-' <(cat <(to_json "$repo_root/k8s/optional/lasuite/routes.yaml") <(to_json "$repo_root/k8s/optional/lasuite/routes-anciens.yaml") | jq -s add) \
-  >/dev/null || fail "noms de drive"
+# Drive en veille : plus aucune route La Suite ne prend `fichiers` ni `drive`, repris par OpenCloud.
+kustomize build "$repo_root/k8s/optional/lasuite" >"$work/lasuite.yaml" || fail "rendu de lasuite"
+to_json "$work/lasuite.yaml" | jq -e '
+  [.[] | select(.kind == "HTTPRoute") | .spec.hostnames[]] | . != [] and all(IN("fichiers.smadja.dev", "drive.smadja.dev") | not)
+' >/dev/null || fail "noms de drive"
 check_internal_caller "$work/gpt-researcher.yaml" ||
   fail "gpt-researcher : l appel en cluster a searxng ne passe pas par le proxy KEDA (une requete a froid echouerait)"
 
@@ -298,9 +298,12 @@ check_internal_caller "$work/gpt-researcher.yaml" ||
 break_app() {
   local name="$1" root="$2" ns="$3" app="$4" host="$5" target="$6" tport="$7" cport="$8" workloads="$9"
   local mutation="${10}" cible="${11}" kind="${12}" expression="${13}" expected_min_replicas="${14:-0}"
-  local copy="$work/$name" keda_copy="$work/$name-keda" rendered="$work/$name.render.yaml"
-  rm -rf "$copy" "$keda_copy"
+  # La copie garde sa place dans l'arbre : une app peut viser k8s/components par chemin relatif.
+  local copy="$work/$name/${root#"$repo_root"/}" keda_copy="$work/$name-keda" rendered="$work/$name.render.yaml"
+  rm -rf "$work/$name" "$keda_copy"
+  mkdir -p "$(dirname "$copy")"
   cp -r "$root" "$copy"
+  cp -r "$repo_root/k8s/components" "$work/$name/k8s/components"
   cp -r "$keda_dir" "$keda_copy"
   "$mutation" "$copy" "$keda_copy" "$cible" "$kind" "$expression"
   # une variante qui ne rend pas ne prouve rien : le refus doit venir du contrat

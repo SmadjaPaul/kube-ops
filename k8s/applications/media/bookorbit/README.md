@@ -101,6 +101,12 @@ ne concerne pas la Kindle.
 - [Contrôle d'accès OPDS](https://github.com/bookorbit/bookorbit/blob/v3.13.0/server/src/modules/opds/opds-auth.guard.ts)
 - [Page de réglages KOReader](https://github.com/bookorbit/bookorbit/blob/v3.13.0/client/src/features/settings/KoreaderSettings.vue)
 
+## No backup (PLT-1099)
+
+Paul's decision of 2026-12-26: BookOrbit is never backed up, database included. If a volume is
+lost, the accounts, reading progress and library metadata are lost. The backup steps of the
+historical procedure below no longer apply.
+
 ## Historical private restore/admission procedure (PLT-251)
 
 This checklist records the original admission gates. It is retained for audit

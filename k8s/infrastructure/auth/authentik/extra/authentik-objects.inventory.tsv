@@ -8,6 +8,7 @@ application	argocd
 application	audiobookshelf
 application	bazarr
 application	bookorbit
+application	changedetection
 application	cloudflare
 application	cloudflare-dashboard
 application	dawarich
@@ -30,6 +31,8 @@ application	litellm
 application	matrix-mas
 application	mcp-engineering
 application	mcp-famille-demandes
+application	mcp-fichiers
+application	mcp-fichiers-echange
 application	mcp-maureen-agent
 application	mcp-paul-agent
 application	mcp-paul-agent-postmill
@@ -65,6 +68,7 @@ application	lasuite-docs-e2e
 application	lasuite-drive
 application	lasuite-drive-pro
 application	lasuite-drive-e2e
+application	opencloud
 application	opencloud-essai
 application	stirling-pdf
 application	sure
@@ -74,6 +78,7 @@ application	talos-personal-blue
 application	talos-personal-green
 application	talos-test-blue
 application	talos-test-green
+application	trek
 application	vikunja
 application	vikunja-pro
 application	zigbee2mqtt
@@ -97,6 +102,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/metaba
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/ntfy
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/paperless
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/sure
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/trek
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/vikunja
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/engineering/hermes-engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm
@@ -105,6 +111,8 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/famille-demandes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/maureen-agent
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers-echange
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent-postmill
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code
@@ -127,6 +135,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/lasuite-dr
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/opencloud
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-docs
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/lasuite-drive
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/opencloud
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/mastra-factory
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/matrix-mas
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-external/zigbee2mqtt
@@ -152,6 +161,7 @@ provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-media/r
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-media/sonarr-proxy
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-opencode
 provider	authentik_providers_saml.samlprovider	k8s.smadja.dev/identity/fleet
+provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/catalog/changedetection
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/platform-hubble
 outpost	Proxy Outpost
 outpost	authentik Embedded Outpost

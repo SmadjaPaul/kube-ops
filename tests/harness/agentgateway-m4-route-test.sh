@@ -38,17 +38,11 @@ cd "$repo_root"
 
 gateway="k8s/applications/platform/agentgateway/resources.yaml"
 catalog="k8s/applications/platform/agentgateway/cost-catalog.yaml"
-tenant_registry="k8s/optional/hermes-personal/tenants.json"
 alias_name="text/strongest"
-personal_alias="personal/default"
 review_alias="review/default"
-engineering_alias="engineering/default"
-chat_alias="chat/strong"
 # PLT-909 : alias worker des tickets difficiles, admis par la seule cle optio-pi.
 code_alias="code/strong"
 model_name="MiniMax-M4"
-personal_budget="$(jq -r '.[] | select(.id == "t-6e91c2a8") | .dailyTokenBudget' "$tenant_registry")"
-[[ "$personal_budget" =~ ^[0-9]+$ ]] || { echo "Hermes tenant token budget is missing or invalid" >&2; exit 1; }
 # Les clients qui consomment un alias de la passerelle : aucun ne doit citer le nouvel
 # alias tant que la decision de routage n est pas prise (PLT-739).
 # PLT-903 : la porte de revue est le seul client qui cite l alias de revue (MiniMax-M4) :
@@ -59,7 +53,6 @@ consumers=(
   scripts/optio/factory-review-gate.mjs
   k8s/applications/ai/gpt-researcher/config.json
   k8s/bootstrap/argocd-root/personal-hindsight-application.yaml
-  k8s/bootstrap/argocd-root/personal-librechat-application.yaml
 )
 gate_consumers=(
   scripts/optio/factory-review-run.mjs
@@ -87,12 +80,9 @@ yq -o=json '.catalog' "$catalog" >"$work/catalog.json"
 
 jq -rn \
   --arg alias "$alias_name" \
-  --arg personal_alias "$personal_alias" \
   --arg review_alias "$review_alias" \
-  --arg engineering_alias "$engineering_alias" \
-  --arg chat_alias "$chat_alias" --arg code_alias "$code_alias" \
+  --arg code_alias "$code_alias" \
   --arg model "$model_name" \
-  --argjson personal_budget "$personal_budget" \
   --slurpfile models "$work/models.json" \
   --slurpfile keys "$work/keys.json" \
   --slurpfile catalog "$work/catalog.json" '
@@ -106,67 +96,39 @@ jq -rn \
   | ($keys[0]) as $keys
   | ($catalog[0]) as $cat
   | [ $models[] | select(.params.model == $model) ] as $routed
-  | [ $keys[] | select(((.allowedModels // []) | index($personal_alias)) != null) ] as $personal_admitted
   | [ $cat[] | select(.model == $model) ] as $tariff
 
-  # 1. The existing Factory alias stays; one Personal alias and one review alias are added.
-  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias, $engineering_alias, $chat_alias, $code_alias, "personal/rakazo-minimax", "personal/famille", "text/research"] | sort);
-            "MiniMax-M4 must be exposed only as the Factory, Personal, review, Engineering, chat, code and research aliases, and the fallback target of personal/rakazo"),
+  # 1. The existing Factory alias stays; one review alias is added.
+  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $review_alias, $code_alias, "personal/rakazo-minimax", "personal/famille", "text/research"] | sort);
+            "MiniMax-M4 must be exposed only as the Factory, review, code and research aliases, and the fallback target of personal/rakazo"),
       check(([ $keys[] | select(((.allowedModels // []) | index($code_alias)) != null) | .metadata.name ]) != ["optio-pi"];
             "the worker alias \($code_alias) must be admitted only by the optio-pi key"),
       check(([ $routed[] | select(.name == $code_alias) | .provider.custom.formats[]? | .type ]) != ["completions"];
             "the worker alias \($code_alias) does not serve OpenAI completions only"),
-      check(([ $keys[] | select(((.allowedModels // []) | index($chat_alias)) != null) | .metadata.name ]) != ["librechat"];
-            "the chat alias \($chat_alias) must be admitted only by the librechat key"),
       check(([ $models[] | select(.name == $alias and .params.model == $model) ] | length) != 1;
-            "the existing alias \($alias) no longer points at \($model)"),
-      check(([ $models[] | select(.name == $personal_alias and .params.model == $model) ] | length) != 1;
-            "the Personal alias \($personal_alias) does not point at \($model)") ] +
+            "the existing alias \($alias) no longer points at \($model)") ] +
   # 2. Les deux protocoles des clients existants, sur la meme base que les autres
   #    alias MiniMax.
   [ check(([ $routed[] | select(.name == $alias) | .provider.custom.formats[]? | .type ] | sort) != ["completions", "messages"];
           "the alias \($alias) does not serve both the completions and the messages formats"),
-    check(([ $routed[] | select(.name == $personal_alias) | .provider.custom.formats[]? | .type ] | sort) != ["completions"];
-          "the Personal alias \($personal_alias) does not serve OpenAI completions for Hermes"),
     check(([ $routed[] | select(.name == $alias) | .provider.custom.formats[]? | select(.type == "messages") | .path ] | sort) != ["/anthropic/v1/messages"];
           "the alias \($alias) does not use the Anthropic messages path of the other MiniMax routes"),
-    check(([ $routed[] | select(.name == $alias or .name == $personal_alias) | .params.baseUrl ] | unique) != ["https://api.minimax.io/v1"];
+    check(([ $routed[] | select(.name == $alias) | .params.baseUrl ] | unique) != ["https://api.minimax.io/v1"];
           "the alias \($alias) does not use the MiniMax international base URL") ] +
   # 3. Le credential de l abonnement existant, par reference d environnement.
-  [ check(([ $routed[] | select(.name == $alias or .name == $personal_alias) | .params.apiKey ] | unique) != ["$MINIMAX_API_KEY"];
+  [ check(([ $routed[] | select(.name == $alias) | .params.apiKey ] | unique) != ["$MINIMAX_API_KEY"];
           "the M4 aliases do not reuse the existing MiniMax subscription credential"),
     check(([ $models[] | .params.apiKey | envvar ] | unique | sort) != ["ANTHROPIC_UPSTREAM_API_KEY", "MINIMAX_API_KEY"];
           "the models cite a credential variable other than the existing ones"),
     check(([ $models[] | .params.apiKey | select(test("^\\$") | not) ] | length) != 0;
           "a model carries a literal credential instead of an environment reference") ] +
-  # 4. Only Optio admits the Factory alias; only the Personal tenant key admits personal/default.
+  # 4. Only Optio admits the Factory alias.
   [ check(([ $keys[] | select(((.allowedModels // []) | index($alias)) != null) | .metadata.name ] | sort) != ["optio"];
           "the Factory alias \($alias) is no longer admitted only by the optio key"),
-    check(([ $keys[] | select(((.allowedModels // []) | index($personal_alias)) != null) | .metadata.name ] | sort) != ["hermes-personal-t-6e91c2a8"];
-          "the Personal alias is not restricted to the first tenant key"),
-    check((($personal_admitted[0] // {}).metadata.name // "") != "hermes-personal-t-6e91c2a8";
-          "the alias \($personal_alias) is not admitted by its dedicated Hermes key"),
-    check(([ (($personal_admitted[0] // {}).allowedModels // [])[] ] | sort) != [$personal_alias];
-          "the Hermes key admits models beyond personal/default"),
-    check(([ (($personal_admitted[0] // {}).budgets // [])[] | select(.name == "hermes-personal-t-6e91c2a8-daily-tokens" and .onBudgetExceeded == "Block" and .window.rolling == "24h" and .limit.unit == "Tokens" and .limit.amount == $personal_budget) ] | length) != 1;
-          "the Hermes key budget does not match dailyTokenBudget in the tenant registry"),
     check(([ $keys[] | select(.metadata.name == "optio") | .allowedModels[] ] | sort) != ["text/fast", "text/strong", "text/strongest"];
           "the optio key does not admit exactly text/fast, text/strong and text/strongest (no paid alias)"),
     check(([ $keys[] | select(.metadata.name == "optio") | .budgets[]?.name ] | sort) != ["optio-daily-tokens", "optio-daily-usd"];
           "the optio key does not keep exactly its token and USD budgets (a MiniMax model is not billed per token)") ] +
-  # PLT-746: Engineering has a single subscription route, dedicated key and blocking cap.
-  [ check([ $models[] | select(.name == $engineering_alias) ] != [{
-            name: $engineering_alias, provider: {custom: {formats: [{type: "completions"}]}},
-            params: {baseUrl: "https://api.minimax.io/v1", model: $model, apiKey: "$MINIMAX_API_KEY"}}];
-          "Engineering alias must be a single subscription route"),
-    check(([ $keys[] | select(((.allowedModels // []) | index($engineering_alias)) != null) | .metadata.name ]) != ["hermes-engineering"];
-          "Engineering alias must be admitted only by its dedicated key"),
-    check(([ $keys[] | select(.metadata.name == "hermes-engineering") | .allowedModels ]) != [[$engineering_alias]];
-          "Engineering key must not admit other routes"),
-    check(([ $keys[] | select(.metadata.name == "hermes-engineering") | .budgets[] ]) != [{
-            name: "hermes-engineering-daily-tokens", limit: {unit: "Tokens", amount: 50000000},
-            window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
-          "Engineering cap must block at 50M tokens per fixed UTC day") ] +
   # PLT-768: the review alias is one exact route, without any fallback, for the review-gate key only.
   [ check([ $models[] | select(.name == $review_alias) ] != [{
             name: $review_alias, provider: {custom: {formats: [{type: "completions"}]}},
@@ -177,7 +139,7 @@ jq -rn \
     check(([ $keys[] | select(.metadata.name == "review-gate") | (.allowedModels | sort) ]) != [[$review_alias, "text/strong"]];
           "the review-gate key does not admit exactly text/strong and \($review_alias)"),
     check(([ $keys[] | select(.metadata.name == "review-gate") | .budgets[] ]) != [{
-            name: "review-gate-daily-tokens", limit: {unit: "Tokens", amount: 10000000},
+            name: "review-gate-daily-tokens", limit: {unit: "Tokens", amount: 700000},
             window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
           "the review-gate key budget changed") ] +
   # 5. Les alias existants ne bougent pas.
@@ -207,10 +169,10 @@ jq -rn \
   |sort | unique | .[]
 ' >"$work/errors.txt"
 
-  # 7. The Personal default is used only by the Hermes tenant configuration.
+  # 7. No default of a consumer cites the Factory or the review alias.
 for consumer in "${consumers[@]}"; do
   [[ -f "$consumer" ]] || { echo "missing $consumer" >&2; exit 1; }
-  for alias in "$alias_name" "$personal_alias" "$review_alias"; do
+  for alias in "$alias_name" "$review_alias"; do
     if grep -qF "$alias" "$consumer"; then
       echo "the consumer $consumer cites the alias $alias: the default model of a consumer changed" >>"$work/errors.txt"
     fi
@@ -219,7 +181,7 @@ done
 # PLT-903 : la porte cite l alias de revue, elle seule, et rien d autre.
 for consumer in "${gate_consumers[@]}"; do
   [[ -f "$consumer" ]] || { echo "missing $consumer" >&2; exit 1; }
-  for alias in "$alias_name" "$personal_alias"; do
+  for alias in "$alias_name"; do
     if grep -qF "$alias" "$consumer"; then
       echo "the gate $consumer cites the alias $alias: only the review alias belongs to the gate" >>"$work/errors.txt"
     fi
@@ -228,14 +190,10 @@ for consumer in "${gate_consumers[@]}"; do
     echo "the gate $consumer does not cite the review alias $review_alias: the gate would not ask for it" >>"$work/errors.txt"
 done
 
-if ! grep -qF "$personal_alias" k8s/optional/hermes-personal/applicationset.template.json; then
-  echo "the Hermes tenant template does not request $personal_alias" >>"$work/errors.txt"
-fi
-
 if [[ -s "$work/errors.txt" ]]; then
   echo "agentgateway M4 route contract: FAIL" >&2
   sed 's/^/  - /' "$work/errors.txt" >&2
   exit 1
 fi
 
-echo "agentgateway M4 route contract: PASS ($alias_name + $personal_alias + $review_alias -> $model_name; separate Hermes key/budget; review alias for review-gate only; Factory defaults unchanged)"
+echo "agentgateway M4 route contract: PASS ($alias_name + $review_alias -> $model_name; review alias for review-gate only; Factory defaults unchanged)"

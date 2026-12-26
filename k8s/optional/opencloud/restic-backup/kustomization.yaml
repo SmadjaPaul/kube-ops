@@ -1,0 +1,16 @@
+# Sauvegarde hors site chiffrée de l'espace Fichiers : dépôt restic opencloud/ du bucket homelab-backup-restic.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opencloud
+resources:
+  - externalsecret.yaml
+  - rbac.yaml
+  - networkpolicy.yaml
+  - cronjob-backup.yaml
+  - cronjob-maintenance.yaml
+  - cronjob-restauration.yaml
+components:
+  - ../../../components/restic-backup
+configMapGenerator:
+  - name: opencloud-sauvegarde
+    files: [sauvegarde.py]

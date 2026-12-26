@@ -173,6 +173,20 @@ sh "$component/backup-files.sh" >"$tmp/files2.log"
 grep -q 'files=2 hashed=1' "$tmp/files2.log" || fail "incremental manifest must hash only the changed file"
 (cd "$SOURCE_ROOT" && sha256sum -c --status "$MANIFEST_DIR/SHA256SUMS") || fail "incremental manifest does not verify"
 
+# Same pod, second run after a deletion and with nothing new: no line of the previous run stays.
+printf 'temporary\n' >"$SOURCE_ROOT/source/immich/library/2026/c.jpg"
+sh "$component/backup-files.sh" >/dev/null
+rm "$SOURCE_ROOT/source/immich/library/2026/c.jpg"
+sh "$component/backup-files.sh" >"$tmp/files3.log" || fail "second run after a deletion"
+grep -q 'files=2 hashed=0' "$tmp/files3.log" || fail "stale work files after a deletion"
+# Every known file gone, only a new one: `known.tsv` must not keep the old hashes.
+mkdir "$tmp/aside" && mv "$SOURCE_ROOT/source/immich/library/2026/"* "$tmp/aside/"
+printf 'new\n' >"$SOURCE_ROOT/source/immich/library/2026/d.jpg"
+sh "$component/backup-files.sh" >"$tmp/files4.log" || fail "second run after a full replacement"
+grep -q 'files=1 hashed=1' "$tmp/files4.log" || fail "stale hashes after a full replacement"
+rm "$SOURCE_ROOT/source/immich/library/2026/d.jpg" && mv "$tmp/aside/"* "$SOURCE_ROOT/source/immich/library/2026/"
+sh "$component/backup-files.sh" >/dev/null
+
 # Maintenance: retention, check, dry restore.
 bash "$component/maintenance.sh" >"$tmp/maint.log"
 grep -q 'tag=immich-postgres PASS' "$tmp/maint.log" || fail "dump dry restore"

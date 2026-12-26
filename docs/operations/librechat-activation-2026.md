@@ -1,5 +1,7 @@
 # LibreChat activation contract — PLT-165
 
+**Retiré le 26/12/2026** (décision de Paul). LibreChat n'est plus dans Git ; ce document reste comme historique et ne se rejoue pas.
+
 **État au 24/12/2026 : arrêté** (`replicaCount: 0` pour LibreChat et MongoDB, PLT-1057). Les données (PVC, clés, comptes, route) sont gardées. À l'arrêt, `velero-daily-librechat` ne copie plus les volumes et ses copies expirent après 14 jours : la copie de référence est la sauvegarde Velero `librechat-avant-arret-20261224`, gardée jusqu'au 24/12/2027 (MongoDB inclus, restauration NOT_TESTED). Retour arrière : revert du commit, puis synchronisation manuelle **sans prune**.
 
 This document is the activation contract for the single Draft PR. Before that

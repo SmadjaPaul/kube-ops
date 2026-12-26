@@ -28,9 +28,8 @@ resources:
   - rakazo-oidc-externalsecret.yaml
   # PLT-1075 : client OIDC Postmill (secret genere dans le cluster).
   - postmill-oidc-externalsecret.yaml
-  # LibreChat activation PR: this reference is intentionally present only on
-  # the Draft activation branch until APP_LIBRECHAT_OIDC_CLIENT_SECRET exists.
-  - librechat-oidc-externalsecret.dormant.yaml
+  - oidc-trek.yaml
+  - oidc-mcp-fichiers.yaml
 
 generatorOptions:
   disableNameSuffixHash: false
@@ -57,10 +56,9 @@ configMapGenerator:
       - ./blueprints/apps-pinepods.yaml
       - ./blueprints/apps-romm.yaml
       - ./blueprints/apps-mealie.yaml
+      - ./blueprints/apps-trek.yaml
       - ./blueprints/apps-vikunja.yaml
       - ./blueprints/apps-paperless.yaml
-      - ./blueprints/apps-hermes-personal.yaml
-      - ./blueprints/apps-hermes-engineering.yaml
       - ./blueprints/apps-mcp-gateway.yaml
       - ./blueprints/apps-ntfy.yaml
       - ./blueprints/apps-stirling-pdf.yaml
@@ -107,6 +105,7 @@ configMapGenerator:
       - ./blueprints/apps-lasuite-docs.yaml
       - ./blueprints/apps-lasuite-drive.yaml
       - ./blueprints/apps-lasuite-e2e.yaml
+      - ./blueprints/apps-opencloud.yaml
+      - ./blueprints/apps-agent-fichiers.yaml
       - ./blueprints/apps-opencloud-essai.yaml
-      - ./blueprints/apps-librechat.dormant.yaml
       - ./blueprints/apps-retired.yaml

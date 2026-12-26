@@ -24,6 +24,9 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: stirling-pdf }
+      annotations:
+        # PLT-1099 : réglages d'outil reconstructibles, jamais sauvegardés.
+        backup.velero.io/backup-volumes-excludes: config
     spec:
       securityContext:
         fsGroup: 1001

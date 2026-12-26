@@ -73,14 +73,6 @@ spec:
     - ports:
       - port: "9000"
         protocol: TCP
-  - fromEndpoints:
-    - matchLabels:
-        k8s:io.kubernetes.pod.namespace: librechat
-        app.kubernetes.io/name: librechat-librechat
-    toPorts:
-    - ports:
-      - port: "9000"
-        protocol: TCP
   # PLT-472: Authentik server and worker metrics (authentik_* and django_*) on
   # :9300, scraped by Prometheus in monitoring through the PodMonitor
   # authentik-app (k8s/infrastructure/auth/authentik/podmonitor-app.yaml).
@@ -119,6 +111,15 @@ spec:
     toPorts:
     - ports:
       - port: "8081"
+        protocol: TCP
+  # PRD-233: the embedded outpost proxies to changedetection.io.
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: changedetection
+        app.kubernetes.io/name: changedetection
+    toPorts:
+    - ports:
+      - port: "5000"
         protocol: TCP
   - toCIDR: ["10.0.0.0/8"]
     toPorts:

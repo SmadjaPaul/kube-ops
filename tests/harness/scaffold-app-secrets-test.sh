@@ -84,6 +84,10 @@ expect_refuse "nothing to scaffold" "$c" demoapp --namespace demoapp-ns
 expect_refuse "unknown kind" "$c" demoapp --namespace demoapp-ns --external s3
 
 # --- 2. --write ----------------------------------------------------------------------------
+# The Reloader list is read before the write: the script must keep it whole and only append.
+reload_list() { sed -n 's/^ *secret\.reloader\.stakater\.com\/reload: "\(.*\)"$/\1/p' "$1/k8s/infrastructure/auth/authentik/values.yaml"; }
+reload_before=$(reload_list "$c")
+[[ -n $reload_before && $reload_before != *$'\n'* ]] || fail "exactly one Reloader list expected before --write"
 out=$(run "$c" "${args[@]}" --write) || fail "--write failed: $out"
 a=k8s/infrastructure/auth/authentik; p=k8s/infrastructure/database/pg-shared-homelab; d=k8s/applications/tools/demoapp
 for f in $a/extra/oidc-demoapp-ns.yaml $p/pg-demoapp-ns.yaml $p/demoapp-database.yaml \
@@ -101,7 +105,7 @@ grep -q 'name: pg-demoapp-ns' "$c/$p/cluster.yaml" || fail "managed role not add
 [[ $(yq -r '.spec.managed.roles[-1].name' "$c/$p/cluster.yaml") == demoapp ]] || fail "managed role name (appended last)"
 yq -e '.spec.envFrom' "$c/$a/values.yaml" >/dev/null 2>&1 || true
 grep -A2 'name: oidc-demoapp-ns' "$c/$a/values.yaml" | grep -q 'optional: true' || fail "envFrom entry lacks optional: true"
-grep -q 'authentik-blueprint-librechat,oidc-demoapp-ns"' "$c/$a/values.yaml" || fail "Reloader list not extended"
+[[ $(reload_list "$c") == "$reload_before,oidc-demoapp-ns" ]] || fail "Reloader list not extended, or an existing secret was lost"
 for f in demoapp-oidc-externalsecret demoapp-db-externalsecret demoapp-session-generated-secret; do
   grep -q -- "- $f.yaml" "$c/$d/kustomization.yaml" || fail "app kustomization lacks $f"
 done

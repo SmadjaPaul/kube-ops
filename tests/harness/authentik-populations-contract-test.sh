@@ -5,7 +5,7 @@ bp=k8s/infrastructure/auth/authentik/extra/blueprints
 fail() { echo "AUTHENTIK_POPULATIONS=FAIL $*" >&2; exit 1; }
 
 python3 - "$bp" <<'PY'
-import os, sys, yaml
+import os, re, sys, yaml
 
 class Loader(yaml.SafeLoader):
     pass
@@ -39,6 +39,11 @@ def bindings(name):
     es = entries(name)
     apps = {e.get("id"): (e.get("identifiers") or {}).get("slug")
             for e in es if e.get("model") == "authentik_core.application"}
+    # An application that also needs a second rule (mode `all`) lists its populations in one
+    # expression policy named `<app>-populations`: read the group names from it.
+    populations = {e.get("id"): set(re.findall(r'"([^"]+)"', e["attrs"]["expression"]))
+                   for e in es if e.get("model") == "authentik_policies_expression.expressionpolicy"
+                   and e["identifiers"]["name"].endswith("-populations")}
     result = {}
     for e in es:
         # A `state: absent` entry removes a binding: it grants nothing.
@@ -47,6 +52,10 @@ def bindings(name):
         ident = e.get("identifiers") or {}
         target = ident.get("target")
         slug = apps.get(target[1]) if isinstance(target, list) and target[0] == "!KeyOf" else None
+        policy = ident.get("policy")
+        if isinstance(policy, list) and policy[0] == "!KeyOf" and policy[1] in populations:
+            result.setdefault(slug, set()).update(populations[policy[1]])
+            continue
         result.setdefault(slug, set()).add(group_ref(ident.get("group")))
     return result
 
@@ -115,6 +124,7 @@ expected = {
     "apps-grist.yaml": ("grist", "professional"),
     "apps-lasuite-docs.yaml": ("lasuite-docs", "professional"),
     "apps-lasuite-drive.yaml": ("lasuite-drive", "professional"),
+    "apps-opencloud.yaml": ("opencloud", "professional"),
     "apps-vikunja.yaml": ("vikunja", "professional"),
     "apps-rustical.yaml": ("rustical", "professional"),
 }
@@ -139,13 +149,34 @@ for fname in sorted(os.listdir(bp)):
             local_only_apps.add(slug)
         if "professional" in groups_bound:
             professional_apps.add(slug)
-            assert slug == "cloudflare" or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
+            assert slug in ("cloudflare", "vaultwarden") or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
 assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
 assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
-documented_professional = {"cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vikunja"}
+documented_professional = {"cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencloud", "opencode", "rustical", "vaultwarden", "vikunja"}
 assert professional_apps == documented_professional, (
     f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
     f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")
+
+# PRD-231 (Paul, 2026-12-26): the vault admits family, friends, professional and administrators,
+# never a service or agent account.
+vault = {"family", "friends", "professional", "authentik-admins"}
+assert bindings("apps-vaultwarden.yaml").get("vaultwarden") == vault, (
+    f"vaultwarden must admit exactly {sorted(vault)}, got {bindings('apps-vaultwarden.yaml').get('vaultwarden')}")
+vault_entries = entries("apps-vaultwarden.yaml")
+for e in vault_entries:
+    fields = {**(e.get("identifiers") or {}), **(e.get("attrs") or {})}
+    if e.get("model") == "authentik_policies.policybinding" and e.get("state") != "absent":
+        assert fields.get("negate", False) is False and fields.get("enabled", True) is True, (
+            f"vaultwarden: binding {group_ref(fields.get('group'))} must be enabled and not negated")
+    if e.get("model") == "authentik_core.application":
+        assert fields.get("policy_engine_mode") == "any", "vaultwarden: policy_engine_mode must be any"
+assert vault_entries[-1] == {"model": "authentik_core.group", "state": "absent", "identifiers": {"name": "coffre"}}, (
+    "the former coffre group must be removed last, after the new bindings")
+for fname in sorted(f for f in os.listdir(bp) if f.endswith(".yaml")):
+    for e in entries(fname):
+        attrs = e.get("attrs") or {}
+        if e.get("model") == "authentik_core.user" and attrs.get("type") == "service_account":
+            assert not vault & {group_ref(g) for g in attrs.get("groups", [])}, f"{fname}: a service account must not reach the vault"
 
 # PLT-1087: Postmill is reserved to its own group and to the operator admins.
 postmill = entries("apps-postmill.yaml")

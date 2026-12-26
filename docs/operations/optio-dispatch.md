@@ -128,7 +128,8 @@ absent ou illisible, liste absente, réserve écrite), quel que soit le dépôt,
 
 Un automate qui écrit un ticket à partir d'un texte ou d'une mesure extérieurs y met lui-même la ligne : relevé Proxmox et
 causes récurrentes du triage. Un sous-ticket du triage reprend la réserve de son parent ; si le créateur du parent n'est
-pas dans la liste ou n'est pas lisible, il porte « Merge réservé à Paul : demande d'utilisateur ».
+pas dans la liste, il porte « Merge réservé à Paul : demande d'utilisateur ». Si l'origine du parent est illisible, le
+triage ne découpe pas ([tickets d'investigation](optio-triage.md#tickets-dinvestigation-grafana-plt-976)).
 
 **Condition (PLT-1056).** Une entrée ouverte à un utilisateur ou à l'agent personnel crée ses tickets avec une
 identité Linear distincte, jamais celle de la liste. Ce contrôle ne vaut que sous cette condition : il lit le compte qui a
@@ -347,7 +348,7 @@ passage sur stderr. Un frein ne fait qu'ôter des lancements ; il ne change jama
 | Signal | Frein | Mesure absente, illisible ou périmée |
 |---|---|---|
 | fenêtre MiniMax 5 h | tâches en vol sur la passerelle : 2 dès 50 %, 1 dès 60 %, aucune dès 70 % ([réserve de `factory-review`](minimax-quota.md#réserve-pour-factory-review)) | 1 tâche au plus |
-| fenêtre MiniMax hebdomadaire | 1 dès 80 % (seuil de `MiniMaxQuotaWeeklyHigh`), aucune dès 85 % (même réserve) | 1 tâche au plus |
+| fenêtre MiniMax hebdomadaire | 1 dès 70 %, aucune dès 75 % (même réserve) | 1 tâche au plus |
 | jetons `optio-pi` sur 24 h | tâches Pi en vol : (80 M − consommé) / 12 M ; budget nommé dans le journal ; un ticket Pi attend, il ne passe pas sur Claude Code | 1 tâche Pi au plus |
 | file de revue | plus de 5 tâches `needs_attention` ou plus de 10 `pr_opened` dans Optio : seulement les titres « Preuve », « Prouver », « Vérification », « Vérifier » | sans objet : `/api/tasks` illisible arrête le passage |
 

@@ -7,10 +7,9 @@ metadata:
   namespace: media
   labels:
     app.kubernetes.io/name: bookorbit
-    # PLT-264 : sauvegarde Longhorn R2 par inclusion explicite (groupe offsite).
+    # PLT-1099 : jamais sauvegardé (décision du 26/12/2026).
     recurring-job.longhorn.io/source: enabled
-    recurring-job-group.longhorn.io/default: enabled
-    recurring-job-group.longhorn.io/offsite: enabled
+    recurring-job-group.longhorn.io/no-backup: enabled
 spec:
   accessModes:
     - ReadWriteOnce
@@ -40,8 +39,8 @@ spec:
       labels:
         app.kubernetes.io/name: bookorbit
       annotations:
-        # Opt-in only /appdata; never include the shared 2-TiB media PVC.
-        backup.velero.io/backup-volumes: data
+        # PLT-1099 : aucun volume de BookOrbit n'est copié par Velero, ni le volume média partagé.
+        backup.velero.io/backup-volumes-excludes: data,media
     spec:
       # Private split-DNS used by Authentik discovery without Cloudflare AAAA drift.
       hostAliases:

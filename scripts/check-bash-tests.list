@@ -44,10 +44,6 @@ tests/harness/invoice-backup-test.sh
 # dans la version du serveur de production ; le contrat refuse tout ecart.
 tests/harness/invoice-mysql-drill-version-contract-test.sh
 tests/harness/restic-backup-contract-test.sh
-tests/harness/polyfin-backup-coverage-contract-test.sh
-# PRD-141 : le Backup ponctuel de pré-bump 0.89.2 ne doit plus etre rendu par la
-# Kustomization de Polyfin ; le point de retour est le magasin d'objets R2.
-tests/harness/polyfin-pre-bump-backup-retirement-contract-test.sh
 tests/harness/aiostreams-staged-contract-test.sh
 tests/harness/fleet-public-route-contract-test.sh
 tests/harness/fleet-mysql-backup-precheck-test.sh
@@ -176,6 +172,7 @@ tests/harness/agentgateway-code-standard-route-test.sh
 tests/harness/agentgateway-rakazo-route-test.sh
 tests/harness/agentgateway-llm-route-test.sh
 tests/harness/mcp-gateway-contract-test.sh
+tests/harness/mcp-gateway-contract-rouge-test.sh
 tests/harness/run-checks-parallel-test.sh
 # PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas).
 tests/harness/gate-instrument-test.sh
@@ -231,6 +228,8 @@ tests/harness/lasuite-isolation-contract-test.sh
 # PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
 # la porte locale le joue comme la CI.
 tests/harness/lasuite-wopi-contract-test.sh
+# Espace Fichiers (OpenCloud) : comptes, quotas, volume garde, sauvegarde coherente.
+tests/harness/opencloud-contract-test.sh
 # Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
 tests/harness/opencloud-essai-contract-test.sh
 
@@ -290,7 +289,6 @@ tests/harness/karakeep-agent-openapi-fixture-test.sh
 tests/harness/karakeep-llm-contract-test.sh
 # PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh
-tests/harness/hermes-engineering-boundary-test.sh
 # PLT-843 : routeur NetBird homelab dormant jusqu'à la promotion de la clé;
 # exclusion CCNP et /32/ports réseau vérifiés statiquement.
 tests/harness/netbird-homelab-router-contract-test.sh
@@ -337,3 +335,14 @@ tests/harness/check-kube-schemas-test.sh
 tests/harness/guide-probes-test.sh
 # PRD-232 : la preuve d'une adresse (Access, Gateway interne, retour OIDC), sur un faux curl.
 tests/harness/route-proof-test.sh
+# PLT-1121 : relevé de consommation par compte, SQL réel sur un PostgreSQL jetable.
+tests/harness/conso-par-personne-test.sh
+tests/harness/rustical-route-contract-test.sh
+tests/harness/rustical-sso-contract-test.sh
+# PRD-232 : hook de copie SQLite de l'agenda et script de restauration.
+tests/harness/rustical-copie-sqlite-test.sh
+# PRD-233 : changedetection.io derrière Authentik, sans chemin exempté.
+tests/harness/changedetection-acces-test.sh
+tests/harness/trek-acces-test.sh
+# Composant de copie SQLite cohérente (Mealie, Trilium) : scripts et rendu.
+tests/harness/sqlite-copie-commune-test.sh

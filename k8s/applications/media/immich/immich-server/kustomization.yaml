@@ -5,6 +5,7 @@ resources:
   - library-pvc-backup.yaml
   - immich-config-external-secret.yaml
   - database.yaml
+  - conso.yaml
   - database-scheduled-backup.yaml
   - database-r2.yaml
   - database-r2-initial-backup.yaml

@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: trek
+  namespace: trek
+spec:
+  selector: { app.kubernetes.io/name: trek }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: trek
+  namespace: trek
+spec:
+  parentRefs:
+    - { name: internal, namespace: gateway }
+  hostnames: [voyages.smadja.dev]
+  rules:
+    - backendRefs:
+        # KEDA HTTP add-on: the interception proxy wakes the app (scale-to-zero) then relays.
+        - name: keda-add-ons-http-interceptor-proxy
+          namespace: keda
+          port: 8080

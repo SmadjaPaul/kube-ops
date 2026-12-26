@@ -4,9 +4,9 @@ metadata:
   name: polyfin-data
   namespace: media
   labels:
-    # Sauvegarde Longhorn hors site quotidienne (PLT-392), meme modele que sure/matrix.
+    # PLT-1099 : jamais sauvegardé (décision du 26/12/2026).
     recurring-job.longhorn.io/source: enabled
-    recurring-job.longhorn.io/persistent-offsite-backup: enabled
+    recurring-job-group.longhorn.io/no-backup: enabled
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:

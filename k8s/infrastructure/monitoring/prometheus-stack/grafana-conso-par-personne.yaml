@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-conso-par-personne-dashboard
+  namespace: monitoring
+  annotations:
+    grafana_folder: "00 — Overview"
+  labels:
+    grafana_dashboard: "1"
+data:
+  conso-par-personne.json: |
+    {
+      "uid":"conso-par-personne",
+      "title":"Consommation par personne",
+      "description":"PLT-1121 : stockage et jetons d'IA par compte et par mois, relevés une fois par jour. Volumes seulement, sous identifiant neutre.",
+      "tags":["platform","storage"],
+      "timezone":"browser",
+      "schemaVersion":39,
+      "version":1,
+      "refresh":"",
+      "time":{"from":"now-3d","to":"now"},
+      "editable":false,
+      "links":[{"title":"Agentgateway","type":"link","url":"/d/agentgateway","targetBlank":false}],
+      "templating":{"list":[{"name":"mois","label":"Mois","type":"query","datasource":{"type":"prometheus","uid":"prometheus"},"query":{"query":"label_values({__name__=~\".*conso_(stockage_octets|ia_jetons)\"}, mois)","refId":"mois"},"refresh":2,"sort":2,"multi":false,"includeAll":false}]},
+      "panels":[
+        {"id":1,"type":"text","title":"Lire ce tableau","gridPos":{"x":0,"y":0,"w":18,"h":7},"options":{"mode":"markdown","content":"**Une ligne par compte, sous un identifiant neutre.** `c-…` : compte relié à Authentik, le même dans toutes les applications. `l-…` : compte local d'une seule application.\n\n- **Stockage (Immich)** : originaux encore présents, ajoutés avant la fin du mois. Une suppression baisse aussi les mois passés. Ni miniatures, ni corbeille.\n- **IA (Rakazo)** : jetons du mois. Le cache (relecture) est à part : il coûte moins.\n- **Non mesurable aujourd'hui** : Fichiers, Karakeep, Textes partagés, et l'IA des clés communes (Karakeep, Postmill). Rien n'est estimé."}},
+        {"id":2,"type":"stat","title":"Âge du dernier relevé","gridPos":{"x":18,"y":0,"w":6,"h":7},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"refId":"A","expr":"time() - max(max_over_time(timestamp(cnpg_conso_stockage_octets)[3d:5m]))","legendFormat":"Immich","instant":true},{"refId":"B","expr":"time() - max(max_over_time(timestamp(cnpg_conso_ia_jetons)[3d:5m]))","legendFormat":"Rakazo","instant":true}],"fieldConfig":{"defaults":{"unit":"s","noValue":"Pas de relevé","thresholds":{"mode":"absolute","steps":[{"color":"green","value":null},{"color":"red","value":93600}]}},"overrides":[]},"options":{"reduceOptions":{"calcs":["lastNotNull"]},"colorMode":"value","graphMode":"none"}},
+        {"id":3,"type":"bargauge","title":"Stockage à la fin de $mois","gridPos":{"x":0,"y":7,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"refId":"A","expr":"sort_desc(sum by (personne, mois) (max by (app, personne, mois) (last_over_time({__name__=~\".*conso_stockage_octets\",mois=\"$mois\"}[3d]))))","legendFormat":"{{personne}}","instant":true}],"fieldConfig":{"defaults":{"unit":"bytes","noValue":"Pas de relevé","min":0},"overrides":[]},"options":{"orientation":"horizontal","displayMode":"basic","reduceOptions":{"calcs":["lastNotNull"]}}},
+        {"id":4,"type":"bargauge","title":"Jetons d'IA de $mois, hors cache","gridPos":{"x":12,"y":7,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"refId":"A","expr":"sort_desc(sum by (personne, mois) (max by (app, personne, mois, type) (last_over_time({__name__=~\".*conso_ia_jetons\",mois=\"$mois\",type!=\"cache\"}[3d]))))","legendFormat":"{{personne}}","instant":true}],"fieldConfig":{"defaults":{"unit":"short","noValue":"Pas de relevé","min":0},"overrides":[]},"options":{"orientation":"horizontal","displayMode":"basic","reduceOptions":{"calcs":["lastNotNull"]}}},
+        {"id":5,"type":"table","title":"Stockage par mois","gridPos":{"x":0,"y":15,"w":24,"h":7},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"refId":"A","expr":"sum by (personne, mois) (max by (app, personne, mois) (last_over_time({__name__=~\".*conso_stockage_octets\"}[3d])))","format":"table","instant":true}],"transformations":[{"id":"sortBy","options":{"sort":[{"field":"mois","desc":true}]}},{"id":"groupingToMatrix","options":{"rowField":"personne","columnField":"mois","valueField":"Value"}}],"fieldConfig":{"defaults":{"unit":"bytes","noValue":"Pas de relevé"},"overrides":[]},"options":{"showHeader":true}},
+        {"id":6,"type":"table","title":"Jetons d'IA par mois, hors cache","gridPos":{"x":0,"y":22,"w":24,"h":7},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"refId":"A","expr":"sum by (personne, mois) (max by (app, personne, mois, type) (last_over_time({__name__=~\".*conso_ia_jetons\",type!=\"cache\"}[3d])))","format":"table","instant":true}],"transformations":[{"id":"sortBy","options":{"sort":[{"field":"mois","desc":true}]}},{"id":"groupingToMatrix","options":{"rowField":"personne","columnField":"mois","valueField":"Value"}}],"fieldConfig":{"defaults":{"unit":"short","noValue":"Pas de relevé"},"overrides":[]},"options":{"showHeader":true}},
+        {"id":7,"type":"table","title":"Jetons d'IA relus en cache, par mois","gridPos":{"x":0,"y":29,"w":24,"h":7},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"refId":"A","expr":"sum by (personne, mois) (max by (app, personne, mois, type) (last_over_time({__name__=~\".*conso_ia_jetons\",type=\"cache\"}[3d])))","format":"table","instant":true}],"transformations":[{"id":"sortBy","options":{"sort":[{"field":"mois","desc":true}]}},{"id":"groupingToMatrix","options":{"rowField":"personne","columnField":"mois","valueField":"Value"}}],"fieldConfig":{"defaults":{"unit":"short","noValue":"Pas de relevé"},"overrides":[]},"options":{"showHeader":true}}
+      ]
+    }

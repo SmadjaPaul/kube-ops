@@ -1,0 +1,4 @@
+# Fusionné avec la politique par défaut : le navigateur parle à Authentik (découverte, jeton).
+directives:
+  connect-src:
+    - https://auth.smadja.dev/
