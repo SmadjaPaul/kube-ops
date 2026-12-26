@@ -36,6 +36,7 @@ resources:
   - agentgateway-usage-rules.yaml
   # PRD-137 : echeance du jeton Home Assistant de l'utilisateur `reconciler`.
   - home-assistant-token-rules.yaml
+  - hubble-certs-rules.yaml
   # PRD-205 : rappels des echeances declarees (source de verite : token-deadlines.json).
   - token-deadlines-rules.yaml
   # Alertes Authentik, à la place de celles du chart.
