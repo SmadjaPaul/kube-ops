@@ -16,6 +16,8 @@ resources:
   - grafana-agentgateway.yaml
   # PLT-935: tableau de bord des ecritures CI, des OOM et des evictions (mesures Prometheus).
   - grafana-ci-writes.yaml
+  # PLT-1121: stockage et jetons d'IA par compte et par mois.
+  - grafana-conso-par-personne.yaml
   - ci-writes-rules.yaml
   # PLT-997: remplissage du cache de providers OpenTofu des jobs homelab-infra.
   - ci-tf-plugin-cache-rules.yaml
@@ -39,6 +41,8 @@ resources:
   # Alertes Authentik, à la place de celles du chart.
   - authentik-rules.yaml
   - guide-apps-rules.yaml
+  # PLT-1121 : relevé de consommation par compte absent.
+  - conso-rules.yaml
 
 # PRD-205 : le registre des echeances est publie dans le cluster (lecture sans Git).
 configMapGenerator:

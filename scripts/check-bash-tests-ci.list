@@ -318,6 +318,8 @@ tests/harness/postmill-code-source-test.sh
 tests/harness/check-kube-schemas-test.sh
 # PRD-232 : la preuve d'une adresse (Access, Gateway interne, retour OIDC), sur un faux curl.
 tests/harness/route-proof-test.sh
+# PLT-1121 : relevé de consommation par compte, SQL réel sur un PostgreSQL jetable.
+tests/harness/conso-par-personne-test.sh
 tests/harness/rustical-route-contract-test.sh
 # PRD-232 : agenda RustiCal, connexion unique seulement sur la page web.
 tests/harness/rustical-sso-contract-test.sh

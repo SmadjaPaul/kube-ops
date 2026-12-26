@@ -1,0 +1,26 @@
+# PLT-1121 : le relevé de consommation par compte manque depuis plus de 26 h.
+# La métrique n'existe que de 05:00 à 05:10 UTC : 1 h sans elle, puis 25 h d'attente. La règle laisse donc un jour au
+# premier relevé après une mise en service.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: conso-par-personne
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: conso-par-personne
+      rules:
+        - alert: ConsoReleveMissing
+          expr: absent_over_time(cnpg_conso_stockage_octets{app="immich"}[1h]) or absent_over_time(cnpg_conso_ia_jetons{app="rakazo"}[1h])
+          for: 25h
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#consorelevemissing
+            summary: The daily consumption reading of {{ $labels.app }} is more than 26 hours old.
+            description: >-
+              The CNPG exporter returned no per-account total for {{ $labels.app }} in the last daily window
+              (05:00 to 05:10 UTC). The dashboard keeps the last reading for three days only.
