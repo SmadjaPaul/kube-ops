@@ -1,5 +1,28 @@
 {"source": "Atlas docs/guide-applications/declared.yaml (PRD-230), copie", "empreinte": "sha256:41a81bee19f0f8e2c7904a56f934caf2472b8ab24e4cf3fbf31d14c13d4c01cd",
 "securite": {"consigne": "Réponds avec ces seuls points, en mots simples. Question plus précise, inquiétude ou doute : propose de transmettre à Paul.", "protections": ["On entre seulement sur invitation, avec un compte personnel.", "Les échanges entre ton appareil et les services sont chiffrés.", "Presque tous les services refusent les connexions venues de l'étranger.", "Les mises à jour sont suivies, et les failles connues sont recherchées automatiquement.", "Une copie chiffrée des photos et des documents est faite chaque nuit, et gardée ailleurs que chez Paul."], "limites": ["Rien n'est infaillible. S'approcher du niveau de Google est un but, pas un résultat atteint.", "Paul gère le serveur : il peut techniquement accéder aux données, sauf au contenu du coffre de mots de passe.", "L'assistant s'appuie sur MiniMax, un service extérieur : il voit ton prénom et lit les échanges.", "Les films, les séries et les livres ne sont pas sauvegardés. Garde une copie de ce qui compte pour toi."], "tes_gestes": ["Choisis un mot de passe long, que tu n'utilises nulle part ailleurs.", "Ne l'écris jamais à l'assistant.", "Un message te paraît louche ? N'ouvre pas le lien et demande à Paul."]},
+"liaisons": {"consigne": "Dis d'abord `duree` et `ce_que_je_vois`, puis donne une seule étape à la fois, mot pour mot, et attends. Ne demande jamais la clé, n'en répète jamais une. Si la personne la colle ici, dis `cle_collee`. Si elle bloque, dis `bloque` et propose de prévenir Paul ; après son oui, appelle l'outil des demandes avec `liaison` et `confirmation` seulement. Sans cet outil, elle prévient Paul.",
+ "guides": [
+  {"id": "immich", "liaison": "photos", "titre": "Relier tes photos à ton assistant", "duree": "Normalement, cela te prend moins de 3 minutes. Sur un ordinateur, c'est plus facile.", "ce_que_je_vois": "Je pourrai chercher tes photos et te donner leur date et leur lien, sans voir les images. Une recherche peut aussi trouver les photos d'un partenaire affiché dans ta chronologie, et celles des autres dans un album partagé : je ne reçois pas le nom de leur propriétaire.", "laisser_eteint": "Dans Photos, laisse « Afficher dans la vue chronologique » éteint pour tes partenaires : leurs photos restent alors hors de tes recherches. Tu n'as rien d'autre à partager.", "cle_collee": "Ta clé est visible ici, elle ne doit plus servir. Dans Photos, supprime-la dans « Clés d'API », puis refais-en une. Colle la nouvelle seulement dans le connecteur.", "bloque": "Un petit mot de Paul : « Si tu bloques, dis-le ici. Ton assistant me prévient si tu es d'accord, et je le fais avec toi. La clé se crée depuis ton compte, alors on s'y mettra ensemble. »",
+   "etapes": [
+    "Ouvre tes clés dans Photos : https://photos.smadja.dev/user-settings?isOpen=api-keys",
+    "Appuie sur « Nouvelle clé API ».",
+    "Dans « Nom », écris : Assistant",
+    "Dans « Autorisation », coche trois cases, et seulement elles : `album.read`, `asset.read` et `person.read`. Laisse « Tout sélectionner » décoché.",
+    "Appuie sur « Créer ».",
+    "Appuie sur « Copier dans le presse-papiers ». Ne colle pas la clé ici.",
+    "Ouvre tes connecteurs : https://ai.smadja.dev/app?mcp",
+    "Appuie sur « Ajouter un serveur ».",
+    "Dans « Nom du serveur », écris : Mes photos",
+    "Si « Disponible pour » s'affiche, choisis « Moi uniquement ».",
+    "Dans « URL du serveur », colle : https://mcp.smadja.dev/photos/mcp",
+    "Dans « Authentification », choisis « En-tête de clé API ».",
+    "Dans « Nom de l'en-tête », écris : X-Cle-Personnelle",
+    "Dans « Valeur de l'en-tête », colle ta clé.",
+    "Appuie sur « Ajouter un serveur ».",
+    "Appuie sur « Connecter OAuth », puis accepte avec ton compte habituel.",
+    "Reviens me demander : « Quelles photos ai-je prises en juillet ? »"
+   ]}
+ ]},
 "fiches": [
  {"id": "rakazo", "nom": "Assistant (Rakazo)", "sert_a": "Ton assistant personnel : pose une question, confie une tâche, signale un problème.", "adresse": "ai.smadja.dev", "acces": "partout", "compte": "auto", "installer": {"tous": "https://rakazo.com/download", "connexion": "Téléphone : « Utiliser un serveur personnalisé ». Ordinateur : « Instance existante »."}, "essai": "Demande-lui : « Quelles applications sont disponibles, et à quoi servent-elles ? »", "reglages": [{"quoi": "Ajouter une compétence (skill)", "ou": "Menu du compte, Skills"}]},
  {"id": "immich", "nom": "Photos (Immich)", "sert_a": "Sauvegarder et retrouver les photos et vidéos de ton téléphone, faire des albums, les partager.", "adresse": "photos.smadja.dev", "acces": "partout", "compte": "auto", "installer": {"iphone_ipad": "https://apps.apple.com/fr/app/id1613945652", "android": "https://play.google.com/store/apps/details?id=app.alextran.immich", "connexion": "Avec ton compte smadja.dev."}, "essai": "Dans l'application, choisis les albums à sauvegarder.", "lien": ["Recherche par contenu et par visage dans tes photos"], "reglages": [{"quoi": "Choisir les albums sauvegardés", "ou": "Application mobile, icône de sauvegarde (nuage)"}, {"quoi": "Partager ses photos avec un proche", "ou": "Réglages du compte, partage entre partenaires"}]},

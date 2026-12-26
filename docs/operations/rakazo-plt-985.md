@@ -651,6 +651,7 @@ L'e-mail tient en 140 mots (contrat). Le reste est dit par l'assistant :
 | Étranger, demande de voyage | même bloc, `etranger` et `voyage` |
 | Applications par appareil | `accueil.json`, champ `installer` ; méthode dans le bloc `accueil` |
 | Sécurité, sauvegardes et limites | `accueil.json`, `securite`, par l'outil `get_securite` |
+| Relier ses photos, pas à pas | `accueil.json`, `liaisons`, par l'outil `get_guides_liaison` ([photos-assistant.md](photos-assistant.md)) |
 | Ce que l'assistant peut faire | `config.yaml`, `ce_que_je_peux_faire`, route `famille-demandes` seule |
 
 L'assistant d'un proche ne lit le contenu d'aucune application : la route a trois cibles, `demandes`, `accueil` et `etat`. Phrases à
