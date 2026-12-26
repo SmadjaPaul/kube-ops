@@ -57,10 +57,14 @@ La route a sa propre Application, `opencloud-acces-exterieur` : synchroniser `op
    # Refus plus stricts : --path-as-is envoie le chemin tel quel.
    curl -s --path-as-is -o /dev/null -w '%{http_code}\n' $u//auth-app/tokens                 # 503
    curl -s --path-as-is -o /dev/null -w '%{http_code}\n' $u///auth-app//tokens               # 503
-   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Basic eDp4' -H 'Authorization: Bearer x' $u/graph/v1.0/me  # 503
-   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer x' -H 'Authorization: Basic eDp4' $u/graph/v1.0/me  # 503
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Basic eDp4' -H 'Authorization: Bearer x' $u/graph/v1.0/me  # 400
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer x' -H 'Authorization: Basic eDp4' $u/graph/v1.0/me  # 400
    curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Digest x' $u/graph/v1.0/me    # 401
    ```
+
+   Le 400 des deux lignes à double `Authorization` vient de Cloudflare : la demande n'atteint pas la Gateway.
+   Sans passer par Cloudflare, la Gateway doit rendre 503 : NOT_TESTED.
+   Résultat du 26/12/2026, depuis Internet : les neuf codes ci-dessus.
 
 5. Connexion web, client de bureau et mobile en 4G ; un fichier de plus de 100 Mo dans chaque sens.
 
