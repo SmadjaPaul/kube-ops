@@ -48,17 +48,31 @@ for name, body in (("html", html), ("txt", text)):
     sent = re.sub(r"{% comment %}.*?{% endcomment %}", "", body, flags=re.S)
     sent = sent.replace("&nbsp;", " ")
     for needle in ("{{ user.name }}", "{{ url }}", "{{ expires|timeuntil }}", "{% language 'fr' %}",
-                   "de la part de Paul", "Choisir mon mot de passe", "https://ai.smadja.dev",
-                   "Bonjour, aide-moi à démarrer. Montre-moi mes applications.",
-                   "https://ai.smadja.dev/integrations/setup", "« maison »", "« Rechercher sur integrations.sh »", "« Connecter »", "« Continuer »", "intelligence artificielle extérieur",
-                   "Demande à Paul"):
+                   "C'est Paul. Je t'ouvre", "À très vite,", "Choisis ton mot de passe", "« Continuer avec Authentik »",
+                   "Il connaît tes applications et leur état, me transmet tes demandes et te guide pour tout",
+                   "Ne lui donne aucun mot de passe", "Dis-le-moi"):
         assert needle in sent, f"{name}: missing {needle}"
-    # The person knows about the outside AI service before the message to copy.
-    assert sent.index("intelligence artificielle extérieur") < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
+    # Short on purpose: 140 words at most. Devices, travel, security and approach are told by the assistant.
+    words = re.sub(r"{%.*?%}", "", text, flags=re.S).split()
+    assert len([w for w in words if re.search(r"\w", w)]) <= 140, f"{name}: {len(words)} words"
+    # D-2026-12-25-02: the person knows and accepts the outside AI service before anything reaches it. Opening Rakazo already
+    # sends the first name, so the notice comes before that address, and before the message to copy.
+    notice = sent.index("Il s'appuie sur MiniMax, un service extérieur qui lit ce que tu lui écris et connaît ton prénom : l'utiliser, c'est l'accepter.")
+    assert notice < sent.index("https://ai.smadja.dev") and notice < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
+    # Written for people who do not live at Paul's, by Paul himself.
+    assert not re.search(r"(?i)enceinte|lumière|foyer|maison|Paul (veut|a |héberge|décide)|pseudonym|anonyme|services de l'État|chiffr|mises à jour|sauvegard", sent), f"{name}: wording"
+    # Not connected today: the e-mail never says that the assistant reads files or passwords.
+    assert not re.search(r"(?i)tes (fichiers|photos|documents|mots de passe)", sent), f"{name}: promises an access that does not exist"
     # Rakazo sends an account without an assistant away from the setup page: the assistant comes first, the message last.
-    steps = [sent.index(s) for s in ("Étape 1.", "te dise bonjour", "Étape 2.", "/integrations/setup", "« maison »",
-                                     "« Continuer »", "Bonjour, aide-moi à démarrer")]
-    assert steps == sorted(steps), f"{name}: steps out of order"
+    # Every press counts on the setup page (seen on screen): nothing shows up before the search button, and the last
+    # « Continuer » is active too early, so the person waits for « Connecté ».
+    at = 0
+    for step in ("Choisis ton mot de passe", "« Continuer avec Authentik »", "te dit bonjour", "/integrations/setup",
+                 "écris « mes applications »", "« Rechercher sur integrations.sh »", "« Connecter »", "« Continuer »",
+                 "Quand tu vois « Connecté »", "appuie encore sur « Continuer »",
+                 "« Bonjour, aide-moi à démarrer. Montre-moi mes applications. »"):
+        assert step in sent[at:], f"{name}: step missing or out of order: {step}"
+        at = sent.index(step, at) + len(step)
     # Negative: the person never copies nor types the address of the connector.
     assert "mcp.smadja.dev" not in sent, f"{name}: connector address in the e-mail"
 

@@ -11,6 +11,7 @@ resources:
   - calendar-mcp.yaml
   - mail-mcp.yaml
   - famille-demandes-secret.yaml
+  - fichiers-secret.yaml
 # The name hash restarts the pod on every config change.
 configMapGenerator:
   - name: mcp-gateway-config
@@ -24,3 +25,5 @@ configMapGenerator:
       - tavily-openapi.json
       - accueil-openapi.json
       - etat-openapi.json
+      - opencloud-openapi.json
+      - immich-openapi.json

@@ -28,12 +28,6 @@ spec:
         operator: NotIn
         values:
           - "true"
-      # PLT-775: Hermes personal tenants use their own complete Cilium egress allowlist; they
-      # must not inherit the audit baseline LAN or Kubernetes API allowance.
-      - key: k8s:io.cilium.k8s.namespace.labels.smadja.dev/hermes-personal
-        operator: NotIn
-        values:
-          - "true"
       # PLT-339 (MANDAT 30): Optio agent pods run untrusted code with a model token. They must reach
       # neither the LAN (10.0.0.0/8), nor the Kubernetes API, nor the internal Gateway: namespace optio
       # carries its own policies (k8s/applications/platform/optio/networkpolicy.yaml), API pods
@@ -42,8 +36,6 @@ spec:
         operator: NotIn
         values:
           - optio
-          # PLT-746: Engineering has an explicit per-namespace policy, not the LAN/API baseline.
-          - hermes-engineering
           # The restore contains a copy of Optio data and its encryption key.
           - pg-shared-restore-drill
           # PLT-758: restored application data. The drill policy is its whole egress.
@@ -68,6 +60,8 @@ spec:
           - postmill
           # PRD-233: changedetection.io fetches user-supplied URLs. Its own policy is its whole egress.
           - changedetection
+          # PRD-233: TREK can fetch user-supplied URLs. Its own policy is its whole egress.
+          - trek
           # PLT-1085: the video workshop holds Postmill keys. Its own policy is its whole egress.
           - atelier-video
           # PLT-1088: restore island of the video workshop (restored personal content). Deny-all.
@@ -75,7 +69,6 @@ spec:
           # PLT-645: agent application namespaces. Each one's own policy is its whole egress, so it
           # must grant DNS (with the DNS proxy rule when it uses toFQDNs) and, if needed, the API.
           - open-connector
-          - librechat
           - agentgateway
           - hindsight-personal
           # PLT-843: the homelab NetBird routing peer has an explicit per-namespace policy;

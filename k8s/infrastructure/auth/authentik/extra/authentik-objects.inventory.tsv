@@ -31,12 +31,16 @@ application	litellm
 application	matrix-mas
 application	mcp-engineering
 application	mcp-famille-demandes
+application	mcp-fichiers
+application	mcp-fichiers-echange
 application	mcp-maureen-agent
 application	mcp-paul-agent
 application	mcp-paul-agent-postmill
 application	mcp-paul-claude-code
 application	mcp-paul-hermes
+application	mcp-photos
 application	mcp-plateforme-rakazo
+application	mcp-recettes
 application	mealie
 application	messages
 application	metabase
@@ -76,6 +80,7 @@ application	talos-personal-blue
 application	talos-personal-green
 application	talos-test-blue
 application	talos-test-green
+application	trek
 application	vikunja
 application	vikunja-pro
 application	zigbee2mqtt
@@ -99,6 +104,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/metaba
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/ntfy
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/paperless
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/sure
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/trek
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/vikunja
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/engineering/hermes-engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm
@@ -107,11 +113,15 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/famille-demandes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/maureen-agent
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers-echange
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent-postmill
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/photos
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/plateforme-rakazo
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/recettes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/polyfin

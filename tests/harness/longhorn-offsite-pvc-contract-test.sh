@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# grep : 0 = trouvé, 1 = rien, 2 et plus = erreur, qui fait échouer le contrôle.
+found() {
+  local rc=0
+  grep "$@" >/dev/null || rc=$?
+  [[ $rc -le 1 ]] || { echo "found: grep en erreur (code $rc)" >&2; exit "$rc"; }
+  return "$rc"
+}
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 longhorn="$repo_root/k8s/infrastructure/storage/longhorn"
 
@@ -19,7 +26,7 @@ grep -Fx '  pollInterval: 86400' "$values" >/dev/null
 grep -Fx '        backup.velero.io/backup-volumes-excludes: tmp' "$repo_root/k8s/optional/fleet/fleet.yaml" >/dev/null
 grep -F 'key: R2_LONGHORN_WRITER_ACCESS_KEY_ID' "$credentials" >/dev/null
 grep -F 'key: R2_LONGHORN_WRITER_SECRET_ACCESS_KEY' "$credentials" >/dev/null
-if rg -n 'AWS_ACCESS_KEY_ID: [A-Za-z0-9+/=]{16,}|AWS_SECRET_ACCESS_KEY: [A-Za-z0-9+/=]{16,}' "$credentials" >/dev/null; then
+if found -E 'AWS_ACCESS_KEY_ID: [A-Za-z0-9+/=]{16,}|AWS_SECRET_ACCESS_KEY: [A-Za-z0-9+/=]{16,}' "$credentials"; then
   echo 'LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: inline Longhorn backup credential found in backup-credentials-r2.yaml' >&2
   exit 1
 fi
@@ -42,7 +49,7 @@ grep -F 'redis-pvc-labels.yaml' "$repo_root/k8s/applications/media/immich/immich
 # Regressions: the StatefulSet volumeClaimTemplates are immutable after creation.
 # Apply recurring backup labels only to the existing standalone PVC.
 redis_dir="$repo_root/k8s/applications/media/immich/immich-redis"
-if rg -n 'recurring-backup-patch|volumeClaimTemplates|kind: StatefulSet' "$redis_dir/kustomization.yaml" >/dev/null; then
+if found -E 'recurring-backup-patch|volumeClaimTemplates|kind: StatefulSet' "$redis_dir/kustomization.yaml"; then
   echo 'LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: immich-redis kustomization must not patch the immutable StatefulSet volumeClaimTemplates' >&2
   exit 1
 fi
@@ -80,10 +87,10 @@ if grep -Eq 'k8s/poc/atlantis-' "$repo_root/k8s/bootstrap/argocd-root/infrastruc
   echo 'LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: retired Atlantis root reintroduced' >&2
   exit 1
 fi
-if rg -n 'atlantis-servicemonitor|atlantis-observability|atlantis-pilot' \
+if found -E 'atlantis-servicemonitor|atlantis-observability|atlantis-pilot' \
   "$repo_root/k8s/infrastructure/monitoring/prometheus-stack/kustomization.yaml" \
   "$repo_root/k8s/applications/media/aiostreams/networkpolicy.yaml" \
-  "$repo_root/k8s/applications/media/polyfin/networkpolicy.yaml" >/dev/null; then
+  "$repo_root/k8s/applications/media/polyfin/networkpolicy.yaml"; then
   echo 'LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: obsolete Atlantis reference reintroduced' >&2
   exit 1
 fi

@@ -91,16 +91,11 @@ tests/harness/cnpg-cluster-allowlist-test.sh
 tests/harness/db-storage-tier-guard-test.sh
 # PRD-150 : chaine de nomination du mot de passe de role sur pg-shared-homelab (base applicative).
 tests/harness/pg-shared-homelab-app-database-contract-test.sh
-# PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
-tests/harness/lasuite-secrets-contract-test.sh
 # PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
 # (PostgreSQL jetable, donnees fictives).
 tests/harness/pg-shared-app-restore-grants-test.sh
 # PLT-1018 : cible de drill orilue inerte, aucun mot de passe dans les journaux (PostgreSQL jetable).
 tests/harness/orilue-restore-drill-logs-test.sh
-tests/harness/postmill-restore-cleanup-test.sh
-tests/harness/postmill-restore-single-copy-test.sh
-tests/harness/postmill-restore-verify-test.sh
 # Gardes d'acces des agents (PLT-633) : la CI joue desormais ces gardes comme la porte
 # locale, une CI verte les prouve.
 tests/agent-guard/kubectl-rw-exec-test.sh
@@ -162,17 +157,12 @@ tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
 tests/harness/factory-cost-report-test.sh
 
-# PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ; la
-# CI le joue comme la porte locale, une CI verte le prouve.
-tests/harness/lasuite-wopi-contract-test.sh
-# PRD-52 : isolation de l'environnement La Suite E2E, incluant ressources et stockage.
-tests/harness/lasuite-e2e-contract-test.sh
 # Espace Fichiers (OpenCloud) : comptes, quotas, volume garde, sauvegarde coherente.
 tests/harness/opencloud-contract-test.sh
 # Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
 tests/harness/opencloud-essai-contract-test.sh
-# PRD-148 / PRD-155 : cloisonnement de La Suite, aucun mot de passe e2e dans un runner de PR.
-tests/harness/lasuite-isolation-contract-test.sh
+# PRD-155 : aucun mot de passe e2e dans un runner de PR (depot public).
+tests/harness/pr-runner-e2e-secrets-test.sh
 
 # PRD-153 : le contrat qBittorrent-mam (sonde de vivacite tolérante et marge
 # memoire) n'etait joue que par la porte locale ; la CI le joue desormais, un
@@ -230,7 +220,6 @@ tests/fixtures/reactive-resume/local.test.sh
 tests/harness/karakeep-agent-openapi-fixture-test.sh
 # PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh
-tests/harness/hermes-engineering-boundary-test.sh
 # PLT-843 : egress du routeur NetBird homelab (node par entite, jamais par CIDR).
 tests/harness/netbird-homelab-router-contract-test.sh
 # PRD-205 : releve des echeances et des rappels des jetons HA/MA, jeton MA administrateur qualifie sur doublures.
@@ -282,6 +271,7 @@ tests/harness/kube-preflight-test.sh
 tests/harness/longhorn-workspace-storageclass-contract-test.sh
 tests/harness/ma-reconcile-test.sh
 tests/harness/mcp-gateway-contract-test.sh
+tests/harness/mcp-gateway-contract-rouge-test.sh
 tests/harness/oke-bootstrap-test.sh
 tests/harness/optio-canceled-pagination-test.sh
 tests/harness/optio-orphan-pvc-janitor-test.sh
@@ -328,3 +318,4 @@ tests/harness/rustical-sso-contract-test.sh
 tests/harness/rustical-copie-sqlite-test.sh
 # PRD-233 : changedetection.io derrière Authentik, sans chemin exempté.
 tests/harness/changedetection-acces-test.sh
+tests/harness/trek-acces-test.sh

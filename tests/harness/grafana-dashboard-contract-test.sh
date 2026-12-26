@@ -2,6 +2,13 @@
 
 set -euo pipefail
 
+# grep : 0 = trouvé, 1 = rien, 2 et plus = erreur, qui fait échouer le contrôle.
+found() {
+  local rc=0
+  grep "$@" >/dev/null || rc=$?
+  [[ $rc -le 1 ]] || { echo "found: grep en erreur (code $rc)" >&2; exit "$rc"; }
+  return "$rc"
+}
 catalog="k8s/infrastructure/monitoring/prometheus-stack/grafana-catalog.yaml"
 factory_optio="k8s/infrastructure/monitoring/prometheus-stack/grafana-factory-optio.yaml"
 agentgateway="k8s/infrastructure/monitoring/prometheus-stack/grafana-agentgateway.yaml"
@@ -497,7 +504,7 @@ jq -e '
   ($exprs | any(test("\\* 0.15 / 1000000"))) and
   ($exprs | any(test("\\* 0.60 / 1000000"))) and
   ($exprs | any(test("\\* 0.015 / 1000000"))) and
-  ($exprs | any(test("personal/default\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | any(test("personal/famille\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | any(test("\\* 0.80 / 1000000"))) and
   ($exprs | any(test("\\* 3.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.05 / 1000000"))) and
@@ -523,7 +530,7 @@ jq -e '
   ($exprs | all(test("\\* 0.15 / 1000000"))) and
   ($exprs | all(test("\\* 0.60 / 1000000"))) and
   ($exprs | all(test("\\* 0.015 / 1000000"))) and
-  ($exprs | all(test("personal/default\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | all(test("personal/famille\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | all(test("\\* 0.80 / 1000000"))) and
   ($exprs | all(test("\\* 3.10 / 1000000"))) and
   ($exprs | all(test("\\* 0.05 / 1000000")))
@@ -588,7 +595,7 @@ jq -e '
   exit 1
 }
 
-if rg -n -i 'nodes-aix|nodes-darwin|loki-dashboards|bloom-build|bloom-gateway|defaultDashboardsEnabled: true' \
+if found -i -E 'nodes-aix|nodes-darwin|loki-dashboards|bloom-build|bloom-gateway|defaultDashboardsEnabled: true' \
   k8s/infrastructure/monitoring/prometheus-stack/grafana-catalog.yaml; then
   echo "disabled upstream catalogue leaked into curated catalogue" >&2
   exit 1

@@ -12,3 +12,16 @@ if hits="$(grep -nE '^[[:space:]]*![[:space:]]' "${files[@]}")"; then
   exit 1
 fi
 echo "HARNESS_NEGATED_ASSERTIONS=PASS"
+
+# rg is not installed on the CI runners: `if rg ...` is then false and the check
+# always passes. Use grep -E in the scripts.
+rc=0
+hits="$(grep -rnE --include='*.sh' \
+  '(^|[;&|(!]|(^|[[:space:]])(if|then|elif|else|while|until|do))[[:space:]]*rg([[:space:]]|$)' \
+  scripts tests)" || rc=$?
+if [[ $rc -ne 1 ]]; then
+  echo "ERROR: rg call in a script (grep exit $rc); use grep -E:" >&2
+  printf '%s\n' "$hits" >&2
+  exit 1
+fi
+echo "HARNESS_NO_RG=PASS"

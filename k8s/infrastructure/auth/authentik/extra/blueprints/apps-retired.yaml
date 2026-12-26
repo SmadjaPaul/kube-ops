@@ -176,3 +176,56 @@ entries:
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers: {name: "k8s.smadja.dev/services-media/sonarr"}
+  # LibreChat and Hermes (Paul, 2026-12-26). The two owner groups stay: apps-mcp-gateway.yaml uses them.
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: librechat}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal-ai/librechat"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: hermes-t-6e91c2a8}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal/hermes-t-6e91c2a8"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: hermes-engineering}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/engineering/hermes-engineering"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: mcp-paul-hermes}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/mcp/paul-hermes"}
+  # La Suite Docs and Fichiers (Paul, 2026-12-26).
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-docs}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal/lasuite-docs"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-docs-e2e}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/e2e/lasuite-docs"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-drive}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal/lasuite-drive"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-drive-e2e}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/e2e/lasuite-drive"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: lasuite-drive-pro}

@@ -34,7 +34,7 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
   # Routes of the other agents, each with its own identity. The only other routes are those of $mine, by exact name.
-  ["paul-claude-code", "paul-hermes", "optio", "claude-cloud", "engineering"] as $others
+  ["paul-claude-code", "optio", "claude-cloud", "engineering"] as $others
   # Routes of Rakazo: OAuth client and admitted upstreams. An upstream belongs to one domain only.
   | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
   | {"paul-agent": {client: "mcp-paul-agent", targets: [$ha,
@@ -65,9 +65,15 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
        ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
        ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"]]},
+     "recettes": {client: "mcp-recettes", targets: [["recettes", "https://mealie.smadja.dev"]]},
+     "photos": {client: "mcp-photos", targets: [["photos", "https://photos.smadja.dev"]]},
      # PLT-1075 (D-2026-12-22-09): Postmill drafts for the personal agent, its own client.
      "paul-agent-postmill": {client: "mcp-paul-agent-postmill", targets: [
        ["postmill", "http://postmill.postmill.svc.cluster.local/api/mcp"]]},
+     # PLT-1112: folder « Agent » of the person, read only: three tools, GET and PROPFIND.
+     "fichiers": {client: "mcp-fichiers", targets: [["fichiers", "http://opencloud.opencloud.svc.cluster.local"]],
+       tools: "mcp.tool.target == \"fichiers\" && mcp.tool.name in [\"list_fichiers\", \"list_sous_dossier\", \"read_fichier\"]",
+       method: "request.path.endsWith(\"/\") ? \"PROPFIND\" : \"GET\""},
      "famille-demandes": {client: "mcp-famille-demandes", targets: [["demandes", "https://mcp.linear.app/mcp"],
        ["accueil", "http://127.0.0.1:3001"], ["etat", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"]]}} as $mine
   | $config[0] as $c | $c.llm as $llm
@@ -124,6 +130,10 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
       elif ($mine | has($route)) then
         check($r.policies.mcpAuthentication.audiences == [$mine[$route].client];
           "the MCP route \($route) must admit the client \($mine[$route].client) only"),
+        check(($mine[$route] | has("tools") | not) or ($r.policies | .mcpAuthentication.mode == "strict"
+            and [.mcpAuthorization.rules[].allow] == [$mine[$route].tools])
+            and [$r.backends[].mcp.targets[].policies.transformations.request.set[":method"]] == [$mine[$route].method];
+          "the MCP route \($route) must keep its declared tools and methods"),
         ( .backends[] | if .mcp.targets then .mcp.targets[] else . end
         | [.name, (.mcp.host // .openapi.host)] as $target
         | select($mine[$route].targets | index([$target]) == null)

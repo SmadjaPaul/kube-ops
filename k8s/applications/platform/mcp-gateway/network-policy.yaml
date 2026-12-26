@@ -199,6 +199,20 @@ spec:
             app.kubernetes.io/name: developer-hub
       toPorts:
         - ports: [{port: "7007", protocol: TCP}]
+    # Files of each person (route /fichiers/mcp): the OpenCloud server only.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: opencloud
+            app.kubernetes.io/name: opencloud
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    # Photos of each person (route /photos/mcp): Gateway backend leg of photos.smadja.dev, the Immich server only.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: immich
+            app.kubernetes.io/name: server
+      toPorts:
+        - ports: [{port: "2283", protocol: TCP}]
     # Platform memory (D-2026-12-24-07): the Hindsight API pods only, recall through the routes above.
     - toEndpoints:
         - matchLabels:

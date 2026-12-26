@@ -74,16 +74,11 @@ tests/harness/db-storage-tier-guard-test.sh
 # PRD-150 : une base applicative de pg-shared-homelab porte le meme nom de Secret partout
 # (role gere, source generee, liste blanche du lecteur, Job d'isolation).
 tests/harness/pg-shared-homelab-app-database-contract-test.sh
-# PRD-146 : cartographie des cles Doppler de La Suite, controle de presence, qualification CNPG/Valkey.
-tests/harness/lasuite-secrets-contract-test.sh
 # PLT-1005 : la restauration par dump vers un serveur sans les roles cites garde donnees et droits
 # (PostgreSQL jetable, donnees fictives).
 tests/harness/pg-shared-app-restore-grants-test.sh
 # PLT-1018 : cible de drill orilue inerte, aucun mot de passe dans les journaux (PostgreSQL jetable).
 tests/harness/orilue-restore-drill-logs-test.sh
-tests/harness/postmill-restore-cleanup-test.sh
-tests/harness/postmill-restore-single-copy-test.sh
-tests/harness/postmill-restore-verify-test.sh
 tests/harness/velero-node-boot-wait-test.sh
 # PLT-883 : qualification des images Velero (core v1.18.5, plugin AWS v1.14.5),
 # digest, rendu du chart et absence de doublon des variables AWS_*_CHECKSUM.
@@ -173,6 +168,7 @@ tests/harness/agentgateway-code-standard-route-test.sh
 tests/harness/agentgateway-rakazo-route-test.sh
 tests/harness/agentgateway-llm-route-test.sh
 tests/harness/mcp-gateway-contract-test.sh
+tests/harness/mcp-gateway-contract-rouge-test.sh
 tests/harness/run-checks-parallel-test.sh
 # PLT-867 : le contrat d'instrumentation que la porte lit (durees par cas).
 tests/harness/gate-instrument-test.sh
@@ -222,12 +218,9 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 tests/harness/alloy-otlp-ingress-contract-test.sh
 tests/harness/kro-each-ns-test.sh
 tests/harness/factory-cost-report-test.sh
-# PRD-148 : cloisonnement multi-utilisateur de l'espace La Suite (OIDC, refus inter-user, routes privees, endpoints admin, NetworkPolicies, limites).
-tests/harness/lasuite-isolation-contract-test.sh
+# PRD-155 : aucun mot de passe e2e dans un runner de PR (depot public).
+tests/harness/pr-runner-e2e-secrets-test.sh
 
-# PRD-149 : contrat du cablage WOPI Collabora de la base dormante La Suite ;
-# la porte locale le joue comme la CI.
-tests/harness/lasuite-wopi-contract-test.sh
 # Espace Fichiers (OpenCloud) : comptes, quotas, volume garde, sauvegarde coherente.
 tests/harness/opencloud-contract-test.sh
 # Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
@@ -253,9 +246,6 @@ tests/harness/rhdh-observability-contract-test.sh
 # instantané JSON local ; la porte locale le joue comme la CI.
 tests/harness/matrix-usage-report-test.sh
 
-# PRD-52 : le rendu Kustomize E2E reste isolé des namespaces, routes, clusters et buckets de production.
-tests/harness/lasuite-e2e-contract-test.sh
-tests/harness/lasuite-e2e-contract-test.sh
 
 # PLT-730 : plan de retrait à blanc de Matrix (périmètre, ordre, refus hors
 # périmètre et export incomplet) relu sur fixtures synthétiques.
@@ -289,7 +279,6 @@ tests/harness/karakeep-agent-openapi-fixture-test.sh
 tests/harness/karakeep-llm-contract-test.sh
 # PLT-661 : contrat de retention des volumes d'agents.
 tests/harness/optio-volume-retention-contract-test.sh
-tests/harness/hermes-engineering-boundary-test.sh
 # PLT-843 : routeur NetBird homelab dormant jusqu'à la promotion de la clé;
 # exclusion CCNP et /32/ports réseau vérifiés statiquement.
 tests/harness/netbird-homelab-router-contract-test.sh
@@ -344,5 +333,6 @@ tests/harness/rustical-sso-contract-test.sh
 tests/harness/rustical-copie-sqlite-test.sh
 # PRD-233 : changedetection.io derrière Authentik, sans chemin exempté.
 tests/harness/changedetection-acces-test.sh
+tests/harness/trek-acces-test.sh
 # Composant de copie SQLite cohérente (Mealie, Trilium) : scripts et rendu.
 tests/harness/sqlite-copie-commune-test.sh

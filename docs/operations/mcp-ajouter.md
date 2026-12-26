@@ -7,6 +7,9 @@ est dans [`config.yaml`](../../k8s/applications/platform/mcp-gateway/config.yaml
 
 - Une clé dédiée par service, aux droits les plus faibles que le service permet. La passerelle la tient ; si
   l'adaptateur doit la lire lui-même, il la porte et seule la passerelle le joint. Aucun jeton de service chez l'agent.
+- Une exception, accords du propriétaire du 26/12/2026, pour les recettes et les photos seulement : chaque personne dépose sa
+  propre clé dans son connecteur ([recettes-assistant.md](recettes-assistant.md),
+  [photos-assistant.md](photos-assistant.md)). Tout autre service demande un nouvel accord.
 - Refus par défaut : un outil absent des règles est refusé.
 - Outils nommés un par un. Élargir un droit modifie aussi le test de contrat, dans la même revue.
 - Pas de compte de service par agent : un nouvel agent réutilise les clés tenues par la passerelle.
@@ -73,6 +76,8 @@ mise run check
 ```
 
 Sans `AGENTGATEWAY_BIN`, les gardes ne sont pas jouées (`NOT_TESTED`). Les amonts du test sont factices.
+La CI les joue (job `passerelle-mcp`) : `<cas> code=L<ligne>` donne la ligne dans le second bloc Python. Une montée
+d’agentgateway change aussi `scripts/ci-install-agentgateway.sh`.
 
 ## Preuve après fusion
 

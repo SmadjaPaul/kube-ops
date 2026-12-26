@@ -9,6 +9,21 @@ version: 1
 metadata:
   name: Apps - MCP gateway
 entries:
+  # Ecran d'autorisation vu par un proche : meme etape que le flux d'Authentik, avec un titre en francais. Le flux d'amont
+  # (« Redirecting to ... ») reste a son blueprint, qui remettrait son titre a chaque montee de version.
+  - id: mcp_autorisation_flow
+    model: authentik_flows.flow
+    identifiers: {slug: mcp-autorisation}
+    attrs:
+      name: Autorisation d'un assistant
+      title: "Relier %(app)s à ton assistant"
+      designation: authorization
+      authentication: require_authenticated
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf mcp_autorisation_flow
+      stage: !Find [authentik_stages_consent.consentstage, [name, default-provider-authorization-consent]]
+    attrs: {order: 0}
   - id: mcp_owner_paul
     model: authentik_core.group
     identifiers: {name: hermes-personal-t-6e91c2a8-owner}
@@ -24,7 +39,7 @@ entries:
     attrs:
       name: "MCP gateway: offline_access"
       scope_name: offline_access
-      description: Keep the agent signed in without a new interaction
+      description: Garder la connexion, sans te la redemander à chaque fois
       expression: return {}
   # PLT-1112 : « mes applications ». La liste des applications que la personne du jeton peut ouvrir, calculee ici avec
   # le moteur de politiques d'Authentik ; rien d'autre ne sort. Attachee aux deux seuls clients qui la lisent. Portee
@@ -36,7 +51,7 @@ entries:
     attrs:
       name: "MCP gateway: applications of the person"
       scope_name: offline_access
-      description: Voir la liste des applications que vous pouvez ouvrir
+      description: Voir la liste des applications que tu peux ouvrir
       expression: |
         try:
             from authentik.core.apps import AppAccessWithoutBindings
@@ -81,38 +96,6 @@ entries:
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_paul_claude_code_application, group: !KeyOf mcp_owner_paul}
-    attrs: {order: 10}
-  - id: mcp_paul_hermes_provider
-    model: authentik_providers_oauth2.oauth2provider
-    identifiers: {name: k8s.smadja.dev/mcp/paul-hermes}
-    attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
-      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
-      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
-      client_type: public
-      client_id: mcp-paul-hermes
-      grant_types: [authorization_code, refresh_token]
-      redirect_uris:
-        - {url: "http://127.0.0.1:8457/callback", matching_mode: strict}
-        - {url: "https://hermes-t-6e91c2a8.smadja.dev/api/mcp/oauth/callback/home_assistant", matching_mode: strict}
-      sub_mode: hashed_user_id
-      access_token_validity: minutes=5
-      refresh_token_validity: days=30
-      property_mappings:
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
-        - !KeyOf mcp_offline_access_scope
-  - id: mcp_paul_hermes_application
-    model: authentik_core.application
-    identifiers: {slug: mcp-paul-hermes}
-    attrs:
-      name: Agent Hermes (Paul)
-      group: IA
-      meta_launch_url: blank://blank  # tuile masquee du portail
-      provider: !KeyOf mcp_paul_hermes_provider
-      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
-      policy_engine_mode: any
-  - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf mcp_paul_hermes_application, group: !KeyOf mcp_owner_paul}
     attrs: {order: 10}
   # PLT-1075: Postmill for Rakazo, Paul's personal agent: a second identity limited to Postmill.
   - id: mcp_paul_agent_postmill_provider
@@ -220,7 +203,7 @@ entries:
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/famille-demandes}
     attrs:
-      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      authorization_flow: !KeyOf mcp_autorisation_flow
       invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
       client_type: public
@@ -239,7 +222,7 @@ entries:
     model: authentik_core.application
     identifiers: {slug: mcp-famille-demandes}
     attrs:
-      name: Demandes de la famille
+      name: Mes applications
       group: IA
       meta_launch_url: blank://blank  # tuile masquee du portail
       provider: !KeyOf mcp_famille_demandes_provider
@@ -248,9 +231,81 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_famille_demandes_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
-  # PLT-746: reuse the owner group already managed by apps-hermes-engineering.yaml.
-  # Do not recreate it or alter its runtime membership during a gateway rollout.
-  # Before OAuth, verify Paul is its sole member; missing group must fail blueprint import.
+  # Recettes de chacun dans Mealie, en lecture (/recettes/mcp). Ouvert au groupe `family` : le compte Mealie est celui
+  # de la clé que la personne dépose elle-même dans son connecteur (docs/operations/recettes-assistant.md).
+  - id: mcp_recettes_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/recettes}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-recettes
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_recettes_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-recettes}
+    attrs:
+      name: Mes recettes
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_recettes_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_recettes_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  # Photos de chacun dans Immich, en lecture (/photos/mcp) : même modèle que les recettes. Une identité par application :
+  # le jeton d'une route est refusé sur les autres (docs/operations/photos-assistant.md).
+  - id: mcp_photos_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/photos}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-photos
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_photos_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-photos}
+    attrs:
+      name: Mes photos
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_photos_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_photos_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  # PLT-746: owner group of the engineering route, Paul only (PLT-769). Declared here since
+  # Hermes Engineering was retired; the name does not change, so the membership is kept.
+  - id: mcp_owner_engineering
+    model: authentik_core.group
+    identifiers: {name: hermes-engineering-owner}
+    attrs:
+      name: hermes-engineering-owner
+      is_superuser: false
+      users: [!Find [authentik_core.user, [username, "paul"]]]
   - id: mcp_engineering_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/engineering}
@@ -263,7 +318,6 @@ entries:
       grant_types: [authorization_code, refresh_token]
       redirect_uris:
         - {url: "http://127.0.0.1:8458/callback", matching_mode: strict}
-        - {url: "https://hermes-engineering.smadja.dev/api/mcp/oauth/callback/engineering", matching_mode: strict}
       sub_mode: hashed_user_id
       access_token_validity: minutes=5
       refresh_token_validity: days=30
@@ -322,4 +376,43 @@ entries:
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_maureen_agent_application, group: !KeyOf mcp_owner_maureen}
+    attrs: {order: 10}
+  # Dossier « Agent » de chacun dans OpenCloud, en lecture (/fichiers/mcp). Le groupe reçoit une personne après son
+  # accord ; la page de consentement le redemande. L'échange de jeton est dans apps-agent-fichiers.yaml.
+  - id: mcp_fichiers_lecteurs
+    model: authentik_core.group
+    identifiers: {name: agent-fichiers}
+    attrs:
+      name: agent-fichiers
+      is_superuser: false
+  - id: mcp_fichiers_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/fichiers}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-fichiers
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_fichiers_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-fichiers}
+    attrs:
+      name: Mes fichiers (dossier « Agent »)
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_fichiers_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_fichiers_application, group: !KeyOf mcp_fichiers_lecteurs}
     attrs: {order: 10}

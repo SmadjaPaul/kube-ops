@@ -8,7 +8,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source scripts/lib/render-cache.sh
 rendus=()
 for racine in k8s/applications/{ai/rakazo,media/immich,media/polyfin,media/bookorbit,games/romm,platform/matrix} \
-  k8s/applications/catalog/{paperless,vikunja,sure,grist,miniflux,searxng,mealie,stirling-pdf} k8s/applications/platform/rustical-pilot k8s/optional/lasuite; do
+  k8s/applications/catalog/{paperless,vikunja,sure,grist,miniflux,searxng,mealie,stirling-pdf} k8s/applications/platform/rustical-pilot; do
   fichier="$(render_root "$racine")"
   rendus+=("$fichier")
 done
@@ -19,12 +19,8 @@ BB = "k8s/infrastructure/monitoring/blackbox"
 CCNP = "k8s/infrastructure/network/policies/clusterwide/allow-blackbox-guide-probes.yaml"
 RAKAZO = "k8s/applications/ai/rakazo/networkpolicy.yaml"
 SOURCE = [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "monitoring", "app.kubernetes.io/name": "prometheus-blackbox-exporter"}}]
-# Charts amont hors du depot (La Suite Docs et Drive, SparkyFitness) : (port du Service, port du pod).
+# Charts amont hors du depot (SparkyFitness) : (port du Service, port du pod).
 HORS_DEPOT = {
-    ("lasuite", "personal-docs-backend"): (80, 8000),
-    ("lasuite", "personal-docs-frontend"): (80, 8080),
-    ("lasuite", "personal-drive-backend"): (80, 8000),
-    ("lasuite", "personal-drive-frontend"): (80, 8080),
     ("wellness", "sparkyfitness-frontend"): (80, 80),
 }
 
