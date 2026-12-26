@@ -139,6 +139,12 @@ def librechat_stopped():
     return values.get("replicaCount") == 0 and values["mongodb"].get("replicaCount") == 0
 
 
+def vikunja_stopped():
+    """Vrai tant que Git tient Vikunja a zero replica (PLT-1110)."""
+    app = ROOT / "k8s/applications/catalog/vikunja/deployment.yaml"
+    return next(d for d in documents(app) if d.get("kind") == "Deployment")["spec"].get("replicas") == 0
+
+
 def schedules():
     """Schedule de Git : nom, application (backup-app) et volumes attendus."""
     optin = volume_optin_apps()
@@ -159,6 +165,8 @@ def schedules():
                     print("%s attend des volumes : %s" % (AUTH_SCHEDULE, ", ".join(copied)), file=sys.stderr)
                 expects = bool(copied)
             if meta.get("name") == "velero-daily-librechat" and librechat_stopped():
+                expects = False
+            if meta.get("name") == "velero-daily-vikunja" and vikunja_stopped():
                 expects = False
             found[meta.get("name")] = {"app": app, "expects": expects}
     return found
