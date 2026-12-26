@@ -1,35 +1,19 @@
 {% load i18n %}{% language 'fr' %}{% autoescape off %}Bonjour{% if user.name %} {{ user.name }}{% endif %},
 
-C'est Paul. Je t'ouvre un accès à smadja.dev, l'espace privé que j'héberge pour mes proches. Avec un seul compte, tu y trouves tes applications et un assistant personnel.
+C'est Paul. Je t'ouvre smadja.dev, mon espace privé pour mes proches.
 
-Choisir mon mot de passe (ouvre ce lien) :
+1. Choisis ton mot de passe (lien valable {{ expires|timeuntil }}) :
 {{ url }}
 
-Une première page te demande de confirmer : c'est normal. Le lien reste valable pendant {{ expires|timeuntil }}.
+2. Ouvre https://ai.smadja.dev et appuie sur « Continuer avec Authentik ». Ton assistant te dit bonjour, parfois en anglais.
 
-À savoir : ton assistant s'appuie sur MiniMax, un service d'intelligence artificielle extérieur. MiniMax voit ton prénom et lit vos échanges ; ton e-mail n'est pas envoyé d'office. Plus tard, je veux passer à un service plus respectueux de l'anonymat. En attendant, n'écris jamais un mot de passe à ton assistant.
+3. Relie-lui tes applications : sur https://ai.smadja.dev/integrations/setup, cherche « mes applications », puis appuie sur « Connecter » et « Continuer ».
 
-Ensuite, fais ces deux étapes, dans l'ordre.
+4. Écris-lui : « Bonjour, aide-moi à démarrer. Montre-moi mes applications. »
 
-Étape 1. Ouvre https://ai.smadja.dev et appuie sur « Continuer avec Authentik ». Attends que ton assistant te dise bonjour. C'est parfois en anglais : réponds-lui en français.
+Il sait à quoi servent tes applications, te dit si elles marchent et me transmet tes demandes. Pour tout le reste, demande-lui : il te guide. Ne lui écris jamais un mot de passe.
 
-Étape 2. Ouvre https://ai.smadja.dev/integrations/setup. Écris « mes applications » dans la case de recherche et appuie sur « Rechercher sur integrations.sh ». En face de « Mes applications », appuie sur « Connecter », puis, sur l'écran suivant, sur « Continuer ». Rien ne se passe ? Autorise les fenêtres surgissantes pour ai.smadja.dev, puis appuie de nouveau sur « Connecter ».
-
-C'est connecté ? Appuie sur « Continuer », puis envoie ce message à ton assistant :
-
-Bonjour, aide-moi à démarrer. Montre-moi mes applications.
-
-Le lien a expiré ou ne marche plus ? Dis-le-moi, je t'en renvoie un.
-
-Pourquoi je fais ça ? Pour que tu aies moins de comptes chez les géants du web, et que tes photos et tes documents soient gardés sur mon serveur, chez moi. Pour la sécurité, j'ai mis la barre très haut, et mon but, à terme, est de m'approcher du niveau de Google. Rien n'est infaillible, mais j'y veille. Si le sujet t'intéresse, parles-en avec ton assistant.
-
-Tu pars à l'étranger ? Par sécurité, presque tous les services marchent seulement en France. Préviens ton assistant avant de partir : il me transmet ta demande et je te réponds.
-
-Certains services ont une application. Selon tes accès, sur téléphone : ton assistant, les photos, les fichiers, les livres, la messagerie, et les films, séries et musique. Sur ordinateur : ton assistant, la messagerie et, sur Mac ou Linux, les fichiers. Le reste s'ouvre dans le navigateur.
-
-Commence par celle de ton assistant, Rakazo : https://rakazo.com/download. Indique-lui le serveur https://ai.smadja.dev, puis écris : « Aide-moi à préparer mon téléphone. » Il te guide, un lien à la fois. C'est toi qui installes.
-
-Si tu oublies quelque chose, ce n'est pas grave : ton assistant connaît tout ça, demande-lui.
+Un souci ? Dis-le-moi.
 
 À très vite,
 Paul

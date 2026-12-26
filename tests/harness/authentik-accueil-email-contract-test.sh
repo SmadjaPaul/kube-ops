@@ -48,26 +48,20 @@ for name, body in (("html", html), ("txt", text)):
     sent = re.sub(r"{% comment %}.*?{% endcomment %}", "", body, flags=re.S)
     sent = sent.replace("&nbsp;", " ")
     for needle in ("{{ user.name }}", "{{ url }}", "{{ expires|timeuntil }}", "{% language 'fr' %}",
-                   "C'est Paul. Je t'ouvre", "À très vite,", "Choisir mon mot de passe", "https://ai.smadja.dev",
-                   "Bonjour, aide-moi à démarrer. Montre-moi mes applications.",
-                   "https://ai.smadja.dev/integrations/setup", "« mes applications »", "« Rechercher sur integrations.sh »", "« Connecter »", "« Continuer avec Authentik »", "« Continuer »", "réponds-lui en français", "intelligence artificielle extérieur",
-                   "je t'en renvoie un"):
+                   "C'est Paul. Je t'ouvre", "À très vite,", "Choisis ton mot de passe", "« Continuer avec Authentik »",
+                   "te dit si elles marchent et me transmet tes demandes", "demande-lui : il te guide",
+                   "Ne lui écris jamais un mot de passe", "Dis-le-moi"):
         assert needle in sent, f"{name}: missing {needle}"
-    # Apps on the person's devices: official page only, and the person installs (the assistant cannot do it on a phone).
-    for needle in ("les films, séries et musique", "Sur ordinateur : ton assistant, la messagerie et, sur Mac ou Linux, les fichiers", "https://rakazo.com/download",
-                   "« Aide-moi à préparer mon téléphone. »", "un lien à la fois", "C'est toi qui installes",
-                   "Rien n'est infaillible", "Si le sujet t'intéresse, parles-en avec ton assistant", "seulement en France", "avant de partir", "il me transmet ta demande",
-                   "MiniMax voit ton prénom et lit vos échanges", "n'écris jamais un mot de passe", "ton assistant connaît tout ça, demande-lui"):
-        assert needle in sent, f"{name}: missing {needle}"
-    # Written for people who do not live at Paul's: nothing about his household.
-    assert "sur mon serveur, chez moi" in sent and not re.search(r"(?i)enceinte|lumière|foyer|maison", sent), f"{name}: household wording"
-    # Paul writes himself. No technical detail on security: the assistant answers from its own sheet.
-    assert not re.search(r"Paul (veut|a |héberge|décide)|pseudonym|anonyme|services de l'État|chiffr|mises à jour|sauvegard", sent), f"{name}: third person or unproven claim"
-    # The person knows about the outside AI service before the message to copy.
-    assert sent.index("intelligence artificielle extérieur") < sent.index("Bonjour, aide-moi à démarrer"), f"{name}: notice after the message"
+    # Short on purpose: 120 words at most. Devices, travel, security, approach and MiniMax are told by the assistant.
+    words = re.sub(r"{%.*?%}", "", text, flags=re.S).split()
+    assert len([w for w in words if re.search(r"\w", w)]) <= 120, f"{name}: {len(words)} words"
+    # Written for people who do not live at Paul's, by Paul himself.
+    assert not re.search(r"(?i)enceinte|lumière|foyer|maison|Paul (veut|a |héberge|décide)|pseudonym|anonyme|chiffr", sent), f"{name}: wording"
+    # Not connected today: the e-mail never says that the assistant reads files or passwords.
+    assert not re.search(r"(?i)tes (fichiers|photos|documents|mots de passe)", sent), f"{name}: promises an access that does not exist"
     # Rakazo sends an account without an assistant away from the setup page: the assistant comes first, the message last.
-    steps = [sent.index(s) for s in ("Étape 1.", "te dise bonjour", "Étape 2.", "/integrations/setup", "« mes applications »",
-                                     "« Continuer »", "Bonjour, aide-moi à démarrer")]
+    steps = [sent.index(s) for s in ("Choisis ton mot de passe", "« Continuer avec Authentik »", "te dit bonjour", "/integrations/setup",
+                                     "« mes applications »", "« Connecter »", "« Continuer »", "« Bonjour, aide-moi à démarrer. Montre-moi mes applications. »")]
     assert steps == sorted(steps), f"{name}: steps out of order"
     # Negative: the person never copies nor types the address of the connector.
     assert "mcp.smadja.dev" not in sent, f"{name}: connector address in the e-mail"

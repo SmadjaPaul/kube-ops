@@ -625,6 +625,8 @@ Un nouveau proche ne saisit pas cette adresse. L'e-mail d'accueil (`accueil.html
 1. Ouvrir `https://ai.smadja.dev` et se connecter : Rakazo crée l'assistant. Sans assistant, la page de l'étape 2 renvoie à
    `/onboarding` et n'y revient pas.
 2. Ouvrir `https://ai.smadja.dev/integrations/setup`, chercher « mes applications », appuyer sur « Connecter », puis « Continuer ».
+   Rien ne s'ouvre : autoriser les fenêtres surgissantes pour `ai.smadja.dev`. L'écran d'autorisation porte un titre français
+   (flux `mcp-autorisation`, `apps-mcp-gateway.yaml`).
 
 La recherche de l'interface interroge la route `catalogue-maison` de la passerelle (`INTEGRATIONS_CATALOG_URL`, sur `rakazo-api`
 seul). Sa réponse est fixe : « Mes applications » s'affiche pour toute recherche, faute de frappe comprise. Le bouton garde le nom
@@ -638,6 +640,24 @@ NOT_TESTED. Limites de Rakazo v0.43.0, sans réglage : le premier
 bot (« Chief »), sa première question et la liste « Commencer » sont dans le code. La question
 est écrite avant tout message de la personne, souvent en anglais : la langue du compte ne va pas dans cette consigne. L'e-mail dit
 de répondre en français. Le nom affiché du compte part au modèle avec cette première consigne (`botIntroPrompt`).
+
+L'e-mail tient en 120 mots (contrat). Le reste est dit par l'assistant :
+
+| Information | Où |
+|---|---|
+| MiniMax, prénom, démarche, « si tu oublies » | `config.yaml`, bloc `accueil`, `pourquoi` |
+| Étranger, demande de voyage | même bloc, `etranger` et `voyage` |
+| Applications par appareil | `accueil.json`, champ `installer` ; méthode dans le bloc `accueil` |
+| Sécurité, sauvegardes et limites | `accueil.json`, `securite`, par l'outil `get_securite` |
+| Ce que l'assistant peut faire | `config.yaml`, `ce_que_je_peux_faire`, route `famille-demandes` seule |
+
+L'assistant d'un proche ne lit le contenu d'aucune application : la route a trois cibles, `demandes`, `accueil` et `etat`. Phrases à
+ajouter à `ce_que_je_peux_faire` le jour où la liaison est prouvée avec deux comptes :
+
+| Liaison | Phrase à activer | Ce qui manque |
+|---|---|---|
+| Fichiers | « Je lis les fichiers que tu mets dans ton espace « Agent », et seulement ceux-là. » | Le serveur MCP d'OpenCloud n'existe que dans l'essai (`opencloud-essai/app.yaml`). Il faut : l'ajouter en service, un espace « Agent » par personne, une identité par personne limitée à cet espace, une cible en lecture sur la passerelle, le refus prouvé hors de l'espace |
+| Mots de passe | « J'utilise les mots de passe que tu ranges dans la collection « Agent » de ton coffre, sans jamais les voir. » | Le fournisseur externe de Rakazo (`RAKAZO_CREDENTIAL_PROVIDER_ORIGINS`), son relais et une collection par personne, et les computers : Rakazo saisit un mot de passe dans leur navigateur, et ils sont arrêtés (`SANDBOX_PROVIDER: none`). « Sans jamais les voir » est à prouver avant d'être dit |
 
 Preuves RUNTIME (24/12/2026, 19 h 06 UTC, sauf date dans la ligne) :
 

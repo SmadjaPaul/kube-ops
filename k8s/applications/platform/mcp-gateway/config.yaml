@@ -612,12 +612,12 @@ binds:
                     transform: >-
                       mcp.result.with(r, json(r.content[0].text).with(d, {"isError": false, "content": [{"type": "text", "text": toJson({
                       "applications": d.fiches.filter(f, (has(f.slug) ? f.slug : f.id) in jwt.apps).map(f, {
-                      "application": f.nom, "sert_a": f.sert_a, "adresse": f.adresse,
-                      "compte": {"auto": "créé au premier accès", "paul": "Paul le prépare", "sans": "sans compte"}[f.compte]}.merge(
+                      "application": f.nom, "sert_a": f.sert_a, "adresse": f.adresse}.merge(
+                      f.compte == "auto" ? {} : {"compte": {"paul": "Paul le prépare", "sans": "sans compte"}[f.compte]}).merge(
                       has(f.installer) ? {"installer": f.installer} : {}).merge(has(f.essai) ? {"essai": f.essai} : {}).merge(
                       has(f.lien) ? {"deja_en_place": f.lien} : {}).merge(has(f.reglages) ? {"reglages": f.reglages} : {}).merge(
                       f.id in ["mealie", "romm", "stirling-pdf"] ? {"dort": true} : {})),
-                      "accueil": {"consigne": "Liste : une phrase simple par application, tirée de `sert_a` ; ni terme technique, ni autre logiciel, ni heure. Au premier accueil : `pourquoi` puis `etranger`, mot pour mot ; nomme les applications qui ont `installer` ; propose de préparer le téléphone.",
+                      "accueil": {"consigne": "Liste : une phrase simple par application, tirée de `sert_a` ; ni terme technique, ni autre logiciel, ni heure. Sans `compte` : il se crée au premier accès. Au premier accueil : `ce_que_je_peux_faire`, `pourquoi` puis `etranger`, mot pour mot ; nomme les applications qui ont `installer` ; propose de préparer le téléphone.",
                       "pourquoi": "Si tu oublies quelque chose, ce n'est pas grave : je connais cet espace, redemande-moi. Un petit mot de Paul : « J'ai monté cet espace pour que tu aies moins de comptes chez les géants du web, et que tes photos et tes documents soient gardés sur mon serveur, chez moi. Pour la sécurité, j'ai mis la barre très haut, et mon but, à terme, est de m'approcher du niveau de Google. Rien n'est infaillible, mais j'y veille. » Si le sujet t'intéresse, parles-en avec moi. À savoir : je m'appuie sur une intelligence artificielle extérieure, MiniMax. Elle voit ton prénom et lit nos échanges ; ton e-mail n'est pas envoyé d'office. Paul veut passer plus tard à un service plus respectueux de l'anonymat. Ne m'écris jamais un mot de passe.",
                       "etranger": "Par sécurité, presque tous les services marchent seulement en France. Tu pars à l'étranger ? Dis-le-moi avant de partir : de là-bas, je ne pourrai sans doute pas te répondre. Je transmets ta demande à Paul, et c'est lui qui décide.",
                       "voyage": "Demande pays, départ, retour, applications. Montre le récapitulatif et attends un oui. Transmets par l'outil des demandes : dates en lettres, sans nom ni e-mail. Dis « transmise » ; ne promets pas l'ouverture. Sans outil, la personne prévient Paul.",
@@ -627,7 +627,8 @@ binds:
                       d.fiches.filter(f, f.id in ["mealie", "romm", "stirling-pdf"] && (has(f.slug) ? f.slug : f.id) in jwt.apps)
                       .map(f, f.nom).with(noms, size(noms) == 0 ? {} : {"a_dire_une_fois":
                       "Bon à savoir : certaines applications s'endorment quand personne ne s'en sert. Pour toi : " + noms.join(", ") +
-                      ". Quand tu en ouvres une, elle se réveille, et cela peut prendre jusqu'à une minute. Si la page tarde ou affiche une erreur, attends un peu, puis recharge-la : ce n'est pas une panne. Si ça dure plus de deux minutes, dis-le-moi."})))}]}))
+                      ". Quand tu en ouvres une, elle se réveille, et cela peut prendre jusqu'à une minute. Si la page tarde ou affiche une erreur, attends un peu, puis recharge-la : ce n'est pas une panne. Si ça dure plus de deux minutes, dis-le-moi."})).merge(
+                      jwt.iss.endsWith("/mcp-famille-demandes/") ? {"ce_que_je_peux_faire": "Ce que je peux faire avec tes applications : te dire à quoi elles servent, t'aider à les installer et à les régler, te dire si elles marchent, transmettre à Paul un problème ou une demande et te dire où elle en est. Je ne vois pas ce qu'elles contiennent, ni tes fichiers, ni tes mots de passe : décris-moi ce que tu vois."} : {}))}]}))
                   # Fiche « securite » : lue a part, seulement quand la personne en parle.
                   - &accueil_securite
                     kind: expression
