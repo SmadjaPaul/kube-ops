@@ -125,6 +125,7 @@ for guard in k8s/infrastructure/security/kyverno/values.yaml scripts/gitleaks-sc
   k8s/infrastructure/security/kustomization.yaml k8s/infrastructure/security/policies/kustomization.yaml \
   AGENTS.md CLAUDE.md k8s/applications/platform/agentgateway/resources.yaml \
   k8s/applications/platform/agentgateway/kustomization.yaml \
+  k8s/applications/platform/mcp-gateway/config.yaml \
   tests/harness/factory-review-publish-test.sh tests/harness/factory-merge-decide.mjs \
   tests/harness/optio-pr-scope-check-test.sh tests/harness/local-review-sign-test.sh \
   tests/agent-guard/secret-helpers-test.sh \

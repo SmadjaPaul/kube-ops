@@ -1,6 +1,6 @@
-# PLT-1088 : contrôle des données du second essai de restauration Postmill, branché par
-# ../../applications/platform/postmill-restore-check (accord de Paul du 26/12/2026, ce second essai
-# seulement) : docs/operations/pg-shared-app-restore-drill.md, section « Second essai Postmill ».
+# PLT-1088 : contrôle des données du troisième essai de restauration Postmill, branché par
+# ../../applications/platform/postmill-restore-check. Un autre essai demande un nouvel accord de Paul :
+# docs/operations/pg-shared-app-restore-drill.md, section « Troisième essai Postmill ».
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: postmill-restore-drill

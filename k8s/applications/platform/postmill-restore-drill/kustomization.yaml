@@ -10,3 +10,11 @@ resources:
   - objectstore.yaml
   - cluster.yaml
   - networkpolicy.yaml
+  - create-rbac.yaml
+  - create-job.yaml
+# Le même fichier que ci-dessus, lu par le Job de création. Nom sans empreinte : modifier cluster.yaml ne
+# change pas le Job, donc ne recrée pas la copie.
+configMapGenerator:
+  - name: postmill-restore-cluster
+    files: [cluster.yaml]
+    options: {disableNameSuffixHash: true}

@@ -6,15 +6,12 @@ metadata:
   name: postmill-restore
   namespace: postmill-restore-drill
   annotations:
-    # Argo ne supprime pas la copie. Le CronJob postmill-restore-cleanup la supprime (accord de Paul du
-    # 26/12/2026, ce second essai seulement).
+    # Argo CD n'applique jamais ce manifeste (`Skip`) : ni création, ni remplacement, ni suppression, ni
+    # auto-réparation. Le Job postmill-restore-create-3 le crée une fois (`kubectl create`), le CronJob
+    # postmill-restore-cleanup le supprime. Il reste au rendu pour les contrôles statiques.
+    argocd.argoproj.io/hook: Skip
+    # Gardé : Argo ne supprime jamais la copie. Seul le CronJob la supprime.
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    # Hook : hors comparaison, donc selfHeal ne recrée pas la copie supprimée. Toute synchronisation
-    # complète la rejoue : tout changement de ce dossier retire aussi ce fichier.
-    argocd.argoproj.io/hook: Sync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-    # Après la politique réseau (vague 0) : sans elle, la sortie du pod serait libre.
-    argocd.argoproj.io/sync-wave: "1"
   labels:
     backup.smadja.dev/restore-drill: "true"
 spec:
@@ -47,8 +44,9 @@ spec:
   inheritedMetadata:
     labels: {homelab/expires-at: "2027-01-10"}
   resources:
-    requests: {cpu: 50m, memory: 256Mi}
-    limits: {cpu: "1", memory: 1Gi}
+    # CNPG donne ces ressources à l'instance et au Job de restauration (full-recovery).
+    requests: {cpu: 50m, memory: 768Mi}
+    limits: {cpu: "1", memory: 2Gi}
   monitoring:
     enablePodMonitor: false
   affinity:

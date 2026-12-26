@@ -2,7 +2,7 @@
 # PLT-1057: who may enter Rakazo, and in which organization. Refuses open signups with an empty
 # allowlist (password registration would open to anyone), an Authentik binding other than the
 # family and authentik-admins groups, a shared enrollment organization, and a model key other than
-# the family one in the API or the worker. Read-only, no cluster access. Self-test: unsafe copies must be refused.
+# the family one in the API or the worker, and the « Maison » directory (PLT-1112) anywhere but in the API. Read-only, no cluster access. Self-test: unsafe copies must be refused.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 for tool in yq kustomize python3; do
@@ -28,6 +28,7 @@ def tag(loader, suffix, node):
 Loader.add_multi_constructor("!", tag)
 ALLOWED = {"authentik-admins", "family"}
 ENROLL = "AUTH_ENROLLMENT_ORGANIZATION_ID"
+CATALOG = {"name": "INTEGRATIONS_CATALOG_URL", "value": "https://mcp.smadja.dev/"}
 
 entries = []
 for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
@@ -39,6 +40,12 @@ with open(sys.argv[2], encoding="utf-8") as f:
 
 def config(objs):
     return next(o for o in objs if o["kind"] == "ConfigMap" and o["metadata"]["name"] == "rakazo-config")["data"]
+
+def container(objs, name):
+    return next(o for o in objs if o["kind"] == "Deployment" and o["metadata"]["name"] == name)["spec"]["template"]["spec"]["containers"][0]
+
+def api(objs):
+    return container(objs, "rakazo-api")
 
 def violations(es, objs):
     found = []
@@ -85,6 +92,9 @@ def violations(es, objs):
         pod = json.dumps(workload["spec"])
         if '"rakazo-llm-famille"' not in pod or '"rakazo-llm"' in pod:
             found.append(f"{name} must hold the family model key only")
+    # The API alone reads the fixed directory; in the worker it would replace the public one for the bots.
+    if CATALOG not in api(objs).get("env", []) or json.dumps(objs).count(CATALOG["name"]) != 1:
+        found.append(f"{CATALOG['name']} must be set once, in rakazo-api")
     return found
 
 errors = violations(entries, objects)
@@ -116,5 +126,8 @@ refused("owner model key in the API", lambda es, objs: next(
 )["spec"]["template"]["spec"]["containers"][0]["envFrom"].append({"secretRef": {"name": "rakazo-llm"}}))
 refused("allowlist override", lambda es, objs: objs.append(
     {"kind": "Deployment", "metadata": {"name": "x"}, "env": [{"name": "SIGNUP_ALLOWLIST", "value": ""}]}))
+refused("directory in the worker", lambda es, objs: container(objs, "rakazo-worker")["env"].append(dict(CATALOG)))
+refused("directory in the shared ConfigMap", lambda es, objs: config(objs).update({CATALOG["name"]: CATALOG["value"]}))
+refused("directory removed from the API", lambda es, objs: api(objs)["env"].remove(CATALOG))
 print("RAKAZO_ACCESS_CONTRACT=PASS STATIC")
 PY
