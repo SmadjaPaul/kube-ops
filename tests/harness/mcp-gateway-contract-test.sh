@@ -799,6 +799,9 @@ if config["config"].get("sensitiveHeaders") != CLES_ENTETES:
 if {r["name"]: t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
         if any(h in json.dumps(t) for h in CLES_ENTETES)} != CLES_POLITIQUES:
     errors.append("cles personnelles: cle non convertie, non retiree avant l'amont, ou lue par une autre route")
+for r in routes:  # toute route d'une personne retire ces en-tetes ; les deux routes qui les lisent les retirent avant l'amont
+    if r["name"] in RAKAZO and (set(CLES_ENTETES) <= set(r["policies"].get("requestHeaderModifier", {}).get("remove", []))) == (r["name"] in CLES_POLITIQUES):
+        errors.append(f"{r['name']}: cle personnelle retiree au mauvais endroit")
 photos_api = json.load(open(f"{app}/immich-openapi.json"))
 if {(p, m, op["operationId"]) for p, item in photos_api["paths"].items() for m, op in item.items()} != {
         ("/search/metadata", "post", "searchPhotos"), ("/search/smart", "post", "searchPhotosByText"),
@@ -952,7 +955,7 @@ for route in routes:
                 ("expression", call, FAMILLE_CREATE, False), ("expression", listing, "", False),
                 ("expression", answer, FAMILLE_CREATE.replace("params", "tool"), False),
                 ("expression", answer, FAMILLE_READ.replace("params", "tool"), False)] \
-                or pol.get("requestHeaderModifier") != {"remove": ["cookie", "traceparent", "tracestate", "baggage"]} \
+                or pol.get("requestHeaderModifier") != {"remove": ["cookie", "traceparent", "tracestate", "baggage", *CLES_ENTETES]} \
                 or steps[3][4] != FAMILLE_CLEAN or not steps[5][4].startswith(FAMILLE_TICKET) or '" + jwt.sub + "' not in steps[5][4] \
                 or steps[7][4] != FAMILLE_ANSWER or not steps[1][4].startswith(FAMILLE_QUERY) or steps[8][4].count(FAMILLE_OWN) != 1:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
@@ -2955,9 +2958,10 @@ def play_isolation(work, upstream):
         for name in persons:
             before = len(hits)
             got = post(name, tokens[name], "tools/call", read,
-                       extra={"x-user": "autre", "remote-user": "autre", "x-api-key": "autre", "cookie": "a=b"})
+                       extra={"x-user": "autre", "remote-user": "autre", "x-api-key": "autre", "cookie": "a=b",
+                              "x-cle-personnelle": "autre", "x-recettes-key": "autre"})
             seen = hits[before:]
-            if got != 200 or not seen or any(tokens[name] in json.dumps(h) or "cookie" in h for h in seen) \
+            if got != 200 or not seen or any(tokens[name] in json.dumps(h) or {"cookie", "x-cle-personnelle", "x-recettes-key"} & set(h) for h in seen) \
                     or any(h.get("authorization") != "Bearer fake" for h in seen):
                 errors.append(f"isolation: lecture de {name} avec son jeton : {got}, {seen}")
         # Matrice complete : le jeton d'une route est refuse sur toutes les autres, sans rien en amont.
@@ -3774,14 +3778,21 @@ FUITE = "FUITE-A-RETIRER"
 def immich(path, who):
     """Reponses d'Immich v3.4.3, avec les champs qui ne doivent pas sortir."""
     if path.startswith("/api/albums"):
-        return [{"id": QUI[who], "albumName": "Vacances", "assetCount": 3, "startDate": "2026-07-01T00:00:00.000Z", "description": FUITE,
-                 "albumUsers": [{"user": {"email": FUITE, "name": FUITE}}]}, {"id": QUI[who], "albumName": "Vide", "assetCount": 0}]
+        return [{"id": QUI[who], "albumName": "Vacances", "assetCount": 3, "startDate": "2026-07-01T00:00:00.000Z", "endDate": "2026-07-09T00:00:00.000Z",
+                 "description": FUITE, "albumUsers": [{"user": {"email": FUITE, "name": FUITE}}]}, {"id": QUI[who], "albumName": "Vide", "assetCount": 0}]
     if path.startswith("/api/search/person"):
         return [{"id": QUI[who], "name": "Zoé", "birthDate": FUITE, "thumbnailPath": FUITE}]
     return {"albums": {"items": []}, "assets": {"total": 1, "nextPage": "2", "nextCursor": FUITE, "items": [{
         "id": QUI[who], "localDateTime": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "ownerId": FUITE, "originalPath": FUITE,
         "originalFileName": FUITE, "checksum": FUITE, "thumbhash": FUITE, "people": [{"name": FUITE}],
         "exifInfo": {"latitude": FUITE, "longitude": FUITE, "city": FUITE, "description": FUITE}}]}}
+
+
+def piege(node, field):
+    """La meme reponse, avec un objet a la place de la valeur de ce champ."""
+    if isinstance(node, list):
+        return [piege(n, field) for n in node]
+    return {k: {"x": FUITE} if k == field else piege(v, field) for k, v in node.items()} if isinstance(node, dict) else node
 
 
 MEALIE_READS = {f"mealie_{t}" for t in "searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList".split()}
@@ -3796,11 +3807,12 @@ CLES = {
     "photos": {
         "header": "X-Cle-Personnelle", "schema": "immich-openapi.json", "recu": lambda key: ("x-api-key", key),
         "cle": lambda p: f"CLEFACTICE{p}0123456789012345678901", "refus": "Clé Immich absente", "reponse": immich,
-        "fixe": "Photos indisponibles",
+        "fixe": "Photos indisponibles", "champs": {"searchPhotos": "id localDateTime type nextPage", "searchPhotosByText": "id localDateTime type nextPage",
+                                                   "listAlbums": "id albumName assetCount startDate endDate", "findPerson": "id name"},
         "lectures": [("searchPhotos", {"body": {**MOIS, "personIds": [ID], "page": 2}}), ("searchPhotos", {"body": {"size": 1, "albumIds": [ID]}}),
                      ("searchPhotosByText", {"body": {**MOIS, "query": "dog"}}), ("listAlbums", {}), ("findPerson", {"query": {"name": "Zoé"}})],
         "refuses": [("searchPhotos", {"body": {**MOIS, **more}}) for more in (
-            {"size": 21}, {"size": 0}, {"page": 0}, {"takenAfter": "hier"}, {"personIds": ["x"]}, {"albumIds": [ID] * 6}, {"withExif": True},
+            {"size": 21}, {"size": 0}, {"page": 0}, {"page": 101}, {"takenAfter": "hier"}, {"personIds": ["x"]}, {"albumIds": [ID] * 6}, {"withExif": True},
             {"withPeople": True}, {"visibility": "archive"}, {"withDeleted": True}, {"cursor": "x"}, {"query": "dog"}, {"city": "Lyon"})] + [
             ("searchPhotos", {}), ("searchPhotos", {"body": {}}), ("searchPhotos", {"body": [MOIS]}),
             ("searchPhotosByText", {"body": MOIS}), ("searchPhotosByText", {"body": {**MOIS, "query": "x" * 201}}),
@@ -3815,7 +3827,8 @@ def play_cle(name, work):
     """Vraie route, amont factice, deux personnes et deux cles : chacune lit son compte, et rien d'autre ne sort ni ne part."""
     jwks, sign = signer(work)
     errors, port, seen, spec = Echecs(), free_port(), [], CLES[name]
-    keys = {p: spec["cle"](p) for p in (*QUI, "inconnue", "forme")}
+    keys = {p: spec["cle"](p) for p in (*QUI, "inconnue", "forme", "vide", "html", "panne", "objet")}
+    champ = [""]
     accounts = {spec["recu"](key): p for p, key in keys.items() if p != "inconnue"}
     sent = dict(keys)
     if os.environ.get("CONTRAT_ROUGE") == "cle_echangee":  # essai negatif : bob porte la cle d'alice
@@ -3831,9 +3844,10 @@ def play_cle(name, work):
             body = self.rfile.read(int(headers.get("content-length") or 0)).decode()
             seen.append((self.command, self.path, body, headers))
             who = next((p for received, p in accounts.items() if received in headers.items()), None)
-            reply = {"message": FUITE} if who in (None, "forme") else spec["reponse"](self.path, who)
-            body = json.dumps(reply).encode()
-            self.send_response(200 if who else 401)
+            reply = {"message": FUITE} if who in (None, "forme", "panne", "vide", "html") else \
+                piege(spec["reponse"](self.path, "alice"), champ[0]) if who == "objet" else spec["reponse"](self.path, who)
+            body = {"vide": b"", "html": f"<html>{FUITE}</html>".encode()}.get(who, json.dumps(reply).encode())
+            self.send_response({None: 401, "panne": 500}.get(who, 200))
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -3892,7 +3906,24 @@ def play_cle(name, work):
             errors.append(f"{name}: en-tete de la cle, cle d'une autre application ou jeton Authentik recu par l'application")
         if name == "photos" and any(json.loads(body).get("visibility") != "timeline" for command, _, body, _ in seen if command == "POST"):
             errors.append("photos: recherche ouverte aux photos archivees ou masquees")
+        if name == "photos":  # formes exactes : la suite de page est un texte chez Immich, un nombre pour l'assistant
+            texts = [json.loads(json.loads(a)["result"]["content"][0]["text"]) for a in answers[::2]]
+            lien, mois = "https://photos.smadja.dev", "2026-07-0{}T00:00:00.000Z"
+            photo = {"photos": [{"date": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "lien": f"{lien}/photos/{QUI['alice']}"}], "suite": 2}
+            album = {"id": QUI["alice"], "lien": f"{lien}/albums/{QUI['alice']}"}
+            if texts != [photo] * 3 + [[{**album, "nom": "Vacances", "nombre": 3, "debut": mois.format(1), "fin": mois.format(9)},
+                                        {**album, "nom": "Vide", "nombre": 0, "debut": None, "fin": None}],
+                                       [{"id": QUI["alice"], "nom": "Zoé", "lien": f"{lien}/people/{QUI['alice']}"}]]:
+                errors.append(f"photos: reponse differente de la forme revue : {texts}")
         before = len(seen)
+        # Reponse vide, page HTML, panne, objet a la place d'un texte : une erreur, jamais le contenu recu.
+        bad = [(key, *reads[0], "") for key in ("vide", "html", "panne")] + [
+            ("objet", t, a, c) for t, a in reads for c in spec["champs"][t].split()] if "fixe" in spec else []
+        for key, tool, arguments, champ[0] in bad:
+            answers.append(call("alice", tool, arguments, keys[key]))
+            if any(mark in answers[-1] for mark in QUI.values()) or not re.search('"isError": true|"error"', answers[-1]):
+                errors.append(f"{name}: {tool} {key} {champ[0]} : pas d'erreur : {answers[-1][:200]}")
+            before += 1
         for key in ("inconnue", "forme") if "fixe" in spec else ("inconnue",):  # refus de l'application, puis reponse inattendue
             answers.append(call("alice", *reads[0], keys[key]))
             if any(mark in answers[-1] for mark in QUI.values()) or spec.get("fixe", "") not in answers[-1]:

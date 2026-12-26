@@ -13,37 +13,29 @@ une personne nommée. Aucune écriture, aucune image. Route `https://mcp.smadja.
 
 La clé est personnelle : ne la partage pas. Colle-la seulement dans le connecteur Photos. Pour la retirer, supprime-la dans Photos.
 
-## Ce qui sort, et les limites
+## Ce que l'assistant reçoit
 
-| Point | État |
+| Lecture | Réponse |
 |---|---|
-| Photos | Date, type, lien |
+| Photos | Date, type, lien ; 20 par page |
 | Albums | Nom, nombre, dates, lien ; albums partagés avec la personne compris |
 | Personnes | Nom, lien |
-| Jamais rendu | Image, lieu, appareil, fichier, chemin, empreinte, propriétaire, courriel |
-| Photos archivées, masquées ou verrouillées | Hors des recherches |
-| Erreur d'Immich ou réponse inattendue | Remplacée par un texte fixe |
-| Droits de la clé | Trois lectures. La passerelle ne voit pas les droits d'une clé : les vérifier dans Immich à la mise en service |
-| Destination | Dates, noms d'albums et de personnes partent au fournisseur du modèle (accord de Paul du 26/12/2026) |
+| Refus d'Immich | « Photos indisponibles », avec quoi vérifier |
+| Panne d'Immich ou réponse illisible | Un message d'erreur, sans contenu : redemander dans une minute |
 
+Ni image, ni lieu, ni nom de fichier, ni courriel. Les photos archivées, masquées ou verrouillées restent hors des recherches.
+Dates, noms d'albums et de personnes partent au fournisseur du modèle (accord du propriétaire, 26/12/2026).
 La recherche par texte se fait en anglais ; la première peut échouer pendant le réveil du service.
 
-## Ajouter une autre application à clé personnelle
+## Ajouter une autre application
 
-Il faut un nouvel accord de Paul ([mcp-ajouter.md](mcp-ajouter.md)). Ensuite, sans nouveau service :
-
-1. Identité : copier les trois entrées de `mcp-photos` dans `apps-mcp-gateway.yaml`. Une par application : le jeton d'une
-   route est refusé sur les autres.
-2. Route : copier `photos` dans `config.yaml`. L'en-tête reste `X-Cle-Personnelle`. Changer le format de la clé, les
-   gardes et la liste blanche des réponses. Si deux applications ont le même format de clé, la passerelle ne peut pas les
-   distinguer : donner alors un en-tête propre à la nouvelle.
-3. Test : une entrée dans `CLES` de `mcp-gateway-contract-test.sh`. Les cas à deux personnes sont communs.
+Demander l'accord du propriétaire ([mcp-ajouter.md](mcp-ajouter.md)).
+Copier l'identité `mcp-photos`, la route `photos` et l'entrée `photos` de `CLES` dans le test de contrat, puis adapter la clé, les gardes et la réponse.
 
 ## Mise en service
 
 1. Fusionner l'identité `mcp-photos`, puis attendre que `https://auth.smadja.dev/application/o/mcp-photos/jwks/` réponde 200.
 2. Fusionner la route. Un appel sans jeton répond 401 et les autres routes répondent.
-3. Avec deux comptes de test et des images synthétiques, chacun ne lit que son compte. NOT_TESTED avant ce point, comme les
-   libellés de la fiche.
+3. Lire ses photos avec deux comptes de test et des images synthétiques, et vérifier les libellés de la fiche.
 
 Retour arrière : retirer la route, puis chaque personne supprime sa clé dans Photos.
