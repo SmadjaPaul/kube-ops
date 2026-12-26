@@ -34,7 +34,7 @@ Repository rules, Safety and decisions: root `AGENTS.md`. These rules apply to m
 
 ## PostgreSQL (CNPG)
 
-- Every new homelab database goes into the shared cluster `pg-shared-homelab` (D-2026-11-13-02, D-2026-11-16-09), from the template `k8s/infrastructure/database/pg-shared-homelab/app-database.example.tmpl`. Exceptions and inventory: `docs/operations/cnpg-cluster-inventory.md`; `mise run check` refuses an unlisted `Cluster`.
+- A new homelab database goes by default into the shared cluster `pg-shared-homelab` (D-2026-11-13-02, D-2026-11-16-09), from the template `k8s/infrastructure/database/pg-shared-homelab/app-database.example.tmpl`. A dedicated cluster needs a measured criterion of D-2026-11-16-09; identity or irreplaceable data enter the shared cluster only after a passed restore drill. Exceptions and inventory: `docs/operations/cnpg-cluster-inventory.md`; `mise run check` refuses an unlisted `Cluster`.
 - The oracle-a1 cluster `pg-shared` was retired on 2026-12-07 (PLT-760): never target it. No durable data on oracle-a1 until a restore off Oracle is proven (`docs/operations/pg-shared-oke-backup-drill.md`, `k8s/clusters/oracle-a1/README.md`).
 - Backups use the barman-cloud plugin with an `ObjectStore` on R2 (bucket homelab-backup-cnpg), `isWALArchiver: true`, ScheduledBackup `method: plugin` with `pluginConfiguration.name: barman-cloud.cloudnative-pg.io`. R2 ObjectStores set `AWS_REQUEST_CHECKSUM_CALCULATION` and `AWS_RESPONSE_CHECKSUM_VALIDATION` to `when_required`.
 - Never introduce MinIO, Backblaze B2 or any object store other than R2 (Hetzner is abandoned).
