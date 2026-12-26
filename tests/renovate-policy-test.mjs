@@ -26,6 +26,11 @@ test('Polyfin reste en revue manuelle', () => {
   const polyfin = cfg.packageRules.find((r) => r.matchPackageNames?.includes('ghcr.io/moodiness/polyfin'));
   assert.ok(polyfin);
   assert.equal(polyfin.automerge, false);
+  // D-2026-12-14-04 : 0.127.0 et plus relaient la video par le pod, pas de montee sans revue.
+  const borne = cfg.packageRules.find((r) => r.allowedVersions && r.matchPackageNames?.includes('ghcr.io/moodiness/polyfin'));
+  const admise = new RegExp(borne.allowedVersions.slice(1, -1));
+  for (const v of ['0.126.0', '0.126.1']) assert.match(v, admise);
+  for (const v of ['0.127.0', '0.137.0', '0.200.0', '1.0.0']) assert.doesNotMatch(v, admise);
 });
 
 test('ghcr.io et quay.io : lots etales, sans automerge, le reste visible en attente', () => {

@@ -1,0 +1,5 @@
+# PRD-233 : changedetection.io n'a pas d'OIDC. L'outpost embarqué d'Authentik (modèle Hubble) garde
+# toute l'adresse https://veille.smadja.dev. Route interne seulement, administrateurs seulement.
+admin: true
+exceptions:
+  observability: "changedetection.io n'expose pas de /metrics ; couverture générique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

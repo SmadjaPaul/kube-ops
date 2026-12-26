@@ -40,7 +40,7 @@ spec:
       containers:
         - name: polyfin
           # Official upstream release; the linux/amd64 digest is bound by the T2 admission record.
-          image: ghcr.io/moodiness/polyfin:0.117.2@sha256:7747f5f7695b83162bc1396128f5735d861615f2ddb9fc8aa8beb605efde236b # renovate: datasource=docker depName=ghcr.io/moodiness/polyfin
+          image: ghcr.io/moodiness/polyfin:0.126.0@sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8 # renovate: datasource=docker depName=ghcr.io/moodiness/polyfin
           imagePullPolicy: IfNotPresent
           env:
             - name: TZ
@@ -69,7 +69,8 @@ spec:
               port: http
             periodSeconds: 5
             timeoutSeconds: 3
-            failureThreshold: 36
+            # 15 min: database migrations run before the server listens.
+            failureThreshold: 180
           readinessProbe:
             httpGet:
               path: /readyz
