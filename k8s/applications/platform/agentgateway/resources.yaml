@@ -189,8 +189,8 @@ data:
                 - text/strong
                 - review/default
               budgets:
-                # 700k tokens/UTC day: about 7 % of the MiniMax week per day, so at most half of the week
-                # (docs/operations/minimax-quota.md). Past it the gate gives no verdict until 00:00 UTC.
+                # 700k tokens/UTC day: about 7 % of the MiniMax week per day, about half of the week
+                # (estimate, docs/operations/minimax-quota.md); the last review can exceed it. Past it the gate gives no verdict until 00:00 UTC.
                 - name: review-gate-daily-tokens
                   limit:
                     unit: Tokens
