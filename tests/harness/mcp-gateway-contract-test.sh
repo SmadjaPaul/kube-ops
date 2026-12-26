@@ -230,14 +230,23 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. vikunja : abandonnee, jamais proposee par l'assistant. librechat, ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
 SANS_FICHE = {"cloudflare", "vikunja", "mcp-famille-demandes", "librechat", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
-family = []
+family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
     slugs = {e.get("id"): e["identifiers"]["slug"] for e in items if e["model"] == "authentik_core.application"}
     for e in items:
+        if e["model"] == "authentik_core.application":
+            tiles[e["identifiers"]["slug"]] = e.get("attrs", {})
         if e["model"] == "authentik_policies.policybinding" and "'family'" in str(e["identifiers"].get("group")):
             family.append(slugs.get(str(e["identifiers"]["target"]), f"{file}: {e['identifiers']['target']}"))
 declared = {f.get("slug", f["id"]) for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
+# Une fiche porte le nom de la tuile que la famille voit ; un nom technique peut suivre entre parentheses.
+# Element n'a aucune tuile visible : la seule application de ce client (MAS) est masquee.
+for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
+    tile = tiles.get(f.get("slug", f["id"]), {})
+    if f["id"] != "matrix" and (not str(tile.get("meta_launch_url")).startswith("https://")
+                                or f["nom"] != tile["name"] and not f["nom"].startswith(tile["name"] + " (")):
+        errors.append(f"fiches : {f['id']} s'appelle {f['nom']}, sa tuile {tile.get('name')}")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:
@@ -2883,7 +2892,7 @@ def play_accueil(work):
     nothing = {"depuis": None, "mesure": None}
     expected = [
         {"application": "Photos (Immich)", "etat": "en panne", "depuis": "2025-12-25T19:13:20Z", "mesure": "2025-12-25T21:58:20Z"},
-        {"application": "Paperless", "etat": "inconnu", "depuis": "plus de 24 h", "mesure": None},
+        {"application": "Documents (Paperless)", "etat": "inconnu", "depuis": "plus de 24 h", "mesure": None},
         {"application": "Recettes (Mealie)", "etat": "inconnu", "precision": "en veille, pas en panne : elle se réveille à l'ouverture, en une minute environ ; "
          "si la page tarde ou affiche une erreur, attendre un peu puis la recharger",
          "depuis": None, "mesure": "2025-12-25T22:00:00Z"},
@@ -2923,7 +2932,7 @@ def play_accueil(work):
             a, b = token(name, f"a-{name}", mine), token(name, f"b-{name}", ["grist"])
             got = said(post(name, a, LIST))
             check(got and [f["application"] for f in got["applications"]] == [
-                "Photos (Immich)", "Paperless", "Recettes (Mealie)", "Forme (SparkyFitness)", "Messagerie (Element)"]
+                "Photos (Immich)", "Documents (Paperless)", "Recettes (Mealie)", "Forme (SparkyFitness)", "Messagerie (Element)"]
                 and got["sans_fiche"] == ["nouvelle-appli"], f"{name} : liste de a {got}")
             check(got and [f["application"] for f in got["applications"] if f.get("dort")] == ["Recettes (Mealie)"]
                   and got.get("a_dire_une_fois") == (
