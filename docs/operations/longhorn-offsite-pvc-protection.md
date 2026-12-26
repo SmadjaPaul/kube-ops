@@ -91,9 +91,8 @@ Limits: the check reads Git only. It does not see a backup started by hand, a la
 the pods of a chart (except those in `CHART_PODS`), the nine files of `UNREAD`, a copy made by a
 long-running workload, a job of another namespace, or a patch that only removes a pod annotation.
 
-Four PVCs come from external charts with no label value
-(`librechat/librechat-librechat-images`, `librechat/librechat-mongodb`,
-`wellness/sparkyfitness-server-backup`, `wellness/sparkyfitness-server-uploads`):
+Two PVCs come from external charts with no label value
+(`wellness/sparkyfitness-server-backup`, `wellness/sparkyfitness-server-uploads`):
 their labels are set once on the PVC. Set them again after any PVC re-creation.
 
 ## Four PVCs

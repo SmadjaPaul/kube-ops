@@ -60,14 +60,11 @@ MENTION_KINDS = {'AppProject', 'ClusterRole', 'Role', 'PrometheusRule', 'Validat
 # Reviewed by hand on 2026-12-26, NOT checked here: a new line in these files escapes this check.
 UNREAD = {
     'k8s/applications/platform/rustical-pilot/kustomization.yaml': 'deletes a Schedule',
-    'k8s/bootstrap/argocd-root/hermes-engineering-application.yaml': 'keeps hermes-data',
-    'k8s/bootstrap/argocd-root/hermes-personal-tenants-applicationset.yaml': 'keeps hermes-data',
     'k8s/infrastructure/auth/authentik/values.yaml': 'excludes a volume',
     'k8s/infrastructure/controllers/argocd/values.yaml': 'health check of a Backup',
     'k8s/infrastructure/controllers/velero/drills/atelier-video-restauration.yaml': 'restore check',
     'k8s/infrastructure/controllers/velero/restore-pvc-isolation.yaml': 'restore modifier',
     'k8s/optional/hermes-engineering/values.json': 'keeps hermes-data',
-    'k8s/optional/hermes-personal/applicationset.template.json': 'keeps hermes-data',
 }
 # Pod rendered by a chart, absent from Git: its labels, for the Velero selectors.
 CHART_PODS = {
@@ -80,11 +77,8 @@ CHART_PODS = {
 VOLUME_WORDS = ('PersistentVolumeClaim', 'volumeClaimTemplates', 'postgresql.cnpg.io')
 # Selection not declared as a PVC or CNPG Cluster manifest.
 OUTSIDE = {
-    ('librechat', 'librechat-librechat-images'): 'external chart, label set on the PVC',
-    ('librechat', 'librechat-mongodb'): 'external chart, label set on the PVC',
     ('wellness', 'sparkyfitness-server-backup'): 'external chart, label set on the PVC',
     ('wellness', 'sparkyfitness-server-uploads'): 'external chart, label set on the PVC',
-    ('hermes-t-6e91c2a8', 'hermes-data'): 'declared by the Hermes ApplicationSet',
 }
 
 
