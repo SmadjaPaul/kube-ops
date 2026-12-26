@@ -69,8 +69,10 @@ spec:
         # Cilium (hubble.tls.auto.method=helm): `helm template` cannot read the live Secrets, so each
         # render creates a new CA and new Hubble certificates. Keep the live ones (documented by
         # Cilium, "Argo CD Issues"). RespectIgnoreDifferences below also keeps them during a sync.
-        # No more rotation by Git: the certificates last 365 days. To renew, delete these three
-        # Secrets, then sync infra-network.
+        # No more rotation by Git: the certificates last 365 days. To renew, delete the three
+        # Secrets IN ONE command (never one alone: the certificates must share one CA), then sync
+        # infra-network:
+        #   just kubectl -n kube-system delete secret cilium-ca hubble-server-certs hubble-relay-client-certs
         - group: ""
           kind: Secret
           namespace: kube-system
