@@ -147,11 +147,19 @@ assert professional_apps == documented_professional, (
     f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
     f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")
 
-# PRD-231 (Paul, 2026-12-26): the vault admits every person with an account, never a service or agent account.
+# PRD-231 (Paul, 2026-12-26): the vault admits family, friends, professional and administrators,
+# never a service or agent account.
 vault = {"family", "friends", "professional", "authentik-admins"}
 assert bindings("apps-vaultwarden.yaml").get("vaultwarden") == vault, (
     f"vaultwarden must admit exactly {sorted(vault)}, got {bindings('apps-vaultwarden.yaml').get('vaultwarden')}")
 vault_entries = entries("apps-vaultwarden.yaml")
+for e in vault_entries:
+    fields = {**(e.get("identifiers") or {}), **(e.get("attrs") or {})}
+    if e.get("model") == "authentik_policies.policybinding" and e.get("state") != "absent":
+        assert fields.get("negate", False) is False and fields.get("enabled", True) is True, (
+            f"vaultwarden: binding {group_ref(fields.get('group'))} must be enabled and not negated")
+    if e.get("model") == "authentik_core.application":
+        assert fields.get("policy_engine_mode") == "any", "vaultwarden: policy_engine_mode must be any"
 assert vault_entries[-1] == {"model": "authentik_core.group", "state": "absent", "identifiers": {"name": "coffre"}}, (
     "the former coffre group must be removed last, after the new bindings")
 for fname in sorted(f for f in os.listdir(bp) if f.endswith(".yaml")):

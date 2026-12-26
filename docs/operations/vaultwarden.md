@@ -1,15 +1,15 @@
 # Coffre de mots de passe (Vaultwarden)
 
 Statut au 2026-12-26 : en service sur OKE, ouvert à <https://coffre.smadja.dev>. Base restaurée une fois hors Oracle. Aucun vrai
-mot de passe avant toute la liste « Avant de vraies données » et l'accord de Paul. Décisions : D-2026-12-25-06, amendée par
-D-2026-12-26-07 pour les personnes admises. Suivi : PRD-231.
+mot de passe avant toute la liste « Avant de vraies données » et l'accord de Paul. Décision : D-2026-12-25-06 ; personnes
+admises : demande de Paul du 26/12/2026. Suivi : PRD-231.
 
 - Manifestes : `k8s/applications/tools/vaultwarden`. `base` et `database` ne dépendent d'aucun cluster ; `oke` porte le
   volume, le dossier de l'archive, le mandataire de confiance et la source des secrets.
 - État : tout est dans PostgreSQL (`vaultwarden-db`). Pièces jointes et envois sont fermés, `/data` est temporaire.
-- Entrée : première connexion par Authentik, ouverte à toute personne ayant un compte, avec ou sans agent : groupes `family`,
-  `friends`, `professional` et `authentik-admins` (`apps-vaultwarden.yaml`). Rien à faire par personne ; la tuile « Mots de
-  passe » paraît seule. Ni inscription directe, ni page d'administration. Le mot de passe maître marche sans Authentik.
+- Entrée : première connexion par Authentik, ouverte à toute personne des groupes `family`, `friends`, `professional` et
+  administrateurs (`authentik-admins`), avec ou sans agent (`apps-vaultwarden.yaml`). Rien à faire par personne ; la
+  tuile « Mots de passe » paraît seule. Ni inscription directe, ni page d'administration. Le mot de passe maître marche sans Authentik.
 - Ouvert à tous ne veut pas dire prêt : la tuile dit « en essai ». Retirer cette phrase avec la dernière ligne de la liste
   « Avant de vraies données », et écrire alors la fiche du guide des applications.
 - Réseau : seul le tunnel Cloudflare d'OKE atteint le pod (`oke/networkpolicy.yaml`). Nom public, refus de `/admin` et
@@ -97,8 +97,9 @@ Avant de vraies données, retirer les lignes d'essai du service, puis refaire un
 
 ## Retour arrière
 
-Refuser une population : `state: absent` sur sa liaison dans `apps-vaultwarden.yaml` (retirer l'entrée ne suffit pas). Cela
-arrête les nouveaux comptes, pas ceux déjà créés.
+Refuser une population : `state: absent` sur sa liaison dans `apps-vaultwarden.yaml` (retirer l'entrée ne suffit pas), et la
+liste de `authentik-populations-contract-test.sh`, dans la même PR. Garder toujours au moins la liaison `authentik-admins`.
+Cela vaut pour les nouveaux comptes. Pour tout fermer, couper la route :
 
 Fermer l'accès seul, données gardées : `enable_oracle_a1_vaultwarden = false` (homelab-infra), puis revert de l'ouverture réseau.
 Le revert de l'ouverture réseau seul (`oke/networkpolicy.yaml`) ferme aussi l'accès : le tunnel n'atteint plus le pod.

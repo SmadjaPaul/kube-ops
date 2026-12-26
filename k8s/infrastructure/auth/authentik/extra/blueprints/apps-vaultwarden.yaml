@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # PRD-231 : connexion au coffre. La premiere connexion OIDC cree le compte : les liaisons de groupe decident
-# seules qui entre : toute personne ayant un compte (Paul, 26/12/2026), avec ou sans agent ; aucun membre a ajouter a la main.
+# seules qui entre : toute personne des groupes family, friends, professional et administrateurs (Paul, 26/12/2026), avec ou
+# sans agent ; aucun membre a ajouter a la main.
 # Jamais un compte de service ou d'agent dans ces groupes. Le mot de passe maitre reste demande par l'application.
 version: 1
 metadata:
@@ -43,7 +44,9 @@ entries:
       meta_launch_url: https://coffre.smadja.dev
       provider: !KeyOf vaultwarden_provider
       policy_engine_mode: any
-  # Les quatre populations du catalogue. Pour fermer un acces : `state: absent` ; retirer l'entree laisse la liaison dans Authentik.
+  # Pour refuser une population : `state: absent` sur sa liaison (retirer l'entree la laisse dans Authentik) et la liste du
+  # test des populations, dans la meme PR. Toujours garder `authentik-admins`. Pour tout fermer : couper la route
+  # (docs/operations/vaultwarden.md, « Retour arriere »).
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf vaultwarden_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 0}

@@ -4,7 +4,7 @@
 # `cloudflare` is the Authentik step of Cloudflare Access, used by every human
 # class (decision of Paul, 2026-11-15): binding `friends` there costs nothing.
 # searxng, stirling-pdf: G2 = family and friends (decision of Paul, 2026-11-15).
-# vaultwarden: every person with an account (decision of Paul, 2026-12-26).
+# vaultwarden: family, friends, professional and administrators (decision of Paul, 2026-12-26).
 set -euo pipefail
 bp=k8s/infrastructure/auth/authentik/extra/blueprints
 ALLOWED="polyfin bookorbit romm cloudflare searxng stirling-pdf vaultwarden"
