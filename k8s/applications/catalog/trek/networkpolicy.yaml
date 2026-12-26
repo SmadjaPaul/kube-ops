@@ -1,5 +1,5 @@
 # PRD-233 : toute la politique du namespace (exclu de clusterwide-dns-kubeapi).
-# Sortie : DNS et Authentik seulement. Les services externes de TREK (recherche de lieux, météo,
+# Sortie : DNS, Authentik et Immich seulement. Les services externes de TREK (recherche de lieux, météo,
 # devises) sont coupés ; les fonds de carte viennent du navigateur, pas du pod.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -41,3 +41,9 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "9000" }
+    # Photos des journaux de voyage (Photo Providers).
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: immich, app.kubernetes.io/name: server, app.kubernetes.io/instance: immich }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "2283" }

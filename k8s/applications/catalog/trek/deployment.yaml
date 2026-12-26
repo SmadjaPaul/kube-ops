@@ -50,6 +50,9 @@ spec:
             - { name: TREK_PLACES_CONTRIBUTE, value: "off" }
             - { name: TREK_SERVICES, value: "off" }
             - { name: FLIGHT_LIVE_ENABLED, value: "false" }
+            # Immich (Photo Providers) est joint par son adresse interne ;
+            # networkpolicy.yaml fixe les destinations.
+            - { name: ALLOW_INTERNAL_NETWORK, value: "true" }
           ports:
             - { name: http, containerPort: 3000 }
           startupProbe:
