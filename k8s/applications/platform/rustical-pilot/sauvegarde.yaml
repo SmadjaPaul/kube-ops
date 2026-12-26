@@ -15,6 +15,8 @@ spec:
         pre.hook.backup.velero.io/timeout: 2m
         pre.hook.backup.velero.io/on-error: Continue
     spec:
+      securityContext:
+        runAsNonRoot: true
       containers:
         # L'image RustiCal ne contient que son binaire : le hook s'exécute ici.
         - name: sauvegarde
@@ -38,7 +40,7 @@ spec:
               cpu: 5m
               memory: 16Mi
             limits:
-              cpu: 500m
+              cpu: 1000m
               memory: 128Mi
           securityContext:
             allowPrivilegeEscalation: false
