@@ -29,8 +29,6 @@ invoice-ninja	invoice-ninja-redis	REBUILDABLE	Cache and queues (app retired 2026
 invoice-ninja	invoice-ninja-storage	IRREPLACEABLE	Invoice PDFs and documents (app retired 2026-12-08, no new backup, accepted by D-2026-12-08-08; daily Velero backups expire after 336h; final backup invoice-ninja-final-20261208 expires 2027-12-08, volume restore NOT_TESTED; PVC kept until owner mandate)
 karakeep	data-web-0	IRREPLACEABLE	Bookmarks and archived pages
 karakeep	meilisearch-data-meilisearch-0	REBUILDABLE	Search index
-librechat	librechat-librechat-images	USEFUL	User uploaded files
-librechat	librechat-mongodb	USEFUL	Conversations and agent settings
 matrix	matrix-mas-postgresql-fast-1	IRREPLACEABLE	Matrix identity (MAS) database
 matrix	matrix-mas-postgresql-fast-1-wal	IRREPLACEABLE	Matrix identity (MAS) database WAL
 matrix	matrix-synapse-media-fast	IRREPLACEABLE	Matrix uploaded media

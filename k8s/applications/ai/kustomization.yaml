@@ -3,9 +3,9 @@ kind: Kustomization
 
 # PLT-394 : une Application Argo par app (un descripteur par dossier) ; cette kustomization n'est
 # plus suivie par Argo, elle reste l'agregat du domaine (controle d'equivalence de rendu,
-# scripts/check-argo-app-descriptors.sh). L'Application personal-hindsight, l'Application
-# personal-librechat et l'AppProject personal-ai-pilot sont geres par le root
-# (k8s/bootstrap/argocd-root), hors de ce rendu.
+# scripts/check-argo-app-descriptors.sh). L'Application personal-hindsight
+# et l'AppProject personal-ai-pilot sont geres par le root (k8s/bootstrap/argocd-root), hors de
+# ce rendu.
 #
 # PLT-94 lot 5 (MANDAT 21, D-2026-11-16-07) : le cluster de restauration
 # hindsight-db-restore (namespace hindsight-restore-20261110) consommait
@@ -13,7 +13,6 @@ kind: Kustomization
 # retrait du render.
 resources:
 - personal-hindsight
-- personal-librechat
 - karakeep
 - opencode
 - gpt-researcher

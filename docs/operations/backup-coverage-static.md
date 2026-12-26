@@ -5,7 +5,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 87
+- PVC déclarés : 85
 - PVC couverts vers R2 : 51
 - PVC irremplaçables non couverts : 4
 
@@ -46,8 +46,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | lasuite | lasuite-docs-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
 | lasuite | lasuite-drive-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
 | lasuite | lasuite-yhub-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
-| librechat | librechat-librechat-images | longhorn-bulk | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — User uploaded files |
-| librechat | librechat-mongodb | longhorn-fast | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — Conversations and agent settings |
 | matrix | matrix-mas-postgresql-fast-1 | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database |
 | matrix | matrix-mas-postgresql-fast-1-wal | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database WAL |
 | matrix | matrix-synapse-media-fast | longhorn-fast | 10Gi | matrix | Velero(velero-daily-matrix) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Matrix uploaded media |

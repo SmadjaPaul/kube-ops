@@ -176,3 +176,10 @@ entries:
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers: {name: "k8s.smadja.dev/services-media/sonarr"}
+  # LibreChat (Paul, 2026-12-26).
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: librechat}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/personal-ai/librechat"}
