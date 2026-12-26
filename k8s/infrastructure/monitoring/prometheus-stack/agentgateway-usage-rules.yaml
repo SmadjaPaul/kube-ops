@@ -1,5 +1,6 @@
 # PLT-1115 : jetons passes par la passerelle sur 24 h glissantes, une serie par cle (etiquette `api_key`, celle du
-# manifeste agentgateway). Seule cette serie part vers Grafana Cloud (alloy/values.yaml) ; le detail par modele reste
+# manifeste agentgateway). `api_key` = `apiKey.name` (agentgateway/resources.yaml) : le nom declare de la cle, un service
+# ou un identifiant neutre, jamais la valeur secrete. Seule cette serie part vers Grafana Cloud (alloy/values.yaml) ; le detail par modele reste
 # dans le Prometheus local. `input` contient les lectures de cache de MiniMax, comme le plafond.
 # Estimation : le compteur du plafond (fenetre fixe, 00:00 UTC) est dans la passerelle. Les deux se comparent a 00:00 UTC.
 # `increase` perd la premiere valeur d'une serie neuve : apres un redemarrage de la passerelle, le total est
