@@ -40,11 +40,12 @@ entries:
       provider: !KeyOf backstage_provider
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/backstage.png
       policy_engine_mode: any
-  # Professional users can access the developer portal; administrative
-  # operations remain separately controlled inside Backstage and Kubernetes.
+  # The portal holds technical documentation: administrators only (D-2026-12-04-01, PLT-731). Generic
+  # information (what each application is for) is served by the `accueil` tool of mcp-gateway.
+  # Dropping an entry keeps the binding in Authentik, so the former one is removed explicitly.
   - model: authentik_policies.policybinding
+    state: absent
     identifiers: {target: !KeyOf backstage_application, group: !Find [authentik_core.group, [name, "professional"]]}
-    attrs: {order: 10}
   # Access: authentik-admins only.
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf backstage_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
