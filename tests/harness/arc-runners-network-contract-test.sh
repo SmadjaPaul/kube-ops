@@ -215,7 +215,7 @@ EVASIONS = [
     globally("global deny", spec={"endpointSelector": {}, "egressDeny": DENY}),
     globally("global specs", specs=[{"endpointSelector": {}, "egress": [{"toEntities": ["all"]}]}]),
     extra("carve out", {"toCIDRSet": [{"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8"]}], "toPorts": tcp("443")})]
-MUTATIONS = [*BASE, *EVASIONS, no_dns, any_port, opened("other global", {}), opened("global on runners", {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "arc-runners"}}), *LOST, *WIDER, *EMPTY]
+MUTATIONS = [*BASE, *EVASIONS, inherits, no_dns, any_port, opened("other global", {}), opened("global on runners", {"matchLabels": {"k8s:io.kubernetes.pod.namespace": "arc-runners"}}), *LOST, *WIDER, *EMPTY]
 for m in MUTATIONS:
     assert mutate(m), f"self-test: {m.__name__} accepted"
 print(f"ARC_RUNNERS_NETWORK=PASS scale_sets={len(sets)} namespaces={len(runner_ns)} mutations={len(MUTATIONS)}")

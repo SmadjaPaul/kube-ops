@@ -40,7 +40,7 @@ Un ajout de règle se fait sans relevé. Un retrait passe par une PR séparée, 
 
 ### Retour arrière de `kube-ops-pr-ci-arc`
 
-Depuis le Mac, voie d'administration. Ce manifeste rend l'accès sans toucher un objet géré par Argo CD. Le supprimer après le revert Git.
+Depuis le Mac, voie d'administration : lancer depuis le dépôt `homelab-infra` (`just kubectl`). Ce manifeste rend l'accès sans toucher un objet géré par Argo CD. Le supprimer après le revert Git.
 
 ```bash
 just kubectl apply -f - <<'EOF'
@@ -52,6 +52,19 @@ metadata:
 spec:
   endpointSelector: {}
   egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
     - toEntities: [kube-apiserver]
     - toCIDR: ["10.0.0.0/8"]
 EOF
