@@ -355,7 +355,8 @@ notifications:
         send: [app-health-degraded]
   subscriptions:
     - recipients:
-        - webhook:ntfy
+        # Name of the notifier (service.webhook.<name>), not its type: "webhook:ntfy" never delivered.
+        - ntfy
       triggers:
         - on-sync-failed
         - on-health-degraded
