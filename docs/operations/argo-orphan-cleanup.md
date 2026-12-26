@@ -6,8 +6,9 @@ metadata-only, and never includes Secret data.
 
 ## Baseline — 2026-10-09
 
-The versioned object-level capture is
-[`argo-orphan-baseline-2026-10-09.json`](argo-orphan-baseline-2026-10-09.json).
+The object-level capture of that day was removed from Git on 2026-12-25: it describes the
+cluster that was reinstalled on 2026-11-15, so its UIDs match nothing today. The totals below
+stay as history; `git log -- docs/operations/argo-orphan-baseline-2026-10-09.json` finds the file.
 It was collected through the canonical operator kubeconfig on Kubernetes
 `v1.36.3`; no live resource was mutated.
 
@@ -69,9 +70,12 @@ changed, and no new global `resource.exclusions` rule was added.
 ## Read-only inventory and comparison
 
 ```bash
-mise run argo-orphan-inventory /tmp/argo-orphans.json
-mise run argo-orphan-compare docs/operations/argo-orphan-baseline-2026-10-09.json /tmp/argo-orphans-compared.json
+mise run argo-orphan-inventory /tmp/argo-orphans-before.json
+# later, compare with that capture
+mise run argo-orphan-compare /tmp/argo-orphans-before.json /tmp/argo-orphans-compared.json
 ```
+
+Take the first capture yourself, on the current cluster. Keep captures out of Git.
 
 The comparison keys by UID when available and falls back to GVK/namespace/name
 for objects that disappeared during capture. New rows include UID, owner

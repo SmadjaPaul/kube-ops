@@ -10,7 +10,8 @@ Upstream contract:
 
 ## Authentik
 
-Staged Blueprint `authentik-blueprint.staged.yaml`: confidential authorization-code
+The live Blueprint is `k8s/infrastructure/auth/authentik/extra/blueprints/apps-sparkyfitness.yaml`
+(the staged copy was removed on 2026-12-26). Contract of the pilot: confidential authorization-code
 client ID `sparkyfitness`, issuer
 `https://auth.smadja.dev/application/o/sparkyfitness/`, exact redirect
 `https://fitness.smadja.dev/api/auth/sso/callback/authentik`.

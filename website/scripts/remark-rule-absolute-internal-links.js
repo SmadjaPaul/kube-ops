@@ -6,7 +6,7 @@ const message =
 /**
  * Reject root-relative links in Markdown documentation.
  *
- * Docusaurus documentation is versioned and can be hosted below a path. A
+ * Documentation is versioned and can be read below a path. A
  * link such as /docs/guide bypasses that context, while ./guide.md preserves
  * the relationship between the source documents.
  */

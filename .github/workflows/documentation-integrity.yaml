@@ -89,21 +89,16 @@ jobs:
         working-directory: website
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Test the remark link rule
+      - name: Test the remark link rules
         if: steps.classify.outputs.documentation_relevant == 'true'
-        run: node --test website/scripts/remark-rule-absolute-internal-links.test.mjs
+        run: node --test website/scripts/remark-extensionless-doc-links.test.mjs website/scripts/remark-rule-absolute-internal-links.test.mjs
 
       - name: Lint Remark
         if: steps.classify.outputs.documentation_relevant == 'true'
         working-directory: website
         run: npm exec --no -- remark . -q
 
-      - name: Typecheck documentation site
+      - name: Reject broken internal links and anchors
         if: steps.classify.outputs.documentation_relevant == 'true'
         working-directory: website
-        run: npm run typecheck
-
-      - name: Build Docusaurus and reject broken links
-        if: steps.classify.outputs.documentation_relevant == 'true'
-        working-directory: website
-        run: npm run build
+        run: npm run lint:links
