@@ -107,6 +107,7 @@ configMapGenerator:
       - ./blueprints/apps-lasuite-docs.yaml
       - ./blueprints/apps-lasuite-drive.yaml
       - ./blueprints/apps-lasuite-e2e.yaml
+      - ./blueprints/apps-opencloud.yaml
       - ./blueprints/apps-opencloud-essai.yaml
       - ./blueprints/apps-librechat.dormant.yaml
       - ./blueprints/apps-retired.yaml
