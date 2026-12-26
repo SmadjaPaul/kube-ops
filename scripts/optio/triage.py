@@ -1955,6 +1955,10 @@ class Triage:
         with open(instructions_file, encoding="utf-8") as handle:
             archiving = ARCHIVE_SETTING.search(handle.read())
         self.fetch()
+        if self.args.archive_only:  # no model, no triage write: only the archiving step
+            if archiving:
+                self.archive(archiving.group(1), int(archiving.group(2)))
+            return
         self.read_order()
         self.finished_parents()
         self.reconcile()
@@ -2009,6 +2013,7 @@ class Triage:
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog="optio/triage.py")
     parser.add_argument("--apply", action="store_true", help="write to Linear")
+    parser.add_argument("--archive-only", action="store_true", help="archive closed tickets, nothing else")
     parser.add_argument("--stock", type=int, default=STOCK)
     parser.add_argument("--batch", type=int, default=BATCH)
     parser.add_argument("--instructions")

@@ -2103,7 +2103,7 @@ class RejudgeTest(unittest.TestCase):
 
 class ArchiveTest(unittest.TestCase):
     """Closed tickets are archived (issueArchive) under the setting of the instructions file."""
-    setUp = TriageTest.setUp
+    setUp, run_pass = TriageTest.setUp, TriageTest.run_pass
 
     def archive(self, tickets, mode="actif", apply=True, tasks=(), error=None, status=200, setting=None):
         world = World([], tasks=tasks)
@@ -2123,9 +2123,9 @@ class ArchiveTest(unittest.TestCase):
         self.queried = world
         return [v["id"].removeprefix("id-") for n, v in world.writes if n == "issueArchive"]
 
-    def test_the_shipped_setting_only_lists(self):
+    def test_the_shipped_setting_archives_after_seven_days(self):
         shipped = triage.ARCHIVE_SETTING.search((ROOT / "docs/operations/optio-triage.md").read_text(encoding="utf-8"))
-        self.assertEqual(("liste", "7"), shipped.groups())
+        self.assertEqual(("actif", "7"), shipped.groups())
 
     def test_old_closed_tickets_are_archived_and_journaled_by_identifier_only(self):
         tickets = [done(1), done(2, state="canceled"), done(3, state="duplicate")]
@@ -2195,6 +2195,20 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual([], self.queried.writes)
             self.assertIn("archivage (liste seulement) : 2 ticket(s) PLT-1 PLT-2\n", self.output)
             self.assertEqual((2, 0), (self.summary["archivable"], self.summary["archived"]))
+
+    def test_archive_only_does_the_archiving_and_nothing_else(self):
+        take = [{"id": "PLT-9", "verdict": "take", "repo": "website", "reason": "x"}]
+        for extra, apply, writes, calls in ((["--archive-only"], True, ["issueArchive"], 0),
+                                            (["--archive-only"], False, [], 0), ([], True, None, 1)):
+            world = World([issue("PLT-9")])
+            world.archivable = [done(1)]
+            self.assertEqual(0, self.run_pass(world, take, apply=apply, extra=extra))
+            names = [name for name, _ in world.writes]
+            self.assertEqual(calls, self.summary["model_calls"])
+            if writes is None:  # same tickets without the flag: the pass also judges the open ticket
+                self.assertGreater(len(names), 1)
+            else:
+                self.assertEqual(writes, names)
 
     def test_switch_off_missing_or_unreadable_reads_nothing(self):
         for setting in ("Réglage ARCHIVAGE : coupe, après 7 jours", "", "Réglage ARCHIVAGE : actif, après 0 jours"):
