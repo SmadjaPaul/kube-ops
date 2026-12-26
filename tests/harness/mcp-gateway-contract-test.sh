@@ -2939,7 +2939,8 @@ def play_isolation(work, upstream):
 def play_fichiers(work):
     """Dossier « Agent » (PLT-1110) : vraie route, Authentik et OpenCloud factices, deux personnes."""
     jwks, sign = signer(work)
-    errors, port, seen = [], free_port(), []
+    errors, port, seen = Echecs(), free_port(), []
+    same = os.environ.get("CONTRAT_ROUGE") == "meme_jeton"  # essai negatif : tout le monde recoit le jeton d'alice
     disk = {"alice": {"/webdav/Agent/note.md": b"texte alice", "/webdav/Agent/Sous dossier/\u00e9t\u00e9.md": b"ete alice",
                       "/webdav/Agent/photo.bin": b"\xff\xfe\x00", "/webdav/Agent/vide.md": b"",
 "/webdav/Prive/secret.md": b"PRIVE", "/webdav/racine.md": b"PRIVE"},
@@ -2960,7 +2961,7 @@ def play_fichiers(work):
             seen.append(("echange", form.get("grant_type"), form.get("audience"), self.headers.get("Authorization")))
             if sub not in disk:
                 return self.answer(400, b'{"error": "invalid_grant"}', "application/json")
-            self.answer(200, json.dumps({"access_token": f"oc-{sub}", "token_type": "Bearer", "expires_in": 300,
+            self.answer(200, json.dumps({"access_token": f"oc-{'alice' if same else sub}", "token_type": "Bearer", "expires_in": 300,
                 "issued_token_type": "urn:ietf:params:oauth:token-type:access_token"}).encode(), "application/json")
 
         def webdav(self):
