@@ -1,0 +1,4 @@
+name: changedetection
+namespace: changedetection
+postMerge: notify
+preview: false
