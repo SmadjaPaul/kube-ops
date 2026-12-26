@@ -111,18 +111,18 @@ Bloquant, à livrer avant l'activation :
 
 Geste du propriétaire : décider l'activation. Ensuite un agent livre les points 1 à 4, puis la PR du point 5, que le propriétaire merge.
 
-## Drive en veille
+## Production en veille
 
-`../lasuite/veille.yaml` met Drive à zéro réplique et endort sa base. Volume, bucket, archives R2 et secrets restent ; la copie restic des médias continue. Docs reste en service. Les routes de `fichiers.smadja.dev` et de `drive.smadja.dev` partent : OpenCloud reprend la première.
+`../lasuite/veille.yaml` met la production à zéro réplique et endort ses trois bases ; Drive l'est déjà, sans route. Volumes, buckets, archives R2, secrets et routes de Docs restent ; la copie restic des médias continue. `docs.smadja.dev` répond 503.
 
-Avant : télécharger les fichiers de Drive et comparer leur nombre et leurs SHA-256. Après la fusion, dans cet ordre (base endormie, le Job `migrate` de Drive attendrait sans fin) :
+Après la fusion, dans cet ordre (bases endormies, le Job `migrate` de Docs attendrait sans fin) :
 
-1. Dans `lasuite`, synchroniser seulement l'Application `personal-drive`.
-2. Synchroniser `personal-drive` avec élagage : seuls ses quatre CronJobs partent.
-3. Dans `lasuite`, synchroniser seulement `Cluster/lasuite-drive-db` et `ScheduledBackup/lasuite-drive-db-daily` : la base s'endort.
-4. Dans `lasuite`, synchroniser avec élagage seulement `HTTPRoute/lasuite-drive` et `HTTPRoute/lasuite-drive-ancien`. Jamais d'élagage de l'application entière.
+1. Dans `lasuite`, synchroniser seulement l'Application `personal-docs`.
+2. Sans saisie depuis une minute, synchroniser `personal-docs`, puis attendre la fin de ses Jobs et l'arrêt de ses pods.
+3. Dans `lasuite`, synchroniser seulement les Deployments `lasuite-media` et `lasuite-valkey` : yhub garde les dernières saisies dans Valkey, sans persistance, avant de les écrire en base.
+4. Dans `lasuite`, synchroniser seulement les `Cluster` et `ScheduledBackup` de Docs et de yhub : les bases s'endorment. Jamais d'élagage de l'application entière.
 
-Reprise : retirer d'abord la route d'OpenCloud sur `fichiers.smadja.dev`, passer l'hibernation à `"off"` et synchroniser la base, puis annuler ce changement et synchroniser `lasuite` et `personal-drive`. Un revert seul peut laisser la base endormie : vérifier l'annotation.
+Reprise de Docs : passer l'hibernation de `lasuite-docs-db` et `lasuite-yhub-db` à `"off"` et les synchroniser, puis annuler ce changement et synchroniser `lasuite` et `personal-docs`. Un revert seul peut laisser une base endormie : vérifier l'annotation. Drive se reprend à part : sa route `fichiers.smadja.dev` peut être prise par OpenCloud.
 
 ## Nettoyage borné
 

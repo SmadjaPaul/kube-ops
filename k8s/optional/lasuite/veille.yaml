@@ -1,14 +1,55 @@
-# Drive en veille : OpenCloud reprend `fichiers.smadja.dev`. Zero replique, base en hibernation, sa sauvegarde
-# suspendue. Volume, bucket, archives R2 et secrets restent ; la copie restic des medias continue. Docs reste en
-# service. Ordre et reprise : ../lasuite-e2e/README.md, « Drive en veille ».
+# La Suite en veille : OpenCloud la remplace. Zero replique, bases en hibernation, leurs sauvegardes
+# suspendues. La copie restic des medias continue (alerte a 48 h sinon). Volumes, buckets, archives R2,
+# secrets et routes de Docs restent. Ordre et reprise : ../lasuite-e2e/README.md, « Production en veille ».
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-docs-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: lasuite-yhub-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
+---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata: {name: lasuite-drive-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
+metadata: {name: lasuite-docs-db-daily, namespace: lasuite}
+spec: {suspend: true}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: lasuite-yhub-db-daily, namespace: lasuite}
+spec: {suspend: true}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
 metadata: {name: lasuite-drive-db-daily, namespace: lasuite}
 spec: {suspend: true}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-media, namespace: lasuite}
+spec: {replicas: 0}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: lasuite-valkey, namespace: lasuite}
+spec: {replicas: 0}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: personal-docs, namespace: argocd}
+spec:
+  source:
+    helm:
+      valuesObject:
+        backend: {replicas: 0, celery: {replicas: 0}}
+        frontend: {replicas: 0}
+        yhub: {replicas: 0, worker: {replicas: 0}}
+        yProvider: {replicas: 0}
+        docSpec: {replicas: 0}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application

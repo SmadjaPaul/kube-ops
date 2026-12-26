@@ -22,6 +22,8 @@ Renovate l'ouvre, sans fusion automatique.
   retirer `patch-bluesky.cjs` et ses montages.
 - Si `patch-images.cjs` ne s'applique plus (`tests/e2e-postmill-mcp/images.sh` échoue) : l'adapter, ou le retirer
   si l'amont sait générer une image par une adresse au choix. Sans lui, l'image échoue, le texte continue.
+- Si `patch-agent.cjs` ne s'applique plus, ou si `tests/e2e-postmill-mcp/agent.sh` dit que l'image d'origine
+  réussit : l'adapter, ou le retirer avec son montage. Sans lui, l'agent s'arrête dès qu'il utilise un outil.
 - Mettre à jour `docs/postmill-code-source.md` (AGPL) dans la même PR : version, commit, image, correctifs
   (dernière section de la page). CI : `postmill-code-source-test.sh` et `code-source.sh`.
 - `register-ai.cjs` (PLT-1084) charge le chiffrement compilé et le client Prisma de l'image : la CI le
@@ -50,11 +52,12 @@ dans l'heure.
 ```bash
 just verify-delivery homelab postmill
 bash scripts/kubectl-ro.sh logs -n postmill deploy/postmill -c patch-bluesky
+bash scripts/kubectl-ro.sh logs -n postmill deploy/postmill -c patch-agent
 bash scripts/kubectl-ro.sh logs -n postmill deploy/postmill -c register-ai
 bash scripts/kubectl-ro.sh logs -n postmill deploy/postmill -c postmill --tail=200
 ```
 
-Attendu : `PATCH_BLUESKY=applique`, `POSTMILL_IA=INCHANGE` (`REGLAGE_MANUEL` si le fournisseur est saisi à la main ; au tout premier passage,
+Attendu : `PATCH_BLUESKY=applique`, `PATCH_AGENT=applique`, `POSTMILL_IA=INCHANGE` (`REGLAGE_MANUEL` si le fournisseur est saisi à la main ; au tout premier passage,
 `AJOUTE` ou `AJOUTE_PRINCIPAL`, dans `register-ai` ou, sur une base neuve, dans `register-ai-attente`), `migrate-deploy-safe: migrations applied.`, et
 `probe_success{postmill_ready="true"}` à 1. Puis, à la main : connexion, liste des publications,
 un média visible, un brouillon créé.
