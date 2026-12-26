@@ -704,30 +704,6 @@ binds:
                           remove: [mcp-protocol-version]
                         http:
                           requestTimeout: 15s
-          - name: paul-hermes
-            matches:
-              - path: {exact: /paul-hermes/mcp}
-              - path: {exact: /.well-known/oauth-protected-resource/paul-hermes/mcp}
-              - path: {pathPrefix: /.well-known/oauth-authorization-server/paul-hermes/mcp}
-            policies:
-              mcpAuthentication:
-                mode: strict
-                provider: {authentik: {}}
-                issuer: https://auth.smadja.dev/application/o/mcp-paul-hermes/
-                audiences: [mcp-paul-hermes]
-                clientId: mcp-paul-hermes
-                jwtValidationOptions:
-                  requiredClaims: [exp, sub, aud, iss]
-                resourceMetadata:
-                  resource: https://mcp.smadja.dev/paul-hermes/mcp
-                  scopesSupported: [openid, offline_access]
-                  bearerMethodsSupported: [header]
-              mcpAuthorization: *paul_rules
-              mcpGuardrails: *paul_guardrails
-              localRateLimit: *limits
-              requestHeaderModifier: *headers
-              timeout: *timeouts
-            backends: *paul_backends
           # PLT-1075: Postmill for Paul's personal agent (Rakazo), its own identity and its own route,
           # the claude-cloud list and draft guard; this one reaches nothing else. This closed list and its guards
           # bound what this agent does in Postmill.
@@ -1465,7 +1441,7 @@ binds:
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
           # enforced by Authentik at token issuance (application policy binding); this gateway then
           # requires exp, sub, aud=mcp-engineering and iss on every call (strict mode).
-          # First slice: provider read-only endpoint AND an explicit tool allowlist. offline_access is kept on purpose (refresh for a permanent agent, same contract as mcp-paul-hermes); it grants no write: the Linear key is read-scoped.
+          # First slice: provider read-only endpoint AND an explicit tool allowlist. offline_access is kept on purpose (refresh for a permanent agent, same contract as mcp-paul-claude-code); it grants no write: the Linear key is read-scoped.
           # PLT-961 (Paul, 19/12): read-only route for the Optio agent pods, the 13 repositories listed
           # in the engineering-github-read generator (external-secrets.yaml) and Linear. Own identity, never the Hermes one: a static key that Paul
           # stores in Optio. Only its SHA-256 is here (a 256-bit random key cannot be recovered from it),

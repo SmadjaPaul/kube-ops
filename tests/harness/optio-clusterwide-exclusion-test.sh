@@ -23,7 +23,7 @@ yq 'del(.spec.endpointSelector.matchExpressions[] | select(.key == "k8s:io.kuber
 # PLT-806: Miniflux integrations may target private addresses, so it must not inherit 10.0.0.0/8.
 # PLT-645: agent application namespaces must not reach the administration LAN through this baseline.
 for namespace in optio pg-shared-restore-drill cnpg-restore-drill vaultwarden-restore-drill miniflux \
-  open-connector librechat agentgateway hindsight-personal agent-observers \
+  open-connector agentgateway hindsight-personal agent-observers \
   rakazo rakazo-sandboxes postmill-restore-drill restore-atelier-video; do
   if excluded "$tmp/neg.yaml" "$namespace"; then
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL self-test: a policy without the exclusion was accepted"; exit 1
@@ -64,7 +64,7 @@ if ! minimal "$miniflux_policy"; then
 fi
 # PLT-645: once excluded, each own policy must keep what its flows need and add nothing back:
 # - a policy with toFQDNs carries the DNS proxy rule, else the names are never resolved to identities;
-# - the only CIDR is the internal Gateway VIP on 443 (LibreChat OIDC);
+# - the only CIDR is the internal Gateway VIP on 443 (OIDC);
 # - the only entity is kube-apiserver on 6443 (CNPG), and no toNodes or toServices;
 # - every toEndpoints selector names its namespace in matchLabels ([] and [{}] are refused);
 # - a Kubernetes NetworkPolicy carries no egress at all: policies are additive, it would widen the rest.
@@ -90,7 +90,6 @@ own_egress_ok() { # own_egress_ok FILE -> 0 when every network policy of FILE re
 own_policies=(
   "$root/k8s/applications/platform/open-connector/resources.yaml"
   "$root/k8s/applications/platform/agentgateway/resources.yaml"
-  "$root/k8s/optional/personal-ai-2026/librechat/networkpolicy.yaml"
   "$root/k8s/optional/personal-ai-2026/hindsight/networkpolicy.yaml"
 )
 for own in "${own_policies[@]}"; do
@@ -98,7 +97,7 @@ for own in "${own_policies[@]}"; do
     echo "OPTIO_CLUSTERWIDE_EXCLUSION=FAIL own egress policy is incomplete or widened ($own)"; exit 1
   fi
 done
-hindsight_policy="${own_policies[3]}"
+hindsight_policy="${own_policies[2]}"
 for mutation in 'del(.spec.egress[]?.toPorts[]?.rules)' \
   '(select(.metadata.name == "hindsight-db-apiserver") | .spec.egress[0]) |= del(.toPorts)' \
   '(select(.metadata.name == "hindsight-personal") | .spec.egress) += [{"toCIDR": ["10.0.0.0/8"]}]' \

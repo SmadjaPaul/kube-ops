@@ -54,7 +54,6 @@ Un seul job (`hermes cron list`), cadence `every 120m` (120 min). Chaque passage
 ## Offline checks (no deployment)
 
 ```sh
-python3 -m unittest discover -s k8s/optional/hermes-engineering -p 'test_*.py'
 python3 k8s/optional/hermes-engineering/render_application.py > /tmp/hermes-engineering-application.yaml
 helm template hermes hermes-agent --repo https://jyje.github.io/hermes-agent-helm --version 1.31.0 --namespace hermes-engineering -f k8s/optional/hermes-engineering/values.json > /tmp/hermes-engineering-render.yaml
 ```
@@ -63,7 +62,7 @@ Check rendered Service/Deployment selectors, PVC preparation, mount ownership, c
 
 ## `config.yaml` guard (`CONFIG_CHECK` in `values.json`)
 
-Contract, covered by `ConfigGuardTest` in `test_values.py`:
+Contract:
 
 - Valid means: the file parses as YAML, the top level is a mapping and `mcp_servers`, when present, is a mapping. The guard does not validate Hermes semantics.
 - A valid `config.yaml` is never modified. Backups are read only when the file is missing or invalid.

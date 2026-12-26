@@ -5,7 +5,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 87
+- PVC déclarés : 84
 - PVC couverts vers R2 : 51
 - PVC irremplaçables non couverts : 4
 
@@ -29,7 +29,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | gpt-researcher | gpt-researcher-outputs | longhorn-fast | 10Gi | gpt-researcher | Velero(velero-daily-gpt-researcher) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Generated reports |
 | grist | grist-data | longhorn-fast | 10Gi | grist | Velero(velero-daily-grist) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Documents personnels Grist (SQLite dans /persist/docs) et base d'instance, non reconstruibles |
 | headwind-mdm | headwind-mdm-data | longhorn-fast | 2Gi | headwind-mdm | Velero(velero-daily-headwind-mdm) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — MDM agent APKs and plugin files; database in pg-shared-homelab |
-| hermes-engineering | hermes-data | longhorn-fast | 5Gi | Application/hermes-engineering | **aucune** | Velero: workload replicas=0; Longhorn(persistent-offsite-backup) only while attached; workload replicas=0 | UNCLASSIFIED |
 | hindsight-personal | hindsight-db-1 | longhorn-bulk | 10Gi | personal-hindsight | CNPG(R2) | - | IRREPLACEABLE — Agent memory database |
 | hindsight-personal | hindsight-db-1-wal | longhorn-bulk | 5Gi | personal-hindsight | CNPG(R2) | - | IRREPLACEABLE — Agent memory database WAL |
 | home-assistant | home-assistant-home-assistant-0 | longhorn-fast | 5Gi | hassio | Velero(velero-daily-home-assistant) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Home Assistant configuration and history |
@@ -46,8 +45,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | lasuite | lasuite-docs-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
 | lasuite | lasuite-drive-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
 | lasuite | lasuite-yhub-db-1 | longhorn-fast | 5Gi | lasuite | **aucune** | CNPG WAL=R2 base=none | PLANNED — Not deployed: classify and select before go-live |
-| librechat | librechat-librechat-images | longhorn-bulk | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — User uploaded files |
-| librechat | librechat-mongodb | longhorn-fast | 10Gi | Application/personal-librechat | **aucune** | Velero: workload replicas=0; Longhorn: no default-group backup job; workload replicas=0 | USEFUL — Conversations and agent settings |
 | matrix | matrix-mas-postgresql-fast-1 | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database |
 | matrix | matrix-mas-postgresql-fast-1-wal | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix identity (MAS) database WAL |
 | matrix | matrix-synapse-media-fast | longhorn-fast | 10Gi | matrix | Velero(velero-daily-matrix) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Matrix uploaded media |
@@ -103,7 +100,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 
 - ApplicationSet/apps: generated apps not rendered
 - ApplicationSet/factory-review: generated apps not rendered
-- ApplicationSet/hermes-personal-tenants: generated apps not rendered
 - ApplicationSet/infrastructure: generated apps not rendered
 - ApplicationSet/previews: generated apps not rendered
 - ApplicationSet/previews-guardrails: generated apps not rendered

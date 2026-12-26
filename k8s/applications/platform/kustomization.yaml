@@ -3,8 +3,8 @@ kind: Kustomization
 
 # PLT-394 : une Application Argo par app (un descripteur par dossier) ; cette kustomization n'est
 # plus suivie par Argo, elle reste l'agregat du domaine (controle d'equivalence de rendu,
-# scripts/check-argo-app-descriptors.sh). L'AppProject hermes-tenants, l'ApplicationSet
-# hermes-personal-tenants et l'Application personal-sparkyfitness sont geres par le root
+# scripts/check-argo-app-descriptors.sh). L'Application
+# personal-sparkyfitness est geree par le root
 # (k8s/bootstrap/argocd-root), hors de ce rendu.
 resources:
   - open-connector

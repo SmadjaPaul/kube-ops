@@ -27,4 +27,3 @@ rules:
 
 # La capture passe par l'intégration native Miniflux vers Karakeep : aucun jeton n'est créé ici.
 capture: {mecanisme: integration_native_miniflux_karakeep, lecture_automatique: false, jeton_api_cree: aucun}
-hermes: {profil_oauth: k8s/infrastructure/auth/authentik/extra/blueprints/apps-hermes-personal.yaml, jeton_api: aucun}
