@@ -27,7 +27,7 @@ jq -e '. == {schema: 1,
   success: ["success"], success_sources: ["pi-merge", "owner-merge", "optio-merged"],
   consecutive_failures: 2, max_age_days: 7, window: {size: 10, max_failures: 5}, lift_by: ["SmadjaPaul"],
   throttle: {unknown_slots: 1, minimax: {percent_per_task: 10, "5h": [{used: 50, slots: 2}, {used: 60, slots: 1}, {used: 70, slots: 0}],
-      weekly: [{used: 80, slots: 1}, {used: 85, slots: 0}]}, pi_tokens: {limit: 80000000, per_task: 12000000},
+      weekly: [{used: 70, slots: 1}, {used: 75, slots: 0}]}, pi_tokens: {limit: 80000000, per_task: 12000000},
     review: {needs_you_max: 5, in_review_max: 10, proof_title: "^(preuve|prouver|vérification|vérifier)( |$)"}},
   admission_rejections: [
     {repo: "agent-harness", task_id: "6f3d9628-700c-480e-9689-a9be0b3f82cf", created_at: "2026-12-01T23:22:04Z"},
@@ -279,11 +279,12 @@ throttle free '.' '.caps == {} and .hold_dev == null and (.lines | length) == 4'
 throttle tier-49 '.minimax.windows[0].used = 49.9' '.caps == {}'
 throttle tier-59 '.minimax.windows[0].used = 59.9' '.caps.passerelle.cap == 2'
 throttle tier-60 '.minimax.windows[0].used = 60' '.caps.passerelle.cap == 1'
-# Réserve de factory-review : plus aucun lancement dès 70 % (5 h seule) ou 85 % (semaine seule).
+# Réserve de factory-review : plus aucun lancement dès 70 % (5 h seule) ou 75 % (semaine seule).
 throttle reserve-5h-below '.minimax.windows[0].used = 69.9' '.caps.passerelle.cap == 1'
 throttle reserve-5h '.minimax.windows[0].used = 70' '.caps.passerelle.cap == 0 and (.caps.passerelle.reason | startswith("quota MiniMax 5h à 70 %"))'
-throttle reserve-weekly-below '.minimax.windows[1].used = 84.9' '.caps.passerelle.cap == 1'
-throttle reserve-weekly '.minimax.windows[1].used = 85' '.caps.passerelle.cap == 0 and (.caps.passerelle.reason | startswith("quota MiniMax weekly à 85 %"))'
+throttle free-weekly-below '.minimax.windows[1].used = 69.9' '.caps == {}'
+throttle reserve-weekly-below '.minimax.windows[1].used = 74.9' '.caps.passerelle.cap == 1'
+throttle reserve-weekly '.minimax.windows[1].used = 75' '.caps.passerelle.cap == 0 and (.caps.passerelle.reason | startswith("quota MiniMax weekly à 75 %"))'
 # Au lancement seulement : l'usage lu plus 10 % par tâche permise (trois places) reste à 80 % au plus. Une tâche
 # plus lourde, ou lancée plus tôt et encore en vol, peut dépasser.
 for used in $(seq 0 100); do
