@@ -62,6 +62,8 @@ spec:
             - {name: OC_OIDC_ISSUER, value: https://auth.smadja.dev/application/o/opencloud-essai/}
             - {name: OC_OIDC_CLIENT_ID, value: opencloud-essai}
             - {name: WEB_OIDC_SCOPE, value: openid profile email groups}
+            # Client de bureau : mêmes groupes, plus le renouvellement de session.
+            - {name: WEBFINGER_DESKTOP_OIDC_CLIENT_SCOPES, value: "openid,profile,email,groups,offline_access"}
             - {name: PROXY_OIDC_AUDIENCES, value: opencloud-essai}
             # Compte créé à la première connexion.
             - {name: PROXY_AUTOPROVISION_ACCOUNTS, value: "true"}

@@ -39,10 +39,14 @@ eq 'aucun jeton MCP dans le pod' '' "$(env_of mcp OPENCLOUD_USER)$(env_of mcp OP
 eq 'client OIDC' "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.client_id' "$bp")" "$(env_of opencloud OC_OIDC_CLIENT_ID)"
 eq 'émetteur OIDC' "https://auth.smadja.dev/application/o/$(q '.entries[] | select(.model == "authentik_core.application") | .identifiers.slug' "$bp")/" "$(env_of opencloud OC_OIDC_ISSUER)"
 eq 'client public' public "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.client_type' "$bp")"
-eq 'redirections strictes' strict "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.redirect_uris[].matching_mode' "$bp")"
-# Accès figé : les deux seuls groupes liés à l'application et leurs rôles OpenCloud.
-eq 'groupes liés' 'authentik-admins family' "$(q '.entries[] | select(.model == "authentik_policies.policybinding") | .identifiers.group[1][1]' "$bp")"
-eq 'liaisons par groupe seul' 'group,target group,target' "$(yq ea -N -r '.entries[] | select(.model == "authentik_policies.policybinding") | .identifiers | keys | sort | join(",")' "$bp" | paste -sd' ' -)"
+eq 'redirections' 'http://127\.0\.0\.1:[0-9]+=regex https://opencloud-essai.smadja.dev/=strict https://opencloud-essai.smadja.dev/oidc-callback.html=strict https://opencloud-essai.smadja.dev/oidc-silent-redirect.html=strict' \
+  "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.redirect_uris[] | .url + "=" + .matching_mode' "$bp")"
+eq 'renouvellement borné' days=5 "$(q '.entries[] | select(.model == "authentik_providers_oauth2.oauth2provider") | .attrs.refresh_token_validity' "$bp")"
+# Accès figé : un groupe (administration) et trois comptes de test nommés ; jamais un groupe de la famille.
+bind='.entries[] | select(.model == "authentik_policies.policybinding") | .identifiers'
+eq 'groupes liés' authentik-admins "$(q "$bind | select(has(\"group\")) | .group[1][1]" "$bp")"
+eq 'comptes liés' 'e2e-user e2e-user-secondary test-userready' "$(q "$bind | select(has(\"user\")) | .user[1][1]" "$bp")"
+eq 'forme des liaisons' 'group,target target,user target,user target,user' "$(yq ea -N -r "$bind | keys | sort | join(\",\")" "$bp" | sort | paste -sd' ' -)"
 eq 'rôles' '[{"role_name":"admin","claim_value":"authentik-admins"},{"role_name":"user","claim_value":"family"}]' \
   "$(yq -o=json -I=0 '.role_assignment.oidc_role_mapper.role_mapping' "$repo/k8s/optional/opencloud-essai/proxy.yaml")"
 eq 'synchro manuelle' false "$(q '.spec.syncPolicy | has("automated")' "$app")"

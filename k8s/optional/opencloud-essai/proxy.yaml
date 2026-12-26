@@ -1,5 +1,5 @@
 # Rôle OpenCloud selon le groupe Authentik ; la première ligne qui correspond l'emporte.
-# Sans groupe listé : connexion refusée.
+# Sans groupe listé : connexion refusée. Qui peut entrer se règle avant, dans Authentik (comptes nommés).
 role_assignment:
   driver: oidc
   oidc_role_mapper:

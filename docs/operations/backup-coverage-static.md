@@ -5,7 +5,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 85
+- PVC déclarés : 84
 - PVC couverts vers R2 : 61
 - PVC irremplaçables non couverts : 2
 
@@ -71,7 +71,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | paperless | paperless-data | longhorn-fast | 5Gi | paperless | Velero(velero-daily-paperless) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Document index and classifier |
 | paperless | paperless-media | longhorn-fast | 20Gi | paperless | Velero(velero-daily-paperless) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Original scanned documents |
 | paperless | paperless-postgresql-1 | longhorn-fast | 10Gi | paperless | CNPG(R2) | - | IRREPLACEABLE — Document metadata database |
-| pg-shared-oke-drill | pg-shared-offsite-1 | longhorn-fast | 10Gi | pg-shared-oke-drill | **aucune** | CNPG WAL=- base=none | DRILL — Restore proof copy |
 | pinepods | pinepods-backups | longhorn-fast | 3Gi | pinepods | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Application export copies, DB on CNPG |
 | pinepods | pinepods-db-1 | longhorn-fast | 60Gi | pinepods | CNPG(R2) | - | USEFUL — Podcast subscriptions and progress |
 | pinepods | pinepods-downloads | longhorn-fast | 30Gi | pinepods | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Re-downloadable episodes |
