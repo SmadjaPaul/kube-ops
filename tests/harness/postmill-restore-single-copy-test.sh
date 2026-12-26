@@ -21,6 +21,7 @@ violations() {
     (if ($c | length) != 1 then "cluster_count" else
       $c[0].metadata.annotations as $a |
       (if $a["argocd.argoproj.io/hook"] != "Skip" then "cluster_applied_by_argo" else empty end),
+      (if $a["argocd.argoproj.io/sync-options"] != "Prune=false,Delete=false" then "cluster_prunable" else empty end),
       (if $c[0].spec.resources.limits.memory != "2Gi" then "memory_limit" else empty end),
       (if $c[0].spec.resources.requests.memory != "768Mi" then "memory_request" else empty end)
     end),
@@ -56,6 +57,8 @@ while IFS='|' read -r want mutation; do
 done <<'WITNESSES'
 cluster_applied_by_argo|(.[] | select(.kind == "Cluster")).metadata.annotations = {"argocd.argoproj.io/hook": "Sync", "argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation"}
 cluster_applied_by_argo|del((.[] | select(.kind == "Cluster")).metadata.annotations)
+cluster_prunable|del((.[] | select(.kind == "Cluster")).metadata.annotations["argocd.argoproj.io/sync-options"])
+cluster_prunable|(.[] | select(.kind == "Cluster")).metadata.annotations["argocd.argoproj.io/sync-options"] = "Prune=false"
 memory_limit|(.[] | select(.kind == "Cluster")).spec.resources.limits.memory = "1Gi"
 memory_request|(.[] | select(.kind == "Cluster")).spec.resources.requests.memory = "256Mi"
 hook|(.[] | select(.kind == "Job")).metadata.annotations["argocd.argoproj.io/hook"] = "Sync"

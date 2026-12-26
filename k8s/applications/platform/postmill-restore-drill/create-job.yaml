@@ -1,7 +1,7 @@
 # Une seule copie par essai. Ce Job n'est pas un hook : Argo le crée une fois, puis une relance, un délai de
 # synchronisation dépassé ou un nouveau commit le laissent en place. Il n'a pas de TTL : fini, il ne rejoue
 # pas, donc une copie supprimée par le nettoyage ne revient pas. `kubectl create` ne remplace jamais un
-# objet : une réponse tardive de l'API donne `AlreadyExists` à l'essai suivant. activeDeadlineSeconds :
+# objet : si le Cluster existe, l'API répond `AlreadyExists`. activeDeadlineSeconds :
 # aucune création plus de 10 min après le début du Job. Un nouvel essai demande un Job d'un autre nom.
 apiVersion: batch/v1
 kind: Job
@@ -50,6 +50,8 @@ spec:
                 verdict 'COPY_CREATE=PASS copy=created'
                 exit 0
               fi
+              # AlreadyExists : le Cluster existe, sans dire lequel (réponse perdue à l'essai précédent,
+              # ancienne copie ou copie en cours de suppression). Son absence se lit avant la fusion (runbook).
               case "$out" in
                 *'(AlreadyExists)'*) verdict 'COPY_CREATE=PASS copy=already_there'; exit 0 ;;
               esac

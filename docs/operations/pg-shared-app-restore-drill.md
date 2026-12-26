@@ -384,13 +384,22 @@ par `kubectl create` depuis le même fichier, monté en ConfigMap.
   `controller.sync.timeout.seconds` (1800 s), Argo supprime un hook encore en cours
   (`terminateHooksPreemptively`, `sync_context.go`). `retry.limit: 0` n'aurait empêché ni ce second cas,
   ni une recréation au commit suivant.
-- `kubectl create` ne remplace rien : une réponse tardive de l'API donne `AlreadyExists` à l'essai suivant
-  du Job (`COPY_CREATE=PASS copy=already_there`).
+- `kubectl create` ne remplace rien : si le `Cluster` existe, le Job rend `COPY_CREATE=PASS
+  copy=already_there`. Cela couvre une réponse tardive de l'API à l'essai précédent, mais aussi une
+  **ancienne copie** restée là ou une copie **en cours de suppression** (l'API répond `AlreadyExists` tant que
+  l'objet existe). D'où la lecture de son absence avant la fusion (« Capacité, avant de fusionner »).
 - Le Job n'a pas de TTL et ne rejoue pas une fois fini ; `activeDeadlineSeconds: 600` borne toute création à
   ses 10 premières minutes. Une copie supprimée par le nettoyage ne revient donc pas.
 - Restent des gestes volontaires : supprimer le Job dans le cluster (Argo le recrée), le retirer de Git puis
-  le remettre, ou créer la copie à la main. Modifier l'image du Job fait échouer la synchronisation (champ
-  immuable), sans créer de copie : ne pas fusionner de mise à jour de ce dossier avant le retrait.
+  le remettre, synchroniser à la main avec `Force` et `Replace` (Argo peut alors supprimer puis recréer le
+  Job ; lu dans le code, non joué), ou créer la copie à la main. Modifier l'image du Job fait échouer la
+  synchronisation (champ immuable), sans créer de copie : ne pas fusionner de mise à jour de ce dossier avant
+  le retrait.
+
+**Ne pas faire de revert.** Annuler la PR de cet essai après sa fusion remettrait `cluster.yaml` en hook
+`Sync` avec `BeforeHookCreation` et 1 Gi : une nouvelle copie, et le défaut du second essai. Annuler la PR 1
+du retrait recréerait le Job, donc une copie. À la place : laisser le CronJob supprimer la copie, puis suivre
+« Retrait, après lecture du résultat », toujours par de nouvelles PR. Un défaut se corrige de même.
 
 **Pourquoi deux Applications.** Les objets du contrôle sont dans une Application sans vague ni hook :
 Argo n'attend pas la fin du Job, donc un contrôle en échec ne relance pas la restauration.
@@ -408,8 +417,6 @@ Argo n'attend pas la fin du Job, donc un contrôle en échec ne relance pas la r
   (journal non joint) : l'ancien Job a fini en `reason=connect`, le Job corrigé en `PASS`. La preuve rejouable
   est `tests/harness/postmill-restore-verify-test.sh`, qui refait la course sans kubelet. Correction : section
   « Troisième essai Postmill ».
-- Le Job de contrôle est `Failed` : après la suppression, le CronJob finit donc toujours par
-  `copy_never_proven_seen`. Ce code n'est atteint que si le Cluster et le PVC sont absents.
 
 ### Essai du 26/12/2026
 
@@ -466,6 +473,14 @@ La copie demande un volume de 20 Gi en `longhorn-drill`, sur le disque `fast` de
   548,4**. Au même instant, aucune série `longhorn_volume_robustness` ni `kube_pod_status_ready` de la
   copie (témoins `databases` non vides) : la copie du premier essai est absente.
 - Aucune mesure refaite pour le troisième essai : **la relire avant de fusionner**.
+- **Au même moment, avant de fusionner**, lire que le `Cluster` et le PVC de la copie sont absents. Les deux
+  commandes doivent répondre `No resources found`. Sinon, ou si la lecture échoue, ne pas fusionner (accès
+  refusé, jeton expiré : `docs/operations/agent-operator-token-renewal.md`).
+
+  ```bash
+  bash scripts/kubectl-ro.sh get clusters.postgresql.cnpg.io -n postmill-restore-drill
+  bash scripts/kubectl-ro.sh get persistentvolumeclaims -n postmill-restore-drill
+  ```
 - La copie est bornée à 20 Gio.
 - Taille réelle des données de `pg-shared-homelab` : aucune mesure trouvée.
 - Aucune alerte sur le remplissage du disque `fast` : les métriques `longhorn_disk_*` ne sont pas
@@ -483,8 +498,10 @@ Fusionner à un moment calme : la restauration lit R2 et écrit sur le disque de
 
 1. Dans les 10 min : `app-postmill-restore-drill` est `Synced` à la révision fusionnée, le Job
    `postmill-restore-create-3` est `Healthy` (message du pod : `COPY_CREATE=PASS`) et le Job
-   `postmill-restore-verify-3` existe. `copy=already_there` dit qu'une réponse de l'API s'est perdue, pas
-   qu'il y a deux copies. `NOT_PASS` et Job `Degraded` : aucune copie n'est à attendre, ne rien relancer.
+   `postmill-restore-verify-3` existe. `copy=already_there` dit seulement que le `Cluster` existait déjà :
+   réponse de l'API perdue, ancienne copie ou copie en cours de suppression. Lire alors son âge (première
+   commande de « Capacité, avant de fusionner ») : plus ancien que la fusion, prévenir Paul. `NOT_PASS` et
+   Job `Degraded` : aucune copie n'est à attendre, ne rien relancer.
    `app-postmill-restore-check` peut rester en cours et `OutOfSync`, ancien Job `postmill-restore-verify-2`
    encore présent : avec `PruneLast=true`, Argo peut attendre que le Job `-3` soit `Healthy` avant de retirer
    l'ancien (déduit du code d'Argo CD). Ne rien synchroniser à la main.
