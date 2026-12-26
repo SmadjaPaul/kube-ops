@@ -7,9 +7,10 @@ configMapGenerator:
     namespace: vaultwarden
     behavior: merge
     literals:
-      # Adresse du client posee par Cloudflare, crue seulement depuis le reseau des pods d'OKE (le tunnel).
+      # Adresse du client posee par Cloudflare, crue seulement depuis le sous-reseau des pods d'OKE (homelab-infra,
+      # terraform/oracle-a1/network.tf, `pod_subnet_cidr`) ; `networkpolicy.yaml` n'y admet que cloudflared.
       - IP_HEADER=CF-Connecting-IP
-      - IP_HEADER_TRUSTED_PROXIES=10.248.0.0/16
+      - IP_HEADER_TRUSTED_PROXIES=10.0.3.0/24
 patches:
   - target: {kind: Cluster, name: vaultwarden-db}
     patch: |-
