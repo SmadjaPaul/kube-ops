@@ -58,15 +58,27 @@ Chaque geste est une PR. `tests/harness/agentgateway-personne-test.sh` refuse un
   le compte Authentik seul ne coupe pas la clé.
 - **Changer une clé.** Comme dans `postmill-key.yaml`, avec une source `--r2`. Le compteur du jour repart alors de zéro.
 
+**À la fusion**, ajouter ou révoquer redémarre la passerelle (courte coupure de l'IA pour tous) et, dès que la copie de
+la clé change, Postmill (courte coupure). Un Secret absent n'arrête ni l'une ni l'autre : la passerelle démarre et
+refuse cette seule clé (401). Contrôles et reprise, si la clé ne marche pas après 15 minutes :
+
+1. `postmill-llm-personnes` doit être `Ready` ; External Secrets réessaie seul quand le droit de lecture arrive.
+2. Le journal de `register-ai-attente` doit finir par `POSTMILL_IA_PERSONNE=<id>:AJOUTE_PRINCIPAL` ou `INCHANGE`.
+3. Si Postmill a la clé et reçoit 401, la passerelle a démarré avant le Secret : changer
+   `checksum/agentgateway-runtime` par une PR la redémarre.
+
 ## Limites
 
 - Des demandes simultanées peuvent dépasser un peu le plafond.
-- Une image sans compte de jetons ne débite pas le quota ; d'où le plafond de demandes. Ce plafond est en mémoire :
-  un redémarrage le remet à zéro.
+- Une image sans compte de jetons ne débite pas le quota ; d'où le plafond de demandes. Une demande
+  refusée (403, par exemple deux images à la fois) compte aussi. Ce plafond est en mémoire : un redémarrage le remet à
+  zéro.
 - Le quota limite une personne ; il ne lui réserve rien. Tous partagent la fenêtre de l'abonnement MiniMax.
 - Une fuite dans un service oblige à changer la clé dans tous les services de la personne.
 - La mesure donne la personne et le modèle, pas le service. Elle est dans le Prometheus local seulement.
-- Si `AUTHENTIK_SECRET_KEY` ou le compte change, le `sub` change et la personne n'est plus reconnue : aucune clé posée.
+- Le `sub` vient du numéro du compte et de l'identifiant d'installation, gardés dans la base d'Authentik. Un compte
+  recréé, ou une base neuve au lieu d'une restauration, change le `sub` : la personne n'est plus reconnue, aucune clé
+  posée.
 
 ## Quand le plafond est atteint
 
@@ -95,16 +107,16 @@ La passerelle ne connaît alors que le service. Un en-tête `x-user` serait cru 
 
 **Rakazo, puis LibreChat** (non faits) :
 
-1. Poser l'alerte à 80 % et décider du comptage du cache. Ajouter à la clé l'alias du service (`personal/famille`, puis
-   `chat/fast` et `chat/strong`), et choisir un niveau adapté à un agent.
+1. Poser l'alerte à 80 % et décider du comptage du cache. Ajouter à la clé l'alias du service (Rakazo, puis LibreChat),
+   et choisir un niveau adapté à un agent.
 2. Admettre dans le contrat la copie d'une clé générée, puis ajouter `llm-rakazo--<id>` et `llm-librechat--<id>`.
-3. Rakazo : poser la clé dans la connexion de modèle personnelle du compte. `owner-model.mjs` le fait pour Paul, mais
-   avec son mot de passe d'application : impossible pour un proche. À trouver d'abord : une pose sans mot de passe, liée
-   au `sub`.
+3. Rakazo : poser la clé dans la connexion de modèle personnelle du compte. `owner-model.mjs` le fait pour le
+   propriétaire, avec le mot de passe d'application de ce compte : impossible pour un autre compte. À trouver d'abord :
+   une pose sans mot de passe, liée au `sub`.
 4. LibreChat : `apiKey: user_provided` accepte une clé par compte, saisie par la personne. La poser sans saisie reste à
    prouver ; sinon, garder la clé du service.
 5. Prouver avec deux comptes de test : un dépassement dans Postmill bloque le second service, pour cette personne seule.
-6. Seulement ensuite, retirer à cette personne la clé commune `rakazo-famille`.
+6. Seulement ensuite, la clé de la personne remplace pour elle la clé commune du service.
 
 ## Écarté
 

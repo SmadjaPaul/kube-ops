@@ -47,7 +47,7 @@ for key in persons:
     i = key["metadata"]["name"]
     amount = key["budgets"][0]["limit"]["amount"]
     check(re.fullmatch(r"p-[0-9a-f]{12}", i) and set(key["metadata"]) == {"name", "owner"}, f"{i} : identifiant neutre seulement")
-    check(key["key"] == f"${env(i)}", f"{i} : reference de cle")
+    check(key["key"] == f"${{{env(i)}:-}}", f"{i} : reference de cle, vide si le Secret manque")
     check(key["allowedModels"] == ["text/fast", "text/strong", "chatgpt-image-latest"], f"{i} : modeles permis")
     check(key["budgets"] == [{"name": "personne-daily-tokens", "limit": {"unit": "Tokens", "amount": amount},
                               "window": {"rolling": "24h"}, "onBudgetExceeded": "Block"}] and amount in levels,
@@ -66,6 +66,7 @@ for what, found in {
         "droit de lecture": sorted(n.removeprefix(own) for n in rbac if n.startswith(own + "p-")),
         "ExternalSecret de Postmill": sorted(d["secretKey"] for d in postmill)}.items():
     check(found == sorted(ids), f"{what} : {found} au lieu de {sorted(ids)}")
+check(all(m.get("optional") is True for m in mounted), "envFrom : le Secret d'une personne bloque la passerelle")
 for d in generated:
     i, spec = d["metadata"]["name"].split("--")[1], d["spec"]
     if d["kind"] == "ExternalSecret":
@@ -115,8 +116,9 @@ person, other = ids[0], "p-000000000000"
 os.mkdir(f"{work}/data")
 
 
-def start(limit, without=(), images=20):
-    """(Re)demarre la passerelle sur la meme base. `limit` : plafond des personnes, dans cette copie de test."""
+def start(limit, without=(), images=20, absent=False):
+    """(Re)demarre la passerelle sur la meme base. `limit` : plafond des personnes, dans cette copie de test.
+    `absent` : les cles des personnes gardent leur reference livree, et leur variable n'existe pas."""
     subprocess.run(["docker", "stop", "-t", "10", name], capture_output=True)
     subprocess.run(["docker", "rm", "-f", name], capture_output=True)
     config = copy.deepcopy(delivered)
@@ -131,10 +133,15 @@ def start(limit, without=(), images=20):
     model = next(k for k in entries if k["metadata"]["name"] == person)
     entries += [dict(copy.deepcopy(model), metadata={"name": other, "owner": "personne"}), copy.deepcopy(model)]
     for key in entries:
-        key["key"] = f"{run}-{key['metadata']['name']}"
+        if not (absent and key["metadata"]["owner"] == "personne"):
+            key["key"] = f"{run}-{key['metadata']['name']}"
         if key["metadata"]["owner"] == "personne":
             key["budgets"][0]["limit"]["amount"] = limit
-    entries[-1]["key"] = f"{run}-seconde-cle"
+    if absent:  # deux personnes sans Secret, deux variables differentes ; la seconde cle n'a pas de sens ici
+        entries.pop()
+        entries[-1]["key"] = entries[-1]["key"].replace(env(person), env(other))
+    else:
+        entries[-1]["key"] = f"{run}-seconde-cle"
     config["llm"]["policies"]["apiKey"]["keys"] = [k for k in entries if k["metadata"]["name"] not in without]
     for m in config["llm"]["models"]:
         suffix = "" if m["provider"] == "anthropic" else "/v1"
@@ -159,10 +166,11 @@ def start(limit, without=(), images=20):
              + subprocess.run(["docker", "logs", "--tail", "15", name], capture_output=True, text=True).stderr)
 
 
-def post(port, key, path="/v1/chat/completions", model="text/fast", **body):
+def post(port, key, path="/v1/chat/completions", model="text/fast", header=None, **body):
     body = body or {"messages": [{"role": "user", "content": "hi"}]}
     request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps({"model": model, **body}).encode(),
-                                     {"authorization": f"Bearer {run}-{key}", "content-type": "application/json"})
+                                     {**({"authorization": f"Bearer {run}-{key}"} if header is None else header),
+                                      "content-type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             response.read()
@@ -177,9 +185,9 @@ def picture(port, key, **extra):
     return post(port, key, "/v1/images/generations", "chatgpt-image-latest", prompt="x", size="1024x1024", **extra)
 
 
-def others_work(port, when):
+def others_work(port, when, absent=()):
     got = {k: post(port, k, model=m) for k, m in
-           {"postmill": "text/fast", "rakazo-famille": "personal/famille", "rakazo": "personal/rakazo", other: "text/fast"}.items()}
+           {"postmill": "text/fast", "rakazo-famille": "personal/famille", "rakazo": "personal/rakazo", other: "text/fast"}.items() if k not in absent}
     check(set(got.values()) == {200}, f"{when} : les autres cles sont touchees {got}")
 
 
@@ -221,6 +229,13 @@ try:
     got = [post(port, person), picture(port, person)]
     check(got == [401, 401] and len(calls) == before, f"revocation : la cle repond encore {got}")
     others_work(port, "revocation")
+    # Secret absent (redemarrage avant sa copie) : la passerelle demarre, et une cle vide n'ouvre rien.
+    port, _ = start(100000, absent=True)
+    before = len(calls)
+    got = [post(port, person)] + [post(port, None, header=h) for h in (
+        {"authorization": "Bearer "}, {"authorization": "Bearer"}, {"authorization": ""}, {"x-api-key": ""}, {})]
+    check(set(got) == {401} and len(calls) == before, f"Secret absent : une cle vide ou inconnue passe {got}")
+    others_work(port, "Secret absent", absent=(other,))
 finally:
     fake.shutdown()
 if errors:

@@ -18,6 +18,7 @@ pose() { # <code du homelab> <code de sortie avec --attente> [<sub>=<numero de c
     cp "$work/llm-$cle" "$work/personnes/$(id_de "$sub")"
     attendu+="POSTMILL_IA_PERSONNE=$(id_de "$sub"):$code"$'\n'
   done
+  [ $# -gt 0 ] || attendu=$'POSTMILL_IA_PERSONNE=aucune\n'
   chmod -R a+rX "$work/personnes"
   out=$(DATABASE_URL=postgresql://postgres:banc@pg:5432/postmill ENCRYPTION_KEY=$enckey LLM_API_KEY=$(cat "$work/llm-2") \
     docker run --rm --network "$net" --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
@@ -78,8 +79,8 @@ personnes_scenario() {
   pose INCHANGE 0 sub-h=15=ESPACE_DU_HOMELAB
   sql "update \"User\" u set \"providerName\"=g.\"providerName\", \"providerId\"=g.\"providerId\" from garde g where g.id=u.id; drop table garde" >/dev/null
 
-  # Declaration retiree : le script ne repose rien ; la passerelle refuse la cle (agentgateway-personne-test.sh).
-  pose INCHANGE 0
+  # Dossier vide (Secret pas encore copie, ou declaration retiree) : le script ne repose rien et reessaie ; la passerelle refuse la cle (agentgateway-personne-test.sh).
+  pose INCHANGE 1
   egal "declaration retiree : rien repose" "$(lignes alice)" "$ligne"
   egal "ligne du homelab intacte a la fin" "$(lignes "$homelab")" "$avant"
   sql "delete from \"Organization\" where id in ('leurre','alice','bob')" >/dev/null

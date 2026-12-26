@@ -96,7 +96,11 @@ async function registerPerson(prisma, person, apiKey) {
 // Un fichier par personne, nomme par son identifiant (Secret postmill-llm-personnes).
 async function registerPersons(folder) {
   const names = folder && fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => !name.startsWith('.')) : [];
-  if (!names.length) return;
+  if (!names.length) {
+    // Secret pas encore copie (volume optionnel) : --attente reessaie, le kubelet remplit le dossier ensuite.
+    if (folder) { console.log('POSTMILL_IA_PERSONNE=aucune'); retry = true; }
+    return;
+  }
   const prisma = new PrismaClient();
   try {
     for (const name of names.sort()) {
