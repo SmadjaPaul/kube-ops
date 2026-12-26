@@ -1,13 +1,14 @@
 # Partie arretee de la recette (README, « Recette : marche et arret »). Git declare l'etat reel,
-# hibernation des bases comprise. Docs et Drive sont a 0 ; les bases de Docs restent eveillees (arret, premier temps).
+# hibernation des bases comprise. Docs et Drive sont a 0, leurs trois bases dorment (volumes gardes).
+# Reveil des bases de Docs : les deux annotations a "off" (jamais un revert), avant de relancer Docs.
 # Collabora est deja a 0 dans la base.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata: {name: lasuite-docs-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "off"}}
+metadata: {name: lasuite-docs-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata: {name: lasuite-yhub-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "off"}}
+metadata: {name: lasuite-yhub-db, namespace: lasuite, annotations: {cnpg.io/hibernation: "on"}}
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
