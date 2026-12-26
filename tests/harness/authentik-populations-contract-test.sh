@@ -139,13 +139,26 @@ for fname in sorted(os.listdir(bp)):
             local_only_apps.add(slug)
         if "professional" in groups_bound:
             professional_apps.add(slug)
-            assert slug == "cloudflare" or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
+            assert slug in ("cloudflare", "vaultwarden") or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
 assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
 assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
-documented_professional = {"cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vikunja"}
+documented_professional = {"cloudflare", "grist", "lasuite-docs", "lasuite-drive", "opencode", "rustical", "vaultwarden", "vikunja"}
 assert professional_apps == documented_professional, (
     f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
     f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")
+
+# PRD-231 (Paul, 2026-12-26): the vault admits every person with an account, never a service or agent account.
+vault = {"family", "friends", "professional", "authentik-admins"}
+assert bindings("apps-vaultwarden.yaml").get("vaultwarden") == vault, (
+    f"vaultwarden must admit exactly {sorted(vault)}, got {bindings('apps-vaultwarden.yaml').get('vaultwarden')}")
+vault_entries = entries("apps-vaultwarden.yaml")
+assert vault_entries[-1] == {"model": "authentik_core.group", "state": "absent", "identifiers": {"name": "coffre"}}, (
+    "the former coffre group must be removed last, after the new bindings")
+for fname in sorted(f for f in os.listdir(bp) if f.endswith(".yaml")):
+    for e in entries(fname):
+        attrs = e.get("attrs") or {}
+        if e.get("model") == "authentik_core.user" and attrs.get("type") == "service_account":
+            assert not vault & {group_ref(g) for g in attrs.get("groups", [])}, f"{fname}: a service account must not reach the vault"
 
 # PLT-1087: Postmill is reserved to its own group and to the operator admins.
 postmill = entries("apps-postmill.yaml")

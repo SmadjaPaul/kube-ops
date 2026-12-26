@@ -1,13 +1,17 @@
 # Coffre de mots de passe (Vaultwarden)
 
 Statut au 2026-12-26 : en service sur OKE, ouvert à <https://coffre.smadja.dev>. Base restaurée une fois hors Oracle. Aucun vrai
-mot de passe avant toute la liste « Avant de vraies données » et l'accord de Paul. Décision : D-2026-12-25-06. Suivi : PRD-231.
+mot de passe avant toute la liste « Avant de vraies données » et l'accord de Paul. Décisions : D-2026-12-25-06, amendée par
+D-2026-12-26-07 pour les personnes admises. Suivi : PRD-231.
 
 - Manifestes : `k8s/applications/tools/vaultwarden`. `base` et `database` ne dépendent d'aucun cluster ; `oke` porte le
   volume, le dossier de l'archive, le mandataire de confiance et la source des secrets.
 - État : tout est dans PostgreSQL (`vaultwarden-db`). Pièces jointes et envois sont fermés, `/data` est temporaire.
-- Entrée : première connexion par Authentik, réservée à un groupe. Ni inscription directe, ni page d'administration. Le mot
-  de passe maître marche sans Authentik.
+- Entrée : première connexion par Authentik, ouverte à toute personne ayant un compte, avec ou sans agent : groupes `family`,
+  `friends`, `professional` et `authentik-admins` (`apps-vaultwarden.yaml`). Rien à faire par personne ; la tuile « Mots de
+  passe » paraît seule. Ni inscription directe, ni page d'administration. Le mot de passe maître marche sans Authentik.
+- Ouvert à tous ne veut pas dire prêt : la tuile dit « en essai ». Retirer cette phrase avec la dernière ligne de la liste
+  « Avant de vraies données », et écrire alors la fiche du guide des applications.
 - Réseau : seul le tunnel Cloudflare d'OKE atteint le pod (`oke/networkpolicy.yaml`). Nom public, refus de `/admin` et
   exception au blocage par pays : homelab-infra, `terraform/cloudflare/oracle-a1.tf`.
 - Santé : `/alive` prend une connexion à la base ; base perdue = pod non prêt = alerte.
@@ -92,6 +96,9 @@ Avant de vraies données, retirer les lignes d'essai du service, puis refaire un
 `base -c 'DROP SCHEMA essai CASCADE'`. Ensuite, ne plus jouer `seed.sql` : l'empreinte seule suffit pour rejouer l'essai.
 
 ## Retour arrière
+
+Refuser une population : `state: absent` sur sa liaison dans `apps-vaultwarden.yaml` (retirer l'entrée ne suffit pas). Cela
+arrête les nouveaux comptes, pas ceux déjà créés.
 
 Fermer l'accès seul, données gardées : `enable_oracle_a1_vaultwarden = false` (homelab-infra), puis revert de l'ouverture réseau.
 Le revert de l'ouverture réseau seul (`oke/networkpolicy.yaml`) ferme aussi l'accès : le tunnel n'atteint plus le pod.
