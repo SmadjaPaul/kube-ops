@@ -188,7 +188,8 @@ echo "postmill job=$2"
 pm="$work/$2"
 data="$pm/data"
 mkdir -p "$data" "$pm/sock"
-kustomize build "$repo_root/k8s/applications/platform/postmill-restore-drill" >"$pm/render.yaml"
+# Le Cluster a quitté le rendu (PR 1 du retrait) : ses réglages se lisent dans le fichier qui l'a créé.
+cp "$repo_root/k8s/applications/platform/postmill-restore-drill/cluster.yaml" "$pm/render.yaml"
 yq -r 'select(.kind == "Cluster") | .spec.postgresql.parameters | to_entries | .[] | .key + "=" + .value' \
   "$pm/render.yaml" >"$pm/parameters"
 kustomize build "$repo_root/k8s/$1" >"$pm/check.yaml"

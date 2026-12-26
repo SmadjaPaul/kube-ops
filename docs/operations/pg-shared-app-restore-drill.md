@@ -26,7 +26,6 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `k8s/applications/platform/postmill-restore-check/` | Contrôle et suppression de la copie de cet essai |
 | `k8s/optional/postmill-restore-verify/` | Job de contrôle du troisième essai (section « Troisième essai Postmill ») |
 | `tests/harness/postmill-restore-verify-test.sh` | Mot de passe changé et copie remplacée en cours de contrôle, et un verdict par cas |
-| `tests/harness/postmill-restore-single-copy-test.sh` | Une seule copie par essai (Argo, Job de création) et mémoire de la copie |
 | `tests/harness/postmill-restore-cleanup-test.sh` | Droits, forme Argo et script de suppression de la copie |
 
 Le `.justfile` n'est pas touché : la commande n'y est
@@ -463,6 +462,19 @@ sauvegarde ne sont donc pas vues, sauf une table clé absente ou vide. **`PASS` 
 
 Le script rend son verdict avant la coupure du Job (70 min). Un pod jamais démarré, lui, n'en laisse pas.
 
+### Résultat du troisième essai (26/12/2026)
+
+- kube-ops#3270 fusionnée à 13:18:52 UTC (`a3293830`).
+- Une seule copie : `Cluster` créé à 13:22:47 UTC, pod `postmill-restore-1` à 13:25:49 UTC.
+- Job `postmill-restore-verify-3` : `Complete`, donc `POSTMILL_RESTORE=PASS`.
+- Absence de la copie après le nettoyage : **à compléter**.
+
+Limites : le verdict est déduit du statut du Job ; son journal n'a pas été lu, les nombres ne sont pas
+relevés. La copie n'est pas comparée à la base en service.
+
+Retrait : PR 1 (la source) faite, à fusionner seulement après la preuve que la copie est absente. Les sections
+ci-dessous décrivent l'essai tel qu'il a été joué.
+
 ### Capacité, avant de fusionner
 
 La copie demande un volume de 20 Gi en `longhorn-drill`, sur le disque `fast` de la base vivante.
@@ -575,14 +587,16 @@ est absente (message de succès du CronJob, ou les requêtes Grafana Cloud ci-de
    `namespace.yaml` et `networkpolicy.yaml` (retirer `cluster.yaml`, `objectstore.yaml`, `create-rbac.yaml`,
    `create-job.yaml` et le `configMapGenerator`). `prune` supprime l'`ObjectStore`, le Secret de la clé R2 et
    le Job de création. Le CronJob reste. Retirer le dossier de
-   `active_drill_roots`, les tests `postmill-restore-cleanup-test.sh` et
-   `postmill-restore-single-copy-test.sh` et leurs inscriptions, et la
-   section PLT-1088 de `orilue-restore-drill-logs-test.sh`. **Garder la ligne `postmill-restore` de
+   `active_drill_roots`, le test `postmill-restore-single-copy-test.sh` (il ne porte que sur les objets
+   retirés) et ses inscriptions. Les tests du CronJob et du Job de contrôle restent : ces deux-là sont encore
+   déployés. **Garder la ligne `postmill-restore` de
    `cnpg-cluster-inventory.md`** : `cluster.yaml` reste sous `k8s/`.
 2. **PR 2, le CronJob** : au moins 35 min après la fusion de la PR 1, et copie toujours absente
    (mêmes lectures), ne garder que `networkpolicy.yaml` dans
    `postmill-restore-check/kustomization.yaml`. Dans le même commit, retirer `extraPaths` de son
-   `argocd-app.yaml`, puis `k8s/optional/postmill-restore-verify/`, son test et ses deux inscriptions.
+   `argocd-app.yaml`, puis `k8s/optional/postmill-restore-verify/`. Dans la même PR, retirer les tests de ce
+   qui part : `postmill-restore-verify-test.sh`, `postmill-restore-cleanup-test.sh`, leurs inscriptions, et la
+   section PLT-1088 de `orilue-restore-drill-logs-test.sh`.
 3. **PR 3** : retirer les deux dossiers, leurs lignes dans la kustomization `platform`, la ligne de
    `cnpg-cluster-inventory.md`, celle de `backup-coverage-classes.tsv` et l'exclusion réseau.
 4. Le namespace vide et ses deux politiques restent ; leur suppression est un geste de Paul.

@@ -15,7 +15,7 @@ kustomize build "$platform/postmill-restore-drill" >"$work/drill.yaml"
 kustomize build "$platform/postmill-restore-check" >"$work/check.yaml"
 
 # --- Argo : l'application du contrôle et du nettoyage n'a ni vague, ni hook, ni TTL, donc Argo n'attend ni ne
-# rejoue rien. La forme qui crée une seule copie : postmill-restore-single-copy-test.sh.
+# rejoue rien.
 if grep -Eq 'argocd\.argoproj\.io/(sync-wave|hook)|ttlSecondsAfterFinished' "$work/check.yaml"; then
   fail "reason=check_app_waited_or_erased"
 fi
@@ -49,7 +49,7 @@ min_age="$(sed -n 's/^ *\[ "\$age" -ge \([0-9]*\) \] || stop cluster_too_young$/
 [ -n "$sync_timeout" ] && [ -n "$min_age" ] && [ "$min_age" -gt "$sync_timeout" ] ||
   fail "reason=delete_during_sync min_age=$min_age sync_timeout=$sync_timeout"
 
-# Entrée et sortie du contrôle et du nettoyage refusées par défaut ; limite mémoire du plugin.
+# Entrée et sortie du contrôle et du nettoyage refusées par défaut.
 [ "$(yq -o=json -I=0 'select(.kind == "CiliumNetworkPolicy") | .spec.enableDefaultDeny' "$work/check.yaml" | grep -v -e '^---$' | sort -u)" = '{"egress":true,"ingress":true}' ] ||
   fail "reason=cleanup_default_deny"
 
@@ -78,9 +78,6 @@ r2_of() { egress_of "$1" | jq '[.[] | select(has("toFQDNs"))] | length'; }
 [ "$(r2_of '{"app.kubernetes.io/name":"postmill-restore-cleanup"}')" = 0 ] || fail "reason=cleanup_reaches_r2"
 [ "$(egress_of '{"app.kubernetes.io/name":"postmill-restore-create"}')" = '[{"toEntities":["kube-apiserver"]}]' ] ||
   fail "reason=create_egress_too_wide"
-
-[ "$(yq -r 'select(.kind == "ObjectStore") | .spec.instanceSidecarConfiguration.resources.limits.memory' "$work/drill.yaml")" = 512Mi ] ||
-  fail "reason=restore_sidecar_unbounded"
 
 # --- comportement : une exécution toutes les 600 s simulées, sans état entre elles hors le cluster.
 mkdir "$work/bin"

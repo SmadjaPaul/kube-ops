@@ -82,7 +82,6 @@ tests/harness/pg-shared-app-restore-grants-test.sh
 # PLT-1018 : cible de drill orilue inerte, aucun mot de passe dans les journaux (PostgreSQL jetable).
 tests/harness/orilue-restore-drill-logs-test.sh
 tests/harness/postmill-restore-cleanup-test.sh
-tests/harness/postmill-restore-single-copy-test.sh
 tests/harness/postmill-restore-verify-test.sh
 tests/harness/velero-node-boot-wait-test.sh
 # PLT-883 : qualification des images Velero (core v1.18.5, plugin AWS v1.14.5),
