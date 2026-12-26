@@ -1,0 +1,6 @@
+# Coffre de mots de passe (PRD-231, docs/operations/vaultwarden.md). `base` et `database` ne dependent d'aucun cluster ;
+# `oke` porte tout ce qui depend d'OKE. Changer d'emplacement = un autre composant et l'autre descripteur.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [base, database]
+components: [oke]

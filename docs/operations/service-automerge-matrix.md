@@ -13,15 +13,9 @@ complete render also runs daily. This prevents an unrelated remote-chart outage
 from blocking an independent application or policy PR without weakening the
 global contract.
 
-The effective Renovate configuration has global `automerge: false`, but six
-narrow rules explicitly configure automerge: commitlint, Remark tooling,
-TypeScript documentation tooling, Docusaurus patch updates, documentation UI
-library patches, and the qualified `ws-rewriter` Caddy patch/minor lane. A
-configured rule is not proof of qualification or an observed merge: the
-commitlint lane is the only lane with a previously observed real auto-merge;
-the other lanes still require their stated checks and runtime evidence before
-being treated as qualified. Stateful and core platform dependencies remain
-manually admitted.
+The effective Renovate configuration has global `automerge: false` and no rule enables it (read on
+2026-12-26). A configured rule is not proof of qualification or an observed merge. Stateful and core
+platform dependencies remain manually admitted.
 
 ## Principle
 

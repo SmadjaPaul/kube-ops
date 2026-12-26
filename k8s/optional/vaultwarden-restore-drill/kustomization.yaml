@@ -1,0 +1,34 @@
+# Restauration rejouable du coffre sur le homelab, depuis l'archive R2, hors Argo CD. Lecture seule sur l'archive, aucune
+# route. Meme application que le service (`base`). Mode d'emploi : docs/operations/vaultwarden.md. Contrat :
+# scripts/restore-drill-readonly-contract.sh k8s/optional/vaultwarden-restore-drill
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: vaultwarden-restore-drill
+resources:
+  - ../../applications/tools/vaultwarden/base
+  - source.yaml
+  - cluster.yaml
+  - networkpolicy.yaml
+  - fingerprint-job.yaml
+configMapGenerator:
+  - name: vaultwarden-config
+    namespace: vaultwarden
+    behavior: merge
+    literals: [SSO_ENABLED=false]
+  - name: fingerprint
+    files: [fingerprint.sql]
+patches:
+  - target: {kind: Namespace}
+    patch: |-
+      - {op: add, path: /metadata/labels/backup.smadja.dev~1restore-drill, value: "true"}
+      - {op: remove, path: /metadata/annotations}
+  # Arretee jusqu'a l'empreinte : l'application modifie la base en demarrant.
+  - target: {kind: Deployment, name: vaultwarden}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 0}
+      - {op: replace, path: /spec/template/spec/containers/0/env, value: [{name: DATABASE_URL, valueFrom: {secretKeyRef: {name: vaultwarden-restore-app, key: uri}}}]}
+  - target: {kind: CiliumNetworkPolicy, name: vaultwarden}
+    patch: |-
+      - op: replace
+        path: /spec/egress
+        value: [{toEndpoints: [{matchLabels: {cnpg.io/cluster: vaultwarden-restore}}], toPorts: [{ports: [{port: "5432", protocol: TCP}]}]}]

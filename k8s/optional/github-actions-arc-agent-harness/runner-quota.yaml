@@ -1,6 +1,6 @@
-# Five runner pods at most (CI scale set 3, agents 1, sentinel 1), each 250m / 512Mi / 512Mi ephemeral
+# Four runner pods at most (CI scale set 3, agents 1), each 250m / 512Mi / 512Mi ephemeral
 # requested and 2 CPU / 2Gi / 4Gi ephemeral limits: every value is the exact sum.
-# Change it together with the maxRunners of the three scale sets.
+# Change it together with the maxRunners of the two scale sets.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -10,10 +10,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "5"
 spec:
   hard:
-    pods: "5"
-    requests.cpu: 1250m
-    requests.memory: 2560Mi
-    limits.cpu: "10"
-    limits.memory: 10Gi
-    requests.ephemeral-storage: 2560Mi
-    limits.ephemeral-storage: 20Gi
+    pods: "4"
+    requests.cpu: 1000m
+    requests.memory: 2048Mi
+    limits.cpu: "8"
+    limits.memory: 8Gi
+    requests.ephemeral-storage: 2048Mi
+    limits.ephemeral-storage: 16Gi

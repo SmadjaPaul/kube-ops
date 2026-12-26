@@ -4,7 +4,7 @@
 # wiring only, never the effective R2 rights of the token behind the Doppler name
 # (docs/operations/isolated-restore-drills.md). It enforces:
 #   - every ObjectStore credential comes from an ExternalSecret of the root that
-#     maps an R2_CNPG_RESTORE_RO_* key (never the writer key, no dataFrom);
+#     maps an R2_CNPG_RESTORE_RO_* or R2_COFFRE_RESTORE_RO_* key (never the writer key, no dataFrom);
 #   - every drill Cluster bootstraps by recovery and has no spec.plugins (no WAL
 #     archiver), no spec.backup, no spec.replica and no
 #     cnpg.io/skipEmptyWalArchiveCheck annotation;
@@ -51,7 +51,7 @@ violations() {
         select([$docs[] | select(.kind == "ExternalSecret"
               and (.spec.target.name // .metadata.name) == $ref.name and .spec.dataFrom == null) |
             .spec.data[]? | select(.secretKey == $ref.key
-              and (.remoteRef.key | test("^R2_CNPG_RESTORE_RO_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)$")))] | length == 0) |
+              and (.remoteRef.key | test("^R2_(CNPG|COFFRE)_RESTORE_RO_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)$")))] | length == 0) |
         "\($n): credential \($ref.name // "?")/\($ref.key // "?") is not a read-only R2 key"
       ]
     + [$docs[] | select(.kind == "ObjectStore" and ((.apiVersion // "") | startswith("barmancloud.cnpg.io/"))) | .metadata.name as $n |
@@ -92,6 +92,7 @@ for root in "${roots[@]}"; do
   )
   mutations+=(
     '(.[] | select(.kind == "ExternalSecret") | .spec.data[] | select(.secretKey == "AWS_ACCESS_KEY_ID")) .remoteRef.key = "R2_CNPG_WRITER_ACCESS_KEY_ID"'
+    '(.[] | select(.kind == "ExternalSecret") | .spec.data[] | select(.secretKey == "AWS_ACCESS_KEY_ID")) .remoteRef.key = "R2_COFFRE_WRITER_ACCESS_KEY_ID"'
     '(.[] | select(.kind == "ObjectStore")) .spec.configuration.s3Credentials.secretAccessKey.name = "x"'
     '(.[] | select(.kind == "ExternalSecret")) .spec.dataFrom = [{"extract": {"key": "x"}}]'
   )

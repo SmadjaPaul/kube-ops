@@ -1,0 +1,12 @@
+# Essai OpenCloud isolé (demande de Paul, 25/12/2026) : données jetables, synchro Argo manuelle.
+# Protocole, arrêt et retrait : docs/operations/opencloud-essai.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - app.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: opencloud-config
+    namespace: opencloud-essai
+    files: [proxy.yaml, csp.yaml]

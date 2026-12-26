@@ -10,17 +10,17 @@ Repository rules, Safety and decisions: root `AGENTS.md`. These rules apply to m
 - Set CPU/memory requests and limits on every container, and a size limit on every emptyDir.
 - Pin images to a specific tag, never `latest` or `main`.
 - Never use `--force`, `--grace-period=0` or `--ignore-not-found`.
-- Keep user documentation in `website/docs`; add no Markdown files under `k8s/` or `images/`.
+- Keep user documentation in `website/docs`; add no new Markdown files under `k8s/` or `images/` (the existing README files stay).
 - Commit with Conventional Commits (type and scope).
 
 ## Secrets
 
 - Use ExternalSecret `external-secrets.io/v1` with ClusterSecretStore `doppler-cluster`, Doppler keys in UPPER_SNAKE_CASE, `refreshInterval: 1h`.
-- For a CNPG database owned by the cluster application role, use the generated `<cluster>-app` Secret, not an ExternalSecret. A database owned by a separate managed role (`spec.managed.roles`) uses that role's `passwordSecret` (example: `k8s/clusters/oracle-a1/cnpg-cluster/cluster.yaml`).
+- For a CNPG database owned by the cluster application role, use the generated `<cluster>-app` Secret, not an ExternalSecret. A database owned by a separate managed role (`spec.managed.roles`) uses that role's `passwordSecret` (example: `k8s/infrastructure/database/pg-shared-homelab/cluster.yaml`).
 
 ## Network
 
-- Every application namespace has CiliumNetworkPolicy v2 default-deny ingress and egress; never a standard NetworkPolicy.
+- Every application namespace has CiliumNetworkPolicy v2 default-deny ingress and egress; never a new standard NetworkPolicy (three exist: `k8s/clusters/oracle-a1/hindsight`, `k8s/clusters/oracle-a1/baseline/whoami.yaml`, `k8s/infrastructure/controllers/grafana-mcp`).
 - External access: HTTPRoute on `Gateway/external` (Cloudflare Tunnel → in-cluster cloudflared). LAN-only: HTTPRoute on `Gateway/internal`.
 - Cilium stays the CNI on both clusters (oracle-a1 included: NetworkPolicy, IMDS block).
 - No NodePort for external services, no wildcard certificates, no hardcoded legacy VIP ranges.
@@ -34,8 +34,8 @@ Repository rules, Safety and decisions: root `AGENTS.md`. These rules apply to m
 
 ## PostgreSQL (CNPG)
 
-- Every new database goes into the shared cluster `pg-shared` (D-2026-11-13-02). Exceptions and inventory: `docs/operations/cnpg-cluster-inventory.md`; `mise run check` refuses an unlisted `Cluster`.
-- The oracle-a1 `pg-shared` is configured for R2 backup (PLT-190) but stays out of the Oracle root: no durable data there until a restore off Oracle is proven (`docs/operations/pg-shared-oke-backup-drill.md`, `k8s/clusters/oracle-a1/README.md`).
+- A new homelab database goes by default into the shared cluster `pg-shared-homelab` (D-2026-11-13-02, D-2026-11-16-09), from the template `k8s/infrastructure/database/pg-shared-homelab/app-database.example.tmpl`. A dedicated cluster needs a measured criterion of D-2026-11-16-09; identity or irreplaceable data enter the shared cluster only after a passed restore drill. Exceptions and inventory: `docs/operations/cnpg-cluster-inventory.md`; `mise run check` refuses an unlisted `Cluster`.
+- The oracle-a1 cluster `pg-shared` was retired on 2026-12-07 (PLT-760): never target it. No durable data on oracle-a1 until a restore off Oracle is proven (`docs/operations/pg-shared-oke-backup-drill.md`, `k8s/clusters/oracle-a1/README.md`).
 - Backups use the barman-cloud plugin with an `ObjectStore` on R2 (bucket homelab-backup-cnpg), `isWALArchiver: true`, ScheduledBackup `method: plugin` with `pluginConfiguration.name: barman-cloud.cloudnative-pg.io`. R2 ObjectStores set `AWS_REQUEST_CHECKSUM_CALCULATION` and `AWS_RESPONSE_CHECKSUM_VALIDATION` to `when_required`.
 - Never introduce MinIO, Backblaze B2 or any object store other than R2 (Hetzner is abandoned).
 

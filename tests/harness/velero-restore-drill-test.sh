@@ -180,7 +180,7 @@ run verify-restore-partiel 1 "VELERO_DRILL_RESTORE_PHASE=PartiallyFailed" verify
 run verify-nom-hors-forme 2 "" verify --restore "vikunja-restore"
 
 # ---- drills CNPG : contrat lecture seule (PLT-202)
-for drill in authentik-restore-drill cnpg-restore-drill; do
+for drill in authentik-restore-drill cnpg-restore-drill vaultwarden-restore-drill; do
   if bash scripts/restore-drill-readonly-contract.sh "k8s/optional/$drill" >"$tmp/contract.out" 2>&1; then
     ok "$drill respecte le contrat lecture seule"
   else

@@ -7,7 +7,7 @@ Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
 `internal` Gateways; the Cloudflare Tunnel wildcard `*.smadja.dev` reaches the
 `external` Gateway. There is **no Cloudflare Access** in front of
 `tv.smadja.dev`: protection is Polyfin's own authentication only (native
-accounts, Quick Connect, Authentik OIDC with `create_accounts = false`).
+accounts, Quick Connect, Authentik OIDC with `create_accounts = true`).
 `media.smadja.dev` is retired (PLT-939): no route, no DNS entry and no OIDC
 callback carry it any more, `tv.smadja.dev` is the single name. No other host,
 route kind, Ingress or LoadBalancer/NodePort Service is admitted; the contract
@@ -358,14 +358,17 @@ applied by ARC only). Values: issuer
 `https://tv.smadja.dev/admin/api/provider/callback`. The secret is write-only
 and never enters the state or Git.
 
-Status (PRD-86, 2026-11-24): applied (provider v0.1.8, homelab-infra#784, ARC
-apply). `create_accounts = false`: the first sign-in never creates a Polyfin
-account. An administrator creates the account first (it may be "Identity
-provider only", without a password) and turns on "Link at the next provider
-sign-in"; the next Authentik sign-in under the same name links it.
+Status: `create_accounts = true` (PLT-1112, homelab-infra#1228, ARC apply of
+2026-12-25). The first Authentik sign-in of a person with no linked account
+creates one, named after `preferred_username`, that signs in through Authentik
+only, with Polyfin's default member rights. A name never links an existing
+local account: if an unlinked account has the name, the sign-in is refused and
+no second account is made. Such an account is linked from its own session
+(My account > Identity provider), or by the permission an administrator sets on
+it for an email address. A real first sign-in since that apply is not tested.
 
-End-to-end proof (RUNTIME, 2026-11-24), with throwaway users deleted afterwards
-on both sides:
+Earlier end-to-end proof (RUNTIME, 2026-11-24, when `create_accounts` was
+`false`), with throwaway users deleted afterwards on both sides:
 
 - `agent-e2e-20261124` (Authentik groups `test-users` + `family`), Polyfin
   account pre-created and linkable: `/admin/api/provider/start` signs in and

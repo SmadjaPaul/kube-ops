@@ -190,7 +190,7 @@ shell = "bash -euo pipefail -c"
 description = "Run offline documentation integrity checks and negative fixtures"
 run = ["node scripts/check-documentation-integrity.mjs", "node --test tests/harness/documentation-integrity-test.mjs"]
 
-[tasks.docs-build]
+[tasks.docs-links]
 shell = "bash -euo pipefail -c"
-description = "Build the Docusaurus site with broken links rejected by configuration"
-run = "cd website && npm run build"
+description = "Reject broken internal links and anchors in website/docs"
+run = "cd website && npm run lint:links"

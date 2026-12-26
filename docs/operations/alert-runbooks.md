@@ -77,6 +77,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : l'état de la route publique et du service cible (`get httproute`, `get endpointslice`).
 - **Action** : rétablir le service cible. Ne pas désactiver la sonde pour faire passer l'alerte.
 
+### V1UserReadyProbeSuccessRatioLow
+- **Signal** : sur 1 h, moins de 90 % des relevés d'une sonde V1 réussissent, pendant 30 min. Les échecs peuvent être isolés.
+- **Première vérification** : la courbe `probe_success{target="..."}`, puis la route publique et le service cible (`get httproute`, `get endpointslice`).
+- **Action** : corriger la cause des échecs. Ne pas désactiver la sonde. `home-assistant-ui` est exclue jusqu'au 31/12/2026 (PLT-389).
+
 ### PostmillReadinessProbeFailed
 - **Signal** : `http://postmill.postmill.svc/api/health/ready` échoue depuis 10 min (backend, base ou Valkey injoignable, ou flux réseau coupé).
 - **Première vérification** : `get pods,endpointslice -n postmill`, puis `logs -n postmill deploy/postmill -c postmill --tail=100`.

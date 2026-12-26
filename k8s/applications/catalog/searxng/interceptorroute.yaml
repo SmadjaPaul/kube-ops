@@ -12,6 +12,7 @@ spec:
   rules:
     - hosts:
         - search.smadja.dev
+        - recherche.smadja.dev
         # gpt-researcher appelle SearXNG en cluster : il doit traverser le proxy KEDA
         # pour reveiller l'application a zero (PLT-564). Un appel direct au Service
         # ne sollicite jamais le ScaledObject (cf. d809576c, c9b1d712).

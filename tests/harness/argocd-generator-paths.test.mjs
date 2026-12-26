@@ -122,9 +122,12 @@ test('infra-root: monitoring is split per component and the aggregate still list
   assert.ok(!existsSync(join(ROOT, 'k8s/infrastructure/monitoring/namespace.yaml')), 'top-level files would have no Application');
 });
 
-test('the retained Docusaurus site remains present during Paperclip retirement', () => {
-  assert.ok(existsSync(join(ROOT, 'website/package.json')), 'Docusaurus website deleted');
-  assert.ok(existsSync(join(ROOT, 'netlify.toml')), 'site deployment configuration deleted');
+test('the documentation source and its link check remain present', () => {
+  assert.ok(existsSync(join(ROOT, 'website/docs/intro.md')), 'documentation source deleted');
+  const site = JSON.parse(readFileSync(join(ROOT, 'website/package.json'), 'utf8'));
+  assert.match(site.scripts['lint:links'], /-qf .*remark-validate-links/, 'broken links no longer fail');
+  const workflow = readFileSync(join(ROOT, '.github/workflows/documentation-integrity.yaml'), 'utf8');
+  assert.match(workflow, /run: npm run lint:links/, 'link check removed from CI');
 });
 
 test('OKE infrastructure: ESO precedes netbird-router and the project admits the cluster kinds ESO renders', () => {

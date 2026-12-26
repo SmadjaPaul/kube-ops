@@ -7,7 +7,6 @@ resources:
   - hermes-personal-key.yaml
   - hermes-engineering-key.yaml
   - eso-k8s-reader-rbac.yaml
-  - incident-sentinel-key.yaml
   - optio-key.yaml
   - optio-pi-key.yaml
   - rakazo-key.yaml

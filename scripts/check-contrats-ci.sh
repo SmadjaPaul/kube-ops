@@ -11,6 +11,7 @@ trap 'rm -f "$list"' EXIT
 sed 's/^bash //' >"$list" <<'LIST'
 bash tests/harness/argo-app-descriptors-contract-test.sh
 bash tests/harness/oke-offsite-database-contract-test.sh
+bash tests/harness/vaultwarden-contract-test.sh
 bash tests/harness/ci-writes-promtool-test.sh
 bash tests/harness/guide-apps-state-promtool-test.sh
 bash tests/harness/plt-995-alert-noise-promtool-test.sh

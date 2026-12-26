@@ -18,6 +18,7 @@ configMapGenerator:
       - config.yaml
       - karakeep-openapi.json
       - silverbullet-openapi.json
+      - silverbullet-perso-openapi.json
       - mealie-openapi.json
       - miniflux-openapi.json
       - tavily-openapi.json

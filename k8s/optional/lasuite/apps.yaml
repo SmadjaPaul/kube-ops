@@ -99,13 +99,13 @@ spec:
         frontend:
           replicas: 1
           image: {repository: lasuite/impress-frontend, tag: v6.0.4}
-          resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 512Mi}}
           envVars:
             NEXT_PUBLIC_API_ORIGIN: https://docs.smadja.dev
         yhub:
           replicas: 1
-          resources: {requests: {cpu: 25m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
-          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 10m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}}
+          resources: {requests: {cpu: 25m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          worker: {enabled: true, replicas: 1, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
           initDbJobAnnotations: {argocd.argoproj.io/hook: Sync}
           initDb: {resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 256Mi}}}
           image: {repository: lasuite/impress-yhub, tag: v6.0.4}
@@ -132,7 +132,7 @@ spec:
             # Cles publiques de Django ({URL}/api/v1.0/jwks), par le nom public comme yhub.
             COLLABORATION_BACKEND_BASE_URL: https://docs.smadja.dev
         jwtKeys: {enabled: true, job: {annotations: {argocd.argoproj.io/hook: Sync}, resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}}}
-        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}}
+        docSpec: {enabled: true, replicas: 1, image: {repository: ghcr.io/docspec/api, tag: "1.21.4"}, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {cpu: "1", memory: 512Mi}}}
         ingress: {enabled: false}
         ingressCollaborationWS: {enabled: false}
         ingressCollaborationApi: {enabled: false}
@@ -202,8 +202,8 @@ spec:
           envVars:
             DJANGO_CONFIGURATION: Production
             DJANGO_SETTINGS_MODULE: drive.settings
-            DJANGO_ALLOWED_HOSTS: drive.smadja.dev
-            DJANGO_CSRF_TRUSTED_ORIGINS: https://drive.smadja.dev
+            DJANGO_ALLOWED_HOSTS: fichiers.smadja.dev,drive.smadja.dev
+            DJANGO_CSRF_TRUSTED_ORIGINS: https://fichiers.smadja.dev
             DJANGO_SECRET_KEY:
               secretKeyRef:
                 name: lasuite-drive-runtime
@@ -225,8 +225,8 @@ spec:
             OIDC_RP_SIGN_ALGO: RS256
             # Un compte local par personne authentifiee (sub hashe par Authentik).
             OIDC_CREATE_USER: "true"
-            LOGIN_REDIRECT_URL: https://drive.smadja.dev
-            LOGOUT_REDIRECT_URL: https://drive.smadja.dev
+            LOGIN_REDIRECT_URL: https://fichiers.smadja.dev
+            LOGOUT_REDIRECT_URL: https://fichiers.smadja.dev
             DB_HOST: lasuite-drive-db-rw.lasuite.svc.cluster.local
             DB_NAME: drive
             DB_USER: drive
@@ -253,11 +253,11 @@ spec:
               secretKeyRef:
                 name: lasuite-drive-runtime
                 key: AWS_S3_SECRET_ACCESS_KEY
-            MEDIA_BASE_URL: https://drive.smadja.dev
+            MEDIA_BASE_URL: https://fichiers.smadja.dev
             WOPI_CLIENTS: "collabora"
             WOPI_COLLABORA_DISCOVERY_URL: https://office.smadja.dev/hosting/discovery
             WOPI_COLLABORA_OPTIONS: '{"SupportsRename": False}'
-            WOPI_SRC_BASE_URL: https://drive.smadja.dev
+            WOPI_SRC_BASE_URL: https://fichiers.smadja.dev
             # Refus inter-user : l'API externe ne lit ni ne partage les items
             # d'un tiers, elle ne rend que l'identite de l'appelant.
             EXTERNAL_API: '{"items":{"enabled":True,"actions":["list","retrieve","children","upload_ended"]},"item_access":{"enabled":False,"actions":[]},"item_invitation":{"enabled":False,"actions":[]},"users":{"enabled":True,"actions":["get_me"]}}'
@@ -265,7 +265,7 @@ spec:
         frontend:
           replicas: 1
           image: {repository: lasuite/drive-frontend, tag: v0.25.3}
-          resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 512Mi}}
         ingress: {enabled: false}
         ingressAdmin: {enabled: false}
         ingressMedia: {enabled: false}

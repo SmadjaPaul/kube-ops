@@ -3,5 +3,4 @@ kind: Kustomization
 namespace: media
 resources:
   - externalsecret.yaml
-# Dormant: not referenced by the active applications/media root.
-# Promote only after APP_POLYFIN_NEBULA_MANIFEST_URL exists in Doppler.
+# Active: imported by k8s/applications/media/polyfin/kustomization.yaml (Application app-polyfin, PLT-394).

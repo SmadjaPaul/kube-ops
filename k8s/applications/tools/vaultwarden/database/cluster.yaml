@@ -1,0 +1,29 @@
+# Base dediee : elle doit vivre et se restaurer sans aucune autre application (docs/operations/cnpg-cluster-inventory.md).
+# Taille, classe de stockage et destination de l'archive : composant du cluster (../oke).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: vaultwarden-db
+  namespace: vaultwarden
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: 1
+  enablePDB: false # une instance : un PDB bloquerait le remplacement du noeud
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+  bootstrap:
+    initdb: {database: vaultwarden, owner: vaultwarden}
+  postgresql:
+    parameters:
+      archive_timeout: 5min # perte maximale visee ; un segment vide n'est pas archive
+      max_connections: "30"
+      shared_buffers: 64MB
+      wal_compression: lz4
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters: {barmanObjectName: vaultwarden-archive}
+  storage: {size: 50Gi}
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: "1", memory: 512Mi}

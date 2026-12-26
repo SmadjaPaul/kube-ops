@@ -67,7 +67,6 @@ scratch_scale_sets=(
   github-actions-arc-ha-config/runner-application.yaml
   github-actions-arc-agent-harness/runner-application.yaml
   github-actions-arc-agent-harness/runner-application-agents.yaml
-  github-actions-arc-agent-harness/runner-application-sentinel.yaml
   github-actions-arc-atlas/runner-application.yaml
   github-actions-arc-homelab-iac-pilot/runner-application.yaml
   github-actions-arc-kube-ops/runner-application.yaml
@@ -274,8 +273,8 @@ grep -F -- 'path: k8s/optional/github-actions-arc-website' \
   exit 1
 }
 
-# agent-harness scale sets: own namespace, repository scope, ephemeral (min 0; CI max 3, agents and
-# sentinel max 1, PLT-607), no secret in the CI runner nor in the agents runner (PLT-499).
+# agent-harness scale sets: own namespace, repository scope, ephemeral (min 0; CI max 3, agents
+# max 1, PLT-607), no secret in the CI runner nor in the agents runner (PLT-499).
 agent_harness_rendered="$(mktemp)"
 kubectl kustomize "$repo_root/k8s/optional/github-actions-arc-agent-harness" >"$agent_harness_rendered"
 ah_values='select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-ci") | .spec.source.helm.valuesObject'
@@ -310,22 +309,19 @@ assert_yq_ah "$ah_agents_values | [.template.spec.containers[0].volumeMounts[].n
 assert_yq_ah "$ah_values | [.template.spec.volumes[] | .name + \"=\" + .ephemeral.volumeClaimTemplate.spec.resources.requests.storage] | join(\",\")" 'work=15Gi'
 assert_yq_ah "$ah_values | [.template.spec.containers[0].volumeMounts[] | .name + \":\" + .subPath + \"=\" + .mountPath] | join(\",\")" 'work:work=/home/runner/_work,work:tmp=/tmp'
 assert_yq_ah "$ah_agents_values | .maxRunners" '1'
-assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.maxRunners' '1'
-# PLT-607: the namespace quota admits exactly the sum of the maxRunners (3 + 1 + 1 pods).
-assert_yq_ah 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["requests.memory"], .["requests.ephemeral-storage"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '5,1250m,2560Mi,2560Mi,10,10Gi,20Gi'
+# PLT-607: the namespace quota admits exactly the sum of the maxRunners (3 + 1 pods).
+assert_yq_ah 'select(.kind == "ResourceQuota") | .spec.hard | [.pods, .["requests.cpu"], .["requests.memory"], .["requests.ephemeral-storage"], .["limits.cpu"], .["limits.memory"], .["limits.ephemeral-storage"]] | join(",")' '4,1000m,2048Mi,2048Mi,8,8Gi,16Gi'
 # PLT-1036: exactly these three literal cache paths, on the scratch volume. Any other variable, or a
 # valueFrom (secret), fails.
 assert_yq_ah "$ah_values | .template.spec.containers[0].env | tojson(0)" '[{"name":"MISE_DATA_DIR","value":"/home/runner/_work/_cache/mise"},{"name":"UV_CACHE_DIR","value":"/home/runner/_work/_cache/uv"},{"name":"npm_config_cache","value":"/home/runner/_work/_cache/npm"}]'
 assert_yq_ah "$ah_agents_values | .template.spec.containers[0] | has(\"env\")" 'false'
 assert_yq_ah '[select(.kind == "ExternalSecret" and .metadata.name == "pr-triage-agentgateway")] | length' '0'
-# PLT-455: only the sentinel policy may reach the Kubernetes API (toEntities kube-apiserver); no CIDR anywhere.
+# PLT-978: the sentinel is retired. No agent-harness policy reaches the Kubernetes API, no CIDR anywhere.
 assert_yq_ah 'select(.kind == "CiliumNetworkPolicy") | [.spec.egress[]?.toCIDR[]?] | length' '0'
-assert_yq_ah 'select(.kind == "CiliumNetworkPolicy" and .metadata.name != "incident-sentinel-egress") | [.spec.egress[]?.toEntities[]?] | length' '0'
-assert_yq_ah 'select(.kind == "CiliumNetworkPolicy" and .metadata.name == "incident-sentinel-egress") | [.spec.egress[]?.toEntities[]?] | join(",")' 'kube-apiserver'
-assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.template.spec.serviceAccountName' 'incident-sentinel'
-assert_yq_ah 'select(.kind == "Application" and .metadata.name == "apps-arc-agent-harness-sentinel") | .spec.source.helm.valuesObject.template.spec.containers[0].env | map(.name) | join(",")' 'INCIDENT_SENTINEL_AGENTGATEWAY_KEY'
+assert_yq_ah 'select(.kind == "CiliumNetworkPolicy") | [.spec.egress[]?.toEntities[]?] | length' '0'
+assert_yq_ah '[select(.metadata.name == "apps-arc-agent-harness-sentinel" or .metadata.name == "incident-sentinel" or .metadata.name == "incident-sentinel-read")] | length' '0'
 # PLT-542: GHCR and dl.google.com (daemonless Factory image build) only for the CI scale set, never for
-# the agents scale set (pr-triage) or the sentinel.
+# the agents scale set (pr-triage).
 fi_policy='select(.kind == "CiliumNetworkPolicy" and .metadata.name == "arc-runners-agent-harness-factory-images")'
 assert_yq_ah "$fi_policy | .spec.endpointSelector.matchLabels | to_entries | map(.key + \"=\" + .value) | join(\",\")" 'k8s:actions.github.com/scale-set-name=agent-harness-ci-arc'
 assert_yq_ah "$fi_policy | [.spec.egress[].toFQDNs[].matchName] | join(\",\")" 'ghcr.io,pkg-containers.githubusercontent.com,dl.google.com'

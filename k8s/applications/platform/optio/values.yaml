@@ -30,7 +30,7 @@ api:
 web:
   image: {repository: ghcr.io/jonwiggins/optio-web, tag: "0.30.0@sha256:0a2a4b8f0952604b7288e5f9ac955531b93518321088fa63745baf178f803754", pullPolicy: IfNotPresent}
   resources:
-    requests: {cpu: 100m, memory: 256Mi}
+    requests: {cpu: 100m, memory: 160Mi}
     limits: {cpu: 500m, memory: 512Mi}
 
 agent:

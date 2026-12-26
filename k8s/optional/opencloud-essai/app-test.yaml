@@ -1,0 +1,5 @@
+# Essai jetable de 5 jours : voir docs/operations/opencloud-essai.md.
+backup: none
+exceptions:
+  backup: "données d'essai jetables, volume supprimé au retrait"
+  observability: "essai de 5 jours : mémoire et redémarrages lus sur cAdvisor et kube-state-metrics, aucune métrique applicative suivie"

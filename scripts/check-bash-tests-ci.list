@@ -167,6 +167,8 @@ tests/harness/factory-cost-report-test.sh
 tests/harness/lasuite-wopi-contract-test.sh
 # PRD-52 : isolation de l'environnement La Suite E2E, incluant ressources et stockage.
 tests/harness/lasuite-e2e-contract-test.sh
+# Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
+tests/harness/opencloud-essai-contract-test.sh
 # PRD-148 / PRD-155 : cloisonnement de La Suite, aucun mot de passe e2e dans un runner de PR.
 tests/harness/lasuite-isolation-contract-test.sh
 
@@ -273,7 +275,6 @@ tests/harness/ha-agent-music-smoke-test.sh
 tests/harness/ha-mcp-token-rotate-test.sh
 tests/harness/ha-restore-drill-test.sh
 tests/harness/hass-openid-patch-test.sh
-tests/harness/incident-sentinel-rbac-test.sh
 tests/harness/invoice-restore-isolation-test.sh
 tests/harness/kube-preflight-test.sh
 tests/harness/longhorn-workspace-storageclass-contract-test.sh

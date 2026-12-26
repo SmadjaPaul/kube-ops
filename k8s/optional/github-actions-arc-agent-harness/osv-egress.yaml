@@ -1,5 +1,5 @@
 # PLT-583 : OSV-Scanner dans la CI d'agent-harness. Ajout à la politique de base du namespace, pour le seul
-# scale set CI : ni le scale set agents ni la sentinelle n'en héritent.
+# scale set CI : le scale set agents n'en hérite pas.
 #   api.osv.dev   API de vulnérabilités : reçoit les noms et versions des dépendances scannées
 # Retour arrière : retirer ce fichier et sa ligne dans kustomization.yaml.
 apiVersion: cilium.io/v2

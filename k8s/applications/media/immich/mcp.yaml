@@ -47,7 +47,7 @@ spec:
           image: ghcr.io/miguelarios/immich-mcp:0.4.2@sha256:6f3c7c16fce366c85fe73fea0ca76b8251b69efc4ba37c10a09fd875ac51c829
           env:
             - {name: IMMICH_URL, value: "http://immich-server.immich.svc.cluster.local:2283"}
-            - {name: IMMICH_PUBLIC_URL, value: "https://immich.smadja.dev"}
+            - {name: IMMICH_PUBLIC_URL, value: "https://photos.smadja.dev"}
             - {name: TZ, value: "Europe/Paris"}
             - name: IMMICH_API_KEY
               valueFrom:

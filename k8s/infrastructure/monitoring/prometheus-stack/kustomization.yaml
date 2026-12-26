@@ -33,6 +33,7 @@ resources:
   - batch-pdb-rules.yaml
   - optio-rules.yaml
   - minimax-quota-rules.yaml
+  - agentgateway-usage-rules.yaml
   # PRD-137 : echeance du jeton Home Assistant de l'utilisateur `reconciler`.
   - home-assistant-token-rules.yaml
   # PRD-205 : rappels des echeances declarees (source de verite : token-deadlines.json).

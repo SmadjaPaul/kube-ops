@@ -8,7 +8,11 @@ operator:
   scanJobTTL: 10m
   scanJobTimeout: 20m
   vulnerabilityScannerEnabled: true
-  sbomGenerationEnabled: true
+  # PLT-1099: SbomReport objects have no reader and no TTL, and were ~70 % of the
+  # API server's estimated object size. Vulnerability and secret scans do not use
+  # them. Existing reports stay until their owner is deleted. This also stops the
+  # Kubernetes component (KBOM) scan. Rollback: true.
+  sbomGenerationEnabled: false
   configAuditScannerEnabled: true
   rbacAssessmentScannerEnabled: true
   infraAssessmentScannerEnabled: false

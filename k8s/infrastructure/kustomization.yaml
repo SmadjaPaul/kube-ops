@@ -6,7 +6,6 @@ resources:
 - network
 - storage
 - monitoring
-- deployment
 - auth
 - database
 - security

@@ -1,0 +1,14 @@
+# PRD-231. `restoreProof` : restauration hors Oracle prouvee, notee dans le runbook. Pas encore de vraie donnee.
+name: vaultwarden
+namespace: vaultwarden
+cluster: oracle-a1
+postMerge: notify
+placement:
+  class: always-on
+  state: replicated-offsite
+  exposure: public            # tunnel, sans Cloudflare Access (D-2026-12-25-06)
+  survivesHomelabOff: true    # Authentik absent : connexion par mot de passe maitre
+  arch: multi
+  requests: {cpu: 95m, memory: 480Mi, pods: 2}
+  dependsOn: []
+  restoreProof: docs/operations/vaultwarden.md

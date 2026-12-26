@@ -42,7 +42,7 @@ Test : `tests/agent-guard/optio-credential-secret-test.sh` (un cas par contourne
 |---|---|---|
 | `system:serviceaccount:agent-operator:agent-operator` (agents, `kubectl-ro.sh`) | `view` cluster-wide (`agent-operator-view`) | lit la spécification brute : les clés de toutes les portées |
 | Opérateur (`KUBECTL_RO_IDENTITY=operator`) | administrateur | tout |
-| Runners CI `arc-runners-kube-ops/kube-ops-post-merge`, `arc-runners-agent-harness/incident-sentinel` | get/list pods (et sts, jobs pour le second) | lisent la spécification brute |
+| Runner CI `arc-runners-kube-ops/kube-ops-post-merge` | get/list pods | lit la spécification brute |
 | Contrôleurs (Argo CD, Kyverno, Velero, Trivy, Reloader, KEDA…) | lecture large | par conception |
 | Pods d'agents Optio (SA `optio-agent`, sans jeton monté) | aucun | détiennent déjà la clé de leur propre portée |
 

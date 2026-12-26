@@ -111,7 +111,7 @@ Ne pas changer un mot de passe à la main dans Authentik : Doppler et Authentik 
 | Mealie | Oui (`OIDC_SIGNUP_ENABLED=true`, `OIDC_USER_GROUP=family`) ; NOT_TESTED | `k8s/applications/catalog/mealie/deployment.yaml` |
 | Immich | `oauth.autoRegister: true`, mais Authentik réserve `immich` à `Immich Users` : BLOCKED avec `family` | `apps-immich.yaml` |
 | Vikunja | Oui (provider OpenID `authentik`) ; NOT_TESTED | `k8s/applications/catalog/vikunja/deployment.yaml` |
-| Polyfin | Non (`create_accounts = false`). Créer le compte (`POST /admin/api/users`, `providerOnly: true`, sans mot de passe), `PATCH providerLinkAllowed: true`, se connecter, puis `DELETE /admin/api/users/{id}`. RUNTIME le 24/11 (PRD-86) | `k8s/applications/media/polyfin/README.md`, « Authentik OIDC status » |
+| Polyfin | Oui (`create_accounts = true`, homelab-infra#1228, apply ARC du 25/12) ; NOT_TESTED. Après l'essai, `DELETE /admin/api/users/{id}` | `k8s/applications/media/polyfin/README.md`, « Authentik OIDC status » |
 | Paperless | Oui, dans le groupe `famille` (PLT-176) ; NOT_TESTED | `k8s/applications/catalog/paperless/app.yaml` |
 | Actual Budget | Non déployé | aucun manifest |
 | Trilium | Non (aucun réglage OIDC, aucun provider) : BLOCKED | `k8s/applications/web/trilium/deployment.yaml` |

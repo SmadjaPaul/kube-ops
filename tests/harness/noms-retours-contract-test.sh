@@ -21,5 +21,9 @@ mealie|mealie|recettes|/login
 mealie|mealie|recettes|/login?direct=1
 romm|romm|jeux|/api/oauth/openid
 pinepods|pinepods|podcasts|/api/auth/callback
+immich|immich|photos|/auth/login
+immich|immich|photos|/user-settings
+bookorbit|book|livres|/oauth2-callback
+lasuite-drive|drive|fichiers|/api/v1.0/callback/
 LIST
 echo "NOMS_RETOURS=PASS"

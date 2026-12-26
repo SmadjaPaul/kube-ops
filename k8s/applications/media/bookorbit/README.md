@@ -13,11 +13,14 @@
   reconciliation as PASS.
 - **RUNTIME / USER:** PRD-122 records Authentik OIDC login on
   `book.smadja.dev` from Paul's phone over 4G as PASS (USER, 2026-12-02).
-  Family-account access, denial for users without a group, and KOReader/OPDS
+  A first sign-in with a test account created its account (RUNTIME, 2026-12-26,
+  see below). Denial for users without a group and KOReader/OPDS
   credentials remain NOT_TESTED or NOT_PROVEN. This file does not establish
   current CNPG, ESO, backup, or Kindle catalogue/download/sync/offline health.
-- **Exposure (PRD-122):** desired state uses `book.smadja.dev` for `APP_URL` and
-  `CLIENT_URL`. The approved tunnel exposure does not require Cloudflare
+- **Exposure (PRD-122):** desired state uses `livres.smadja.dev` for `APP_URL` and
+  `CLIENT_URL`; `book.smadja.dev` keeps `/api` and `/socket.io` (app, OPDS, KOReader) and redirects the
+  pages to `livres.smadja.dev`: BookOrbit admits one web callback only. A PWA installed
+  from `book` must be installed again from `livres`. The approved tunnel exposure does not require Cloudflare
   Access (D-2026-11-30-03); BookOrbit authentication is the application
   control. Do not add a firewall rule or change exposure as part of this guide.
 - **Safety:** keep automated searching and unapproved source egress disabled;
@@ -29,6 +32,18 @@ PLT-251. The 2026-10/11 candidate and admission checklist below are historical
 context, not a pending request to add BookOrbit to the Media root again. This
 README is not a runtime report; preserve separate STATIC, RECONCILED, RUNTIME,
 and USER evidence.
+
+## Compte créé à la première connexion
+
+Réglage fait dans l'interface de BookOrbit (réglages OIDC), le 26/12/2026 ; il
+n'est pas dans Git. La première connexion Authentik d'une personne des groupes
+`family`, `friends` ou `authentik-admins` crée son compte, avec la seule
+bibliothèque « Classique » et aucun droit d'administration (RUNTIME, compte de
+test).
+
+- Valeur d'avant : création automatique désactivée, Paul préparait le compte.
+- Retour : désactiver la création automatique dans les mêmes réglages. Les
+  comptes déjà créés restent.
 
 ## Lire sur une liseuse ou un téléphone
 

@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vaultwarden
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
+  labels:
+    platform.smadja.dev/egress-isolated: "true" # sans lui, OKE ajoute un egress ouvert (oracle-a1/baseline)
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

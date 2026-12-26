@@ -134,7 +134,7 @@ Le réglage est la ligne ci-dessous, lue sur `main` à chaque passage. Une PR la
 bilan donne les identifiants et le compte, sans écriture. `actif` : archive (avec `--apply` seulement). Ligne absente
 ou mal écrite : rien.
 
-Réglage ARCHIVAGE : liste, après 7 jours
+Réglage ARCHIVAGE : actif, après 7 jours
 
 Un ticket est archivé seulement si tout est vrai :
 
@@ -152,6 +152,10 @@ Au plus 20 tickets par passage, la clôture la plus ancienne d'abord, un essai p
 d'écriture, l'archivage du passage s'arrête ; le reste du tri n'est pas touché. Un robot ne peut plus commenter un
 ticket archivé : une preuve tardive va dans la PR. Le triage n'a plus de planification (section « Alerte ») :
 l'archivage a lieu seulement quand le triage est lancé.
+
+`--archive-only` fait l'archivage seul : aucun appel de modèle, aucun verdict, aucun autre ticket modifié. Avec
+`--apply`, il archive ; sans `--apply`, il donne la liste. Commande : celle de « Configuration du travail », avec
+`--archive-only` ajouté à la fin.
 
 ## Prochain ticket pour un agent externe
 

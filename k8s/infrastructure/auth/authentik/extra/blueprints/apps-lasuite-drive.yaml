@@ -22,6 +22,7 @@ entries:
       client_secret: !Env LASUITE_DRIVE_OIDC_CLIENT_SECRET
       redirect_uris:
         - {url: https://drive.smadja.dev/api/v1.0/callback/, matching_mode: strict}
+        - {url: https://fichiers.smadja.dev/api/v1.0/callback/, matching_mode: strict}
       sub_mode: hashed_user_id
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
@@ -35,7 +36,7 @@ entries:
       group: Foyer
       meta_description: Dossiers et fichiers partagés (La Suite Drive)
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c1.png
-      meta_launch_url: https://drive.smadja.dev
+      meta_launch_url: https://fichiers.smadja.dev
       provider: !KeyOf lasuite_drive_provider
       policy_engine_mode: any
   - model: authentik_policies.policybinding

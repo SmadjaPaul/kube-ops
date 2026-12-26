@@ -13,7 +13,7 @@ People and agents read and write the same files, without any sync step.
 | Shared, shown as `sweatHome` (`spaces/knowledge`) | `https://notes.smadja.dev` | Owner, Maureen, agent accounts |
 | Personal (`spaces/perso`) | `https://notes-perso.smadja.dev` | Owner and the owner's personal agent account only |
 
-Before the personal space exists, `notes-perso.smadja.dev` serves the shared space, and SSO sign-in is refused there.
+Without the `perso` binding, `notes-perso.smadja.dev` serves the shared space, and SSO sign-in is refused there.
 
 ## Code in notes
 
@@ -52,8 +52,8 @@ Do these steps in this order.
 
 1. Merge the `kube-ops` change and wait for the sync. `externaldns-private` then publishes the `A` record of
    `notes-perso.smadja.dev`.
-2. In the Dashboard, as administrator, **Settings → Server**: set the primary URL to `https://notes.smadja.dev`. It is
-   empty in production before this step. Don't change the Authentik redirect URI.
+2. In the Dashboard, as administrator, **Settings → Server**: set the primary URL to `https://notes.smadja.dev`. Don't
+   change the Authentik redirect URI.
 3. **New space**, **Blank space**. Name `perso`. **Hostname**: **New hostname**, `notes-perso.smadja.dev`. **Path**: `/`.
    **Folder**: `spaces/perso`. **Who has access**: **Public (not signed in)** is **No access**. Make the owner's account
    and the owner's personal agent account `write` members, Runtime API off. Add no other account.
@@ -83,8 +83,9 @@ To remove access, disable the SilverBullet account, then remove the username fro
 The native MCP endpoint is `/.mcp` (OAuth 2.1, consent per space). The shared agent gateway connects it. An agent can
 create and modify pages. It has no delete tool, but it can empty a page.
 
-The gateway also gives the personal agent three tools on the HTTP file API: create, read and list, in the folder
-`Agent/` only, without replace or delete. See `docs/operations/rakazo-plt-985.md`, « Notes SilverBullet ».
+The gateway also gives the personal agent three tools on the HTTP file API for each space: create, read and list, in the
+folder `Agent/` only, without replace or delete. `notes_` is the shared space, `notesperso_` the personal space; the
+gateway sets the host name of each. See `docs/operations/rakazo-plt-985.md`, « Notes SilverBullet ».
 
 ## Backup and recovery
 

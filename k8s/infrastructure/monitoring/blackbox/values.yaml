@@ -215,6 +215,8 @@ serviceMonitor:
     - name: home-assistant-ui
       url: https://hassio.smadja.dev
       module: http_ui
+      # PLT-389 : un releve par minute, pour voir le taux d'echec d'une panne intermittente.
+      interval: 1m
       additionalMetricsRelabels:
         v1_user_ready: "true"
       labels:
@@ -335,11 +337,6 @@ serviceMonitor:
       module: http_app_pong
       additionalMetricsRelabels: {app: rustical}
       labels: {release: kube-prometheus-stack, qa_level: l2}
-    - name: guide-vikunja
-      url: http://vikunja.vikunja.svc/health
-      module: http_app_ok
-      additionalMetricsRelabels: {app: vikunja}
-      labels: {release: kube-prometheus-stack, qa_level: l2}
     - name: guide-sure
       url: http://sure.sure.svc/up
       module: http_app
@@ -396,8 +393,9 @@ prometheusRule:
   # home-assistant) is FORWARDED by the Gateway Envoy, never Denied, but no
   # response comes back for 10 s, while HA answers direct requests in ~12 ms at
   # the same time. The fault is the Envoy -> hostNetwork hop, not a policy and
-  # not the probe. An isolated 5 min failure never satisfies `for: 10m`, so it
-  # does not page: the failure is real, only the alert is silent.
+  # not the probe. Isolated failures never satisfy `for: 10m`, so
+  # V1UserReadySyntheticProbeFailed stays silent: V1UserReadyProbeSuccessRatioLow
+  # reads the success ratio instead.
   additionalLabels:
     release: kube-prometheus-stack
   rules:
@@ -431,6 +429,22 @@ prometheusRule:
         runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#v1userreadysyntheticprobefailed
         summary: "V1 user-ready synthetic probe is failing"
         description: "Blackbox target {{ $labels.instance }} has failed for 10 minutes."
+    # Echecs un par un (PLT-389) : taux de succes sur 1 h.
+    # 2026-12-26 : home-assistant-ui exclue jusqu'au 2026-12-31 00:00 UTC (1798675200), correctif
+    # reseau prevu le 30/12. L'exclusion expire seule ; retirer ensuite la clause `unless`.
+    - alert: V1UserReadyProbeSuccessRatioLow
+      expr: >-
+        avg_over_time(probe_success{v1_user_ready="true"}[1h]) < 0.9
+        unless on (target)
+        (label_replace(vector(1), "target", "home-assistant-ui", "", "") and on () (vector(time()) < 1798675200))
+      for: 30m
+      labels:
+        severity: warning
+        automation: investigate
+      annotations:
+        runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#v1userreadyprobesuccessratiolow
+        summary: "Sonde V1 sous 90 % de succès sur 1 h"
+        description: "{{ $labels.instance }} : échecs répétés depuis 30 min, même isolés."
     - alert: AIOStreamsRouteProbeFailed
       expr: probe_success{aiostreams_route="true"} == 0
       for: 10m

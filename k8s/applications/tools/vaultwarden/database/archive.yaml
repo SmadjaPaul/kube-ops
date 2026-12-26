@@ -1,0 +1,35 @@
+# WAL en continu et copie de base quotidienne vers R2, dans un bucket propre au coffre : un jeton R2 se limite a un
+# bucket, jamais a un prefixe. L'adresse du compte vient du Secret (depot public).
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: {name: vaultwarden-archive, namespace: vaultwarden}
+spec:
+  retentionPolicy: 14d
+  instanceSidecarConfiguration:
+    env:
+      - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required} # R2 ne gere pas toutes les sommes de boto3
+      - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
+      - {name: AWS_DEFAULT_REGION, value: auto}
+      - name: AWS_ENDPOINT_URL_S3
+        valueFrom: {secretKeyRef: {name: vaultwarden-archive, key: AWS_ENDPOINT_URL_S3}}
+    resources:
+      requests: {cpu: 20m, memory: 96Mi}
+      limits: {cpu: "1", memory: 384Mi}
+  configuration:
+    destinationPath: s3://homelab-backup-coffre
+    s3Credentials:
+      accessKeyId: {name: vaultwarden-archive, key: AWS_ACCESS_KEY_ID}
+      secretAccessKey: {name: vaultwarden-archive, key: AWS_SECRET_ACCESS_KEY}
+    wal: {compression: gzip, maxParallel: 2}
+    data: {compression: gzip}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: vaultwarden-db-daily, namespace: vaultwarden}
+spec:
+  schedule: "0 40 3 * * *" # UTC, avec les secondes
+  immediate: true
+  backupOwnerReference: self
+  cluster: {name: vaultwarden-db}
+  method: plugin
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}

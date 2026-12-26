@@ -1,5 +1,15 @@
 # Vikunja 2.8.0 native MCP
 
+## En veille (PLT-1110)
+
+Application à zéro réplique, base en hibernation CNPG, `ScheduledBackup` suspendue. Volumes, secrets, routes,
+objets Authentik et sauvegardes existantes sont conservés. Aucun nouveau point de sauvegarde des données
+pendant la veille : le Schedule Velero `velero-daily-vikunja` ne sauvegarde que les objets (aucun volume monté,
+rétention 14 jours), la sauvegarde récurrente Longhorn ne traite pas un volume détaché.
+
+Reprise : un revert de la PR de mise en veille, puis vérifier que l'annotation `cnpg.io/hibernation` a disparu
+ou vaut `"off"` sur le Cluster.
+
 The deployment in `deployment.yaml` pins Vikunja `2.8.0`. Upstream provides a
 native Streamable HTTP MCP endpoint at `/api/v2/mcp`; this lane adds no wrapper,
 broker, client configuration, token, or runtime route.

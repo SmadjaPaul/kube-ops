@@ -1,7 +1,6 @@
 {
   "type": "module",
   "scripts": {
-    "build": "cd website && npm run build",
     "install:all": "npm install && cd website && npm install",
     "check:v1-contract": "bash scripts/check-v1-active-contract.sh",
     "check:argo-project-namespaces": "bash scripts/check-argo-project-namespaces.sh",
