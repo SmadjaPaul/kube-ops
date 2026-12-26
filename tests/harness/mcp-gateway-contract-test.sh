@@ -1845,9 +1845,11 @@ class Echecs(list):
 
 
 def exception_nue(kind, _value, trace):
-    while trace.tb_next and trace.tb_next.tb_frame.f_globals is globals():
+    lines = []  # de l'appel au plus profond, dans ce bloc seulement
+    while trace:
+        lines += [f"L{trace.tb_lineno}"] if trace.tb_frame.f_globals is globals() else []
         trace = trace.tb_next
-    print(f"{LABEL}=FAIL exception={kind.__name__} code=L{trace.tb_lineno}", file=sys.stderr)
+    print(f"{LABEL}=FAIL exception={kind.__name__} code={'>'.join(lines)}", file=sys.stderr)
 
 
 sys.excepthook = exception_nue
@@ -2567,10 +2569,20 @@ class Fake(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+# Jamais deux fois le meme port, et sous la plage que le noyau donne aux connexions sortantes (32768 et plus) : un port
+# rendu puis repris avant le demarrage de la passerelle l'empeche d'ouvrir, au hasard (Address already in use).
+PORTS = iter(range(20000 + os.getpid() % 100 * 100, 32000))
+
+
 def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    for port in PORTS:
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    raise RuntimeError("aucun port libre")
 
 
 RAKAZO_VERSION = "2026-07-28"  # MCP_REQUEST_VERSION de Rakazo v0.43.0
