@@ -2014,13 +2014,13 @@ regulated() { # <nom> <% 5h> <% hebdo> <créations> <ligne de journal>
   journal "$5"
   cases=$((cases + 1))
 }
-regulated reg-free 49 79 3 "quota MiniMax 5h à 49 % -> aucun frein"
+regulated reg-free 49 69 3 "quota MiniMax 5h à 49 % -> aucun frein"
 regulated reg-two 50 10 2 "quota MiniMax 5h à 50 % -> 2 tâche(s) au plus"
 regulated reg-one 69 25 1 "quota MiniMax 5h à 69 % -> 1 tâche(s) au plus"
-regulated reg-weekly 10 80 1 "quota MiniMax weekly à 80 % -> 1 tâche(s) au plus"
+regulated reg-weekly 10 70 1 "quota MiniMax weekly à 70 % -> 1 tâche(s) au plus"
 # Réserve de factory-review : une seule des deux fenêtres suffit à arrêter les lancements ; le reset les rend.
 regulated reg-reserve-5h 70 25 0 "quota MiniMax 5h à 70 % -> 0 tâche(s) au plus"
-regulated reg-reserve-weekly 0 85 0 "quota MiniMax weekly à 85 % -> 0 tâche(s) au plus"
+regulated reg-reserve-weekly 0 75 0 "quota MiniMax weekly à 75 % -> 0 tâche(s) au plus"
 regulated reg-reset 0 0 3 "quota MiniMax 5h à 0 % -> aucun frein"
 
 # Réserve atteinte, une tâche en vol : aucun lancement, et la tâche en cours n'est pas touchée.
