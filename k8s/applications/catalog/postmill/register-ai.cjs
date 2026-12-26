@@ -3,15 +3,17 @@
 // Ne touche pas aux autres fournisseurs, ne remplace qu'un modele par defaut mort, et ne met a jour que la
 // cle de la ligne qu'il a creee, tant que personne n'a change sa cle ou son adresse.
 // Images : pose le defaut text-to-image s'il est absent (patch-images.cjs declare la categorie).
-// PLT-1115 : pose aussi la cle de chaque personne declaree, dans son seul espace (registerPerson).
+// PLT-1115 : la cle d'une personne declaree n'est active que dans l'unique espace ou elle est seule membre. Chaque
+// passage la retire d'abord de tout autre espace (withdraw), puis la pose dans le bon (registerPersons).
 // Journal : un code, jamais une valeur. Sort toujours en 0 : Postmill doit demarrer. Avec --attente
-// (conteneur register-ai-attente), sort en 1 si un nouvel essai peut reussir : le conteneur recommence.
+// (conteneur register-ai-attente), sort en 1 si un nouvel essai peut reussir, et toujours si PERSONS_DIR est defini :
+// le conteneur recommence, donc un changement d'espace est vu en 10 minutes environ.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const { createRequire } = require('node:module');
 
-const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|PLUSIEURS_ORGANISATIONS|ORGANISATION_NON_RECONNUE|ILLISIBLE|ECHEC_IMAGE|IDENTIFIANT_INVALIDE|ESPACE_)/;
-let retry = false; // une personne pas encore venue, ou une base muette : nouvel essai avec --attente
+const DEFINITIF = /^(AJOUTE|INCHANGE|CLE_|REGLAGE_MANUEL|PLUSIEURS_ORGANISATIONS|ORGANISATION_NON_RECONNUE|ILLISIBLE|ECHEC_IMAGE)/;
+let retry = false; // des personnes a controler, ou une base muette : nouvel essai avec --attente
 const attente = process.argv.includes('--attente');
 const journal = [];
 // La boucle d'attente relance ce script : elle n'ecrit que si le resultat change. Etat en memoire (/dev/shm, inscriptible
@@ -44,6 +46,7 @@ const IDENTIFIER = 'openai-compatible';
 // agentgateway 4000) ; identite `postmill` : cle stricte, text/fast et text/strong, budget. Verifie par tests/harness/agentgateway-llm-route-test.sh.
 const BASE_URL = 'https://llm.smadja.dev/v1';
 const MODELS = { 'low-reasoning': 'text/fast', 'high-reasoning': 'text/strong', workflow: 'text/fast' };
+const IMAGE = { domain: 'media', category: 'text-to-image', model: 'chatgpt-image-latest' };
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
 // Marque des lignes posees par ce script. Un utilisateur peut ecrire extraConfig dans ses reglages : la marque est
 // donc signee avec ENCRYPTION_KEY, qu'il n'a pas, et liee a son organisation (une copie ne vaut rien ailleurs).
@@ -54,6 +57,10 @@ const markOf = (row, person) => { // empreinte de la cle posee, ou null si la ma
   const { kubeOpsKeySha256: keyHash, kubeOpsSignature: signature } = json(row.extraConfig);
   return keyHash && signature === sign(row.organizationId, keyHash, person) ? keyHash : null;
 };
+const ownerOf = (row) => { // personne dont ce script a pose la cle dans cette ligne, ou null
+  const { kubeOpsPerson: person } = json(row.extraConfig);
+  return person && markOf(row, person) ? person : null;
+};
 const json = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
 
 // Seulement pour la ligne marquee, inchangee et principale : Postmill genere l'image avec le fournisseur IA
@@ -62,8 +69,7 @@ const json = (text) => { try { return JSON.parse(text) || {}; } catch { return {
 async function imageDefault(tx, organizationId) {
   if (await tx.mediaProviderConfig.findFirst({ where: { organizationId, enabled: true } })) return;
   await tx.orgDefaultModel.createMany({
-    data: [{ organizationId, domain: 'media', category: 'text-to-image', providerId: IDENTIFIER, version: 'v1',
-      model: 'chatgpt-image-latest' }],
+    data: [{ organizationId, ...IMAGE, providerId: IDENTIFIER, version: 'v1' }],
     skipDuplicates: true,
   });
 }
@@ -96,63 +102,114 @@ async function register(apiKey) {
 // generic/src/v1/auth.adapter.ts:227 (id: data.sub) et auth.service.ts:760. Un autre mode donne une autre valeur :
 // PERSONNE_ABSENTE. Verification avant de declarer quelqu'un : docs/platform/acces-ia-par-personne.md.
 const personOf = (sub) => `p-${hash(`ia-personne:${sub}`).slice(0, 12)}`;
-async function registerPerson(prisma, person, apiKey) {
-  if (!/^p-[0-9a-f]{12}$/.test(person) || !apiKey) return 'IDENTIFIANT_INVALIDE';
+async function spaceOf(prisma, person) { // { organizationId }, ou { code } si aucun espace ne convient
   const users = (await prisma.user.findMany({
     where: { providerName: 'GENERIC', providerId: { not: null }, activated: true },
     select: { providerId: true, organizations: { where: { disabled: false }, select: { organizationId: true } } },
   })).filter((user) => personOf(user.providerId) === person);
-  if (users.length !== 1 || !users[0].organizations.length) return 'PERSONNE_ABSENTE';
-  if (users[0].organizations.length > 1) return 'ESPACE_MULTIPLE';
+  if (users.length !== 1 || !users[0].organizations.length) return { code: 'PERSONNE_ABSENTE' };
+  if (users[0].organizations.length > 1) return { code: 'ESPACE_MULTIPLE' };
   const [{ organizationId }] = users[0].organizations;
-  if (await prisma.userOrganization.count({ where: { organizationId } }) !== 1) return 'ESPACE_PARTAGE';
+  if (await prisma.userOrganization.count({ where: { organizationId } }) !== 1) return { code: 'ESPACE_PARTAGE' };
   const rows = await prisma.aIOrgProviderConfig.findMany({ where: { organizationId, identifier: IDENTIFIER } });
-  if (rows.some((row) => markOf(row))) return 'ESPACE_DU_HOMELAB';
-  return install(prisma, organizationId, apiKey, person);
+  if (rows.some((row) => markOf(row))) return { code: 'ESPACE_DU_HOMELAB' };
+  return { organizationId };
+}
+
+// Vide et desactive chaque ligne qui porte encore la cle posee pour une personne, hors de son espace ou si elle n'est
+// plus declaree (`declared` vaut null quand on ne le sait pas). Postmill relit la ligne a chaque appel : effet immediat.
+// Une cle saisie a la main dans cette ligne n'a pas l'empreinte signee : elle reste. Les modeles par defaut poses avec
+// la ligne partent avec elle ; un autre choix reste.
+async function withdraw(prisma, space, declared) {
+  const rows = await prisma.aIOrgProviderConfig.findMany({ where: { identifier: IDENTIFIER, credentials: { not: null } } });
+  for (const row of rows) {
+    const person = ownerOf(row);
+    if (!person) continue;
+    if ((!declared || declared.has(person)) && (await space(person)).organizationId === row.organizationId) continue;
+    let stored;
+    try { stored = json(AuthService.fixedDecryption(row.credentials)); } catch { continue; } // Postmill ne la lit pas non plus
+    if (!stored.apiKey || hash(stored.apiKey) !== markOf(row, person)) continue;
+    const { organizationId } = row;
+    const removed = await prisma.$transaction(async (tx) => {
+      await lock(tx, organizationId);
+      if (!await change(tx, row, { credentials: null, enabled: false, isActive: false })) return false;
+      await tx.orgDefaultModel.deleteMany({
+        where: {
+          organizationId, providerId: IDENTIFIER,
+          OR: [...Object.entries(MODELS).map(([category, model]) => ({ domain: 'ai', category, model })), IMAGE],
+        },
+      });
+      return true;
+    });
+    if (removed) journal.push(`POSTMILL_IA_RETRAIT=${person}`);
+  }
 }
 
 // Un fichier par personne, nomme par son identifiant (Secret postmill-llm-personnes).
 async function registerPersons(folder) {
   const names = folder && fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => !name.startsWith('.')) : [];
-  if (!names.length) {
-    // Secret pas encore copie (volume optionnel) : --attente reessaie, le kubelet remplit le dossier ensuite.
-    if (folder) { journal.push('POSTMILL_IA_PERSONNE=aucune'); retry = true; }
-    return;
-  }
+  // Une personne peut arriver, partir ou inviter quelqu'un a tout moment : --attente controle sans fin.
+  if (folder) retry = true;
+  if (folder && !names.length) journal.push('POSTMILL_IA_PERSONNE=aucune');
   const prisma = new PrismaClient();
   try {
+    const spaces = new Map();
+    const space = async (person) => {
+      if (!spaces.has(person)) spaces.set(person, await spaceOf(prisma, person));
+      return spaces.get(person);
+    };
+    try {
+      // Dossier vide : le Secret (volume optionnel) n'est peut-etre pas encore copie ; personne n'est dit « plus declare ».
+      await withdraw(prisma, space, folder && !names.length ? null : new Set(names));
+    } catch (error) { // sans retrait sur, aucune pose
+      retry = true;
+      if (failure(error) !== 'BASE_NON_MIGREE') journal.push(`POSTMILL_IA_RETRAIT=${failure(error)}`);
+      return;
+    }
     for (const name of names.sort()) {
-      let code;
+      let code = 'IDENTIFIANT_INVALIDE';
       try {
-        code = await registerPerson(prisma, name, fs.readFileSync(`${folder}/${name}`, 'utf8').trim());
+        const apiKey = fs.readFileSync(`${folder}/${name}`, 'utf8').trim();
+        if (/^p-[0-9a-f]{12}$/.test(name) && apiKey) {
+          const found = await space(name);
+          code = found.code || await install(prisma, found.organizationId, apiKey, name);
+        }
       } catch (error) { code = failure(error); }
-      const label = /^[\w-]+$/.test(name) ? name : 'invalide';
-      journal.push(`POSTMILL_IA_PERSONNE=${label}:${code}`);
-      if (!DEFINITIF.test(code)) retry = true;
+      journal.push(`POSTMILL_IA_PERSONNE=${/^[\w-]+$/.test(name) ? name : 'invalide'}:${code}`);
     }
   } finally {
     await prisma.$disconnect();
   }
 }
 
+// Meme verrou que l'activation d'un fournisseur par Postmill (provider-activation.lock.ts).
+const lock = (tx, organizationId) => tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
+// Ecrit seulement si la cle n'a pas change depuis la lecture : une saisie faite au meme moment gagne.
+const change = async (tx, row, data) =>
+  (await tx.aIOrgProviderConfig.updateMany({ where: { id: row.id, credentials: row.credentials }, data })).count === 1;
+
 // Pose ou met a jour la cle dans cette organisation, sans toucher a un reglage manuel.
 async function install(prisma, organizationId, apiKey, person) {
     const credentials = () => AuthService.fixedEncryption(JSON.stringify({ apiKey, baseURL: BASE_URL }));
     const extraConfig = JSON.stringify({
-      kubeOpsKeySha256: hash(apiKey), kubeOpsSignature: sign(organizationId, hash(apiKey), person),
+      ...(person && { kubeOpsPerson: person }), kubeOpsKeySha256: hash(apiKey), kubeOpsSignature: sign(organizationId, hash(apiKey), person),
     });
     return prisma.$transaction(async (tx) => {
-      // Meme verrou que l'activation d'un fournisseur par Postmill (provider-activation.lock.ts).
-      await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
+      await lock(tx, organizationId);
       const rows = await tx.aIOrgProviderConfig.findMany({ where: { organizationId, identifier: IDENTIFIER } });
-      if (!rows.length) {
+      const emptied = rows.find((row) => row.credentials === null && markOf(row, person)); // videe par withdraw
+      if (!rows.length || emptied) {
         const primary = !(await tx.aIOrgProviderConfig.findFirst({ where: { organizationId, isActive: true } }));
-        await tx.aIOrgProviderConfig.create({
-          data: {
-            organizationId, identifier: IDENTIFIER, version: 'v1', enabled: true, isActive: primary,
-            credentials: credentials(), defaultModel: 'text/fast', reasoningModel: 'text/strong', extraConfig,
-          },
-        });
+        const data = { enabled: true, isActive: primary, credentials: credentials(), extraConfig };
+        if (emptied && !await change(tx, emptied, data)) return 'MODIFIE_ENTRE_TEMPS';
+        if (!emptied) {
+          await tx.aIOrgProviderConfig.create({
+            data: {
+              organizationId, identifier: IDENTIFIER, version: 'v1', defaultModel: 'text/fast', reasoningModel: 'text/strong',
+              ...data,
+            },
+          });
+        }
         if (!primary) return 'AJOUTE';
         // Seul fournisseur principal : sans ces lignes, Postmill demande le modele « default », refuse par la passerelle.
         // Un choix deja enregistre est garde si son fournisseur sert encore ; sinon il est mort et remplace.
@@ -180,10 +237,10 @@ async function install(prisma, organizationId, apiKey, person) {
         let stored;
         try { stored = json(AuthService.fixedDecryption(row.credentials)); } catch { return 'ILLISIBLE'; }
         if (stored.baseURL !== BASE_URL || !stored.apiKey || hash(stored.apiKey) !== mark) break;
-        if (row.enabled && row.isActive) await imageDefault(tx, organizationId);
+        // Au demarrage seulement : la boucle ne doit pas remettre sans cesse un defaut que quelqu'un a retire.
+        if (!attente && row.enabled && row.isActive) await imageDefault(tx, organizationId);
         if (mark === hash(apiKey)) return 'INCHANGE';
-        await tx.aIOrgProviderConfig.update({ where: { id: row.id }, data: { credentials: credentials(), extraConfig } });
-        return 'CLE_MISE_A_JOUR';
+        return await change(tx, row, { credentials: credentials(), extraConfig }) ? 'CLE_MISE_A_JOUR' : 'MODIFIE_ENTRE_TEMPS';
       }
       return 'REGLAGE_MANUEL';
     });

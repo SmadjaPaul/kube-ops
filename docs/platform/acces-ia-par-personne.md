@@ -22,8 +22,12 @@ resources.yaml (agentgateway) : la déclaration : clé, modèles, plafond du jou
   sub)`, 12 premiers caractères. Le `sub` est le même pour toutes les applications (`oauth-scopes.yaml`). Il n'est
   jamais dans Git, comme le nom, l'e-mail et l'organisation.
 - **Lien vérifié avec Postmill.** Postmill garde le `sub` reçu d'Authentik à la connexion (`User.providerId`,
-  fournisseur `GENERIC`). `register-ai.cjs` cherche ce compte, puis son espace. Il ne pose rien si le compte est
-  absent, s'il a plusieurs espaces, si l'espace a un autre membre ou s'il porte la clé du homelab.
+  fournisseur `GENERIC`). `register-ai.cjs` cherche ce compte, puis son espace.
+- **La clé suit la personne, seule.** Elle n'est active que dans l'unique espace où la personne est seule membre. À
+  chaque passage, le script la retire d'abord de tout autre espace, puis la pose dans le bon. Il la retire aussi si
+  l'espace devient partagé, si la personne a plusieurs espaces, si son compte n'est plus actif ou si elle n'est plus
+  déclarée. Retirer veut dire vider et désactiver la ligne, avec ses modèles par défaut. Une clé saisie à la main et
+  la ligne du homelab ne sont jamais touchées.
 - **`uid` = `sub` = `providerId`.** L'identifiant se calcule sur le `uid` du compte Authentik. `uid` = `sub` tant que le
   fournisseur de Postmill est en `sub_mode: hashed_user_id` et que le scope `openid` rend `request.user.uid`. `sub` =
   `providerId` : Postmill v2.0.0 lit `data.sub`
@@ -68,12 +72,24 @@ Chaque geste est une PR. `tests/harness/agentgateway-personne-test.sh` refuse un
 - **Révoquer.** Retirer les mêmes blocs. Pour la dernière personne, retirer aussi `personnes-keys.yaml` (fichier et
   ligne de `kustomization.yaml`), l'annotation `checksum/agentgateway-personnes`, tout l'ExternalSecret
   `postmill-llm-personnes` et `PERSONS_DIR` du Deployment de Postmill (sinon la boucle d'attente réessaie toutes les 10
-  minutes) ; le test accepte zéro personne. La passerelle redémarre et répond 401 ; les autres clés ne changent pas.
+  minutes, sans rien retirer) ; le test accepte zéro personne. La passerelle redémarre et répond 401 ; les autres clés
+  ne changent pas.
   **La clé reste active tant que ce redémarrage n'a pas eu lieu** : vérifier après la fusion qu'Argo est synchronisé et
-  que le pod de la passerelle est neuf. La ligne reste dans Postmill, sans effet. Le Secret source reste dans le
+  que le pod de la passerelle est neuf. Dans Postmill, la ligne est vidée au redémarrage qui suit la copie du
+  changement (une heure au plus) ; d'ici là, elle reçoit 401. Le Secret source reste dans le
   cluster. Redéclarer la personne génère une nouvelle clé (lu dans External Secrets v2.14.0, non essayé). Désactiver le
   compte Authentik ne coupe pas la clé.
-- **Changer une clé.** Comme dans `postmill-key.yaml`, avec une source `--r2`. Le compteur du jour repart alors de zéro.
+- **Changer une clé.** Révoquer, puis redéclarer la personne, en deux PR : la seconde génère une nouvelle clé (lu, non
+  essayé). Attendre entre les deux que la passerelle ait redémarré. Le compteur du jour repart de zéro. Postmill peut
+  garder l'ancienne clé, et recevoir 401, jusqu'à une heure (`refreshInterval` de `postmill-llm-personnes`).
+- **Corriger un espace partagé ou multiple.** Retirer l'autre membre, ou quitter l'espace en trop. Rien d'autre à
+  faire : la boucle repose la clé seule.
+
+**Délai dans Postmill.** `register-ai-attente` contrôle les espaces sans fin : chaque minute pendant les 30 premières
+minutes du pod, puis toutes les 10 minutes. Un ancien espace, ou un espace devenu partagé, peut donc garder la clé
+environ 11 minutes au plus (l'attente, puis un passage d'une minute au plus), tant que les passages réussissent. Si la
+base ne répond pas, le passage suivant réessaie. Postmill relit la ligne à chaque appel : il n'a pas à redémarrer. Une
+ligne que la personne supprime revient ; pour ne plus s'en servir, elle la désactive.
 
 **À la fusion**, ajouter ou révoquer redémarre la passerelle (courte coupure de l'IA pour tous) et, dès que la copie de
 la clé change, Postmill (courte coupure). Un Secret absent n'arrête ni l'une ni l'autre : la passerelle démarre et
@@ -81,9 +97,9 @@ refuse cette seule clé (401). Contrôles et reprise, si la clé ne marche pas a
 
 1. `postmill-llm-personnes` doit être `Ready` ; External Secrets réessaie seul quand le droit de lecture arrive
    (non essayé dans le cluster).
-2. `register-ai-attente` essaie chaque minute pendant 30 minutes, puis toutes les 10 minutes : une première connexion à
-   Postmill plus tardive attend donc la clé 10 minutes au plus. Son journal n'écrit que les changements et doit finir
-   par `POSTMILL_IA_PERSONNE=<id>:AJOUTE_PRINCIPAL` ou `INCHANGE`.
+2. Le journal de `register-ai-attente` n'écrit que les changements et doit finir par
+   `POSTMILL_IA_PERSONNE=<id>:AJOUTE_PRINCIPAL` ou `INCHANGE`. `POSTMILL_IA_RETRAIT=<id>` dit qu'une clé a été retirée
+   d'un espace. Une première connexion à Postmill attend la clé pendant le même délai.
 3. Si Postmill a la clé et reçoit 401, la passerelle a démarré avant le Secret : changer
    `checksum/agentgateway-runtime` par une PR la redémarre (non essayé dans le cluster).
 
