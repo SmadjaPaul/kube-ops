@@ -27,6 +27,7 @@ opentofu = "1.13.11"
 terraform = ["1.17.3", "1.17.1", "1.12.2"]
 tflint = "0.66.0"
 terraform-docs = "0.25.1"
+fnox = "1.53.0"
 talosctl = "1.14.8"
 uv = "0.14.0"
 kubectl = ["1.37.4"]

@@ -48,6 +48,27 @@ ensuite l'index multi-arch et écrit son digest dans le résumé du run. Bascule
 d'un scale set : `image: ghcr.io/smadjapaul/arc-ci-runner:<tag>@sha256:<digest
 de l'index>` dans son `runner-application.yaml` (ou `values.yaml` sur OKE).
 
+## Retour arrière
+
+Quand : après une bascule, des jobs échouent à cause d'un outil absent ou cassé, ou les runners ne démarrent plus.
+
+1. Trouver la PR de bascule : `git log --oneline -5 -- k8s/optional/github-actions-arc-homelab-infra/runner-application.yaml`.
+   `git show <commit>` donne l'ancienne référence, sur les lignes `-` : `tools1-<commit>@sha256:<digest>`.
+2. Vérifier que l'ancien digest existe encore :
+   `docker buildx imagetools inspect ghcr.io/smadjapaul/arc-ci-runner@sha256:<ancien digest>`.
+   S'il n'existe plus, s'arrêter : reconstruire l'image depuis l'ancien commit, puis l'épingler comme une bascule.
+3. Dans un worktree, remettre l'ancienne référence, tag et digest ensemble, dans chaque `image:` qui porte la
+   référence fautive (`git grep -l <digest fautif> -- k8s tests`), et dans `tests/harness/arc-gitops-contract-test.sh`.
+   Si la PR de bascule ne contient rien d'autre, `git revert <commit>` suffit.
+4. Lancer `bash tests/harness/arc-gitops-contract-test.sh`, ouvrir la PR, la fusionner sur CI verte. Argo CD applique
+   l'ancienne image. Les runners déjà lancés finissent leur job avec l'image fautive.
+5. Prouver : `Synced` au commit de retour, puis un job réel réussi sur chaque scale set touché.
+
+Les workflows de PR de kube-ops `v1-contract`, `security-scan` et `workflow-integrity` tournent sur `ubuntu-latest` :
+une image ARC cassée ne les bloque pas. Ne pas annuler le commit qui change `images/` à la place : cela
+construit une nouvelle image, sans changer celle des runners. `arc-ci-runner-drift` peut alerter tant que
+l'ancienne image n'a pas toutes les versions demandées.
+
 ## Suivi automatique des versions
 
 - Source de vérité : les fichiers de version des dépôts (`.node-version`, `mise.toml`, `.config/mise/config.toml`, `.tool-versions`, versions fixées dans `.github/workflows/`, `scripts/agent-iac.sh`, `scripts/visual/playwright-version.txt`...) ; un outil déclaré à la racine remplace celui de `.config/mise` ; l'image en porte une copie dans `mise.toml`.
