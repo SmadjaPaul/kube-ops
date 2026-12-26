@@ -267,12 +267,12 @@ check_two_names() {
 check_two_names k8s/applications/media/immich/http-route.yaml immich photos || fail "noms de immich"
 check_two_names k8s/applications/media/bookorbit/app.yaml book livres || fail "noms de bookorbit"
 check_two_names k8s/applications/catalog/searxng/app.yaml search recherche || fail "noms de searxng"
-# Drive (a la maison) : fichiers sert tout ; drive garde l API et les medias, et renvoie le reste sans scheme.
+# Drive (a la maison) : fichiers sert tout ; drive garde l API, et renvoie le reste sans scheme.
 jq -e '
   [.[] | select(.kind == "HTTPRoute" and .metadata.name == "lasuite-drive-ancien")][0].spec as $old
   | [.[] | select(.kind == "HTTPRoute" and .metadata.name == "lasuite-drive")][0].spec.hostnames == ["fichiers.smadja.dev"]
   and $old.hostnames == ["drive.smadja.dev"]
-  and [$old.rules[].backendRefs[]?.name] == ["personal-drive-backend", "lasuite-media"]
+  and [$old.rules[].backendRefs[]?.name] == ["personal-drive-backend"]
   and [$old.rules[] | select(.matches == null) | .filters[0].requestRedirect]
     == [{"hostname": "fichiers.smadja.dev", "statusCode": 302}]
 ' <(cat <(to_json "$repo_root/k8s/optional/lasuite/routes.yaml") <(to_json "$repo_root/k8s/optional/lasuite/routes-anciens.yaml") | jq -s add) \
