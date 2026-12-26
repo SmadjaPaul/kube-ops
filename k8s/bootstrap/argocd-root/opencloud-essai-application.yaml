@@ -1,0 +1,23 @@
+# Essai OpenCloud : créée par GitOps, synchronisée à la main (aucune synchro automatique).
+# Protocole, arrêt et retrait : docs/operations/opencloud-essai.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opencloud-essai
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: opencloud
+    kube-ops.dev/environment: e2e
+spec:
+  project: apps
+  source:
+    repoURL: https://github.com/SmadjaPaul/kube-ops.git
+    targetRevision: main
+    path: k8s/optional/opencloud-essai
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: opencloud-essai
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
