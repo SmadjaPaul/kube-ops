@@ -35,3 +35,4 @@ resources:
   - lasuite-application.yaml
   # PLT-1110 : espace Fichiers, synchro manuelle.
   - opencloud-application.yaml
+  - opencloud-acces-exterieur-application.yaml

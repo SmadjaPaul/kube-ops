@@ -31,6 +31,42 @@ Une étape ne commence qu'après la preuve de la précédente.
 | 7 | Premiers fichiers réels, moins de 20 Go | Accord de Paul |
 | 8 | Avant une grosse importation : sortir le volume de la copie Longhorn hors site, par une PR qui fait accepter restic à `scripts/backup-offsite-contract.py` | Revue de cette PR ; `restauration=PASS` de moins d'une semaine |
 
+## Ouvrir à Internet
+
+Sans Access : l'application de bureau et les mobiles ne passent pas sa page (D-2026-12-26-08).
+La route a sa propre Application, `opencloud-acces-exterieur` : synchroniser `opencloud` ne l'ouvre jamais.
+
+1. `restauration=PASS` de l'étape 6, écrit dans la PR d'ouverture. Avant, cette PR reste en brouillon.
+2. Inventaire public, avant la fusion : dans un worktree homelab-infra, ajouter l'adresse à
+   `docs/operations/public-routes-decisions.json`, puis, avec le worktree de la PR d'ouverture :
+
+   ```bash
+   KUBE_OPS_DIR=<worktree> mise run public-routes
+   KUBE_OPS_DIR=<worktree> mise run public-routes-check   # doit passer
+   ```
+
+3. Fusionner la PR d'ouverture, puis aussitôt celle de l'inventaire. La tuile « Fichiers » apparaît alors, une seule fois.
+4. Synchroniser `opencloud-acces-exterieur`. Depuis un réseau extérieur, sans NetBird :
+
+   ```bash
+   u=https://fichiers.smadja.dev
+   curl -s -o /dev/null -w '%{http_code}\n' $u/status.php                                    # 200
+   curl -s -o /dev/null -w '%{http_code}\n' $u/graph/v1.0/me                                 # 401
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Basic eDp4' $u/graph/v1.0/me  # 503
+   curl -s -o /dev/null -w '%{http_code}\n' $u/auth-app/tokens                               # 503
+   # Refus plus stricts : --path-as-is envoie le chemin tel quel.
+   curl -s --path-as-is -o /dev/null -w '%{http_code}\n' $u//auth-app/tokens                 # 503
+   curl -s --path-as-is -o /dev/null -w '%{http_code}\n' $u///auth-app//tokens               # 503
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Basic eDp4' -H 'Authorization: Bearer x' $u/graph/v1.0/me  # 503
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer x' -H 'Authorization: Basic eDp4' $u/graph/v1.0/me  # 503
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Digest x' $u/graph/v1.0/me    # 401
+   ```
+
+5. Connexion web, client de bureau et mobile en 4G ; un fichier de plus de 100 Mo dans chaque sens.
+
+Un autre code, ou pour fermer Internet : `just kubectl -n opencloud delete httproute opencloud-external`, puis annuler la PR
+et l'inventaire. L'adresse locale reste.
+
 ## Sauvegarder et prouver la restauration
 
 ```bash

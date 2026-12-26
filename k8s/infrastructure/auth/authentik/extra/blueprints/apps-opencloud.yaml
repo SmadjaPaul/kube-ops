@@ -44,8 +44,7 @@ entries:
       group: Foyer
       meta_description: Dossiers et fichiers personnels et partagés
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f4c1.png
-      # Tuile masquée du portail ; affichée par la PR d'ouverture, après l'essai de restauration.
-      meta_launch_url: blank://blank
+      meta_launch_url: https://fichiers.smadja.dev
       provider: !KeyOf opencloud_provider
       # Les deux règles ci-dessous doivent passer : la population, et PKCE.
       policy_engine_mode: all
