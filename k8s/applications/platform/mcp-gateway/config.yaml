@@ -604,6 +604,7 @@ binds:
                       mcp.params.name in ["list_mes_applications", "get_etat_applications"] &&
                       !(has(jwt.apps) && type(jwt.apps) == list && jwt.apps.all(s, type(s) == string))
                     reject: 'liste indisponible : reconnecter le connecteur'
+                  # `dort` : applications a fiche mises en veille par KEDA ; le test compare la liste aux ScaledObject.
                   - &accueil_fiches
                     kind: expression
                     methods: {"tools/call": response}
@@ -614,9 +615,14 @@ binds:
                       "application": f.nom, "sert_a": f.sert_a, "adresse": f.adresse,
                       "acces": {"partout": "partout", "maison": "à la maison seulement", "verification": "partout, après une page de contrôle"}[f.acces],
                       "compte": {"auto": "créé à la première ouverture", "paul": "Paul le prépare", "sans": "sans compte"}[f.compte]}.merge(
-                      has(f.mobile) ? {"mobile": f.mobile} : {}).merge(has(f.essai) ? {"essai": f.essai} : {})),
+                      has(f.mobile) ? {"mobile": f.mobile} : {}).merge(has(f.essai) ? {"essai": f.essai} : {}).merge(
+                      f.id in ["mealie", "romm", "stirling-pdf"] ? {"dort": true} : {})),
                       "sans_fiche": jwt.apps.filter(s, !d.fiches.exists(f, (has(f.slug) ? f.slug : f.id) == s) && !(s == "cloudflare" ||
-                      s.startsWith("mcp-") || (s.startsWith("lasuite-") && s.endsWith("-e2e"))))})}]}))
+                      s.startsWith("mcp-") || (s.startsWith("lasuite-") && s.endsWith("-e2e"))))}.merge(
+                      d.fiches.filter(f, f.id in ["mealie", "romm", "stirling-pdf"] && (has(f.slug) ? f.slug : f.id) in jwt.apps)
+                      .map(f, f.nom).with(noms, size(noms) == 0 ? {} : {"a_dire_une_fois":
+                      "Bon à savoir : certaines applications s'endorment quand personne ne s'en sert. Pour toi : " + noms.join(", ") +
+                      ". Quand tu en ouvres une, elle se réveille, et cela peut prendre jusqu'à une minute. Si la page tarde ou affiche une erreur, attends un peu, puis recharge-la : ce n'est pas une panne. Si ça dure plus de deux minutes, dis-le-moi."})))}]}))
                   # Trois series calculees par Prometheus (guide-apps-rules.yaml) ; rien d'autre ne sort. Une reponse
                   # illisible ou une serie absente donne « inconnu ». L'assistant lui-meme n'y est pas : s'il repond, il marche.
                   - &accueil_etat
@@ -634,7 +640,7 @@ binds:
                       string(timestamp(int(double(x.value[1]))))) + [null])[0],
                       "mesure": ((code == "3" ? mine.filter(x, x.metric["__name__"] == "guide_app:etat").map(x, string(timestamp(int(x.value[0])))) :
                       mine.filter(x, x.metric["__name__"] == "guide_app:mesure").map(x, string(timestamp(int(double(x.value[1])))))) + [null])[0]}.merge(
-                      code == "3" ? {"precision": "en veille, devrait s'ouvrir à la première visite"} : {}))))})}]}))
+                      code == "3" ? {"precision": "en veille, pas en panne : elle se réveille à l'ouverture, en une minute environ ; si la page tarde ou affiche une erreur, attendre un peu puis la recharger"} : {}))))})}]}))
               localRateLimit: &limits
                 - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
               requestHeaderModifier: &headers
