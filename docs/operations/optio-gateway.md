@@ -27,7 +27,7 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
 
 - Alias `review/default` (MiniMax-M4, PLT-768) : sert à **qualifier** M4 comme relecteur contre M3. Même
   abonnement (`$MINIMAX_API_KEY`, aucun PAYG), format `completions` seul, aucun repli, admis par la clé
-  `review-gate` seule. Les deux alias partagent le budget de cette clé (10 M jetons / 24 h, Block). La mesure
+  `review-gate` seule. Les deux alias partagent le budget de cette clé (700 000 jetons / 24 h, Block). La mesure
   se lance par agent-harness `factory/scripts/measure-review.sh`.
 - **PLT-903 : la porte de revue demande `review/default`** (`FACTORY_REVIEW_MODEL`, dans
   `k8s/optional/factory-review/gate-cronjob.yaml`) : le relecteur est MiniMax-M4. Le dispatch ne crée dans
