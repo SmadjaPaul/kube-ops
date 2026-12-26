@@ -43,7 +43,6 @@ alias_name="text/strongest"
 personal_alias="personal/default"
 review_alias="review/default"
 engineering_alias="engineering/default"
-chat_alias="chat/strong"
 # PLT-909 : alias worker des tickets difficiles, admis par la seule cle optio-pi.
 code_alias="code/strong"
 model_name="MiniMax-M4"
@@ -59,7 +58,6 @@ consumers=(
   scripts/optio/factory-review-gate.mjs
   k8s/applications/ai/gpt-researcher/config.json
   k8s/bootstrap/argocd-root/personal-hindsight-application.yaml
-  k8s/bootstrap/argocd-root/personal-librechat-application.yaml
 )
 gate_consumers=(
   scripts/optio/factory-review-run.mjs
@@ -90,7 +88,7 @@ jq -rn \
   --arg personal_alias "$personal_alias" \
   --arg review_alias "$review_alias" \
   --arg engineering_alias "$engineering_alias" \
-  --arg chat_alias "$chat_alias" --arg code_alias "$code_alias" \
+  --arg code_alias "$code_alias" \
   --arg model "$model_name" \
   --argjson personal_budget "$personal_budget" \
   --slurpfile models "$work/models.json" \
@@ -110,14 +108,12 @@ jq -rn \
   | [ $cat[] | select(.model == $model) ] as $tariff
 
   # 1. The existing Factory alias stays; one Personal alias and one review alias are added.
-  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias, $engineering_alias, $chat_alias, $code_alias, "personal/rakazo-minimax", "personal/famille", "text/research"] | sort);
-            "MiniMax-M4 must be exposed only as the Factory, Personal, review, Engineering, chat, code and research aliases, and the fallback target of personal/rakazo"),
+  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $personal_alias, $review_alias, $engineering_alias, $code_alias, "personal/rakazo-minimax", "personal/famille", "text/research"] | sort);
+            "MiniMax-M4 must be exposed only as the Factory, Personal, review, Engineering, code and research aliases, and the fallback target of personal/rakazo"),
       check(([ $keys[] | select(((.allowedModels // []) | index($code_alias)) != null) | .metadata.name ]) != ["optio-pi"];
             "the worker alias \($code_alias) must be admitted only by the optio-pi key"),
       check(([ $routed[] | select(.name == $code_alias) | .provider.custom.formats[]? | .type ]) != ["completions"];
             "the worker alias \($code_alias) does not serve OpenAI completions only"),
-      check(([ $keys[] | select(((.allowedModels // []) | index($chat_alias)) != null) | .metadata.name ]) != ["librechat"];
-            "the chat alias \($chat_alias) must be admitted only by the librechat key"),
       check(([ $models[] | select(.name == $alias and .params.model == $model) ] | length) != 1;
             "the existing alias \($alias) no longer points at \($model)"),
       check(([ $models[] | select(.name == $personal_alias and .params.model == $model) ] | length) != 1;

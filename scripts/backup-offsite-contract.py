@@ -80,8 +80,6 @@ CHART_PODS = {
 VOLUME_WORDS = ('PersistentVolumeClaim', 'volumeClaimTemplates', 'postgresql.cnpg.io')
 # Selection not declared as a PVC or CNPG Cluster manifest.
 OUTSIDE = {
-    ('librechat', 'librechat-librechat-images'): 'external chart, label set on the PVC',
-    ('librechat', 'librechat-mongodb'): 'external chart, label set on the PVC',
     ('wellness', 'sparkyfitness-server-backup'): 'external chart, label set on the PVC',
     ('wellness', 'sparkyfitness-server-uploads'): 'external chart, label set on the PVC',
     ('hermes-t-6e91c2a8', 'hermes-data'): 'declared by the Hermes ApplicationSet',

@@ -89,11 +89,11 @@ tests:
       - eval_time: 30m
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts: []
-  # LibreChat arrete : muet. Le voisin sans PodVolumeBackup, la meme nuit, sonne.
-  - name: librechat-arrete
+  # Vikunja arrete : muet. Le voisin sans PodVolumeBackup, la meme nuit, sonne.
+  - name: vikunja-arrete
     interval: 5m
     input_series:
-      - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-librechat",pod="velero-0"}'
+      - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-vikunja",pod="velero-0"}'
         values: '1 2x30'
       - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-karakeep",pod="velero-0"}'
         values: '1 2x30'
