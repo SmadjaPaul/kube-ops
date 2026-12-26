@@ -311,6 +311,10 @@ bloc = re.search(r'"accueil": \{"consigne": .*?"\},', open(f"{app}/config.yaml")
 interdits = re.findall(r"(?i)enceinte|lumi[eè]re|domotique|foyer|maison|calendar\.smadja", open(f"{app}/accueil.json").read() + (bloc.group(0) if bloc else "maison"))
 if interdits or "sur mon serveur, chez moi" not in bloc.group(0):
     errors.append(f"accueil : textes de la maison de Paul {interdits}")
+# Le mot d'accueil porte ce que l'e-mail ne dit plus : rassurant, sans mesure technique (la fiche « securite » les donne, a la demande).
+if re.search(r"(?i)pseudonym|services de l'État|chiffr|mises à jour|sauvegard", bloc.group(0)) or not all(
+        p in bloc.group(0) for p in ("Rien n'est infaillible", "Si le sujet t'intéresse, parles-en avec moi", "seulement en France", "avant de partir")):
+    errors.append("accueil : securite ou voyage mal dits dans le mot d'accueil")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:

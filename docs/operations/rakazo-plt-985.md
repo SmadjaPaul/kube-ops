@@ -624,9 +624,11 @@ Un nouveau proche ne saisit pas cette adresse. L'e-mail d'accueil (`accueil.html
 
 1. Ouvrir `https://ai.smadja.dev` et se connecter : Rakazo crée l'assistant. Sans assistant, la page de l'étape 2 renvoie à
    `/onboarding` et n'y revient pas.
-2. Ouvrir `https://ai.smadja.dev/integrations/setup`, chercher « mes applications », appuyer sur « Connecter », puis « Continuer ».
-   Rien ne s'ouvre : autoriser les fenêtres surgissantes pour `ai.smadja.dev`. L'écran d'autorisation porte un titre français
-   (flux `mcp-autorisation`, `apps-mcp-gateway.yaml`).
+2. Ouvrir `https://ai.smadja.dev/integrations/setup`, écrire « mes applications » et appuyer sur « Rechercher sur
+   integrations.sh » : rien ne s'affiche avant. « Connecter » ouvre l'autorisation dans une petite fenêtre, ou dans le même
+   onglet si le navigateur bloque la fenêtre (lu dans le code) ; y appuyer sur « Continuer ». Attendre « Connecté », puis appuyer
+   sur le « Continuer » de la page, qui ouvre l'assistant : ce bouton est actif dès le début, appuyer trop tôt saute la liaison.
+   Le titre français de l'autorisation vient du flux `mcp-autorisation` (`apps-mcp-gateway.yaml`).
 
 La recherche de l'interface interroge la route `catalogue-maison` de la passerelle (`INTEGRATIONS_CATALOG_URL`, sur `rakazo-api`
 seul). Sa réponse est fixe : « Mes applications » s'affiche pour toute recherche, faute de frappe comprise. Le bouton garde le nom
@@ -641,7 +643,7 @@ bot (« Chief »), sa première question et la liste « Commencer » sont dans l
 est écrite avant tout message de la personne, souvent en anglais : la langue du compte ne va pas dans cette consigne. L'e-mail dit
 de répondre en français. Le nom affiché du compte part au modèle avec cette première consigne (`botIntroPrompt`).
 
-L'e-mail tient en 120 mots (contrat). Le reste est dit par l'assistant :
+L'e-mail tient en 140 mots (contrat). Le reste est dit par l'assistant :
 
 | Information | Où |
 |---|---|

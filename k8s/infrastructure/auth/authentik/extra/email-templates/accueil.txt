@@ -7,7 +7,7 @@ C'est Paul. Je t'ouvre smadja.dev, mon espace privé pour mes proches, avec un a
 
 2. Ouvre https://ai.smadja.dev et appuie sur « Continuer avec Authentik ». Ton assistant te dit bonjour, parfois en anglais.
 
-3. Relie-lui tes applications : sur https://ai.smadja.dev/integrations/setup, cherche « mes applications », puis appuie sur « Connecter » et « Continuer ».
+3. Relie-lui tes applications : sur https://ai.smadja.dev/integrations/setup, écris « mes applications », appuie sur « Rechercher sur integrations.sh », puis « Connecter » et « Continuer ». Quand tu vois « Connecté », appuie encore sur « Continuer ».
 
 4. Écris-lui : « Bonjour, aide-moi à démarrer. Montre-moi mes applications. »
 
