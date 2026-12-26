@@ -296,7 +296,8 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 ## Essai Postmill (PLT-1088)
 
 **Essais terminés.** La copie, sa source, le Job de contrôle, le CronJob et leurs tests sont retirés
-(« Retrait, après lecture du résultat ») : ce qui suit est l'historique.
+(« Retrait, après lecture du résultat ») : ce qui suit est l'historique. **Plus rien ne supprime une copie créée à
+la main** : ne pas appliquer `cluster.yaml` hors d'un nouvel essai autorisé par Paul, avec son nettoyage.
 
 Statut au 26/12/2026 : **troisième essai réussi (`PASS`), copie supprimée** (kube-ops#3270, section « Résultat du
 troisième essai »). Second essai, le 26/12/2026 : **`CONNECT_FAIL`, données non contrôlées** (section « Essai du

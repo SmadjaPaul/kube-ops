@@ -6,11 +6,10 @@ metadata:
   name: postmill-restore
   namespace: postmill-restore-drill
   annotations:
-    # Argo CD n'applique jamais ce manifeste (`Skip`) : ni création, ni remplacement, ni suppression, ni
-    # auto-réparation. Le Job postmill-restore-create-3 le crée une fois (`kubectl create`), le CronJob
-    # postmill-restore-cleanup le supprime. Il reste au rendu pour les contrôles statiques.
+    # Essai fini : hors du rendu, gardé jusqu'à la PR 3 du retrait. Ne pas l'appliquer à la main : le Job qui le
+    # créait et le CronJob qui le supprimait sont retirés. `Skip` : Argo CD ne l'applique jamais.
     argocd.argoproj.io/hook: Skip
-    # Gardé : Argo ne supprime jamais la copie. Seul le CronJob la supprime.
+    # Argo ne supprime jamais la copie.
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
   labels:
     backup.smadja.dev/restore-drill: "true"
