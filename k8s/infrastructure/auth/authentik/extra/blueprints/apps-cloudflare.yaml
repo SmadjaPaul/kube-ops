@@ -108,3 +108,20 @@ entries:
       group: !Find [authentik_core.group, [name, "professional"]]
     attrs:
       order: 30
+
+  # Shortcut to the Cloudflare administration dashboard. No provider: it grants nothing, and
+  # Cloudflare keeps its own sign-in. Visible to authentik-admins only.
+  - id: cloudflare_dashboard
+    model: authentik_core.application
+    identifiers: {slug: cloudflare-dashboard}
+    attrs:
+      name: Cloudflare
+      group: Plateforme
+      meta_description: Administration Cloudflare (connexion propre à Cloudflare)
+      meta_launch_url: https://dash.cloudflare.com
+      meta_icon: https://raw.githubusercontent.com/selfhst/icons/df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/cloudflare.png
+      open_in_new_tab: true
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf cloudflare_dashboard, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 0}

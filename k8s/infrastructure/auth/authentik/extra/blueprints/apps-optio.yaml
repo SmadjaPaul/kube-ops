@@ -32,7 +32,7 @@ entries:
     attrs:
       name: Optio
       group: IA
-      meta_icon: https://optio.smadja.dev/apple-touch-icon.png
+      meta_icon: https://raw.githubusercontent.com/jonwiggins/optio/828f5b1d075c60d3a3831ed9b4dcc8614d1c65a3/apps/ios/Optio/Resources/Assets.xcassets/IconPreview-Default.imageset/IconPreview-Default.png
       meta_launch_url: https://optio.smadja.dev
       provider: !KeyOf optio_provider
       policy_engine_mode: any
