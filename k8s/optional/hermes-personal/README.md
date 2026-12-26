@@ -72,7 +72,6 @@ The current pilot admission tool is administrator-controlled:
 ```sh
 python3 k8s/optional/hermes-personal/manage_tenants.py validate
 python3 k8s/optional/hermes-personal/manage_tenants.py enroll t-a1234
-python3 -m unittest discover -s k8s/optional/hermes-personal -p 'test_*.py'
 ```
 
 Each registry row carries a `dailyTokenBudget` (whole tokens, `1` to
