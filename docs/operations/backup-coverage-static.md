@@ -6,7 +6,7 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
 - PVC déclarés : 84
-- PVC couverts vers R2 : 57
+- PVC couverts vers R2 : 51
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -54,12 +54,12 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | matrix | matrix-synapse-postgresql-fast-1-wal | longhorn-fast | 5Gi | matrix | CNPG(R2) | - | IRREPLACEABLE — Matrix messages and rooms WAL |
 | mealie | mealie-data | longhorn-fast | 5Gi | mealie | Velero(velero-daily-mealie) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Family recipes |
 | media | aiostreams-data | longhorn-fast | 4Gi | aiostreams | Velero(velero-daily-aiostreams) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — AIOStreams user configurations (SQLite) |
-| media | bookorbit-data | longhorn-fast | 10Gi | bookorbit | Velero(velero-daily-bookorbit) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — BookOrbit app data (library index, settings) |
-| media | bookorbit-postgresql-1 | longhorn-fast | 10Gi | bookorbit | CNPG(R2) | - | USEFUL — BookOrbit database (users, reading progress) |
+| media | bookorbit-data | longhorn-fast | 10Gi | bookorbit | **aucune** | Velero: pod not selected by any Schedule; Longhorn: PVC source labels name no backup job | REBUILDABLE — BookOrbit app data, never backed up (owner decision, PLT-1099) |
+| media | bookorbit-postgresql-1 | longhorn-fast | 10Gi | bookorbit | **aucune** | CNPG WAL=- base=none | REBUILDABLE — BookOrbit database (users, reading progress), never backed up (owner decision, PLT-1099) |
 | media | media-share | longhorn-bulk | 2Ti | media-shared | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: PVC source labels name no backup job | REBUILDABLE — Re-downloadable media (2Ti) |
 | media | polyfin-cache | longhorn-fast | 20Gi | polyfin | **aucune** | Velero: pod not selected by any Schedule; Longhorn: PVC source labels name no backup job | REBUILDABLE — Polyfin source and artwork caches |
-| media | polyfin-data | longhorn-fast | 20Gi | polyfin | Velero(velero-daily-polyfin) + Longhorn(persistent-offsite-backup) | - | USEFUL — Polyfin server configuration under /data, costly to rebuild by hand; users and watch state in polyfin-db (CNPG, PLT-602) |
-| media | polyfin-db-1 | longhorn-fast | 5Gi | polyfin | CNPG(R2) | - | USEFUL — Polyfin database (R2 cutover PLT-227) |
+| media | polyfin-data | longhorn-fast | 20Gi | polyfin | **aucune** | Velero: pod not selected by any Schedule; Longhorn: PVC source labels name no backup job | REBUILDABLE — Polyfin files under /data, never backed up (owner decision, PLT-1099) |
+| media | polyfin-db-1 | longhorn-fast | 5Gi | polyfin | **aucune** | CNPG WAL=- base=none | REBUILDABLE — Polyfin database (users, watch state, settings), never backed up (owner decision, PLT-1099) |
 | media | qbittorrent-mam-config | longhorn-fast | 2Gi | qbittorrent-mam | Velero(velero-daily-qbittorrent-mam) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Client configuration |
 | mqtt | data-mosquitto-0 | longhorn-fast | 1Gi | mqtt | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — MQTT retained messages |
 | music-assistant | music-assistant-data | longhorn-fast | 5Gi | music-assistant | Velero(velero-daily-music-assistant) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Music Assistant configuration |
