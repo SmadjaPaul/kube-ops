@@ -265,6 +265,8 @@ listes = [set(json.loads(l)) for l in re.findall(r'f\.id in (\[[^\]]*\])', open(
 regle = re.search(r'kube_deployment_spec_replicas\{namespace=~"([^"]*)"', open("k8s/infrastructure/monitoring/prometheus-stack/guide-apps-rules.yaml").read())
 if not dort or listes != [dort, dort] or set(regle.group(1).split("|")) != espaces:
     errors.append(f"applications en veille : KEDA {sorted(dort)}, passerelle {listes}, regle d'etat {regle.group(1)}")
+# vaultwarden : en essai, fiche a ecrire quand de vrais mots de passe seront permis (docs/operations/vaultwarden.md).
+SANS_FICHE.add("vaultwarden")
 if len(family) < 15 or set(family) - declared - SANS_FICHE:
     errors.append(f"application sans fiche : {sorted(set(family) - declared - SANS_FICHE)} ({len(family)} liees a family)")
 # Routes without an Authentik client (static key, checked below): `optio` (PLT-961) and `claude-cloud`

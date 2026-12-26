@@ -8,8 +8,8 @@ Les populations donnent l'accès au catalogue ; les groupes techniques ne sont c
 | Population | Groupe Authentik | Portée |
 |---|---|---|
 | Famille | `family` | Tout le catalogue end-user, sans privilège administratif. Les comptes famille ne sont pas membres de `local-only`. |
-| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Grist, La Suite Docs/Drive, Vikunja et RustiCal. |
-| Amis | `friends` | Seulement les applications approuvées à coût marginal nul : Polyfin, BookOrbit, RomM, SearXNG et Stirling-PDF. Pas d'accès implicite à `family` ou `professional`. |
+| Professionnels | `professional` | Outils de productivité et de création : OpenCode, Grist, La Suite Docs/Drive, Vikunja et RustiCal. Le coffre aussi. |
+| Amis | `friends` | Seulement les applications approuvées à coût marginal nul : Polyfin, BookOrbit, RomM, SearXNG, Stirling-PDF et le coffre. Pas d'accès implicite à `family` ou `professional`. |
 | Services domestiques | `local-only` | Applications non privilégiées destinées au LAN : Home Assistant et Polyfin (intention documentaire : usage musique local ; ce n'est pas une ACL, `local-only` n'agit que sur la connexion OIDC à Polyfin, voir la ligne Polyfin ci-dessous). Membres : Paul et Maureen seulement (décision de Paul, 2026-12-15), jamais par invitation. Cette population n'est pas admise par l'application Cloudflare Access. |
 
 Les populations sont indépendantes : une personne peut appartenir à plusieurs groupes. Ne pas créer de hiérarchie entre populations pour éviter les héritages implicites. Les comptes `family` déclarés dans `groups.yaml` ne sont pas ajoutés à `local-only`. La liste des membres de `local-only` dans `groups.yaml` fait foi et contient exactement Paul et Maureen : à chaque application du blueprint, tout autre membre ajouté à la main est retiré. Un test du dépôt impose cette liste. Au 2026-12-15, le seul membre à l'exécution était Maureen et aucune invitation n'existait.
@@ -36,7 +36,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Hermes Personal/Engineering et MCP | Groupes owner dédiés | Frontières de propriété des données, à conserver ; pas d'héritage depuis les populations. |
 | Invoice Ninja | `lechaplais` | Données professionnelles de Maureen ; pas une application familiale. |
 | Rakazo | `family`, `authentik-admins` | Route interne, et route Internet derrière Cloudflare Access. La première connexion OIDC crée le compte et sa propre organisation ; la liaison de groupe est la barrière d'entrée. Ni `friends` ni `professional`. Preuve et retour arrière : `docs/operations/rakazo-plt-985.md`. |
-| Coffre (Vaultwarden) | `coffre` | Groupe dédié, vide à la création, membres ajoutés un par un par Paul (PRD-231). La première connexion OIDC crée le compte : cette liaison est la barrière. |
+| Coffre (Vaultwarden) | `family`, `friends`, `professional`, `authentik-admins` | Toute personne des groupes `family`, `friends`, `professional` et administrateurs, avec ou sans agent (Paul, 26/12/2026, PRD-231). Aucun membre à ajouter à la main ; un compte de service ou d'agent n'entre dans aucun de ces groupes. La première connexion OIDC crée le compte : ces liaisons sont la barrière. `local-only` n'est pas lié : ses deux membres entrent par un autre groupe. Le groupe `coffre` est supprimé par `apps-vaultwarden.yaml`. |
 
 Les groupes `Immich Users`, `Home Assistant Users`, `maison-musique`, `Grafana Admins`, `Grafana Users`, `Litellm Admins/Users`, `Open WebUI Users`, `Kubectl Users` et les groupes owner Hermes ne sont pas supprimés par cette simplification : ils servent encore à la compatibilité runtime, aux rôles applicatifs ou à l'isolation des données. Ils seront retirés uniquement après inventaire des memberships et des claims réellement consommés.
 
