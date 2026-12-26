@@ -94,6 +94,12 @@ configuration:
       value: when_required
   backupRepositoryConfigMap: velero-repository-config
   repoMaintenanceJobConfigMap: velero-repo-maintenance-job-config
+  # Entretien des dépôts Kopia toutes les 6 h (défaut : 1 h). Un passage coûte
+  # environ 25 opérations R2 de classe A, même sans nouvelle sauvegarde. Sans
+  # effet sur la fréquence ni la rétention des sauvegardes. Velero ne l'applique
+  # qu'aux nouveaux BackupRepository : les existants gardent leur
+  # spec.maintenanceFrequency.
+  defaultRepoMaintainFrequency: 6h
   backupStorageLocation:
     # PLT-94 lot 6 (MANDAT 21, D-2026-11-16-07) : la BSL Hetzner `default`
     # (ReadOnly, fsn1) est retiree. Les 112 Backup CR qui la referencent
