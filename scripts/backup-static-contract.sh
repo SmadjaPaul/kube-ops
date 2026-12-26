@@ -67,6 +67,9 @@ yq eval-all -o=json -I=0 '.' "$rendered" | jq -s '
       namespace:(.metadata.namespace//"default"),
       name:.metadata.name,
       wal:any(.spec.plugins[]?; .isWALArchiver==true),
+      # PLT-1099 (owner decision, 2026-12-26): these two, by name, are never backed up.
+      never:((.metadata.namespace=="media") and (.metadata.name=="polyfin-db" or .metadata.name=="bookorbit-postgresql")),
+      native:(.spec.backup!=null),
       drill:(.metadata.labels["backup.smadja.dev/restore-drill"]=="true"),
       crashVelero:((.metadata.annotations["backup.smadja.dev/velero-crash-consistent"])//""),
       forensicFenced:((.metadata.annotations["backup.smadja.dev/forensic-fenced"])//"")
@@ -99,7 +102,7 @@ yq eval-all -o=json -I=0 '.' "$rendered" | jq -s '
     missingCNPG:[
       $clusters[] as $c |
       select(
-        ($c.drill|not) and
+        ($c.drill|not) and ($c.never|not) and
         # Opt-in exceptions, each on one named Cluster; all other clusters are unchanged:
         # (a) PLT-369: velero-crash-consistent, in a namespace a Velero FS Schedule to R2 covers;
         # (b) PLT-168/PLT-252: fenced forensic copy kept on purpose (forensic-fenced).
@@ -110,9 +113,15 @@ yq eval-all -o=json -I=0 '.' "$rendered" | jq -s '
         (any($stores[]?; .namespace==$c.namespace)|not))
       ) |
       $c
+    ],
+    # The same two clusters in the render, so a kustomize patch is seen too.
+    forbiddenCNPG:[
+      $clusters[] as $c |
+      select($c.never and ($c.wal or $c.native or any($backups[]?; .namespace==$c.namespace and .cluster==$c.name))) |
+      $c
     ]
   } |
-  .gapCount=((.missingVelero|length)+(.missingCNPG|length))
+  .gapCount=((.missingVelero|length)+(.missingCNPG|length)+(.forbiddenCNPG|length))
 ' >"$tmp/report.json"
 
 cat "$tmp/report.json"

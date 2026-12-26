@@ -1,0 +1,28 @@
+# Réglages du composant components/sqlite-copie pour trilium.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trilium
+spec:
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: trilium
+    spec:
+      containers:
+        - name: sauvegarde
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: SQLITE_BASE
+              value: /home/node/trilium-data/document.db
+          volumeMounts:
+            - name: trilium-data
+              mountPath: /home/node/trilium-data

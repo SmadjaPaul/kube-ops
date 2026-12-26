@@ -276,6 +276,11 @@ for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
     if f["id"] != "matrix" and (not str(tile.get("meta_launch_url")).startswith("https://")
                                 or f["nom"] != tile["name"] and not f["nom"].startswith(tile["name"] + " (")):
         errors.append(f"fiches : {f['id']} s'appelle {f['nom']}, sa tuile {tile.get('name')}")
+# Polyfin sert aussi a la musique (demande de Paul, 26/12) ; les enceintes de la maison sont un autre usage.
+polyfin = next(f["sert_a"] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] == "polyfin")
+if "écouter de la musique, sur la télévision, l'ordinateur ou le téléphone" not in polyfin or "enceintes de la maison" not in polyfin \
+        or "de la musique" not in open(f"{app}/accueil-openapi.json").read():
+    errors.append("fiches : Polyfin et la musique")
 # La liste des etats reprend les fiches (sauf l'assistant qui repond).
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:

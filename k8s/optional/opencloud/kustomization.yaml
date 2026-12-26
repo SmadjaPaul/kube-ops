@@ -1,0 +1,15 @@
+# Espace Fichiers de la maison (OpenCloud). Synchro Argo manuelle.
+# Mise en service, restauration et retour arrière : docs/operations/opencloud.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - app.yaml
+  - networkpolicy.yaml
+  - alertes.yaml
+  - restic-backup
+configMapGenerator:
+  - name: opencloud-config
+    namespace: opencloud
+    files: [proxy.yaml, csp.yaml]
