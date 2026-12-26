@@ -4,16 +4,20 @@ Aucun cluster, aucun dépôt restic : API et copies factices, attributs étendus
 """
 import hashlib
 import http.client
+import http.server
 import importlib.util
 import itertools
 import json
 import os
 import pathlib
 import signal
+import ssl
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
+import urllib.error
 from unittest import mock
 
 RACINE = pathlib.Path(__file__).resolve().parents[2]
@@ -38,7 +42,7 @@ class Nuit(unittest.TestCase):
             mock.patch.object(s, "api", self.api),
             mock.patch.object(s, "journal", lambda m: None),
             mock.patch.object(s, "empreinte_attributs", lambda c: (1, "e")),
-            mock.patch.object(s.time, "sleep", lambda n: None),
+            mock.patch.object(s, "pause", lambda n: None),
             mock.patch.object(s, "copier", self.copie_factice),
             mock.patch.object(s.subprocess, "run", self.oubli_factice),
         ):
@@ -156,6 +160,100 @@ class Nuit(unittest.TestCase):
             s.sauvegarder()
         self.assertEqual(self.replicas, 1)
         self.assertNotIn("opencloud", self.journal)
+
+
+class Attente(unittest.TestCase):
+    def test_signal_coupe_l_attente(self):
+        def arret(*_):
+            raise SystemExit(143)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, arret))
+        minuterie = threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM))
+        minuterie.start()
+        self.addCleanup(minuterie.join)
+        debut = time.monotonic()
+        with self.assertRaises(SystemExit):
+            s.pause(20)
+        self.assertLess(time.monotonic() - debut, 5)
+
+    def test_signal_ignore_ne_raccourcit_pas_l_attente(self):
+        # Pendant la relance : sinon, l'API absente serait appelée en boucle serrée.
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, signal.SIG_IGN))
+        os.kill(os.getpid(), signal.SIGTERM)
+        debut = time.monotonic()
+        s.pause(0.3)
+        self.assertGreaterEqual(time.monotonic() - debut, 0.29)
+
+
+class Api(unittest.TestCase):
+    """Vrai serveur HTTPS local, certificat jetable."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        compte = pathlib.Path(self.tmp.name)
+        (compte / "token").write_text("jeton-factice\n")
+        cle = compte / "cle.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", cle, "-out", compte / "ca.crt"],
+                       check=True, stderr=subprocess.DEVNULL)
+        recu = self.recu = []
+
+        class Reponse(http.server.BaseHTTPRequestHandler):
+            def do_PATCH(self):
+                corps = self.rfile.read(int(self.headers["Content-Length"]))
+                recu.append((self.path, self.headers["Authorization"], self.headers["Content-Type"], json.loads(corps)))
+                self.repondre(200)
+
+            def do_GET(self):
+                recu.append(self.path)
+                self.repondre(int(self.path.rsplit("/", 1)[1]))
+
+            def repondre(self, code):
+                self.send_response(code)
+                if code == 302:
+                    self.send_header("Location", "/200")
+                self.send_header("Content-Length", "11")
+                self.end_headers()
+                self.wfile.write(b'{"ok": "1"}')
+
+            def log_message(self, *_):
+                pass
+
+        serveur = http.server.HTTPServer(("127.0.0.1", 0), Reponse)
+        contexte = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        contexte.load_cert_chain(compte / "ca.crt", cle)
+        serveur.socket = contexte.wrap_socket(serveur.socket, server_side=True)
+        fil = threading.Thread(target=serveur.serve_forever, daemon=True)
+        fil.start()
+        for fin in (serveur.server_close, fil.join, serveur.shutdown):
+            self.addCleanup(fin)
+        self.port = serveur.server_port
+        for p in (mock.patch.object(s, "COMPTE", compte),
+                  mock.patch.object(s, "API", f"https://localhost:{self.port}")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_demande(self):
+        self.assertEqual(s.api("PATCH", "/scale", {"spec": {"replicas": 0}}), {"ok": "1"})
+        self.assertEqual(self.recu, [("/scale", "Bearer jeton-factice", "application/merge-patch+json",
+                                      {"spec": {"replicas": 0}})])
+        self.assertEqual(s.api("GET", "/200"), {"ok": "1"})
+
+    def test_refus_leve_une_erreur_sans_suivre_de_redirection(self):
+        for code in (302, 403, 500):
+            with self.subTest(code=code), self.assertRaises(urllib.error.HTTPError) as erreur:
+                s.api("GET", f"/{code}")
+            erreur.exception.close()
+        self.assertEqual(self.recu, ["/302", "/403", "/500"])
+
+    def test_nom_du_serveur_verifie(self):
+        with mock.patch.object(s, "API", f"https://127.0.0.1:{self.port}"), self.assertRaises(urllib.error.URLError):
+            s.api("GET", "/200")
+        self.assertEqual(self.recu, [])
+
+    def test_fichier_local_refuse(self):
+        with mock.patch.object(s, "API", "file://"), self.assertRaises(urllib.error.URLError):
+            s.api("GET", str(s.COMPTE / "token"))
 
 
 class Copie(unittest.TestCase):
