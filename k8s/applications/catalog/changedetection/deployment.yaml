@@ -35,8 +35,8 @@ spec:
             - { name: DISABLE_VERSION_CHECK, value: "true" }
             - { name: HOME, value: /tmp }
             - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
-            # Peu d'écritures et peu de mémoire : journal court, deux lectures à la fois, et jamais
-            # deux vérifications d'une même page en moins de 15 min.
+            # Peu d'écritures et peu de mémoire : journal court, deux lectures à la fois. Le planificateur
+            # attend au moins 15 min entre deux vérifications d'une page ; une demande manuelle n'est pas bornée.
             - { name: LOGGER_LEVEL, value: INFO }
             - { name: FETCH_WORKERS, value: "2" }
             - { name: MINIMUM_SECONDS_RECHECK_TIME, value: "900" }
