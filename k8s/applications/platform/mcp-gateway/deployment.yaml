@@ -5,8 +5,8 @@ kind: Deployment
 metadata:
   name: mcp-gateway
   annotations:
-    # PLT-1085 : la rotation du jeton de l'atelier redemarre la passerelle.
-    secret.reloader.stakater.com/reload: mcp-gateway-atelier
+    # PLT-1085 : la rotation du jeton de l'atelier redemarre la passerelle ; de meme pour le secret d'echange des fichiers. Sa creation ne la redemarre pas.
+    secret.reloader.stakater.com/reload: mcp-gateway-atelier,mcp-gateway-fichiers
 spec:
   replicas: 1
   selector: {matchLabels: {app: mcp-gateway}}
@@ -31,7 +31,7 @@ spec:
           args: ["-f", "/config/config.yaml"]
           workingDir: /tmp
           env:
-            # Optional: without it the gateway starts and only the sure, grist, karakeep, notes, mealie, miniflux or web target answers 401.
+            # Optional: without it the gateway starts and only the sure, grist, karakeep, notes, mealie, miniflux, web or fichiers target fails.
             - name: SURE_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-sure, key: token, optional: true}}
             - name: GRIST_MCP_TOKEN
@@ -46,6 +46,8 @@ spec:
               valueFrom: {secretKeyRef: {name: mcp-gateway-miniflux, key: token, optional: true}}
             - name: TAVILY_MCP_KEY
               valueFrom: {secretKeyRef: {name: mcp-gateway-tavily, key: token, optional: true}}
+            - name: MCP_FICHIERS_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: mcp-gateway-fichiers, key: client-secret, optional: true}}
             # Not optional (famille-demandes-secret.yaml): without the key the new pod waits and the running one serves.
             - name: FAMILY_LINEAR_API_KEY
               valueFrom: {secretKeyRef: {name: mcp-gateway-famille-linear, key: api-key}}

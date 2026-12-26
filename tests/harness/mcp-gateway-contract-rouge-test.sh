@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Prouve que le job CI `passerelle-mcp` devient rouge : garde perdue, passerelle absente, ou binaire different.
+# Prouve que le job CI `passerelle-mcp` devient rouge : garde perdue, meme jeton pour deux personnes, passerelle absente, ou binaire different.
 #   bash tests/harness/mcp-gateway-contract-rouge-test.sh
-# Le cas « garde perdue » demande la vraie passerelle (AGENTGATEWAY_BIN) et jq ; les autres se jouent partout.
+# Les cas « garde perdue » et « meme jeton » demandent la vraie passerelle (AGENTGATEWAY_BIN) et jq ; les autres se jouent partout.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 contract=$PWD/tests/harness/mcp-gateway-contract-test.sh
@@ -66,10 +66,20 @@ SH
   if awk '/^FAIL / && !/^FAIL [a-z0-9-]+ code=L[0-9]+$/ {trop = 1} END {exit !trop}' "$work/sortie"; then
     echo "FAIL la sortie montre plus que le cas et le code" >&2; failed=1
   fi
+
+  # Meme jeton echange pour les deux personnes : l'echec attendu est celui de la lecture par personne, et lui seul
+  # parmi les routes. Ligne comptee dans le second bloc Python, comme le code affiche.
+  debut=$(grep -n "^python3 - <<'PY'" "$contract" | sed -n '2s/:.*//p')
+  lecture=$(grep -nF 'errors.append(f"fichiers: {sub} {tool} {arguments}' "$contract" | cut -d: -f1)
+  attendre "meme jeton pour deux personnes" 1 "^FAIL fichiers code=L$((lecture - debut))\$" \
+    env CONTRAT_ROUGE=meme_jeton bash "$contract"
+  if grep '^FAIL ' "$work/sortie" | grep -v '^FAIL fichiers code=L' >"$work/autres"; then
+    echo "FAIL meme jeton : une autre route echoue aussi" >&2; failed=1
+  fi
 elif [[ ${AGENTGATEWAY_REQUIRED:-} == 1 ]]; then
-  echo "FAIL garde perdue : AGENTGATEWAY_BIN absent" >&2; failed=1
+  echo "FAIL garde perdue, meme jeton : AGENTGATEWAY_BIN absent" >&2; failed=1
 else
-  echo "NOT_TESTED garde perdue : AGENTGATEWAY_BIN absent"
+  echo "NOT_TESTED garde perdue, meme jeton : AGENTGATEWAY_BIN absent"
 fi
 echo "MCP_GATEWAY_CONTRACT_ROUGE=$([[ $failed == 0 ]] && echo PASS || echo FAIL)"
 exit "$failed"

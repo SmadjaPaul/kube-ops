@@ -8,7 +8,7 @@ spec:
   ingress: [{}]
   egress: [{}]
 ---
-# Serveur. Entrée : Gateway seule. Sortie : DNS et Authentik (OIDC).
+# Serveur. Entrée : Gateway, et la passerelle MCP (dossier « Agent »). Sortie : DNS et Authentik (OIDC).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: opencloud, namespace: opencloud}
@@ -18,6 +18,10 @@ spec:
   enableDefaultDeny: {ingress: true, egress: true}
   ingress:
     - fromEntities: [ingress]
+      toPorts:
+        - ports: [{protocol: TCP, port: "8080"}]
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}
       toPorts:
         - ports: [{protocol: TCP, port: "8080"}]
   egress:
