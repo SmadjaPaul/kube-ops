@@ -339,6 +339,8 @@ alloy:
             "{__name__=~\"namespace_pod:container_fs_writes_bytes:rate5m|namespace_pvc:longhorn_volume_write_bytes:rate|namespace:container_cpu_usage_cores:rate5m|namespace:container_memory_working_set_bytes:sum|externalsecret:not_ready:status\"}",
             // PLT-1115: LLM tokens over 24 h, one series per gateway key
             // (prometheus-stack/agentgateway-usage-rules.yaml).
+            // `api_key` carries the logical name of the key (a service or a
+            // neutral id), never the secret value.
             "api_key:agentgateway_tokens:increase1d",
             // ARC (empty until listener metrics are scraped)
             "{__name__=~\"gha_(assigned_jobs|running_jobs|registered_runners|busy_runners|idle_runners)\"}",
