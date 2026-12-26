@@ -438,8 +438,8 @@ EOF
 
 Attribution par workload : $attribution_ok. Les namespaces \`arc-runners\` et
 \`arc-runners-agent-harness\` hébergent aussi des scale sets qui ne sont pas l'un des cinq workloads
-mesurés (\`homelab-iac-pilot-arc\`, \`agent-harness-agents-arc\`,
-\`agent-harness-sentinel-arc\`) : le total par namespace dépasse
+mesurés (\`homelab-iac-pilot-arc\`, \`agent-harness-agents-arc\`) :
+le total par namespace dépasse
 donc le total par workload, c'est attendu. L'attribution n'est pas établie quand un workload
 dépasse son propre namespace, ni quand aucun workload n'est attribué alors que les namespaces
 écrivent (le nom du pod ne porte pas le scale set) : les valeurs par namespace font alors foi.

@@ -13,7 +13,6 @@ rules:
     verbs: [get]
     resourceNames:
       - eso-k8s-sentinel-none   # never remove: an empty list would grant all Secrets
-      - llm-arc-runners-agent-harness--sentinel   # PLT-453: incident-sentinel source (incident-sentinel-key.yaml)
       - llm-optio   # PLT-339: Optio source (optio-key.yaml)
       - llm-optio--pi   # PLT-542: Optio Pi tasks source (optio-pi-key.yaml)
       - llm-factory-review   # PLT-676: Pi review Jobs source (review-llm-key.yaml)
