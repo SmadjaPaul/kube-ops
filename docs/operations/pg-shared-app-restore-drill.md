@@ -24,8 +24,9 @@ Ce drill mesure les deux chemins. Étude de référence : section 4 de
 | `tests/harness/orilue-restore-drill-logs-test.sh` | La cible reste inerte ; aucun mot de passe dans les deux journaux |
 | `k8s/applications/platform/postmill-restore-drill/` | Essai temporaire `postmill` et `postmillinngest` (section « Essai Postmill ») |
 | `k8s/applications/platform/postmill-restore-check/` | Contrôle et suppression de la copie de cet essai |
-| `k8s/optional/postmill-restore-verify/` | Job de contrôle du second essai (section « Second essai Postmill ») |
-| `tests/harness/postmill-restore-verify-test.sh` | Mot de passe changé en cours de contrôle, et un verdict par cas |
+| `k8s/optional/postmill-restore-verify/` | Job de contrôle du troisième essai (section « Troisième essai Postmill ») |
+| `tests/harness/postmill-restore-verify-test.sh` | Mot de passe changé et copie remplacée en cours de contrôle, et un verdict par cas |
+| `tests/harness/postmill-restore-single-copy-test.sh` | Une seule copie par essai (Argo, Job de création) et mémoire de la copie |
 | `tests/harness/postmill-restore-cleanup-test.sh` | Droits, forme Argo et script de suppression de la copie |
 
 Le `.justfile` n'est pas touché : la commande n'y est
@@ -298,8 +299,9 @@ reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a 
 
 ## Essai Postmill (PLT-1088)
 
-Statut au 26/12/2026 : **second essai branché, pas encore joué (`NOT_TESTED`).** Premier essai, le
-25/12/2026 : **`FAIL`, données non contrôlées.** La copie est restaurée, le contrôle n'a pas pu
+Statut au 26/12/2026 : **troisième essai préparé, pas joué (`NOT_TESTED`), en attente d'un nouvel accord de
+Paul.** Second essai, le 26/12/2026 : **`CONNECT_FAIL`, données non contrôlées** (section « Essai du
+26/12/2026 »). Premier essai, le 25/12/2026 : **`FAIL`, données non contrôlées.** La copie est restaurée, le contrôle n'a pas pu
 s'y connecter et le nettoyage n'a rien supprimé (section « Essai du 25/12/2026 »). La PR réseau (namespace exclu de
 `clusterwide-dns-kubeapi` et de la collecte CNPG) est dans `main`. Lu le 24/12/2026 à 11 h 22
 (Grafana Cloud) : `infra-network` `Synced` et `Healthy`, et l'exclusion `postmill-restore-drill` est
@@ -309,7 +311,7 @@ Accord de Paul, 24/12/2026 : **le premier essai seulement**, sur une copie tempo
 `pg-shared-homelab` (`orilue` comprise, car la restauration porte sur tout le cluster) ; en sortie
 des nombres de lignes, jamais le contenu ; copie supprimée à la fin. Il lève pour cet essai le
 refus B4 du 22/12. Il n'autorise ni la cible `orilue` ni un autre essai (le second a son propre accord,
-section « Second essai Postmill »). L'accord porte sur la copie,
+section « Essai du 26/12/2026 »). L'accord porte sur la copie,
 sa sortie et sa suppression : il ne nomme ni le jeton R2 ni sa portée. B4 demandait un jeton limité à
 un préfixe ; ceux lus ci-dessous couvrent tout le bucket.
 Lu dans le tableau de bord Cloudflare le 24/12/2026 vers 11 h 30 : les deux jetons de restauration CNPG
@@ -333,10 +335,10 @@ Deux Applications :
 
 | Dossier sous `k8s/applications/platform/` | Contenu |
 | --- | --- |
-| `postmill-restore-drill/` | namespace, politique réseau, `ObjectStore`, ExternalSecret, `Cluster` `postmill-restore` |
-| `postmill-restore-check/` | Job `postmill-restore-verify-2`, CronJob `postmill-restore-cleanup` et ses droits |
+| `postmill-restore-drill/` | namespace, politiques réseau, `ObjectStore`, ExternalSecret, `Cluster` `postmill-restore` (jamais appliqué par Argo), Job `postmill-restore-create-3` et ses droits |
+| `postmill-restore-check/` | Job `postmill-restore-verify-3`, CronJob `postmill-restore-cleanup` et ses droits |
 
-Le Job `postmill-restore-verify-2` se connecte aux seules bases `postmill` et `postmillinngest` (et à
+Le Job `postmill-restore-verify-3` se connecte aux seules bases `postmill` et `postmillinngest` (et à
 leurs relectures `_relu`), sous le superutilisateur de la copie. Les comptes comparent la copie
 restaurée à sa relecture, pas à la base vivante. Protections de journaux : celles de la cible
 `orilue` (ci-dessus), plus `log_error_verbosity=terse`, et `log_min_messages=panic` sur les sessions
@@ -355,10 +357,12 @@ seul mécanisme de suppression, et il ne vise que le Cluster `postmill-restore`.
 - Règle : il supprime le Cluster s'il a au moins 35 min et que le contrôle est fini, ou au moins
   75 min sinon (**même sans Job de contrôle**). Au plus tard environ 85 min après sa création si
   l'API répond et qu'une place de pod est libre.
-- Il couvre une copie arrivée tard et une copie recréée : chaque passage relit le cluster. Une panne de
+- Il couvre une copie arrivée tard ou recréée à la main : chaque passage relit le cluster. Une panne de
   l'API, un refus ou une exécution bloquée (coupée à 5 min) n'arrêtent pas les passages suivants.
-- Une exécution **réussit** seulement si le Cluster et le PVC sont absents **et** si le contrôle est
-  `Complete`, donc si la copie a été vue. Toute autre fin est un échec.
+- Une exécution **réussit** seulement si le Cluster et le PVC sont absents **et** si le contrôle est fini.
+  Son message dit les deux faits à part : `copy=absent`, puis `control=passed` (Job `Complete`, donc la copie
+  a été vue) ou `control=failed` (Job `Failed`, qui ne dit pas que la copie a existé). Toute autre fin est un
+  échec.
 - CNPG pose le Cluster comme propriétaire du pod, du PVC et des Secrets qu'il crée : Kubernetes les
   supprime avec lui. La classe `longhorn-drill` est en `Delete` : le PV et le volume Longhorn suivent.
 
@@ -366,13 +370,27 @@ seul mécanisme de suppression, et il ne vise que le Cluster `postmill-restore`.
 `app-postmill-restore-check` passe `Degraded` (notification Argo) et `KubeJobFailed` peut se
 déclencher sur la dernière exécution en échec, jusqu'à 6 h après.
 
-**Recréation.** Le Cluster est un hook `Sync` : une synchronisation complète de
-`app-postmill-restore-drill` le recrée. Argo n'en lance pas après la suppression : le hook est hors
-comparaison et l'auto-réparation ne rejoue que les objets en écart, sans les hooks (comportement
-d'Argo CD, non rejoué ici). Restent une
-synchronisation à la main et un commit qui change un autre objet de ce dossier. Le CronJob le supprime de nouveau (35 à 85 min plus tard), mais
-la copie existe entre-temps : ne pas synchroniser cette application à la main, et ne pas modifier son
-dossier sans retirer `cluster.yaml` de `kustomization.yaml` dans le même commit.
+**Une seule copie par essai.** Argo CD n'applique jamais `cluster.yaml` (annotation
+`argocd.argoproj.io/hook: Skip`). Le Job `postmill-restore-create-3`, qui n'est pas un hook, crée la copie
+par `kubectl create` depuis le même fichier, monté en ConfigMap.
+
+- Preuve dans Argo CD **v3.6.6** (chart `argo-cd` 10.20.12) : la [doc des
+  hooks](https://github.com/argoproj/argo-cd/blob/v3.6.6/docs/user-guide/sync-waves.md) dit qu'un objet `Skip`
+  n'est pas appliqué. Le code le confirme : `syncPhases` (`gitops-engine/pkg/sync/sync_phase.go`) ne rend
+  aucune phase, donc aucune tâche de synchronisation ; `controller/state.go` et `controller/health.go`
+  l'excluent de l'état `Synced` et de la santé.
+- Le hook d'avant ne pouvait pas tenir la règle. Sans politique, un hook reçoit `BeforeHookCreation`
+  (`pkg/sync/hook/delete_policy.go`) : chaque relance le supprime et le recrée. Et au bout de
+  `controller.sync.timeout.seconds` (1800 s), Argo supprime un hook encore en cours
+  (`terminateHooksPreemptively`, `sync_context.go`). `retry.limit: 0` n'aurait empêché ni ce second cas,
+  ni une recréation au commit suivant.
+- `kubectl create` ne remplace rien : une réponse tardive de l'API donne `AlreadyExists` à l'essai suivant
+  du Job (`COPY_CREATE=PASS copy=already_there`).
+- Le Job n'a pas de TTL et ne rejoue pas une fois fini ; `activeDeadlineSeconds: 600` borne toute création à
+  ses 10 premières minutes. Une copie supprimée par le nettoyage ne revient donc pas.
+- Restent des gestes volontaires : supprimer le Job dans le cluster (Argo le recrée), le retirer de Git puis
+  le remettre, ou créer la copie à la main. Modifier l'image du Job fait échouer la synchronisation (champ
+  immuable), sans créer de copie : ne pas fusionner de mise à jour de ce dossier avant le retrait.
 
 **Pourquoi deux Applications.** Les objets du contrôle sont dans une Application sans vague ni hook :
 Argo n'attend pas la fin du Job, donc un contrôle en échec ne relance pas la restauration.
@@ -389,30 +407,45 @@ Argo n'attend pas la fin du Job, donc un contrôle en échec ne relance pas la r
   copie dans son environnement. Course rejouée une fois par l'auteur dans un k3s local jetable
   (journal non joint) : l'ancien Job a fini en `reason=connect`, le Job corrigé en `PASS`. La preuve rejouable
   est `tests/harness/postmill-restore-verify-test.sh`, qui refait la course sans kubelet. Correction : section
-  « Second essai Postmill ».
+  « Troisième essai Postmill ».
 - Le Job de contrôle est `Failed` : après la suppression, le CronJob finit donc toujours par
   `copy_never_proven_seen`. Ce code n'est atteint que si le Cluster et le PVC sont absents.
 
-### Second essai Postmill (branché le 26/12/2026)
+### Essai du 26/12/2026
 
-**Accord de Paul, 26/12/2026**, en conversation avec l'orchestrateur : **un** second essai de
-restauration, à un moment calme, **ce second essai seulement**. Il n'autorise ni la cible `orilue` ni un
-troisième essai. Bornes reprises du premier : copie temporaire de `pg-shared-homelab` (`orilue`
-comprise), des nombres de lignes en sortie, copie supprimée à la fin.
+Accord de Paul, 26/12/2026, pour **ce second essai seulement** (kube-ops#3250).
 
-L'Application `app-postmill-restore-check` rend le Job `postmill-restore-verify-2` de
+- Verdict : `POSTMILL_RESTORE=CONNECT_FAIL reason=copy_replaced`. **Données non contrôlées.**
+- La création du `Cluster` a échoué côté Argo (« request did not complete within requested timeout -
+  context deadline exceeded »). Les relances (`retry.limit: 3`) ont rejoué le hook `BeforeHookCreation` :
+  **4 copies** créées. La dernière, à 12 h 10 min 19 (heure de Paris), était saine ; la synchronisation a
+  fini `Succeeded` à 12 h 13 min 17. Le contrôle s'était connecté à la copie précédente.
+- 2 pods `full-recovery` `OOMKilled` (limite 1 Gi ; la base vivante a 2 Gi).
+- Copie et disques supprimés, prouvé à 12 h 58. Le CronJob n'a jamais rendu `PASS` : il exigeait un contrôle
+  `Complete`.
+
+### Troisième essai Postmill (préparé, en attente de l'accord)
+
+**Aucun accord à ce jour : la fusion demande un nouvel accord de Paul**, pour ce troisième essai. Les
+accords précédents ne le couvrent pas. Bornes proposées, celles des essais précédents : copie temporaire de
+`pg-shared-homelab` (`orilue` comprise), des nombres de lignes en sortie, copie supprimée à la fin.
+
+L'Application `app-postmill-restore-check` rend le Job `postmill-restore-verify-3` de
 `k8s/optional/postmill-restore-verify/` (`extraPaths` dans son `argocd-app.yaml`). Il lit le mot de passe
-dans un volume à chaque connexion, car CNPG en tire un neuf avec chaque Cluster ; le kubelet met ce
-volume à jour en une à deux minutes. La date `homelab/expires-at` repoussée au 10/01/2027 change le
-namespace : la fusion synchronise `app-postmill-restore-drill`, qui crée la copie.
+dans un volume à chaque connexion ; le kubelet met ce volume à jour en une à deux minutes. Si la copie est
+perdue, relancée ou remplacée en route, il écrit `POSTMILL_RESTORE_RESTART reason=…`, se reconnecte et
+**recommence tout depuis zéro** (bases `_relu` supprimées, comptes refaits), dans la limite de 55 min. Un
+verdict ne porte que sur une copie ; les nombres écrits avant une reprise ne valent pas. Le Job
+`postmill-restore-create-3` de `app-postmill-restore-drill` crée la copie à la synchronisation qui suit la
+fusion.
 
-**Attendu** : la copie démarre, le Job rend `POSTMILL_RESTORE=PASS` avec des nombres, puis le CronJob
-supprime la copie (35 à 85 min après sa création) et rend `CLEANUP=PASS`.
+**Attendu** : une seule copie, `POSTMILL_RESTORE=PASS` avec des nombres, puis suppression de la copie (35 à
+85 min après sa création) et `CLEANUP=PASS copy=absent control=passed`.
 
 | Verdict | Lecture |
 | --- | --- |
 | `PASS` | les deux bases se lisent, la relecture donne les mêmes comptes |
-| `CONNECT_FAIL` | pas de connexion en 40 min (`secret_missing`, `password_refused`, `name_unresolved`, `unreachable`), ou copie perdue (`lost_…`), relancée ou remplacée (`copy_replaced`) : **rien sur les données** |
+| `CONNECT_FAIL` | pas de connexion en 40 min (`secret_missing`, `password_refused`, `name_unresolved`, `unreachable`), ou copie perdue (`lost_…`), relancée ou remplacée (`copy_replaced`) sans reprise possible avant 50 min : **rien sur les données** |
 | `EMPTY` | aucune table ou aucune ligne |
 | `INCOMPLETE` | base ou table clé absente, `User` ou `Organization` vide, ou comptes différents |
 | `FAIL` | une étape du contrôle a échoué, la connexion marchant encore (raison = étape), ou 55 min dépassées (`timeout`) : **rien sur les données** |
@@ -432,35 +465,36 @@ La copie demande un volume de 20 Gi en `longhorn-drill`, sur le disque `fast` de
 - Mesure du **26/12/2026 à 08:39 UTC**, même requête, avant le second essai : **372,7 Go libres sur
   548,4**. Au même instant, aucune série `longhorn_volume_robustness` ni `kube_pod_status_ready` de la
   copie (témoins `databases` non vides) : la copie du premier essai est absente.
+- Aucune mesure refaite pour le troisième essai : **la relire avant de fusionner**.
 - La copie est bornée à 20 Gio.
 - Taille réelle des données de `pg-shared-homelab` : aucune mesure trouvée.
 - Aucune alerte sur le remplissage du disque `fast` : les métriques `longhorn_disk_*` ne sont pas
   collectées.
 
-Mémoire : PostgreSQL restauré a la limite du Cluster (1 Gi), le plugin barman-cloud 512 Mi
-(`ObjectStore.spec.instanceSidecarConfiguration.resources`).
+Mémoire : PostgreSQL restauré a une limite de 2 Gi (celle de la base vivante) et demande 768 Mi. CNPG 1.30.2
+donne `spec.resources` du Cluster à l'instance **et** aux pods `full-recovery` (`CreatePrimaryJob`,
+[`pkg/specs/jobs.go`](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/pkg/specs/jobs.go)). Le
+plugin barman-cloud garde 512 Mi (`ObjectStore.spec.instanceSidecarConfiguration.resources`). Non prouvé : que
+2 Gi suffisent à la restauration.
 
 ### Juste après la fusion
 
 Fusionner à un moment calme : la restauration lit R2 et écrit sur le disque de la base vivante.
 
-1. Dans les 10 min : `app-postmill-restore-drill` est `Synced` à la révision fusionnée et le Job
-   `postmill-restore-verify-2` existe. Lire `status.operationState.retryCount` de cette application
-   (`get_application` ; champ absent = 0). Au-dessus de 0, la synchronisation a été rejouée et la copie
-   a pu être recréée (hook `BeforeHookCreation` de `cluster.yaml`, jusqu'à 3 nouveaux essais) : prévenir
-   Paul. La cause du premier échec de synchronisation du 25/12 reste inconnue.
-   `app-postmill-restore-check` peut rester en cours et `OutOfSync` bien après 10 min, ancien Job
-   `postmill-restore-verify` encore présent : avec `PruneLast=true`, Argo peut attendre que le Job `-2`
-   soit `Healthy` avant de retirer l'ancien. C'est attendu (déduit du code d'Argo CD, non observé) :
-   ne rien synchroniser à la main.
+1. Dans les 10 min : `app-postmill-restore-drill` est `Synced` à la révision fusionnée, le Job
+   `postmill-restore-create-3` est `Healthy` (message du pod : `COPY_CREATE=PASS`) et le Job
+   `postmill-restore-verify-3` existe. `copy=already_there` dit qu'une réponse de l'API s'est perdue, pas
+   qu'il y a deux copies. `NOT_PASS` et Job `Degraded` : aucune copie n'est à attendre, ne rien relancer.
+   `app-postmill-restore-check` peut rester en cours et `OutOfSync`, ancien Job `postmill-restore-verify-2`
+   encore présent : avec `PruneLast=true`, Argo peut attendre que le Job `-3` soit `Healthy` avant de retirer
+   l'ancien (déduit du code d'Argo CD). Ne rien synchroniser à la main.
 2. Dans les 20 min : le CronJob `postmill-restore-cleanup` a lancé un Job enfant après la fusion, qui
    rend `reason=cluster_too_young`. Sans passage planifié, la suppression n'aura pas lieu : prévenir Paul.
-   Un Job de restauration ou un pod `postmill-restore-1` doit être visible (Grafana Cloud ci-dessous).
-   Si la copie n'apparaît pas, ne pas synchroniser à la main.
+   Un Job de restauration ou un pod `postmill-restore-1` doit être visible (Grafana Cloud ci-dessous). Argo ne
+   dit rien de l'état du `Cluster` : il ne l'applique pas.
 3. Avant 70 min : le Job de contrôle a rendu son verdict.
-4. 1 h 30 après la fusion : vérifier que la copie est absente (lectures ci-dessous) et que le CronJob dit
-   « completed its last execution successfully ». « Environ 85 min » suppose une place de pod libre : un
-   pod resté en attente est coupé à 5 min et la copie reste.
+4. 1 h 30 après la fusion : vérifier que la copie est absente (lectures ci-dessous). « Environ 85 min »
+   suppose une place de pod libre : un pod resté en attente est coupé à 5 min et la copie reste.
 5. Après l'absence : lire encore que la copie n'est pas revenue, puis ouvrir le retrait.
 
 ### Lecture de la preuve
@@ -471,24 +505,26 @@ CronJob qui n'a jamais réussi.
 
 | Message du CronJob `postmill-restore-cleanup` | Lecture |
 | --- | --- |
-| `CronJob has completed its last execution successfully` | au dernier passage : Cluster et PVC absents, contrôle `Complete` |
+| `CronJob has completed its last execution successfully` | au dernier passage : Cluster et PVC absents, contrôle fini. **Ne dit pas que le contrôle a réussi** : lire `control=` |
 | `CronJob has not completed its last execution successfully` | copie présente, ou absence non prouvée |
 | `The CronJob never completed successfully. It may not be healthy` (statut `Healthy`) | **aucune preuve** |
 | `CronJob has not been scheduled yet` (statut `Healthy`) | **aucune preuve** |
 | `The job is running. Its last execution may not have been successful` (statut `Healthy`) | relire après le passage |
 
-Le Job `postmill-restore-verify-2` : `Healthy` = `POSTMILL_RESTORE=PASS` ; `Degraded` = un autre verdict
+Le Job `postmill-restore-verify-3` : `Healthy` = `POSTMILL_RESTORE=PASS` ; `Degraded` = un autre verdict
 de la table ci-dessus (`CONNECT_FAIL`, `EMPTY`, `INCOMPLETE`, `FAIL`), ou Job coupé à 70 min
 (`activeDeadlineSeconds: 4200`). Absent ou sans `health` :
 `NOT_TESTED`. Les Jobs créés par le CronJob apparaissent aussi dans l'arbre (trois succès et un échec
 gardés).
 
-La preuve complète est : contrôle `Healthy` et message « completed its last execution successfully ».
+La preuve complète est : contrôle `Healthy`, message « completed its last execution successfully » et, sur le
+pod du dernier passage, `CLEANUP=PASS copy=absent control=passed`.
 C'est un état à l'instant du dernier passage, relu à chaque lecture. La raison d'un échec est dans le
-message de santé du **pod** (message de fin du conteneur, `CLEANUP=NOT_PASS reason=…`). PV et volume
+message de santé du **pod** (message de fin du conteneur, `CLEANUP=NOT_PASS reason=…`). Si ce message n'est
+pas lisible, l'état du Job de contrôle distingue les deux succès. PV et volume
 Longhorn ne sont pas lisibles par le portail : voir Grafana Cloud ci-dessous.
 
-**Grafana Cloud** (lecture), pour l'absence quand le contrôle n'est pas `Complete`, ou en confirmation.
+**Grafana Cloud** (lecture), pour l'absence quand le contrôle n'est pas fini, ou en confirmation.
 Les deux premières requêtes ne rendent **aucune série**, et les deux témoins en rendent.
 
 ```promql
@@ -518,9 +554,11 @@ supprime rien. **La copie et sa source partent avant le CronJob.** Condition pou
 est absente (message de succès du CronJob, ou les requêtes Grafana Cloud ci-dessus avec leurs témoins).
 
 1. **PR 1, la source** : dans `postmill-restore-drill/kustomization.yaml`, ne garder que
-   `namespace.yaml` et `networkpolicy.yaml` (retirer `cluster.yaml` et `objectstore.yaml`). `prune`
-   supprime l'`ObjectStore` et le Secret de la clé R2. Le CronJob reste. Retirer le dossier de
-   `active_drill_roots`, le test `postmill-restore-cleanup-test.sh` et ses deux inscriptions, et la
+   `namespace.yaml` et `networkpolicy.yaml` (retirer `cluster.yaml`, `objectstore.yaml`, `create-rbac.yaml`,
+   `create-job.yaml` et le `configMapGenerator`). `prune` supprime l'`ObjectStore`, le Secret de la clé R2 et
+   le Job de création. Le CronJob reste. Retirer le dossier de
+   `active_drill_roots`, les tests `postmill-restore-cleanup-test.sh` et
+   `postmill-restore-single-copy-test.sh` et leurs inscriptions, et la
    section PLT-1088 de `orilue-restore-drill-logs-test.sh`. **Garder la ligne `postmill-restore` de
    `cnpg-cluster-inventory.md`** : `cluster.yaml` reste sous `k8s/`.
 2. **PR 2, le CronJob** : au moins 35 min après la fusion de la PR 1, et copie toujours absente

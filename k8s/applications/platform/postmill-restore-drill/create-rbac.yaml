@@ -1,0 +1,32 @@
+# Droits du seul Job de création : créer un Cluster dans ce namespace, rien d'autre. `create` ne se borne
+# pas par nom ; ni lecture, ni modification, ni suppression.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postmill-restore-create
+  namespace: postmill-restore-drill
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: postmill-restore-create
+  namespace: postmill-restore-drill
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: postmill-restore-create
+  namespace: postmill-restore-drill
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: postmill-restore-create
+subjects:
+  - kind: ServiceAccount
+    name: postmill-restore-create
+    namespace: postmill-restore-drill

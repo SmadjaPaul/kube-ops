@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-1088 : le contrôle des données du second essai Postmill suit le mot de passe courant de la copie
+# PLT-1088 : le contrôle des données du troisième essai Postmill suit le mot de passe courant de la copie
 # et rend un verdict par cas (CONNECT_FAIL, EMPTY, INCOMPLETE, PASS). Une seule Application le branche.
 #
 # Le vrai script du Job est joué contre un PostgreSQL jetable (socket Unix, mot de passe exigé). Données
@@ -69,9 +69,10 @@ job_s=$(yq -r 'select(.kind == "Job") | .spec.activeDeadlineSeconds' "$work/rend
 
 # Même script, dossier du Secret local et délais courts.
 sed -e "s|/secret/|$work/secret/|g" -e "s/+ $connect_s /+ \${WAIT_S:-3} /" -e 's/sleep 10$/sleep 1/' \
+  -e 's/+ 600 ))$/+ ${RETRY_S:-60} ))/' \
   -e "s/^sleep $total_s &/sleep \${TOTAL_S:-120} \&/" \
   "$work/job.src.sh" >"$work/job.sh"
-{ grep -qF "$work/secret/password" "$work/job.sh" && grep -qF 'WAIT_S' "$work/job.sh" && grep -qF 'TOTAL_S' "$work/job.sh" && grep -qE '^[[:space:]]*sleep 1$' "$work/job.sh"; } ||
+{ grep -qF "$work/secret/password" "$work/job.sh" && grep -qF 'WAIT_S' "$work/job.sh" && grep -qF 'RETRY_S' "$work/job.sh" && grep -qF 'TOTAL_S' "$work/job.sh" && grep -qE '^[[:space:]]*sleep 1$' "$work/job.sh"; } ||
   fail "reason=local_script"
 
 mkdir -p "$work/data" "$work/sock" "$work/secret"
@@ -155,10 +156,11 @@ stop
 refused serveur_absent 'CONNECT_FAIL reason=unreachable'
 start
 
-# --- copie remplacée en route : jamais un verdict sur les données. La doublure `$2` s'arrête à son
-# premier appel qui contient `$3` ; la base est alors changée par `$4` et relancée, puis tout reprend.
-replaced() { # $1 cas
-  local shim="$work/shim-$1" pid
+# --- copie remplacée en route : le contrôle repart de zéro, et le verdict ne porte que sur la nouvelle. La
+# doublure `$2` s'arrête à son premier appel qui contient `$3` ; la base est alors changée par `$4` et relancée
+# (instant de démarrage neuf), puis tout reprend.
+paused() { # $1 cas, $2 commande, $3 motif, $4 changement, $5 script ; laisse le contrôle en arrière-plan ($pid)
+  local shim="$work/shim-$1"
   databases
   mkdir "$shim"
   cat >"$shim/$2" <<SHIM
@@ -170,26 +172,67 @@ fi
 exec "$bindir/$2" "\$@"
 SHIM
   chmod +x "$shim/$2"
-  sed "1i PATH=$shim:\$PATH" "$work/job.sh" >"$work/job.replaced.sh"
+  sed "1i PATH=$shim:\$PATH" "$5" >"$work/job.replaced.sh"
   WAIT_S=60 run "$work/job.replaced.sh" &
   pid=$!
   for _ in $(seq 150); do [ ! -e "$shim/paused" ] || break; sleep 0.2; done
   [ -e "$shim/paused" ] || fail "reason=$1_never_paused"
   "$4"
+}
+resume() { # $1 cas
   stop
   start
-  : >"$shim/go"
-  if wait "$pid"; then fail "reason=$1_accepted"; fi
-  expect "$1" 'CONNECT_FAIL reason=copy_replaced'
+  : >"$work/shim-$1/go"
+}
+restarted() { # $1 cas : une reprise, et aucun nombre d'avant elle dans le message de fin
+  grep -qx 'POSTMILL_RESTORE_RESTART reason=copy_replaced' "$work/out" || fail "reason=$1_no_restart"
+  [ "$(grep -o 'postmill_rows=' "$work/end" | wc -l | tr -d ' ')" -le 1 ] || fail "reason=$1_mixed_report"
+}
+replaced() { # $1 cas, $2 commande, $3 motif, $4 changement, $5 verdict sur la nouvelle copie
+  paused "$1" "$2" "$3" "$4" "$work/job.sh"
+  resume "$1"
+  local rc=0
+  wait "$pid" || rc=$?
+  if [ "$5" = PASS ]; then [ "$rc" = 0 ] || fail "reason=$1 $(tail -1 "$work/out")"; else [ "$rc" != 0 ] || fail "reason=$1_accepted"; fi
+  expect "$1" "$5"
+  restarted "$1"
 }
 lose_database() { sql -c 'drop database postmillinngest'; }
-lose_tables() { sql -d postmill -c 'drop table "User", "Organization", "File", "ApiKey"'; }
-lose_rows() { sql -d postmill -c 'truncate "User", "Organization", "File", "ApiKey"'; }
 lose_user() { sql -d postmill -c 'truncate "User"'; }
-replaced remplacee_avant_les_bases psql 'from pg_database where' lose_database
-replaced remplacee_sans_table psql query_to_xml lose_tables
-replaced remplacee_comptes psql query_to_xml lose_user
-replaced remplacee_pendant_le_dump pg_dump -Fc lose_rows
+more_rows() { sql -d postmill -c 'insert into "File" values (2), (3)'; }
+replaced remplacee_avant_les_bases psql 'from pg_database where' lose_database 'INCOMPLETE reason=database_missing'
+replaced remplacee_comptes psql query_to_xml lose_user 'INCOMPLETE reason=key_table_empty'
+# La copie change après les comptes de `postmill` : le second contrôle refait tout, avec les nouveaux nombres.
+replaced remplacee_entre_les_bases psql 'create database postmillinngest_relu' more_rows PASS
+grep -q 'postmill_rows=6 ' "$work/end" || fail "reason=restart_counts_not_redone"
+replaced remplacee_pendant_le_dump pg_dump -Fc more_rows PASS
+grep -q 'postmill_rows=6 ' "$work/end" || fail "reason=restart_counts_not_redone"
+
+# Témoin négatif : sans la comparaison de copie, le même changement donne un PASS sur les anciens nombres.
+sed '/|| restart copy_replaced$/d' "$work/job.sh" >"$work/job.mixed.sh"
+if cmp -s "$work/job.sh" "$work/job.mixed.sh"; then fail "reason=mixed_mutation_did_not_apply"; fi
+paused melange psql 'create database postmillinngest_relu' more_rows "$work/job.mixed.sh"
+resume melange
+wait "$pid" || fail "reason=mixed_witness $(tail -1 "$work/out")"
+{ grep -q 'postmill_rows=4 ' "$work/end" && ! grep -q POSTMILL_RESTORE_RESTART "$work/out"; } ||
+  fail "reason=mixed_mutation_not_detected"
+
+# Témoin négatif : sans la suppression des `_relu`, la reprise sur la même copie échoue.
+sed '/drop database if exists \${db}_relu/d;s/^\( *\)for db in postmill postmillinngest; do$/&\n\1  :/' "$work/job.sh" >"$work/job.nodrop.sh"
+if cmp -s "$work/job.sh" "$work/job.nodrop.sh"; then fail "reason=nodrop_mutation_did_not_apply"; fi
+paused sans_drop psql 'create database postmillinngest_relu' more_rows "$work/job.nodrop.sh"
+resume sans_drop
+if wait "$pid"; then fail "reason=nodrop_mutation_not_detected"; fi
+expect sans_drop 'FAIL reason=create_database_postmill'
+
+# Copie qui ne revient pas : la connexion perdue reste le verdict.
+paused perdue psql query_to_xml more_rows "$work/job.sh"
+stop
+: >"$work/shim-perdue/go"
+if wait "$pid"; then fail "reason=perdue_accepted"; fi
+start
+grep -qx 'POSTMILL_RESTORE_RESTART reason=lost_unreachable' "$work/out" || fail "reason=perdue_no_restart"
+expect perdue 'CONNECT_FAIL reason=lost_unreachable'
 
 # --- délai total : un dump bloqué laisse un verdict, au journal et dans le message de fin.
 databases
