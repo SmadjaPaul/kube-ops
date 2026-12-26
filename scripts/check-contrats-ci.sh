@@ -14,6 +14,7 @@ bash tests/harness/oke-offsite-database-contract-test.sh
 bash tests/harness/vaultwarden-contract-test.sh
 bash tests/harness/ci-writes-promtool-test.sh
 bash tests/harness/guide-apps-state-promtool-test.sh
+bash tests/harness/hubble-certs-expiry-promtool-test.sh
 bash tests/harness/plt-995-alert-noise-promtool-test.sh
 # Watchdog, puis Velero, Kyverno, jeton Home Assistant, Orilue et Authentik (enchaînés par ce test).
 bash tests/harness/alertmanager-watchdog-promtool-test.sh

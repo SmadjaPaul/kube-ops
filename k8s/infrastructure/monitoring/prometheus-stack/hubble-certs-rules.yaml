@@ -1,0 +1,29 @@
+# Argo CD garde les certificats Hubble en place (ApplicationSet infrastructure, ignoreDifferences) :
+# Git ne les renouvelle plus et ils durent 365 jours. Aucune metrique ne publie leur echeance : la
+# regle lit l'age du Secret. Un Secret mis a jour sur place garde sa date de creation : l'alerte
+# s'arme alors plus tot que l'echeance, jamais plus tard.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hubble-certs-expiry
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: hubble-certs-expiry
+      rules:
+        - alert: HubbleCertificatesExpiring
+          expr: |-
+            time() - kube_secret_created{namespace="kube-system",secret="hubble-server-certs"} > 335 * 86400
+          for: 1h
+          labels:
+            severity: warning
+            automation: human
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#hubblecertificatesexpiring
+            summary: The Hubble certificates Secret is older than 335 days.
+            description: >-
+              The certificates last 365 days and Git no longer renews them. Delete the three Secrets
+              in one command, never one alone, then sync infra-network. From homelab-infra:
+              just kubectl -n kube-system delete secret cilium-ca hubble-server-certs hubble-relay-client-certs
