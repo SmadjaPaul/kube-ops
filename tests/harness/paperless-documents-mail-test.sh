@@ -71,6 +71,7 @@ for person, pk in {"corinne": 21, "maureen": 20, "paul": 14}.items():
     rule_ = rules["document-" + person]
     assert rule_["owner"].pk == pk
     assert "filter_to" not in rule_, "Cc and Bcc must be imported too"
+    assert rule_["attachment_type"] is Rule.AttachmentProcessing.EVERYTHING, "inline files too"
     assert accounts[rule_["account"]]["username"] == f"document-{person}@example.test"
     assert accounts[rule_["account"]]["password"] == "x-" + person
 Account.objects.filter.return_value.exclude.assert_called_with(name__in=list(accounts))
