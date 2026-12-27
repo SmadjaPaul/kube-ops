@@ -1,0 +1,468 @@
+# PLT-1133 : tableau « Coûts ». Les panneaux lisent les lignes `finops_*` du journal du
+# CronJob monitoring/finops (Loki, source par défaut du type loki).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-finops-dashboard
+  namespace: monitoring
+  annotations:
+    grafana_folder: "00 — Overview"
+  labels:
+    grafana_dashboard: "1"
+data:
+  finops.json: |
+    {
+      "uid": "finops-couts",
+      "title": "Coûts",
+      "description": "Coûts de la plateforme, relevé quotidien (PLT-1133).",
+      "tags": [
+        "finops"
+      ],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "1h",
+      "time": {
+        "from": "now-24h",
+        "to": "now"
+      },
+      "editable": false,
+      "templating": {
+        "list": [
+          {
+            "name": "DS_LOKI",
+            "label": "Loki",
+            "type": "datasource",
+            "query": "loki"
+          }
+        ]
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Mois en cours, montants connus (EUR)",
+          "type": "stat",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 5
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{scope}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_total_eur\\\\{\" | regexp `scope=\"(?P<scope>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (scope)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyEUR",
+              "noValue": "inconnu"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          },
+          "description": "Total des seules sources connues : lire avec le nombre de sources inconnues. USD converti au taux fixe de montants.json."
+        },
+        {
+          "id": 2,
+          "title": "Budget mensuel (EUR)",
+          "type": "stat",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 0,
+            "w": 8,
+            "h": 5
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{scope}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_budget_eur\\\\{\" | regexp `scope=\"(?P<scope>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (scope)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyEUR",
+              "noValue": "inconnu"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          }
+        },
+        {
+          "id": 3,
+          "title": "Sources inconnues",
+          "type": "stat",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 0,
+            "w": 8,
+            "h": 5
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{scope}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_unknown_sources\\\\{\" | regexp `scope=\"(?P<scope>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (scope)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "inconnu"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          },
+          "description": "Une source inconnue n'est pas à zéro."
+        },
+        {
+          "id": 4,
+          "title": "État des sources",
+          "type": "table",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 5,
+            "w": 24,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{provider}} {{source}} {{status}} {{reason}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_source_status\\\\{\" | regexp `provider=\"(?P<provider>[^\"]*)\"` | regexp `source=\"(?P<source>[^\"]*)\"` | regexp `status=\"(?P<status>[^\"]*)\"` | regexp `reason=\"(?P<reason>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (provider,source,status,reason)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {},
+          "transformations": [
+            {
+              "id": "labelsToFields",
+              "options": {}
+            },
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value": "Présent",
+                  "Value #A": "Présent"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "title": "Coût par fournisseur et service, 3 mois (devise d'origine)",
+          "type": "table",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 14,
+            "w": 24,
+            "h": 10
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{month}} {{provider}} {{service}} {{currency}} {{status}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_cost\\\\{\" | regexp `month=\"(?P<month>[^\"]*)\"` | regexp `provider=\"(?P<provider>[^\"]*)\"` | regexp `service=\"(?P<service>[^\"]*)\"` | regexp `currency=\"(?P<currency>[^\"]*)\"` | regexp `status=\"(?P<status>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (month,provider,service,currency,status)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {},
+          "transformations": [
+            {
+              "id": "labelsToFields",
+              "options": {}
+            },
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value": "Montant",
+                  "Value #A": "Montant"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "title": "R2 : opérations par bucket et classe",
+          "type": "table",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 24,
+            "w": 12,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{month}} {{bucket}} {{classe}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_r2_operations\\\\{\" | regexp `month=\"(?P<month>[^\"]*)\"` | regexp `bucket=\"(?P<bucket>[^\"]*)\"` | regexp `classe=\"(?P<classe>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (month,bucket,classe)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {},
+          "description": "Gratuit par mois pour le compte : 1 million en classe A, 10 millions en classe B.",
+          "transformations": [
+            {
+              "id": "labelsToFields",
+              "options": {}
+            },
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value": "Opérations",
+                  "Value #A": "Opérations"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "R2 : Go-mois par bucket",
+          "type": "table",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 24,
+            "w": 12,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{month}} {{bucket}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_r2_storage_gb_month\\\\{\" | regexp `month=\"(?P<month>[^\"]*)\"` | regexp `bucket=\"(?P<bucket>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (month,bucket)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {},
+          "description": "Gratuit pour le compte : 10 Go-mois.",
+          "transformations": [
+            {
+              "id": "labelsToFields",
+              "options": {}
+            },
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value": "Go-mois",
+                  "Value #A": "Go-mois"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "title": "Usage relevé",
+          "type": "table",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 33,
+            "w": 18,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{month}} {{provider}} {{service}} {{unit}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_usage\\\\{\" | regexp `month=\"(?P<month>[^\"]*)\"` | regexp `provider=\"(?P<provider>[^\"]*)\"` | regexp `service=\"(?P<service>[^\"]*)\"` | regexp `unit=\"(?P<unit>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (month,provider,service,unit)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {},
+          "transformations": [
+            {
+              "id": "labelsToFields",
+              "options": {}
+            },
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value": "Quantité",
+                  "Value #A": "Quantité"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "title": "Âge des montants saisis (jours)",
+          "type": "table",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 33,
+            "w": 6,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{provider}} {{service}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_amount_age_days\\\\{\" | regexp `provider=\"(?P<provider>[^\"]*)\"` | regexp `service=\"(?P<service>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (provider,service)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {},
+          "transformations": [
+            {
+              "id": "labelsToFields",
+              "options": {}
+            },
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value": "Jours",
+                  "Value #A": "Jours"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }

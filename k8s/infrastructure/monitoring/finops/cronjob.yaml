@@ -1,0 +1,69 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: finops
+  namespace: monitoring
+  labels: {app.kubernetes.io/name: finops, app.kubernetes.io/part-of: monitoring}
+spec:
+  schedule: "10 5 * * *"
+  timeZone: Europe/Paris
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 21600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: finops, app.kubernetes.io/part-of: monitoring}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: finops
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile: {type: RuntimeDefault}
+          volumes:
+            - name: code
+              configMap: {name: finops}
+            - name: secrets
+              secret: {secretName: finops-sources, optional: true, defaultMode: 0440}
+            - name: gcp-token
+              projected:
+                defaultMode: 0440
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      expirationSeconds: 3600
+                      audience: //iam.googleapis.com/projects/754441152177/locations/global/workloadIdentityPools/homelab-cluster/providers/talos
+          containers:
+            - name: finops
+              # Même image que factory-dora : déjà présente sur le nœud.
+              image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+              imagePullPolicy: IfNotPresent
+              command: [python3, -I, /code/finops.py, /code/montants.json, /secrets]
+              env:
+                # Valeurs de homelab-infra terraform/gcp-arc (sorties finops_*), non secrètes.
+                - {name: GCP_TOKEN_FILE, value: /var/run/finops-gcp/token}
+                - {name: GCP_AUDIENCE, value: //iam.googleapis.com/projects/754441152177/locations/global/workloadIdentityPools/homelab-cluster/providers/talos}
+                - {name: GCP_SERVICE_ACCOUNT, value: finops-reader@perso-stockage.iam.gserviceaccount.com}
+                - {name: GCP_PROJECT, value: perso-stockage}
+                - {name: GCP_DATASET, value: billing_export}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 10m, memory: 64Mi}
+                limits: {cpu: "1", memory: 256Mi}
+              volumeMounts:
+                - {name: code, mountPath: /code, readOnly: true}
+                - {name: secrets, mountPath: /secrets, readOnly: true}
+                - {name: gcp-token, mountPath: /var/run/finops-gcp, readOnly: true}
