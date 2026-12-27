@@ -81,6 +81,9 @@ cluster. Il faut la retirer de la base. Gestes de Paul ou d'un agent admin manda
 2. En superutilisateur sur la base `miniflux` :
    `DELETE FROM api_keys WHERE description = 'Assistant (Mes applications)' AND created_at = '2000-01-01 00:00:00+00';`
    L'effet est immédiat. Les clés créées par les personnes restent.
+   Une clé sortie du cluster permet aussi d'en créer d'autres sur le même compte, sous un autre nom : lister toutes les
+   clés récentes, `SELECT id, user_id, description, created_at, last_used_at FROM api_keys ORDER BY created_at DESC;`,
+   vérifier avec la personne celles qu'elle ne reconnaît pas et les supprimer (`DELETE FROM api_keys WHERE id = <id>;`).
 3. Si la graine ou le mot de passe du rôle a fui, la changer (ci-dessus ; pour le rôle, « Database role passwords » du
    runbook) avant de retirer `suspend`. Sinon la tâche réinscrit les mêmes clés.
 

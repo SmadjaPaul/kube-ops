@@ -1,6 +1,6 @@
 # Graine des jetons Paperless de l'assistant, faite dans le cluster : aucun geste, aucune copie hors de lui. La passerelle
-# MCP la lit par le store k8s-paperless. Rotation : supprimer le Secret, puis redémarrer Paperless et la passerelle
-# (docs/operations/documents-assistant.md). CreationPolicy Orphan : le Secret survit à l'ExternalSecret.
+# MCP la lit par le store k8s-paperless. CreatedOnce + Orphan : ne JAMAIS supprimer le Secret, il n'est pas recréé et
+# Paperless ne redémarre plus. Rotation par renommage (docs/operations/documents-assistant.md, « Changer la graine »).
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:

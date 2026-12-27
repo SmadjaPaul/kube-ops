@@ -24,13 +24,21 @@ vient du jeton vérifié ; le chemin `/webdav/Agent/` est écrit dans la passere
 ## Droit et accord
 
 Le droit vient du groupe `family` : aucun groupe d'accord à part, rien à ajouter à la main. L'accord est le geste de
-la personne, qui relie « Mes fichiers » et accepte la page de consentement. La population d'OpenCloud reste vérifiée à
-l'échange. Un compte hors de `family`, même dans `professional`, est refusé.
+la personne, qui relie « Mes fichiers » et accepte la page de consentement. Cette page nomme la portée `fichiers` : les
+fichiers du dossier « Agent », envoyés au fournisseur du modèle. La route exige cette portée. La population d'OpenCloud
+reste vérifiée à l'échange. Un compte hors de `family`, même dans `professional`, est refusé.
+
+**Connexion faite avant ce changement** : elle ne porte pas la portée, les trois outils ne sont plus offerts. La personne
+supprime « Mes fichiers » dans ses connecteurs, l'ajoute de nouveau et accepte la page.
 
 ## Fermer
 
-Une personne : elle supprime « Mes fichiers » dans ses connecteurs de Rakazo. Pour fermer malgré elle : la sortir de
-`family` (retire aussi ses autres accès famille) ; les jetons déjà émis expirent en quelques minutes. Tout le monde :
+Une personne : elle supprime « Mes fichiers » dans ses connecteurs de Rakazo. L'assistant n'utilise plus son jeton, mais
+Authentik garde le consentement (4 semaines : une nouvelle liaison passe sans la page) et le jeton de renouvellement
+(30 jours, valable chez qui le détient). Pour les révoquer, dans l'administration d'Authentik, « Directory », « Users »,
+la personne : onglet des consentements, supprimer celui de « Mes fichiers » ; onglet des jetons de renouvellement OAuth,
+supprimer ceux de `mcp-fichiers`. Les jetons d'accès déjà émis expirent en 5 minutes. Libellés de l'interface :
+NOT_TESTED. Pour fermer malgré elle : la sortir de `family` (retire aussi ses autres accès famille). Tout le monde :
 retirer la route.
 
 ## Retirer l'ancien groupe `agent-fichiers`

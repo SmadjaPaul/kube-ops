@@ -1867,12 +1867,13 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/fichiers/mcp
-                  scopesSupported: [openid, offline_access]
+                  scopesSupported: [openid, offline_access, fichiers]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "fichiers" && mcp.tool.name in ["list_fichiers", "list_sous_dossier", "read_fichier"]
+                      mcp.tool.target == "fichiers" && mcp.tool.name in ["list_fichiers", "list_sous_dossier", "read_fichier"] &&
+                      jwt.fichiers == true
               mcpGuardrails:
                 processors:
                 - kind: expression

@@ -117,6 +117,19 @@ entries:
         assistant lit est envoyé au fournisseur de son modèle (MiniMax).
       expression: |
         return {"sante": True}
+  # « Mes fichiers » (docs/operations/agent-fichiers.md) : portée `fichiers`, à elle seule, pour que la page de
+  # consentement nomme les fichiers et leur envoi au fournisseur du modèle. La route l'exige : une connexion faite avant
+  # ne lit plus tant que la personne n'a pas relié de nouveau et accepté.
+  - id: mcp_fichiers_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: files of the person"}
+    attrs:
+      name: "MCP gateway: files of the person"
+      scope_name: fichiers
+      description: >-
+        Lire les fichiers de ton dossier « Agent » ; ce que ton assistant lit est envoyé au fournisseur de son modèle
+      expression: |
+        return {"fichiers": True}
   - id: mcp_paul_claude_code_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}
@@ -497,6 +510,7 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_fichiers_scope
   - id: mcp_fichiers_application
     model: authentik_core.application
     identifiers: {slug: mcp-fichiers}

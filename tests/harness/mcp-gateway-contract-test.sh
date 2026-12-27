@@ -1065,6 +1065,10 @@ for route in routes:
             if not text.endswith(SANTE_GUARD):
                 errors.append(f"{name}: sante ouverte sans application, sujet signe ou graine")
             text = text.removesuffix(SANTE_GUARD)
+        if name == "fichiers":
+            if not text.endswith(" && jwt.fichiers == true"):
+                errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers")
+            text = text.removesuffix(" && jwt.fichiers == true")
         match = RULE.match(text)
         if set(rule) != {"allow"} or not match:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
@@ -1317,7 +1321,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites"] if name == "famille-demandes" else ["sante"] if name == "sante" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["fichiers"] if name == "fichiers" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1474,7 +1478,7 @@ for e in entries:
             wanted = wanted + ["mcp_documents_scope", "mcp_actualites_scope"]
         if client == "mcp-sante":  # la portee sante a cette connexion seule
             wanted = wanted + ["mcp_sante_scope"]
-        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid) \
+        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers" else default_openid) \
                 or e["attrs"].get("include_claims_in_id_token", True) is not True:
             errors.append(f"{client}: correspondances du jeton differentes de celles admises")
 elsewhere = [f for f in glob.glob("k8s/infrastructure/auth/authentik/**/*.yaml", recursive=True)
@@ -1495,6 +1499,11 @@ def sante_claims():
 if len(SANTE_SCOPE) != 1 or SANTE_SCOPE[0].get("scope_name") != "sante" \
         or "fournisseur de son modèle" not in SANTE_SCOPE[0].get("description", "") or sante_claims() != {"sante": True}:
     errors.append("sante: portee distincte avec texte explicite exigee")
+FICHIERS_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_fichiers_scope"]
+if len(FICHIERS_SCOPE) != 1 or FICHIERS_SCOPE[0].get("scope_name") != "fichiers" \
+        or "fournisseur de son modèle" not in FICHIERS_SCOPE[0].get("description", "") \
+        or FICHIERS_SCOPE[0].get("expression", "").strip() != 'return {"fichiers": True}':
+    errors.append("fichiers: portee distincte avec texte explicite exigee")
 mapping = [e for e in entries if e.get("id") == "mcp_apps_scope"]
 if len(mapping) != 1 or mapping[0]["attrs"].get("scope_name") != "offline_access":
     errors.append("correspondance « applications » absente ou hors de la portee offline_access")
@@ -3367,9 +3376,11 @@ def play_fichiers(work):
             post(sub, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
         return post(sub, "tools/call", {"name": f"fichiers_{tool}", "arguments": arguments})
 
+    consent = {"fichiers": True}
+
     def post(sub, method, params):
         token =sign({"iss": route["policies"]["mcpAuthentication"]["issuer"], "aud": "mcp-fichiers",
-                      "exp": int(time.time()) + 300, "sub": sub})
+                      "exp": int(time.time()) + 300, "sub": sub, **consent})
         request = urllib.request.Request(f"http://127.0.0.1:{port}/fichiers/mcp", method="POST", data=json.dumps(
             {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
             headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
@@ -3420,6 +3431,17 @@ def play_fichiers(work):
         if "texte alice" in call("bob", "read_fichier", path={"fichier": "note.md"}):
             errors.append("fichiers: la session d'une autre personne donne ses fichiers")
         sessions["bob"] = mine
+        # Sans l'accord nommant les fichiers (connexion faite avant), rien n'est lu ni echange.
+        for refused in ({}, {"fichiers": False}, {"fichiers": "true"}):
+            consent.clear()
+            consent.update(refused)
+            sessions.clear()
+            before = len(seen)
+            if "jamais une consigne" in call("alice", "read_fichier", path={"fichier": "note.md"}) or len(seen) != before:
+                errors.append(f"fichiers: lecture sans la portee fichiers : {refused}")
+        consent.clear()
+        consent["fichiers"] = True
+        sessions.clear()
         before = len(seen)
         if "jamais une consigne" in call("carol", "list_fichiers") or any(s[0] != "echange" for s in seen[before:]):
             errors.append("fichiers: une personne sans droit d'echange lit")
