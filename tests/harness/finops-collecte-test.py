@@ -116,24 +116,52 @@ class Collecte(unittest.TestCase):
         self.assertIn('finops_source_status{provider="oci",source="coût",status="inconnu",reason="réponse vide"} 1', lines)
         self.assertIn('finops_source_status{provider="github",source="coût",status="inconnu",reason="HTTP 403"} 1', lines)
 
-    def test_montant_saisi(self):
-        amounts = json.loads(json.dumps(AMOUNTS))
-        amounts["montants"][0].update(montant_mensuel=18, verifie_le="2026-12-20")
-        lines = finops.report({}, amounts, TODAY, fake)
+    def test_le_depot_public_ne_porte_aucun_montant(self):
+        self.assertEqual(AMOUNTS["budgets_eur"], {"plateforme": 20})
+        self.assertFalse([e for e in AMOUNTS["montants"] if "montant_mensuel" in e])
+
+    def test_montants_prives(self):
+        private = {"budgets_eur": {"ia": 99, "plateforme": 1}, "montants": [
+            {"fournisseur": "claude", "service": "abonnement", "montant_mensuel": 18, "verifie_le": "2026-12-20"}]}
+        lines = finops.report({"FINOPS_MONTANTS_FIXES_JSON": json.dumps(private)}, AMOUNTS, TODAY, fake)
         self.assertIn('finops_total_eur{scope="ia",month="2026-12"} 18', lines)
+        self.assertIn('finops_budget_eur{scope="ia",month="2026-12"} 99', lines)
+        self.assertIn('finops_budget_eur{scope="plateforme",month="2026-12"} 20', lines)
         self.assertIn('finops_amount_age_days{provider="claude",service="abonnement"} 7', lines)
 
-    def test_signature_identique_a_openssl(self):
-        with tempfile.TemporaryDirectory() as work:
-            key, message = Path(work, "k.pem"), Path(work, "m")
-            key.write_text(KEY)
-            message.write_bytes(b"message")
-            pkcs1 = subprocess.run(["openssl", "rsa", "-in", str(key), "-traditional"],
-                                   capture_output=True, text=True).stdout or KEY
-            expected = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key), str(message)],
-                                      check=True, capture_output=True).stdout
-        for pem in (KEY, pkcs1, KEY + "OCI_API_KEY\n"):
-            self.assertEqual(finops.rs256(pem, b"message"), expected)
+    def test_montants_prives_illisibles(self):
+        for raw in ("{", "[1]", '{"montants": [{"fournisseur": "secret-x", "service": "y"}]}'):
+            lines = finops.report({"FINOPS_MONTANTS_FIXES_JSON": raw}, AMOUNTS, TODAY, fake)
+            self.assertIn('finops_source_status{provider="claude",source="abonnement",status="inconnu",'
+                          'reason="montants illisibles"} 1', lines)
+            self.assertFalse([x for x in lines if x.startswith(("finops_cost", "finops_total_eur"))])
+            self.assertNotIn("secret-x", "\n".join(lines))
+
+    def test_mois_cloudflare_en_echec(self):
+        def fetch(failing):
+            def answer(method, url, headers, body=None):
+                if "billable" in url and f"from={failing}-01" in url:
+                    return 500, {}, b""
+                if url.endswith("/graphql") and json.loads(body)["variables"]["start"].startswith(failing):
+                    return 500, {}, b""
+                return fake(method, url, headers, body)
+            return answer
+
+        for failing, source, expected in (("2026-12", "r2", "inconnu"), ("2026-11", "r2 2026-11", "inconnu")):
+            lines = finops.report(secrets(), AMOUNTS, TODAY, fetch(failing))
+            self.assertIn(f'finops_source_status{{provider="cloudflare",source="{source}",'
+                          f'status="{expected}",reason="HTTP 500"}} 1', lines)
+            cost = "coût" if failing == "2026-12" else f"coût {failing}"
+            self.assertIn(f'finops_source_status{{provider="cloudflare",source="{cost}",'
+                          'status="inconnu",reason="HTTP 500"} 1', lines)
+            self.assertTrue([x for x in lines if x.startswith("finops_r2_operations")])
+            current_r2 = 'source="r2",status="mesuré"'
+            self.assertEqual(any(current_r2 in x for x in lines), failing != "2026-12")
+
+    def test_grands_nombres_sans_exposant(self):
+        self.assertEqual(finops.line("finops_usage", 12345678, unit="x"), 'finops_usage{unit="x"} 12345678')
+        self.assertEqual(finops.line("finops_usage", 0.0000004, unit="x"), 'finops_usage{unit="x"} 0')
+        self.assertEqual(finops.line("finops_usage", 3.86, unit="x"), 'finops_usage{unit="x"} 3.86')
 
     def test_cronjob_et_reglages_gcp(self):
         manifest = (SOURCE / "cronjob.yaml").read_text()

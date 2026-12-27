@@ -1,15 +1,15 @@
 {
-  "note": "PLT-1133. Montants fixes saisis à la main, seule source. Fichier public : aucune donnée bancaire, aucun numéro de facture, aucun compte. montant_mensuel : nombre (total annuel divisé par 12) ou \"inconnu\" ; verifie_le : AAAA-MM-JJ.",
+  "note": "PLT-1133. Fichier PUBLIC : liste des abonnements suivis, sans aucun montant ni donnée bancaire. Les montants et le budget IA viennent de la clé Doppler facultative FINOPS_MONTANTS_FIXES_JSON.",
   "taux_vers_eur": {"USD": 0.86},
-  "budgets_eur": {"plateforme": 20, "ia": 60},
+  "budgets_eur": {"plateforme": 20},
   "montants": [
-    {"fournisseur": "claude", "service": "abonnement", "budget": "ia", "montant_mensuel": "inconnu", "devise": "EUR", "verifie_le": null},
-    {"fournisseur": "claude", "service": "API à l'usage", "budget": "ia", "montant_mensuel": "inconnu", "devise": "USD", "verifie_le": null},
-    {"fournisseur": "minimax", "service": "forfait", "budget": "ia", "montant_mensuel": "inconnu", "devise": "USD", "verifie_le": null},
-    {"fournisseur": "migadu", "service": "courriel", "budget": "plateforme", "montant_mensuel": "inconnu", "devise": "USD", "verifie_le": null},
-    {"fournisseur": "domaines", "service": "renouvellements", "budget": "plateforme", "montant_mensuel": "inconnu", "devise": "EUR", "verifie_le": null},
-    {"fournisseur": "doppler", "service": "abonnement", "budget": "plateforme", "montant_mensuel": "inconnu", "devise": "USD", "verifie_le": null},
-    {"fournisseur": "github", "service": "abonnement", "budget": "plateforme", "montant_mensuel": "inconnu", "devise": "USD", "verifie_le": null},
-    {"fournisseur": "électricité", "service": "serveur", "budget": "plateforme", "montant_mensuel": "inconnu", "devise": "EUR", "verifie_le": null}
+    {"fournisseur": "claude", "service": "abonnement", "budget": "ia", "devise": "EUR"},
+    {"fournisseur": "claude", "service": "API à l'usage", "budget": "ia", "devise": "USD"},
+    {"fournisseur": "minimax", "service": "forfait", "budget": "ia", "devise": "USD"},
+    {"fournisseur": "migadu", "service": "courriel", "budget": "plateforme", "devise": "USD"},
+    {"fournisseur": "domaines", "service": "renouvellements", "budget": "plateforme", "devise": "EUR"},
+    {"fournisseur": "doppler", "service": "abonnement", "budget": "plateforme", "devise": "USD"},
+    {"fournisseur": "github", "service": "abonnement", "budget": "plateforme", "devise": "USD"},
+    {"fournisseur": "électricité", "service": "serveur", "budget": "plateforme", "devise": "EUR"}
   ]
 }

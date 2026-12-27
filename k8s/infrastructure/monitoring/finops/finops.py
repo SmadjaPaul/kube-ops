@@ -11,6 +11,7 @@ ou un type d'erreur.
 
 import base64
 import datetime as dt
+import functools
 import hashlib
 import json
 import os
@@ -97,7 +98,8 @@ def clean(value):
 
 def line(metric, value, **labels):
     text = ",".join(f'{name}="{clean(label)}"' for name, label in labels.items())
-    return f"{metric}{{{text}}} {round(float(value), 6):g}"
+    number = f"{float(value):.6f}".rstrip("0").rstrip(".")  # jamais de notation « e »
+    return f"{metric}{{{text}}} {number}"
 
 
 def secret(secrets, name):
@@ -148,7 +150,7 @@ def rs256(pem, message):
 
 # --- Cloudflare ------------------------------------------------------------------------------
 
-def cloudflare_cost(secrets, today, fetch):
+def cloudflare_cost(secrets, today, fetch, failed):
     token, account = secret(secrets, "CLOUDFLARE_API_TOKEN"), secret(secrets, "CLOUDFLARE_ACCOUNT_ID")
     headers = {"Authorization": "Bearer " + token}
     costs, usage = {}, {}
@@ -159,8 +161,7 @@ def cloudflare_cost(secrets, today, fetch):
         if status == 404:  # le billet d'annonce écrit /billable-usage, la référence /billable/usage
             status, _, raw = fetch("GET", f"{base}/billable-usage?{query}", headers, None)
         if status != 200:
-            if month == today.strftime("%Y-%m"):
-                raise Unknown(f"HTTP {status}")
+            failed[month] = f"HTTP {status}"
             continue
         for row in json.loads(raw).get("result") or []:
             service = row.get("x_ProductFamilyName") or row.get("ChargeDescription") or "?"
@@ -184,10 +185,10 @@ R2_QUERY = """query($account: string!, $start: Time!, $end: Time!) {
 }"""
 
 
-def cloudflare_r2(secrets, today, fetch):
+def cloudflare_r2(secrets, today, fetch, failed):
     token, account = secret(secrets, "CLOUDFLARE_API_TOKEN"), secret(secrets, "CLOUDFLARE_ACCOUNT_ID")
     headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
-    lines, reason = [], "réponse vide"
+    lines = []
     for month, first, end in months(today):
         variables = {"account": account, "start": f"{first}T00:00:00Z",
                      "end": f"{end - dt.timedelta(days=1)}T23:59:59Z"}
@@ -198,8 +199,10 @@ def cloudflare_r2(secrets, today, fetch):
                 raise Unknown("erreur GraphQL")
             data = answer["data"]["viewer"]["accounts"][0]
         except Unknown as error:  # un mois hors rétention ne doit pas masquer les autres
-            reason = str(error)
+            failed[month] = str(error)
             continue
+        if not data.get("operations") and not data.get("storage"):
+            failed[month] = "réponse vide"
         operations, storage = {}, {}
         for row in data.get("operations") or []:
             action = row["dimensions"]["actionType"]
@@ -217,8 +220,6 @@ def cloudflare_r2(secrets, today, fetch):
         # Go-mois : moyenne sur les jours écoulés du pic de chaque jour.
         lines += [line("finops_r2_storage_gb_month", value / days / 1e9, bucket=bucket, month=month)
                   for bucket, value in sorted(storage.items())]
-    if not lines:
-        raise Unknown(reason)
     return lines
 
 
@@ -350,11 +351,42 @@ def to_eur(amount, currency, rates):
     return None if rate is None else amount * rate
 
 
+def private_amounts(secrets, amounts):
+    """Complète la liste publique avec FINOPS_MONTANTS_FIXES_JSON ; absente : tout reste inconnu.
+
+    Forme : {"budgets_eur": {"ia": n}, "montants": [{"fournisseur": "...", "service": "...",
+    "montant_mensuel": n, "devise": "EUR", "verifie_le": "AAAA-MM-JJ"}]}
+    """
+    budgets = dict(amounts["budgets_eur"])
+    entries = {(e["fournisseur"], e["service"]): dict(e, montant_mensuel="inconnu") for e in amounts["montants"]}
+    raw = secrets.get(KEY_PREFIX + "MONTANTS_FIXES_JSON", "").strip()
+    if not raw:
+        return budgets, list(entries.values()), "montant non saisi"
+    try:
+        private = json.loads(raw)
+        for name, value in (private.get("budgets_eur") or {}).items():
+            budgets.setdefault(name, float(value))
+        for given in private.get("montants") or []:
+            entry = entries[(given["fournisseur"], given["service"])]
+            value = float(given["montant_mensuel"])
+            checked = given.get("verifie_le")
+            if checked:
+                dt.date.fromisoformat(checked)
+            entry.update(montant_mensuel=value, devise=given.get("devise") or entry["devise"], verifie_le=checked)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        # Aucun contenu au journal : seulement le fait que la clé est illisible.
+        return (dict(amounts["budgets_eur"]),
+                [dict(e, montant_mensuel="inconnu") for e in amounts["montants"]], "montants illisibles")
+    return budgets, list(entries.values()), "montant non saisi"
+
+
 def report(secrets, amounts, today, fetch=http):
     lines = []
     current = today.strftime("%Y-%m")
     rates = amounts["taux_vers_eur"]
-    scopes = {name: {"total": 0.0, "known": 0, "unknown": 0} for name in amounts["budgets_eur"]}
+    budgets, entries, missing = private_amounts(secrets, amounts)
+    scopes = {name: {"total": 0.0, "known": 0, "unknown": 0}
+              for name in dict.fromkeys([*budgets, *(entry["budget"] for entry in entries)])}
 
     def status(provider, source, value, reason=""):
         lines.append(line("finops_source_status", 1, provider=provider, source=source, status=value,
@@ -369,7 +401,13 @@ def report(secrets, amounts, today, fetch=http):
             return None, type(error).__name__
 
     for provider, function in API_SOURCES:
+        failed = {}
+        if provider == "cloudflare":
+            function = functools.partial(function, failed=failed)
         result, reason = guarded(function)
+        reason = reason or failed.pop(current, "")
+        for month, why in sorted(failed.items()):
+            status(provider, f"coût {month}", "inconnu", why)
         costs, usage = result if result else ({}, {})
         for (month, service, currency), value in sorted(costs.items()):
             lines.append(line("finops_cost", value, provider=provider, service=service, month=month,
@@ -380,7 +418,7 @@ def report(secrets, amounts, today, fetch=http):
         converted = [to_eur(value, currency, rates)
                      for (month, _, currency), value in costs.items() if month == current]
         scope = scopes["plateforme"]
-        if converted and None not in converted:
+        if not reason and converted and None not in converted:
             scope["total"] += sum(converted)
             scope["known"] += 1
             status(provider, "coût", "mesuré")
@@ -388,17 +426,21 @@ def report(secrets, amounts, today, fetch=http):
             scope["unknown"] += 1
             status(provider, "coût", "inconnu", reason or ("devise sans taux" if converted else "réponse vide"))
 
-    r2, reason = guarded(cloudflare_r2)
+    failed = {}
+    r2, reason = guarded(functools.partial(cloudflare_r2, failed=failed))
     lines += r2 or []
-    status("cloudflare", "r2", "mesuré" if r2 else "inconnu", reason)
+    reason = reason or failed.pop(current, "")
+    status("cloudflare", "r2", "inconnu" if reason else "mesuré", reason)
+    for month, why in sorted(failed.items()):
+        status("cloudflare", f"r2 {month}", "inconnu", why)
 
-    for entry in amounts["montants"]:
+    for entry in entries:
         scope = scopes[entry["budget"]]
         value = entry["montant_mensuel"]
         converted = None if value == "inconnu" else to_eur(value, entry["devise"], rates)
         if converted is None:
             scope["unknown"] += 1
-            status(entry["fournisseur"], entry["service"], "inconnu", "montant non saisi")
+            status(entry["fournisseur"], entry["service"], "inconnu", missing)
             continue
         scope["total"] += converted
         scope["known"] += 1
@@ -411,7 +453,8 @@ def report(secrets, amounts, today, fetch=http):
                               service=entry["service"]))
 
     for name, scope in scopes.items():
-        lines.append(line("finops_budget_eur", amounts["budgets_eur"][name], scope=name, month=current))
+        if name in budgets:
+            lines.append(line("finops_budget_eur", budgets[name], scope=name, month=current))
         lines.append(line("finops_unknown_sources", scope["unknown"], scope=name, month=current))
         if scope["known"]:  # sans aucune source connue, pas de total : jamais 0
             lines.append(line("finops_total_eur", scope["total"], scope=name, month=current))
