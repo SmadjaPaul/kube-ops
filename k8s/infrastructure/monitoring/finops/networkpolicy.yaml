@@ -1,9 +1,9 @@
-# Sortie : DNS et les seules API de facturation lues. Aucune entrée utile.
+# Sortie : DNS, les seules API de facturation lues et l'Alertmanager du cluster. Aucune entrée utile.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: finops-egress, namespace: monitoring}
 spec:
-  description: "finops: DNS, Cloudflare, GitHub, Oracle Usage API, Google (STS, IAM Credentials, BigQuery)"
+  description: "finops: DNS, Cloudflare, GitHub, Oracle Usage API, Google (STS, IAM Credentials, BigQuery), Alertmanager"
   endpointSelector:
     matchLabels: {app.kubernetes.io/name: finops}
   egress:
@@ -13,6 +13,11 @@ spec:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
           rules:
             dns: [{matchPattern: "*"}]
+    # PLT-1133 : l'alerte de coût, sur le seul port de l'API d'Alertmanager.
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: monitoring, k8s:app.kubernetes.io/name: alertmanager}
+      toPorts:
+        - ports: [{port: "9093", protocol: TCP}]
     - toFQDNs:
         - matchName: api.cloudflare.com
         - matchName: api.github.com

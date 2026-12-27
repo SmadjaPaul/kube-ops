@@ -2,6 +2,8 @@
   "note": "PLT-1133. Fichier PUBLIC : liste des abonnements suivis, sans aucun montant ni donnée bancaire. Les montants et le budget IA viennent de la clé Doppler facultative FINOPS_MONTANTS_FIXES_JSON.",
   "taux_vers_eur": {"USD": 0.86},
   "budgets_eur": {"plateforme": 20},
+  "budgets_plateformes_eur": {"cloudflare": 10, "gcp": 2, "github": 0, "oci": 0},
+  "seuil_alerte_eur": 15,
   "montants": [
     {"fournisseur": "claude", "service": "abonnement", "budget": "ia", "devise": "EUR"},
     {"fournisseur": "claude", "service": "API à l'usage", "budget": "ia", "devise": "USD"},
