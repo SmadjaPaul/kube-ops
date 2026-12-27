@@ -68,8 +68,7 @@ def http(method, url, headers, body=None):
         request.add_unredirected_header(name, value)
     try:
         # Schéma vérifié ci-dessus ; les hôtes sont des constantes du module.
-        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=60) as response:  # nosemgrep: dynamic-urllib-use-detected
             return response.status, dict(response.headers), response.read()
     except urllib.error.HTTPError as error:
         return error.code, dict(error.headers or {}), b""
