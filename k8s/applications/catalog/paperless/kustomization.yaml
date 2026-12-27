@@ -7,6 +7,8 @@ resources:
   - database-r2.yaml
   - database-r2-initial-backup.yaml
   - runtime.yaml
+  - assistant-seed.yaml
+  - eso-k8s-reader-rbac.yaml
   - agent-share.yaml
   - documents-mail.yaml
   - app.yaml

@@ -108,6 +108,10 @@ spec:
             # l'identifiant Authentik s'il diffère. Mêmes prénoms que homelab-infra terraform/migadu-lechaplais (local.document_users).
             - { name: DOCUMENTS_USERS, value: "corinne=corinne.smadja,jocelyne,mamie,manon=manon.smadja,maureen,paul,philippe=philippe.smadja,theo=theo.smadja" }
             - { name: DOCUMENTS_ADMIN_PERSON, value: paul }
+            # Graine des jetons de l'assistant (agent-share.yaml, assistant.py). Requise : le pod ne démarre jamais sans.
+            # Le Secret est créé avant (vague -1 d'assistant-seed.yaml).
+            - name: ASSISTANT_KEY_SEED
+              valueFrom: { secretKeyRef: { name: paperless-assistant-seed, key: seed } }
             - name: DOCUMENTS_MAILBOXES
               valueFrom: { secretKeyRef: { name: paperless-documents-imap, key: mailboxes, optional: true } }
           ports: [{ name: http, containerPort: 8000 }]

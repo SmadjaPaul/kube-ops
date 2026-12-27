@@ -102,6 +102,24 @@ results:
   kind: ExternalSecret
   policy: eso-k8s-store-guard
   resources:
+  - paperless-gateway-seed
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - paperless-seed-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - paperless-other-secret
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
   - oidc-other-namespace
   result: fail
 - isValidatingPolicy: true

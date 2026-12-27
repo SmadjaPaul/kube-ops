@@ -14,12 +14,73 @@ metadata:
   namespace: paperless
 data:
   __init__.py: ""
+  # Jeton Paperless calculé pour « Mes applications » (documents-assistant.md) : sha256(graine:paperless:adresse), 40
+  # caractères, le même calcul que la passerelle. Sans le consentement de la personne (portée documents), la passerelle ne le présente pas.
+  # Jamais un administrateur. Un jeton que la personne a créé n'est jamais remplacé : le nôtre porte la date 2000.
+  # Sans graine, rien. Aucune valeur au journal. Vérifié sur Paperless 3.6 (mcp-gateway-contract-test.sh).
+  assistant.py: |
+    import datetime
+    import hashlib
+    import logging
+    import os
+
+    MARK = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)
+    logger = logging.getLogger("paperless.assistant")
+
+
+    def key(seed, uid):
+        return hashlib.sha256(f"{seed}:paperless:{uid}".encode()).hexdigest()[:40]
+
+
+    def provision(**kwargs):
+        try:
+            _provision()
+        except Exception as error:  # le message peut contenir un jeton : seulement le type
+            logger.error("jetons de l'assistant non provisionnés : %s", type(error).__name__)
+
+
+    def _provision():
+        from allauth.socialaccount.models import SocialAccount
+        from django.db import transaction
+        from rest_framework.authtoken.models import Token
+
+        links = {}
+        for social in SocialAccount.objects.filter(provider="authentik").select_related("user"):
+            links.setdefault(social.user.pk, (social.user, []))[1].append(social.uid)
+        seed = os.environ.get("ASSISTANT_KEY_SEED") or ""
+        wanted = {}
+        for pk, (user, uids) in links.items():
+            uid = uids[0] if len(uids) == 1 else ""  # deux liens : ambigu, aucun jeton
+            if uid and uid == uid.strip() and user.is_active and not (user.is_superuser or user.is_staff):
+                wanted[pk] = (user, key(seed, uid))
+        # D'abord retirer nos jetons devenus faux, dont ceux d'un compte qui a perdu son lien : son adresse peut
+        # passer à un autre compte, qui ne doit pas ouvrir celui-ci.
+        for token in list(Token.objects.filter(created=MARK)):
+            if token.user_id not in wanted or (len(seed) >= 32 and wanted[token.user_id][1] != token.key):
+                token.delete()
+        if len(seed) < 32:
+            logger.warning("jetons de l'assistant : graine absente ou trop courte")
+            return
+        ours = 0
+        for user, value in wanted.values():
+            try:
+                with transaction.atomic():
+                    held = Token.objects.filter(user=user).first()
+                    if held is None:
+                        Token.objects.create(user=user, key=value)
+                        Token.objects.filter(user=user).update(created=MARK)
+                    elif held.created != MARK:
+                        continue
+                ours += 1
+            except Exception as error:  # un compte en échec n'arrête ni les autres ni la connexion en cours
+                logger.error("jeton de l'assistant non provisionné pour un compte : %s", type(error).__name__)
+        logger.info("jetons de l'assistant : %d provisionnés", ours)
   apps.py: |
     import os
 
     from django.apps import AppConfig
     from django.db import transaction
-    from django.db.models.signals import post_migrate, post_save, pre_save
+    from django.db.models.signals import post_delete, post_migrate, post_save, pre_save
 
 
     def adopt(sender, instance, raw=False, **kwargs):
@@ -120,6 +181,15 @@ data:
             from agent_share.documents_mail import connect
 
             connect(self.apps)
+            from agent_share import assistant
+
+            post_migrate.connect(
+                assistant.provision, sender=self.apps.get_app_config("documents"), dispatch_uid="assistant-token"
+            )
+            post_save.connect(assistant.provision, sender="socialaccount.SocialAccount", dispatch_uid="assistant-token")
+            post_delete.connect(assistant.provision, sender="socialaccount.SocialAccount", dispatch_uid="assistant-token-unlink")
+            # Un compte promu administrateur ou désactivé perd son jeton dès l'enregistrement.
+            post_save.connect(assistant.provision, sender="auth.User", dispatch_uid="assistant-token-user")
             pre_save.connect(adopt, sender="documents.Document", dispatch_uid="agent-share-adopt")
             post_save.connect(sync, sender="documents.Document", dispatch_uid="agent-share")
   documents_mail.py: |

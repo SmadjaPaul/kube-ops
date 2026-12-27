@@ -6,7 +6,7 @@ metadata:
   name: mcp-gateway
   annotations:
     # PLT-1085 : la rotation du jeton de l'atelier redemarre la passerelle ; de meme pour le secret d'echange des fichiers. Sa creation ne la redemarre pas.
-    secret.reloader.stakater.com/reload: mcp-gateway-atelier,mcp-gateway-fichiers,mcp-gateway-famille-mealie
+    secret.reloader.stakater.com/reload: mcp-gateway-atelier,mcp-gateway-fichiers,mcp-gateway-famille-mealie,mcp-gateway-paperless-assistant
 spec:
   replicas: 1
   selector: {matchLabels: {app: mcp-gateway}}
@@ -44,6 +44,10 @@ spec:
               valueFrom: {secretKeyRef: {name: mcp-gateway-mealie, key: token, optional: true}}
             - name: FAMILY_MEALIE_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-famille-mealie, key: token, optional: true}}
+            # Optional: a missing seed closes Documents only, never the other routes. Its ExternalSecret (wave -1) is
+            # ready before this Deployment is applied.
+            - name: PAPERLESS_ASSISTANT_SEED
+              valueFrom: {secretKeyRef: {name: mcp-gateway-paperless-assistant, key: seed, optional: true}}
             - name: MINIFLUX_MCP_API_KEY
               valueFrom: {secretKeyRef: {name: mcp-gateway-miniflux, key: token, optional: true}}
             - name: TAVILY_MCP_KEY
