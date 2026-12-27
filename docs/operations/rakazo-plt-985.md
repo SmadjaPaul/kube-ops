@@ -376,7 +376,8 @@ table de l'utilisateur (nom qui commence par une majuscule) et un document sans 
 à la modification toute valeur qui vide une case. Grist lit un texte selon le type de la colonne : `[]`, `,` ou des
 guillemets seuls vident une liste de choix ou de références. À la modification, un texte doit donc porter un autre
 caractère qu'un espace, une virgule, un guillemet ou un crochet, et un texte qui commence par `[` est refusé. Le nombre
-`0` reste admis : sur une colonne Référence, il efface le lien. Un ajout de ligne n'écrase aucune case. Restent fermés : retrait, structure, pages, code de widget, nouveau
+`0` reste admis : sur une colonne Référence, il efface le lien. De même, `["L",0]` sur une colonne RefList devrait
+retirer les liens (non testé). Un ajout de ligne n'écrase aucune case. Restent fermés : retrait, structure, pages, code de widget, nouveau
 document et liens signés. Un webhook ou un déclencheur déjà posé sur la table part aussi sur une écriture de l'agent.
 
 Écriture (NOT_TESTED) : le compte de service doit être Editor sur le document voulu, sinon Grist refuse l'ajout et la
