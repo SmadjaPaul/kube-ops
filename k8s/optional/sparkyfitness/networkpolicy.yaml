@@ -52,7 +52,8 @@ spec:
         - ports:
             - port: "3010"
               protocol: TCP
-    # MCP gateway of the agents (PLT-798): the only other caller of the server.
+    # MCP gateway of the agents (PLT-798): the only other caller of the server. L7: /mcp only, because
+    # a SparkyFitness "read" key passes every GET of the API.
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: mcp-gateway
@@ -61,6 +62,11 @@ spec:
         - ports:
             - port: "3010"
               protocol: TCP
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+              - {method: DELETE, path: "/mcp"}
   egress:
     - toEndpoints:
         - matchLabels:

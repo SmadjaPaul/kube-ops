@@ -1,7 +1,10 @@
 # « Ma santé » : sa santé (SparkyFitness) lue par son assistant
 
-L'assistant d'une personne lit **ses** repas, son activité, son poids et ses mesures. Il ne modifie rien. La personne
-ne crée et ne colle aucune valeur.
+L'assistant d'une personne lit **ses** repas, son activité, son poids et ses mesures. La route n'offre aucune écriture.
+La personne ne crée et ne colle aucune valeur.
+
+Une clé dormante existe pour **chaque** compte ordinaire de `family` relié à SparkyFitness, même sans « Ma santé ». Sa
+valeur n'est écrite nulle part et aucun assistant ne l'utilise tant que la personne n'a pas accepté le consentement.
 
 ## Qui a l'accès
 
@@ -15,7 +18,7 @@ Dans Rakazo : https://ai.smadja.dev/app?mcp, « Ajouter un serveur », nom « Ma
 accepter.
 
 C'est une connexion à part de « Mes applications » : la refuser ou la retirer ne change rien d'autre. Il n'y a pas de
-groupe d'accord. Retirer l'application SparkyFitness ferme l'accès au plus tard à l'expiration du jeton (10 min).
+groupe d'accord. Retirer l'application SparkyFitness ferme l'accès au plus tard à l'expiration du jeton (5 min).
 
 Adresse : même hôte `mcp.smadja.dev` (HTTPRoute interne, tous chemins). Aucun changement DNS ni OpenTofu.
 
@@ -33,10 +36,10 @@ Adresse : même hôte `mcp.smadja.dev` (HTTPRoute interne, tous chemins). Aucun 
 |---|---|
 | `Password` + `ExternalSecret` `sparkyfitness-assistant-seed` | Graine de 48 caractères, faite dans le cluster |
 | store `k8s-wellness` | Copie de la graine vers `mcp-gateway`, ce seul Secret |
-| CronJob `sparkyfitness-assistant-keys` | Inscrit `base64url(sha256(valeur))`, permission native `read`, ligne `assistant-lecture-<compte>` |
+| CronJob `sparkyfitness-assistant-keys` | Inscrit `base64url(sha256(valeur))`, ligne `assistant-lecture-<compte>`, mention amont `read` (voir « Limites de la clé ») |
 | Correspondance Authentik `MCP gateway: health reading` | Portée `sante`, revendication `sante: true` |
 | Application Authentik « Ma santé » (`mcp-sante`) | Audience et consentement propres, liée à `family` |
-| route `/sante/mcp` | `valeur = sha256(graine:sparkyfitness:sujet)`, sujet signé par Authentik |
+| route `/sante/mcp` | `valeur = "sfassistant_" + sha256(graine:sparkyfitness:sujet)`, sujet signé par Authentik |
 
 Le sujet est celui que SparkyFitness enregistre à la connexion. Preuve dans les sources : les fournisseurs `mcp-sante` et
 `sparkyfitness` sont en `sub_mode: hashed_user_id` ; Authentik 2026.11.0 rend alors `User.uid`,
@@ -58,11 +61,53 @@ du ConfigMap et la NetworkPolicy.
 La tâche retire et valide d'abord tout ce qui ne correspond plus au lien Authentik, puis inscrit compte par compte : un
 échec n'arrête pas les autres, et la tâche finit en erreur.
 
+## Limites de la clé
+
+La mention `read` de SparkyFitness 1.13.2 **n'est pas** une lecture seule : `utils/apiKeyScope.ts` laisse passer tout
+`GET`, et `GET /api/auth/list-sessions` rend les jetons de session, qui valent le compte entier (écriture, clé
+complète). Une clé « read » créée par une personne a la même faiblesse. La lecture seule de « Ma santé » vient donc de
+nos barrières :
+
+- la passerelle n'offre que cinq outils de lecture et ne remet la clé à personne ;
+- Cilium L7 : la passerelle n'atteint que `/mcp` sur le serveur (`networkpolicy.yaml`) ;
+- le proxy `sparkyfitness-frontend`, seul accès public, refuse toute clé `sfassistant_` (`frontend-guard.yaml`).
+
+Le même garde refuse, pour les clés créées par les personnes :
+
+| Chemin | Ce qu'il rend | Refus |
+|---|---|---|
+| `/api/auth/list-sessions` | jetons de session | toujours (aucune interface ne l'appelle) |
+| `/api/external-providers/user/<id>` | clés des fournisseurs, déchiffrées | avec une clé API |
+| `/api/admin/*` | administration, sauvegarde de toute la base | avec une clé API |
+
+Restent lisibles avec une clé « read » personnelle : les données de santé, les identifiants `app_id` des fournisseurs
+(`/api/external-providers`), la liste des clés (sans valeur). Cette liste vient d'un balayage des `GET` de 1.13.2, pas
+d'une preuve d'exhaustivité : le refaire à chaque changement de version.
+
 ## Couper et faire tourner
 
-- Une personne : elle retire « Ma santé », ou retirer l'application. Une ligne désactivée par elle le reste.
-- Tous : rotation de la graine, ci-dessous.
-- Tout fermer : retirer la route `sante` et le CronJob, puis `DELETE FROM api_key WHERE id LIKE 'assistant-lecture-%'`.
+- Une personne : elle retire « Ma santé » de son assistant, ou retirer l'application SparkyFitness (effet en 5 min).
+
+**Coupure d'urgence de tous les accès** (identité admin, effet en quelques secondes ; la tâche ne réactive jamais une
+ligne désactivée) :
+
+```bash
+just kubectl -n wellness exec "$(just kubectl -n wellness get pod -o name \
+  -l cnpg.io/cluster=sparkyfitness-db,cnpg.io/instanceRole=primary)" -c postgres -- \
+  psql -d sparkyfitness -c "UPDATE api_key SET enabled = false WHERE starts_with(id, 'assistant-lecture-')"
+```
+
+(`just kubectl` depuis homelab-infra.) La tâche inscrit encore un compte relié après la coupure : retirer ensuite par
+PR la route `sante` et le CronJob.
+
+**Après une fuite** (graine, valeur de clé ou jeton de session) :
+
+1. Coupure d'urgence ci-dessus.
+2. Rotation de la graine, ci-dessous.
+3. Pour les comptes concernés, supprimer sessions et clés API (les personnes se reconnectent et recréent leurs clés) :
+   `DELETE FROM session WHERE user_id = '<uuid>';` et `DELETE FROM api_key WHERE reference_id = '<uuid>';`. Vérifier
+   aussi les clés créées récemment : `SELECT reference_id, name, created_at FROM api_key ORDER BY created_at DESC;`
+4. Rouvrir : `DELETE FROM api_key WHERE starts_with(id, 'assistant-lecture-')` ; la tâche recrée les lignes.
 
 Rotation de la graine. Supprimer le Secret ne sert à rien : avec `refreshPolicy: CreatedOnce` et
 `creationPolicy: Orphan`, ESO ne le recrée pas (`secrets-generated-runbook.md`, « Loss of a generated Secret »). La
@@ -77,6 +122,11 @@ rotation se fait par renommage, dans Git :
 
 Au premier déploiement, si la passerelle a démarré avant la copie de la graine, la redémarrer (la route santé reste
 fermée jusque-là, les autres non).
+
+## Si la tâche échoue
+
+Aucun nouveau compte n'est ouvert et une ligne devenue invalide peut rester. L'alerte `KubeJobFailed` (warning,
+enquête automatique, pas critique) se déclenche après 15 min : le CronJob garde cinq Jobs échoués pour cela.
 
 ## Mise à jour de SparkyFitness
 

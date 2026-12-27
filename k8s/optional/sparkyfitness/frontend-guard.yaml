@@ -1,0 +1,29 @@
+# Garde du proxy SparkyFitness (docs/operations/sante-assistant.md). Dans SparkyFitness 1.13.2, une clé API « read »
+# passe tout GET : `GET /api/auth/list-sessions` rend les jetons de session, qui valent le compte entier. Le fichier est
+# inclus dans le bloc `server` du nginx de l'image par la valeur NGINX_ACCESS_LOG de l'application Argo ; la sonde
+# `/assets/__garde` répond 404 sans lui, donc un pod sans garde n'est jamais prêt. nginx ne relit pas ce fichier :
+# tout changement renomme la ConfigMap (suffixe de version).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sparkyfitness-frontend-guard-v1
+  namespace: wellness
+data:
+  guard.conf: |
+    if ($uri = /assets/__garde) { return 204; }
+    # La clé de « Ma santé » ne sert qu'à la passerelle, dans le cluster : jamais par ce proxy.
+    if ($http_x_api_key ~* "sfassistant_") { return 403; }
+    if ($http_authorization ~* "sfassistant_") { return 403; }
+    # Jetons de session : aucune interface ne lit cette liste. L'URI brute et normalisée sont toutes deux contrôlées.
+    if ($uri ~* "list-sessions") { return 403; }
+    if ($request_uri ~* "list-sessions") { return 403; }
+    # Avec une clé API (et non une session) : ni administration (sauvegarde de toute la base), ni clés des
+    # fournisseurs, que SparkyFitness rend déchiffrées.
+    set $sf_key "";
+    if ($http_x_api_key != "") { set $sf_key "K"; }
+    if ($http_authorization ~* "^Bearer [^ .]{64}") { set $sf_key "K"; }
+    set $sf_path "";
+    if ($uri ~* "^[/\\\\]*api[/\\\\]+(admin([/\\\\]|$)|external-providers[/\\\\]+user[/\\\\])") { set $sf_path "P"; }
+    if ($request_uri ~* "^[/\\\\]*api[/\\\\]+(admin([/\\\\?]|$)|external-providers[/\\\\]+user[/\\\\])") { set $sf_path "P"; }
+    set $sf_both "$sf_key$sf_path";
+    if ($sf_both = "KP") { return 403; }

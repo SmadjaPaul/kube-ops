@@ -1,7 +1,7 @@
-# Accès en lecture seule de « Ma santé » (docs/operations/sante-assistant.md). Toutes les 5 minutes, chaque
+# Accès en lecture de « Ma santé » (docs/operations/sante-assistant.md). Toutes les 5 minutes, chaque
 # compte ordinaire relié à Authentik reçoit une ligne `assistant-lecture-<compte>` dans api_key, sous la forme exacte de
-# SparkyFitness 1.13.2 : base64url(sha256(valeur)), permission native « read ». La valeur n'est jamais écrite : la
-# passerelle la recalcule, sha256(graine:sparkyfitness:sujet Authentik). Jamais un administrateur, un compte banni, un
+# SparkyFitness 1.13.2 (le « read » amont laisse passer tout GET : voir frontend-guard.yaml) : base64url(sha256(valeur)), mention amont « read ». La valeur n'est jamais écrite : la
+# passerelle la recalcule, "sfassistant_" + sha256(graine:sparkyfitness:sujet Authentik). Jamais un administrateur, un compte banni, un
 # compte à identifiant ambigu, ni une personne à qui un autre compte a ouvert ses données (partage familial). Les lignes
 # créées par la personne ne sont ni lues ni modifiées. Le rôle est le propriétaire des tables (secret -app).
 apiVersion: v1
@@ -63,7 +63,7 @@ data:
     SELECT set_config('assistant.seed', $1::text, false) IS NULL \bind :seed \g (format=unaligned tuples_only=on) /dev/null
     CREATE FUNCTION pg_temp.stored(sub text) RETURNS text LANGUAGE sql AS $fn$
       SELECT rtrim(translate(encode(sha256(convert_to(
-        encode(sha256(convert_to(current_setting('assistant.seed') || ':sparkyfitness:' || sub, 'UTF8')), 'hex'),
+        'sfassistant_' || encode(sha256(convert_to(current_setting('assistant.seed') || ':sparkyfitness:' || sub, 'UTF8')), 'hex'),
         'UTF8')), 'base64'), '+/', '-_'), '=')
     $fn$;
     -- D'abord retirer, et valider : tout ce qui ne correspond plus au lien Authentik du compte (lien disparu, passé à un
@@ -115,7 +115,8 @@ spec:
   schedule: "*/5 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 1
+  # KubeJobFailed attend 15 min : avec un seul Job gardé, chaque échec chasse le précédent avant l'alerte.
+  failedJobsHistoryLimit: 5
   jobTemplate:
     spec:
       backoffLimit: 1

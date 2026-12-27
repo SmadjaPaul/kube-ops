@@ -323,6 +323,7 @@ tests/harness/miniflux-assistant-test.sh
 tests/harness/paperless-assistant-test.sh
 # SparkyFitness : accès en lecture de « Ma santé », le SQL du manifeste sur un PostgreSQL jetable.
 tests/harness/sparkyfitness-assistant-test.sh
+tests/harness/sparkyfitness-proxy-guard-test.sh
 # PLT-1088 : copie coherente, installation et controle du volume de l'atelier video.
 tests/harness/atelier-video-sauvegarde-test.sh
 # PLT-1089 : la page du code source de Postmill suit la version et les correctifs (AGPL).

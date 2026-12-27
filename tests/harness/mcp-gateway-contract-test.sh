@@ -945,7 +945,7 @@ RAKAZO["sante"] = ("sante", "mcp-sante", {"sante": ("sparky_get_food_diary spark
 SANTE_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "sparkyfitness" in jwt.apps && '
                'has(jwt.sante) && jwt.sante == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${SPARKYFITNESS_ASSISTANT_SEED:-absent}") >= 32')
 SANTE_TARGET = {"requestHeaderModifier": {"remove": ["x-api-key", "x-on-behalf-of-user-id"]}, "http": {"requestTimeout": "15s"},
-                "backendAuth": {"key": {"expression": 'sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)'}}}
+                "backendAuth": {"key": {"expression": '"sfassistant_" + sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)'}}}
 if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
         if "SPARKYFITNESS_ASSISTANT_SEED" in json.dumps(t)] != [SANTE_TARGET]:
     errors.append("sante: jeton different de celui revu, ou calcule ailleurs que sur cette cible")
@@ -4761,7 +4761,7 @@ def play_sante(work):
     subs = {p: hashlib.sha256(p.encode()).hexdigest() for p in ("alice", "bob")}
 
     def cle(sub):
-        return hashlib.sha256(f"{seed}:sparkyfitness:{sub}".encode()).hexdigest()
+        return "sfassistant_" + hashlib.sha256(f"{seed}:sparkyfitness:{sub}".encode()).hexdigest()
 
     class Upstream(BaseHTTPRequestHandler):
         def log_message(self, *args):

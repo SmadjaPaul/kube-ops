@@ -317,6 +317,7 @@ tests/harness/route-proof-test.sh
 tests/harness/conso-par-personne-test.sh
 # SparkyFitness : accès en lecture de « Ma santé », sur un PostgreSQL jetable.
 tests/harness/sparkyfitness-assistant-test.sh
+tests/harness/sparkyfitness-proxy-guard-test.sh
 tests/harness/rustical-route-contract-test.sh
 # PRD-232 : agenda RustiCal, connexion unique seulement sur la page web.
 tests/harness/rustical-sso-contract-test.sh

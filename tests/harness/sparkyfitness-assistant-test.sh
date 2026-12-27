@@ -16,7 +16,7 @@ fail() {
 
 [ "$(grep -c 'v1\.13\.2' k8s/bootstrap/argocd-root/personal-sparkyfitness-application.yaml)" = 4 ] ||
   fail "version de SparkyFitness changee : relire le plugin apiKey, l'authentification, les outils et la RLS"
-grep -qF 'sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)' \
+grep -qF '"sfassistant_" + sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)' \
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different"
 for f in apps-sparkyfitness.yaml apps-mcp-gateway.yaml; do
   grep -q 'sub_mode: hashed_user_id' "k8s/infrastructure/auth/authentik/extra/blueprints/$f" || fail "sub_mode de $f"
@@ -94,7 +94,7 @@ want() { # <graine> <personne...> : la ligne que SparkyFitness attend pour la va
 import base64, hashlib, sys
 for name in sys.argv[2:]:
     sub = hashlib.sha256(f"{name}@exemple.test".encode()).hexdigest()
-    value = hashlib.sha256(f"{sys.argv[1]}:sparkyfitness:{sub}".encode()).hexdigest()
+    value = "sfassistant_" + hashlib.sha256(f"{sys.argv[1]}:sparkyfitness:{sub}".encode()).hexdigest()
     stored = base64.urlsafe_b64encode(hashlib.sha256(value.encode()).digest()).decode().rstrip("=")
     print(f'{name}@exemple.test {stored} {{"sparky":["read"]}} true')
 PY

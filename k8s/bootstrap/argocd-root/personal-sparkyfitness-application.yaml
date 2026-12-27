@@ -98,6 +98,21 @@ spec:
             # renovate: datasource=docker depName=codewithcj/sparkyfitness
             tag: v1.13.2
             digest: sha256:155cb6ad2cc0de06007199f5ba7628c37bdeedbe10068527d855e6f2fc961837
+          # Garde du proxy (k8s/optional/sparkyfitness/frontend-guard.yaml) : l'entrypoint de l'image substitue cette
+          # valeur dans `access_log ...;`, ce qui ajoute l'include dans le bloc server sans copier le modèle amont.
+          extraEnv:
+            NGINX_ACCESS_LOG: "/dev/stdout; include /etc/nginx/sparky-guard/guard.conf"
+          extraVolumes:
+            - name: guard
+              configMap:
+                name: sparkyfitness-frontend-guard-v1
+          extraVolumeMounts:
+            - name: guard
+              mountPath: /etc/nginx/sparky-guard
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /assets/__garde
           resources:
             requests:
               cpu: 25m

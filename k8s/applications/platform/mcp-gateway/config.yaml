@@ -1956,7 +1956,8 @@ binds:
               mcpAuthorization:
                 rules:
                   # Five reads. SparkyFitness among her applications, her consent (scope sante), her signed Authentik subject, and the
-                  # seed. The token is read-only in SparkyFitness as well.
+                  # seed. SparkyFitness's "read" key passes every GET, session
+                  # tokens included: the key is only usable through this route (Cilium L7 on /mcp, frontend proxy refuses it).
                   - allow: >-
                       mcp.tool.target == "sante" && mcp.tool.name in ["sparky_get_food_diary", "sparky_get_nutrition_summary",
                       "sparky_get_exercise_diary", "sparky_get_daily_exercise_totals", "sparky_manage_checkin"] &&
@@ -2052,7 +2053,7 @@ binds:
                           remove: [x-api-key, x-on-behalf-of-user-id]
                         backendAuth:
                           key:
-                            expression: 'sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)'
+                            expression: '"sfassistant_" + sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)'
                         http:
                           requestTimeout: 15s
           # Engineering is a separate audience, owner group and upstream credential. The owner group is
