@@ -235,7 +235,7 @@ forfait MiniMax est partagé avec la Factory. Ces deux variables ne règlent
 pas la connexion personnelle : y saisir 96 000 (« Limite de contexte ») et 24 000 (sortie), puis « Enregistrer ». La description des 125 outils de l'agent
 personnel prend près de 29 000 jetons (mesure avant v0.43.0, qui charge ces outils à la demande en conversation). [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
 accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
-contexte (réponse maximale non publiée sur cette page).
+contexte (réponse maximale non publiée sur cette page) ; [DeepSeek-Flash](https://platform.minimax.io/docs/api-reference/text-openai-api), le modèle des proches, 1 M de contexte.
 
 **La réponse vaut un quart du contexte, pas moins.** Rakazo retire l'ancien de la conversation quand l'entrée dépasse
 « contexte moins réponse ». La bibliothèque `pi-ai` 1.7.0 garde alors la taille du dernier appel, mesurée avant ce
@@ -271,7 +271,9 @@ Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur sec
 | `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `images`, `role-principal` ou `role-approbation` |
 
 **Photos jointes, proches** : `RAKAZO_LOCAL_VISION_MODELS` déclare que `personal/famille` lit les images. La photo part
-chez MiniMax, comme le texte. Photo jointe par un proche : NOT_TESTED.
+chez MiniMax, comme le texte. Un proche qui relie son ordinateur Mac ou Windows envoie aussi à MiniMax les captures
+d'écran que son assistant regarde. L'approbation automatique de son compte utilise le même modèle, DeepSeek-Flash.
+Photo jointe par un proche, et texte piégé avec DeepSeek-Flash : NOT_TESTED.
 
 **Photos jointes, propriétaire** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
 alors au modèle, sans ordinateur ni sandbox. Une connexion nouvelle le porte dès sa création. Sur une connexion déjà là,
