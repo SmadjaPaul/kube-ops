@@ -11,7 +11,8 @@ spec:
     labels:
       recurring-job.longhorn.io/source: enabled
       recurring-job-group.longhorn.io/default: enabled
-      recurring-job-group.longhorn.io/offsite: enabled
+      recurring-job-group.longhorn.io/offsite: disabled
+      recurring-job-group.longhorn.io/offsite-weekly: enabled
   instances: 1
   imageName: ghcr.io/cloudnative-pg/postgresql:18
   enablePDB: false

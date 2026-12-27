@@ -1,0 +1,22 @@
+# Volumes qui ont une autre copie R2 quotidienne ou continue (CNPG, restic, Velero) : copie
+# Longhorn chaque mercredi, pour les operations de liste R2 (decision du 27/12/2026).
+# L'heure reste dans la fenetre ou KEDA leve les applications endormies (03:05-03:25 UTC,
+# tests/harness/keda-backup-window-contract-test.sh) : un volume detache n'est pas copie.
+# Longhorn compte la retention par nom de job : les copies des jobs quotidiens restent sur R2.
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: persistent-offsite-backup-weekly
+  namespace: longhorn-system
+  labels:
+    app.kubernetes.io/part-of: storage
+    app.kubernetes.io/component: longhorn-backup
+spec:
+  cron: "22 3 * * 3"
+  task: backup
+  groups:
+    - offsite-weekly
+  retain: 4
+  concurrency: 1
+  labels:
+    backup.smadja.dev/tier: persistent-offsite

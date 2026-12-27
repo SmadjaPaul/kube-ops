@@ -15,7 +15,7 @@ metadata:
   namespace: agentgateway
   labels:
     recurring-job.longhorn.io/source: enabled
-    recurring-job.longhorn.io/persistent-offsite-backup: enabled
+    recurring-job-group.longhorn.io/offsite-weekly: enabled
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: longhorn-fast

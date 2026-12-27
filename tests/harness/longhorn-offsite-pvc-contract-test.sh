@@ -62,8 +62,16 @@ grep -F 'storageClass: longhorn-fast' "$redis_dir/values.yaml" >/dev/null
 grep -F 'size: 1Gi' "$redis_dir/values.yaml" >/dev/null
 grep -F 'storage: 1Gi' "$immich_pvc" >/dev/null
 
+# PLT-264 : agentgateway a une copie Velero quotidienne, sa copie Longhorn est hebdomadaire.
+agentgateway_file="$repo_root/k8s/applications/platform/agentgateway/resources.yaml"
+grep -F 'recurring-job.longhorn.io/source: enabled' "$agentgateway_file" >/dev/null
+grep -F 'recurring-job-group.longhorn.io/offsite-weekly: enabled' "$agentgateway_file" >/dev/null
+weekly_job="$longhorn/recurring-job-weekly.yaml"
+[[ "$(yq -o=json -I=0 '.spec.groups' "$weekly_job")" == '["offsite-weekly"]' ]]
+grep -Fx '  cron: "22 3 * * 3"' "$weekly_job" >/dev/null
+grep -Fx '  retain: 4' "$weekly_job" >/dev/null
+
 for file in \
-  "$repo_root/k8s/applications/platform/agentgateway/resources.yaml" \
   "$repo_root/k8s/applications/business/invoice-ninja/storage.yaml" \
   "$repo_root/k8s/applications/catalog/sure/storage.yaml"; do
   grep -F 'recurring-job.longhorn.io/source: enabled' "$file" >/dev/null

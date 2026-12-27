@@ -9,13 +9,13 @@ section « Résultats »).
 | Voie | Mécanisme | Planification | Rétention | État |
 |---|---|---|---|---|
 | Velero + Kopia vers R2 | `velero-daily-home-assistant` (`k8s/infrastructure/controllers/velero/schedules/daily-home-assistant.yaml`) | `30 2 * * *` UTC (avant : `0 2`, rafale de 12 schedules) | 336 h (14 j) | actif ; 5 backups sur 12 n'avaient pas démarré à 02:00 (cause non prouvée) |
-| Longhorn | groupe `default`, recurring job | 03:17 | 7 copies | actif |
+| Longhorn | groupe `offsite-weekly`, `persistent-offsite-backup-weekly` | mercredi 03:22 | 4 copies | hebdomadaire ; les anciennes copies quotidiennes restent sur R2 |
 | Sauvegarde native HA | `/config/backups/*.tar` (agent `backup.local`) sur le PVC `home-assistant-home-assistant-0` | quotidienne 02:00 Europe/Paris (01:00 UTC l'hiver, 00:00 UTC l'été), activée le 2026-11-24 | 5 copies | base incluse, non chiffrée ; copie manuelle `PRD-76-preuve-chaine-2026-11-24` (2 088 960 octets) |
 
 Les archives natives vivent sur le même PVC que HA (`/config` = volume `data`).
 Elles ne protègent donc rien seules contre la perte du PVC ou du nœud : elles
 sortent du nœud par Velero (PodVolumeBackup Kopia du volume `data` vers R2,
-02:30 UTC) et par Longhorn (03:17). Leur intérêt : une archive cohérente de
+02:30 UTC) et par Longhorn (mercredi 03:22 UTC). Leur intérêt : une archive cohérente de
 la base SQLite, écrite par HA lui-même, à l'intérieur de chaque copie Velero.
 
 Limites connues : restauration testée dans un namespace isolé seulement
