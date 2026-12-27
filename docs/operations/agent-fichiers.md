@@ -8,7 +8,7 @@ vient du jeton vérifié ; le chemin `/webdav/Agent/` est écrit dans la passere
 
 | Élément | Fichier |
 |---|---|
-| Identités, groupe `agent-fichiers` | `k8s/infrastructure/auth/authentik/extra/blueprints/apps-mcp-gateway.yaml`, `apps-agent-fichiers.yaml` |
+| Identités, droit au groupe `family` | `k8s/infrastructure/auth/authentik/extra/blueprints/apps-mcp-gateway.yaml`, `apps-agent-fichiers.yaml` |
 | Route et outils | `k8s/applications/platform/mcp-gateway/config.yaml` (`fichiers`), `opencloud-openapi.json` |
 | Contrat | `tests/harness/mcp-gateway-contract-test.sh` |
 
@@ -18,10 +18,28 @@ vient du jeton vérifié ; le chemin `/webdav/Agent/` est écrit dans la passere
 |---|---|---|
 | 1 | Fusionner les identités ; attendre leur application | `https://auth.smadja.dev/application/o/mcp-fichiers/jwks/` répond 200 (la passerelle lit ces clés au démarrage). Blueprint « Apps - Agent fichiers » appliqué avec succès après le démarrage du nouveau worker Authentik ; sinon, redémarrer le worker. `jwks/` en 200 ne prouve pas que le secret d’échange est pris en compte : seule l’étape 3 le prouve |
 | 2 | Fusionner la route. Puis synchroniser à la main, dans l’Application `opencloud`, cette ressource seulement : `argocd app sync opencloud --resource cilium.io:CiliumNetworkPolicy:opencloud/opencloud`. Sans elle, toute lecture échoue | Un appel sans jeton à `/fichiers/mcp` répond 401 ; les autres routes répondent ; la règle `opencloud` admet `mcp-gateway`. Secret `mcp-gateway-fichiers` créé après le démarrage du pod : redémarrer la passerelle |
-| 3 | Deux comptes de test, membres du groupe et de `family`, un fichier de même nom dans chaque `Agent` | Chaque compte lit son fichier, jamais celui de l'autre ; un compte hors du groupe est refusé |
-| 4 | Ajouter une personne au groupe, après son accord : ce que l'assistant lit part au fournisseur de son modèle | La personne connecte « Mes fichiers » dans Rakazo et accepte la page de consentement |
+| 3 | Deux comptes de test, membres de `family`, un fichier de même nom dans chaque `Agent` | Chaque compte lit son fichier, jamais celui de l'autre ; un compte hors de `family` est refusé |
+| 4 | La personne décide : ce que l'assistant lit part au fournisseur de son modèle | Elle connecte « Mes fichiers » dans Rakazo et accepte la page de consentement |
+
+## Droit et accord
+
+Le droit vient du groupe `family` : aucun groupe d'accord à part, rien à ajouter à la main. L'accord est le geste de
+la personne, qui relie « Mes fichiers » et accepte la page de consentement. La population d'OpenCloud reste vérifiée à
+l'échange. Un compte hors de `family`, même dans `professional`, est refusé.
 
 ## Fermer
 
-Une personne : la retirer du groupe `agent-fichiers` ; ses lectures s'arrêtent en quelques minutes, le temps que les
-jetons déjà émis expirent. Tout le monde : retirer la route.
+Une personne : elle supprime « Mes fichiers » dans ses connecteurs de Rakazo. Pour fermer malgré elle : la sortir de
+`family` (retire aussi ses autres accès famille) ; les jetons déjà émis expirent en quelques minutes. Tout le monde :
+retirer la route.
+
+## Retirer l'ancien groupe `agent-fichiers`
+
+Il n'est plus lié à rien dans Git. À faire plus tard, dans une autre PR :
+
+1. Après application des blueprints, vérifier dans Authentik que `mcp-fichiers` et `mcp-fichiers-echange` ont une
+   seule liaison, `family`, et que le groupe n'est lié à aucun autre objet.
+2. Dans `apps-mcp-gateway.yaml`, remplacer la déclaration du groupe par
+   `{model: authentik_core.group, state: absent, identifiers: {name: agent-fichiers}}` et retirer les deux liaisons
+   `state: absent` de « Mes fichiers » (ici et dans `apps-agent-fichiers.yaml`). Ajuster
+   `authentik-populations-contract-test.sh`. La suppression du groupe retire ses appartenances, pas les comptes.

@@ -37,10 +37,14 @@ entries:
       meta_launch_url: blank://blank
       provider: !KeyOf agent_fichiers_echange
       policy_engine_mode: any
-  # Vérifié à chaque échange, avec la population d'OpenCloud : sortir une personne du groupe suffit à fermer.
+  # Vérifié à chaque échange, avec la population d'OpenCloud : sortir une personne de `family` suffit à fermer.
   - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf agent_fichiers_echange_app, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 20}
+  # Ancienne liaison, retirée après la nouvelle : pas de coupure.
+  - model: authentik_policies.policybinding
+    state: absent
     identifiers: {target: !KeyOf agent_fichiers_echange_app, group: !Find [authentik_core.group, [name, "agent-fichiers"]]}
-    attrs: {order: 10}
   # OpenCloud accepte ce client pour l'échange. Seul champ écrit ici ; le reste du client est dans apps-opencloud.yaml.
   - model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/personal/opencloud}

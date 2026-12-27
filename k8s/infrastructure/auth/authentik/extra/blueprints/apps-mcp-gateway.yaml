@@ -419,8 +419,11 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_maureen_agent_application, group: !KeyOf mcp_owner_maureen}
     attrs: {order: 10}
-  # Dossier « Agent » de chacun dans OpenCloud, en lecture (/fichiers/mcp). Le groupe reçoit une personne après son
-  # accord ; la page de consentement le redemande. L'échange de jeton est dans apps-agent-fichiers.yaml.
+  # Dossier « Agent » de chacun dans OpenCloud, en lecture (/fichiers/mcp). Ouvert au groupe `family` : la personne
+  # donne son accord en reliant « Mes fichiers », et la page de consentement le demande. L'échange de jeton est dans
+  # apps-agent-fichiers.yaml.
+  # `agent-fichiers` : ancien groupe d'accord, plus lié à rien. Gardé car il peut avoir des membres ; retrait :
+  # docs/operations/agent-fichiers.md.
   - id: mcp_fichiers_lecteurs
     model: authentik_core.group
     identifiers: {name: agent-fichiers}
@@ -456,5 +459,9 @@ entries:
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_fichiers_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 20}
+  # Retirer une entrée du fichier ne retire pas la liaison d'Authentik. Après la liaison `family` : pas de coupure.
+  - model: authentik_policies.policybinding
+    state: absent
     identifiers: {target: !KeyOf mcp_fichiers_application, group: !KeyOf mcp_fichiers_lecteurs}
-    attrs: {order: 10}

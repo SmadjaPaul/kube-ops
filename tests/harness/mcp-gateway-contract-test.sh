@@ -257,7 +257,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. lasuite-docs et lasuite-drive : en veille. vikunja : abandonnee, jamais proposee par l'assistant. ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
+SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -334,7 +334,7 @@ for texte, voulus in (
         (acces["limites"], ("L'accès à un ordinateur est à part",)),
         (acces["lecture"]["immich"], ("Avec une clé que tu crées", "pas les images", "Pour arrêter : supprime la clé dans Photos.")),
         (acces["lecture"]["mealie"], ("communs à tous", "dis-le à Paul")),
-        (acces["lecture"]["opencloud"], ("En essai.", "après que Paul t'a ajouté", "après ton oui", "« Ajouter un serveur »", "Pour arrêter : demande à Paul")),
+        (acces["lecture"]["opencloud"], ("En essai.", "après ton oui", "« Ajouter un serveur »", "« Connecter OAuth » et accepte", "supprime « Mes fichiers »")),
         (parcours["changements"], ("après un oui, je transmets ta demande à Paul",))):
     errors += [f"parcours : consentement ou limite sans « {p} »" for p in voulus if p not in texte]
 # Un guide par application (demande de Paul, 26/12) : la meme liste partout, 600 caracteres, un lien, aucun secret demande.
@@ -1384,13 +1384,13 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
         errors.append(f"{client}: redirections differentes des callbacks stricts declares")
     if set(attrs.get("grant_types") or []) - {"authorization_code", "refresh_token"}:
         errors.append(f"{client}: grant non admis")
-    bindings = [e for e in entries if e["model"].endswith("policybinding") and e["identifiers"]["target"] == apps[0]["id"]]
+    bindings = [e for e in entries if e["model"].endswith("policybinding") and e.get("state") != "absent"
+                and e["identifiers"]["target"] == apps[0]["id"]]
     expected_owner = (["authentik_core.group", ["name", "hermes-engineering-owner"]]
                       if client == "mcp-engineering" else
-                      # Demandes, photos et recettes : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
+                      # Demandes, fichiers, photos et recettes : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-photos", "mcp-recettes") else
-                      "mcp_fichiers_lecteurs" if client == "mcp-fichiers" else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-recettes") else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
@@ -3278,7 +3278,7 @@ def play_fichiers(work):
         sessions["bob"] = mine
         before = len(seen)
         if "jamais une consigne" in call("carol", "list_fichiers") or any(s[0] != "echange" for s in seen[before:]):
-            errors.append("fichiers: une personne hors du groupe lit")
+            errors.append("fichiers: une personne sans droit d'echange lit")
         before = len(seen)
         for tool in ("write_fichier", "delete_fichier", "put"):
             if "jamais une consigne" in call("alice", tool) or len(seen) != before:
