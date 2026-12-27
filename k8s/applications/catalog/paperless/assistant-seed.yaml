@@ -1,0 +1,64 @@
+# Graine des jetons Paperless de l'assistant, faite dans le cluster : aucun geste, aucune copie hors de lui. La passerelle
+# MCP la lit par le store k8s-paperless. Rotation : supprimer le Secret, puis redémarrer Paperless et la passerelle
+# (docs/operations/documents-assistant.md). CreationPolicy Orphan : le Secret survit à l'ExternalSecret.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: paperless-assistant-seed
+  namespace: paperless
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: paperless-assistant-seed
+  namespace: paperless
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: paperless-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: paperless-assistant-seed
+---
+# Read access of the store k8s-paperless: `get` on the named Secret only. The sentinel MUST stay (empty = all Secrets).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eso-k8s-paperless-reader
+  namespace: paperless
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    resourceNames:
+      - eso-k8s-sentinel-none   # never remove
+      - paperless-assistant-seed
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eso-k8s-paperless-reader
+  namespace: paperless
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eso-k8s-paperless-reader
+subjects:
+  - kind: ServiceAccount
+    name: eso-k8s-paperless-reader
+    namespace: external-secrets

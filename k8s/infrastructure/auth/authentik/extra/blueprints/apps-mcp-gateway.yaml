@@ -64,6 +64,33 @@ entries:
             return {"apps": sorted(engine.result.values_list("slug", flat=True))}
         except Exception:
             return {}
+  # Lecture des documents par « Mes applications » (docs/operations/documents-assistant.md) : l'adresse de la personne,
+  # clé de son compte Paperless (sub_mode user_email). Portée `documents`, à elle seule : Authentik compare les
+  # consentements par nom de portée et relit les correspondances à chaque renouvellement : l'écran de consentement la nomme, et une
+  # connexion faite avant ne la reçoit pas sans que la personne se reconnecte. Aucune adresse si la personne peut la
+  # changer elle-même, si elle est vide ou avec des espaces, ou si un autre compte la porte (casse ignorée). Toute
+  # erreur ne rend rien : la passerelle refuse.
+  - id: mcp_documents_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: documents of the person"}
+    attrs:
+      name: "MCP gateway: documents of the person"
+      scope_name: documents
+      description: >-
+        Lire tes documents pour toi ; ce que ton assistant lit est envoyé au fournisseur de son modèle
+      expression: |
+        try:
+            from authentik.admin.utils import get_system_settings
+            from authentik.core.models import USER_ATTRIBUTE_CHANGE_EMAIL, User
+
+            email = user.email
+            changeable = user.group_attributes(request.http_request).get(
+                USER_ATTRIBUTE_CHANGE_EMAIL, get_system_settings().default_user_change_email)
+            if email and email == email.strip() and not changeable and User.objects.filter(email__iexact=email).count() == 1:
+                return {"courriel": email}
+            return {}
+        except Exception:
+            return {}
   - id: mcp_paul_claude_code_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}
@@ -218,6 +245,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
         - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_documents_scope
   - id: mcp_famille_demandes_application
     model: authentik_core.application
     identifiers: {slug: mcp-famille-demandes}

@@ -513,3 +513,57 @@ spec:
     name: doppler-cluster
   target:
     name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: paperless-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: paperless-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-paperless
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: paperless-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: paperless-oidc
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-paperless
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: paperless-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: paperless-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-paperless
+  target:
+    name: x

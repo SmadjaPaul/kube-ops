@@ -76,6 +76,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        method: "request.path.endsWith(\"/\") ? \"PROPFIND\" : \"GET\""},
      "famille-demandes": {client: "mcp-famille-demandes", targets: [["demandes", "https://mcp.linear.app/mcp"],
        ["accueil", "http://127.0.0.1:3001"], ["etat", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"],
+       ["documents", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"],
        ["recettes", "https://mealie.smadja.dev"]]}} as $mine
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys

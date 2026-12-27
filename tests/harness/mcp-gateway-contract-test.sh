@@ -314,7 +314,7 @@ if list(mot) != ["consigne", "pourquoi", "etranger", "voyage", "installer", "win
 parcours, noms = mot["parcours"], {f["id"]: f["nom"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
 if sorted((b["id"], b["nom"]) for b in parcours["besoins"]) != sorted((i, n) for i, n in noms.items() if i != "rakazo"):
     errors.append("parcours : un besoin sans fiche, ou une fiche sans besoin")
-if sorted(parcours["acces"]["lecture"]) != ["immich", "mealie", "opencloud"] or "MiniMax" not in parcours["acces"]["avant"] \
+if sorted(parcours["acces"]["lecture"]) != ["immich", "mealie", "opencloud", "paperless"] or "MiniMax" not in parcours["acces"]["avant"] \
         or "pas encore disponible" not in parcours["acces"]["limites"] or parcours["fin"].count(".") != 1 or len(json.dumps(mot)) > 10000:
     errors.append("parcours : niveaux d'accès, fournisseur, limites, dernière phrase ou taille")
 # Commande Windows et lien de préréglage : valeurs exactes, pour la seule messagerie, hors de la liste qui reste courte.
@@ -801,6 +801,8 @@ FAMILLE_LIMITS = {"conditional": [
      "maxTokens": 30, "tokensPerFill": 30, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"},
     {"condition": 'json(request.body).params.name.startsWith("recettes_")',
      "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"},
+    {"condition": 'json(request.body).params.name.startsWith("documents_")',
+     "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"},
     {"maxTokens": 5, "tokensPerFill": 5, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"}]}
 # Seconde reecriture admise : sur la route famille, tout corps de reponse a un POST qui n'est pas un resultat est
 # remplace par un texte fixe.
@@ -820,6 +822,8 @@ FAMILLE_REWRITE = {"response": {
             '"État des demandes indisponible pour le moment." : '
             'default(json(request.body).params.name, "").startsWith("recettes_") ? '
             '"Recettes indisponibles pour le moment. Redemander dans une minute." : '
+            'default(json(request.body).params.name, "").startsWith("documents_") ? '
+            '"Documents indisponibles pour le moment. Redemander dans une minute." : '
             '"Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} : '
             '{"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})'}}
 # Le succes n'est annonce que pour un resultat de Linear avec un contenu.
@@ -858,6 +862,16 @@ for name in ("paul-agent", "famille-demandes"):
 RECETTES_TOOLS = "searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList"
 RAKAZO["famille-demandes"][2]["recettes"] = (RECETTES_TOOLS, MEALIE_URL, FAMILLE_MEALIE_ENV)
 RAKAZO["recettes"] = ("recettes", "mcp-recettes", {"recettes": (RECETTES_TOOLS, MEALIE_URL, None)})
+# Documents (documents-assistant.md) : deux lectures de Paperless, jeton calcule par la passerelle pour la personne.
+RAKAZO["famille-demandes"][2]["documents"] = ("query_documents get_document_content",
+                                             "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", None)
+DOCUMENTS_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "paperless" in jwt.apps && '
+                   'has(jwt.courriel) && size("${PAPERLESS_ASSISTANT_SEED:-}") >= 32')
+DOCUMENTS_TARGET = {"requestHeaderModifier": {"remove": ["mcp-protocol-version"]}, "http": {"requestTimeout": "15s"},
+                    "backendAuth": {"key": {"expression": 'sha256.encode("${PAPERLESS_ASSISTANT_SEED:-}:paperless:" + jwt.courriel).substring(0, 40)'}}}
+if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if "PAPERLESS_ASSISTANT_SEED" in json.dumps(t)] != [DOCUMENTS_TARGET]:
+    errors.append("documents: jeton different de celui revu, ou calcule ailleurs que sur cette cible")
 RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^([A-Za-z0-9_-]{10,900}\\.){2}[A-Za-z0-9_-]{10,200}$")'] + [
     g for t in RECETTES_TOOLS.split() for g in GUARDRAILS if g.startswith(f'mcp.params.name.endsWith("{t}") &&')]
 # Photos : quatre lectures d'Immich, meme modele. Une application de plus a cle personnelle : une ligne ici, une dans CLES (plus bas).
@@ -962,6 +976,10 @@ for route in routes:
             if not text.endswith(FAMILLE_MEALIE_GUARD):
                 errors.append(f"{name}: recettes ouvertes sans l'application mealie dans le jeton")
             text = text.removesuffix(FAMILLE_MEALIE_GUARD)
+        if name == "famille-demandes" and text.startswith('mcp.tool.target == "documents"'):
+            if not text.endswith(DOCUMENTS_GUARD):
+                errors.append(f"{name}: documents ouverts sans application, adresse ou graine")
+            text = text.removesuffix(DOCUMENTS_GUARD)
         match = RULE.match(text)
         if set(rule) != {"allow"} or not match:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
@@ -1024,6 +1042,11 @@ for route in routes:
         if [(g.get("methods"), " ".join(g.get("condition", "").split()), bool(g.get("reject"))) for g in accueil] != ACCUEIL_STEPS:
             errors.append(f"{name}: gardes de « mes applications » absentes ou modifiees")
     if name == "famille-demandes":
+        processors, documents = processors[:-4], processors[-4:]
+        if [(g.get("methods"), bool(g.get("reject")), "transform" in g) for g in documents] != [
+                ({"tools/call": "request"}, True, False)] * 2 + [({"tools/call": "response"}, False, True)] * 2 \
+                or any(" ".join(g["transform"].split()).count("Documents indisponibles") != 1 for g in documents[2:]):
+            errors.append(f"{name}: gardes des documents absentes ou modifiees")
         processors, recipes, failure = processors[:-6], processors[-6:-1], processors[-1]  # les gardes de la route recettes, moins celle de la cle
         if (failure.get("kind"), failure.get("methods"), failure.get("condition"), failure.get("transform")) != FAMILLE_MEALIE_PANNE or failure.get("reject"):
             errors.append(f"{name}: texte fixe des pannes de Mealie absent ou modifie")
@@ -1197,7 +1220,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access"] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents"] if name == "famille-demandes" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1259,6 +1282,8 @@ for route in routes:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
         if name in ("paul-agent", "fichiers") and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
             continue  # aucun credential envoye : verifie exactement plus haut
+        if name == "famille-demandes" and target["name"] == "documents" and value is None:
+            continue  # jeton calcule pour la personne : compare a DOCUMENTS_TARGET
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
         if target["name"] in ACCUEIL and value is None:
@@ -1344,6 +1369,8 @@ default_openid = [["authentik_providers_oauth2.scopemapping", ["scope_name", "op
 for e in entries:
     if e["model"].endswith("oauth2provider"):
         client, wanted = e["attrs"]["client_id"], default_openid + ["mcp_apps_scope"]
+        if client == "mcp-famille-demandes":
+            wanted = wanted + ["mcp_documents_scope"]
         if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid) \
                 or e["attrs"].get("include_claims_in_id_token", True) is not True:
             errors.append(f"{client}: correspondances du jeton differentes de celles admises")
@@ -1951,7 +1978,7 @@ PY
 # tient), les amonts (factices, en local) et les fichiers de cle (factices). Aucun service reel n'est appele.
 #   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/mcp-gateway-contract-test.sh
 python3 - <<'PY'
-import base64, gzip, json, os, re, socket, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, yaml
+import base64, gzip, hashlib, json, os, re, socket, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LABEL = "RAKAZO_GATEWAY_GUARD"
@@ -4206,6 +4233,172 @@ def play_recettes_foyer(work):
     return errors
 
 
+def play_documents(work):
+    """Route famille, cible documents : la passerelle calcule le jeton de la personne du jeton signe, rien d'autre ne part."""
+    jwks, sign = signer(work)
+    errors, port, seen, mode, NOM = Echecs(), free_port(), [], ["ok"], "famille-demandes: documents"
+    seed = "GRAINEFACTICE0123456789abcdefghijklmnopqrstuv01"
+    mails = {"alice": "alice@exemple.test", "bob": "bob@exemple.test"}
+
+    def cle(mail):
+        return hashlib.sha256(f"{seed}:paperless:{mail}".encode()).hexdigest()[:40]
+
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            message = json.loads(self.rfile.read(int(headers.get("content-length") or 0)))
+            method, who = message.get("method"), next((p for p, m in mails.items() if headers.get("authorization") == f"Bearer {cle(m)}"), None)
+            seen.append((method, message.get("params"), headers))
+            if "id" not in message:
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            if method == "initialize":
+                result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "p", "version": "1"}}
+            elif method == "tools/list":
+                result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in (
+                    "query_documents", "get_document_content", "update_document", "post_document", "bulk_edit_documents", "create_tag")]}
+            else:
+                doc = {"id": 7, "title": f"doc de {who}", "created": "2026-07-01", "correspondent": {"id": 1, "name": "EDF"},
+                       "document_type": None, "tags": [{"id": 2, "name": "maison"}], "owner": FUITE, "original_file_name": FUITE,
+                       "notes": [{"user": FUITE}], "content": f"texte de {who}"}
+                body = {"count": 1, "results": [doc]} if message["params"]["name"] == "query_documents" else \
+                    {"id": 7, "title": doc["title"], "content": doc["content"]}
+                result = {"content": [{"type": "text", "text": json.dumps(body)}]}
+                if who is None or mode[0] != "ok":
+                    result = {"isError": True, "content": [{"type": "text", "text": FUITE}]}
+            data = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes["famille-demandes"]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    route["matches"].append({"path": {"exact": "/mcp"}})  # chemin de rpc()
+    backend = route["backends"][0]["mcp"]
+    backend["targets"] = [t for t in backend["targets"] if t["name"] == "documents"]
+    backend["targets"][0]["mcp"]["host"] = f"http://127.0.0.1:{upstream.server_address[1]}/mcp"
+    path = os.path.join(work, "documents.json")
+    with open(path, "w") as f:
+        json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}"},
+                   "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+
+    def claims(person, **more):
+        base = {"sub": person, "apps": ["paperless"], "courriel": mails[person], **more}
+        return {k: v for k, v in base.items() if v is not None}
+
+    def ask(body, method, params, headers=None):
+        auth = routes["famille-demandes"]["policies"]["mcpAuthentication"]
+        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, **body})
+        return json.dumps(rpc(port, method, params, headers={"Authorization": f"Bearer {token}", **(headers or {})}), ensure_ascii=False)
+
+    def call(body, tool, arguments, **more):
+        return ask(body, "tools/call", {"name": f"documents_{tool}", "arguments": arguments}, **more)
+
+    log = open(os.path.join(work, "documents.log"), "w+")
+    without = {k: v for k, v in os.environ.items() if k != "PAPERLESS_ASSISTANT_SEED"}
+    for absent in ({}, {"PAPERLESS_ASSISTANT_SEED": ""}, {"PAPERLESS_ASSISTANT_SEED": "x" * 31}):
+        # Sans graine la passerelle demarre (les autres routes servent) et Documents reste ferme.
+        gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env={**without, **absent})
+        try:
+            for _ in range(100):
+                time.sleep(0.2)
+                try:
+                    rpc(port, "tools/list", {})
+                    break
+                except OSError:
+                    pass
+            listed = (json.loads(ask(claims("alice"), "tools/list", {})).get("result") or {}).get("tools", [])
+            answer = call(claims("alice"), "query_documents", {"page_size": 5})
+            if listed or "doc de" in answer or any(m == "tools/call" for m, _, _ in seen) or gateway.poll() is not None:
+                errors.append(f"{NOM}: graine absente, vide ou courte ({absent}) : {len(listed)} outils, {answer[:200]}")
+        finally:
+            gateway.terminate()
+            gateway.wait(timeout=20)
+    seen.clear()
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env={**without, "PAPERLESS_ASSISTANT_SEED": seed})
+    try:
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                rpc(port, "tools/list", {})
+                break
+            except OSError:
+                pass
+        # La portee est annoncee par la passerelle : c'est ce que le client MCP demande, donc ce que la page de
+        # consentement montre.
+        published = json.load(urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/.well-known/oauth-protected-resource/famille/demandes/mcp", timeout=10))
+        if published.get("scopes_supported") != ["openid", "offline_access", "documents"]:
+            errors.append(f"{NOM}: portees annoncees {published.get('scopes_supported')}")
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/mcp", data=b"{}", method="POST"), timeout=10)
+        except urllib.error.HTTPError as refused:
+            if "scope=" in (refused.headers.get("WWW-Authenticate") or ""):
+                errors.append(f"{NOM}: le 401 impose ses portees, qui passent avant celles annoncees")
+        reads = (("query_documents", {"query": "facture", "page_size": 5}), ("get_document_content", {"id": 7}))
+        closed = [claims("alice", **more) for more in (
+            {"apps": []}, {"apps": None}, {"apps": "paperless"}, {"courriel": None})]
+        answers = []
+        for body, wanted in [(claims("alice"), {f"documents_{t}" for t, _ in reads}), *((c, set()) for c in closed)]:
+            listed = (json.loads(ask(body, "tools/list", {})).get("result") or {}).get("tools", [])
+            if {t["name"] for t in listed} != wanted:
+                errors.append(f"{NOM}: outils listes {sorted(t['name'] for t in listed)} pour {body}")
+        seen.clear()
+        forged = {"x-cle-personnelle": cle(mails["bob"]), "cookie": "a=b", "x-api-key": "autre"}
+        for person, other in (("alice", "bob"), ("bob", "alice")):
+            for tool, arguments in reads:
+                answers.append(call(claims(person), tool, arguments, headers=forged))
+                if f"de {person}" not in answers[-1] or f"de {other}" in answers[-1] or FUITE in answers[-1]:
+                    errors.append(f"{NOM}: {tool} de {person} : {answers[-1][:200]}")
+        calls = [h for m, _, h in seen if m == "tools/call"]
+        if [h.get("authorization") for h in calls] != [f"Bearer {cle(mails[p])}" for p in ("alice", "alice", "bob", "bob")] \
+                or any("eyJ" in json.dumps(h) or "cookie" in h or "x-cle-personnelle" in h for _, _, h in seen):
+            errors.append(f"{NOM}: autre jeton, jeton Authentik ou en-tete de l'appelant recu par l'adaptateur")
+        before = sum(1 for m, _, _ in seen if m == "tools/call")
+        for body in closed:
+            for tool, arguments in reads:
+                answers.append(call(body, tool, arguments))
+                if "texte de" in answers[-1] or "doc de" in answers[-1]:
+                    errors.append(f"{NOM}: {tool} admis pour {body}")
+        writes = [("update_document", {"id": 7, "title": "x"}), ("post_document", {"file": "eA==", "filename": "a"}),
+                  ("bulk_edit_documents", {"documents": [7], "method": "delete"}), ("create_tag", {"name": "x"}),
+                  ("delete_document", {"id": 7})]
+        bad = [("query_documents", a) for a in ({}, {"page_size": 11}, {"page_size": 5, "page": 0}, {"page_size": 5, "query": "x" * 201},
+                                                {"page_size": 5, "paperless_filters": {}}, {"page_size": 5, "ordering": "owner"},
+                                                {"page_size": 5, "created__date__gte": "hier"})] \
+            + [("get_document_content", a) for a in ({}, {"id": "7"}, {"id": 0}, {"id": 7, "original": True})]
+        for tool, arguments in writes + bad:
+            answers.append(call(claims("alice"), tool, arguments))
+            if "texte de" in answers[-1] or "doc de" in answers[-1]:
+                errors.append(f"{NOM}: {tool} {arguments} non refuse")
+        if sum(1 for m, _, _ in seen if m == "tools/call") != before:
+            errors.append(f"{NOM}: appel refuse mais recu par l'adaptateur")
+        for body, state in ((claims("alice", courriel="inconnue@exemple.test"), "ok"), (claims("alice"), "panne")):
+            mode[0] = state
+            for tool, arguments in reads:
+                answers.append(call(body, tool, arguments))
+                if "Documents indisponibles" not in answers[-1] or FUITE in answers[-1]:
+                    errors.append(f"{NOM}: refus de Paperless : {answers[-1][:200]}")
+        log.seek(0)
+        journal = log.read()
+        if any(secret in text for secret in (seed, *map(cle, mails.values())) for text in (journal, *answers)):
+            errors.append(f"{NOM}: graine ou jeton visible dans le journal ou dans une reponse")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=20)
+        upstream.shutdown()
+    return errors
+
+
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
@@ -4226,6 +4419,7 @@ with tempfile.TemporaryDirectory() as work:
     for name in CLES:
         errors += play_cle(name, work)
     errors += play_recettes_foyer(work)
+    errors += play_documents(work)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)

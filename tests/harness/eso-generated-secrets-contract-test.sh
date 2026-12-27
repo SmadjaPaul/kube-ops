@@ -41,7 +41,8 @@ SENTINEL = "eso-k8s-sentinel-none"
 STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": ("databases", "pg-", r"^pg-[a-z0-9-]+$"),
           "k8s-agentgateway": ("agentgateway", "llm-", r"^llm-[a-z0-9-]+$"),
           "k8s-home-assistant": ("home-assistant", "ha-", r"^ha-mcp-token$"),
-          "k8s-rhdh-poc": ("rhdh-poc", "rhdh-", r"^rhdh-poc-mcp-token$")}
+          "k8s-rhdh-poc": ("rhdh-poc", "rhdh-", r"^rhdh-poc-mcp-token$"),
+          "k8s-paperless": ("paperless", "paperless-", r"^paperless-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -279,6 +280,11 @@ def world():
         "rb-rhdh": binding("k8s-rhdh-poc", "rhdh-poc"),
         "src-rhdh": source("rhdh-poc-mcp-token", "rhdh-poc", "T5", "MCP_TOKEN"),
         "copy-rhdh": copy_es("mcp-gateway-rhdh", "mcp-gateway", "k8s-rhdh-poc", "rhdh-poc-mcp-token"),
+        "store-paperless": store("k8s-paperless", "paperless"),
+        "role-paperless": role("k8s-paperless", "paperless", ["paperless-assistant-seed"]),
+        "rb-paperless": binding("k8s-paperless", "paperless"),
+        "src-paperless": source("paperless-assistant-seed", "paperless", "T5", "seed"),
+        "copy-paperless": copy_es("mcp-gateway-paperless", "mcp-gateway", "k8s-paperless", "paperless-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),
@@ -317,6 +323,7 @@ add("good-owner-outside-auth-databases", None, lambda w: w["grafana"]["spec"]["t
 
 add("bad-ha-other-secret", "role-name-not-allowed", lambda w: w["role-ha"]["rules"][0]["resourceNames"].append("home-assistant-secrets"))
 add("bad-rhdh-other-secret", "role-name-not-allowed", lambda w: w["role-rhdh"]["rules"][0]["resourceNames"].append("rhdh-poc-session"))
+add("bad-paperless-other-secret", "role-name-not-allowed", lambda w: w["role-paperless"]["rules"][0]["resourceNames"].append("paperless-oidc"))
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
 add("bad-generator-no-refreshpolicy", "generator-not-createdonce", lambda w: w["grafana"]["spec"].pop("refreshPolicy"))
