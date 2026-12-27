@@ -43,7 +43,7 @@ La passerelle exige à chaque appel : application `paperless`, adresse dans le j
 graine d'au moins 32 caractères. Il n'y a aucun compte de repli.
 
 Le jeton Paperless peut écrire. La liste fermée de la passerelle (`query_documents`, `get_document_content`) est la
-barrière. Le jeton ne sort pas du cluster.
+barrière. L'assistant ne reçoit pas le jeton.
 
 L'adresse n'entre dans le jeton que si la personne ne peut pas la changer elle-même dans Authentik et si aucun autre
 compte ne la porte. Sinon l'accès reste fermé.

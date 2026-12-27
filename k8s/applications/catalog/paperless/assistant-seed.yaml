@@ -34,31 +34,3 @@ spec:
           apiVersion: generators.external-secrets.io/v1alpha1
           kind: Password
           name: paperless-assistant-seed
----
-# Read access of the store k8s-paperless: `get` on the named Secret only. The sentinel MUST stay (empty = all Secrets).
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: eso-k8s-paperless-reader
-  namespace: paperless
-rules:
-  - apiGroups: [""]
-    resources: [secrets]
-    verbs: [get]
-    resourceNames:
-      - eso-k8s-sentinel-none   # never remove
-      - paperless-assistant-seed
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: eso-k8s-paperless-reader
-  namespace: paperless
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: eso-k8s-paperless-reader
-subjects:
-  - kind: ServiceAccount
-    name: eso-k8s-paperless-reader
-    namespace: external-secrets
