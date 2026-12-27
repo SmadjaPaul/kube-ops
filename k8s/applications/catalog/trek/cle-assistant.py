@@ -67,7 +67,7 @@ def lire_graine(fichier):
 
 def controler_schema(base):
     for table, voulues in {**ECRITES, **LUES}.items():
-        vues = {ligne[1] for ligne in base.execute(f"pragma table_info({table})")}
+        vues = {ligne[0] for ligne in base.execute("select name from pragma_table_info(?)", (table,))}
         if (vues != voulues) if table in ECRITES else not voulues <= vues:
             raise Refus(f"SCHEMA_INATTENDU table {table} (relu pour TREK {VERSION_RELUE})")
 
