@@ -664,7 +664,7 @@ GUARDRAILS += [" ".join(g.split()) for g in (
 CONTROL = r'''r"[\x00-\x08\x0B-\x1F\x7F]"'''
 CELL = ('type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double || '
         '(type(r[c]) == list && size(r[c]) >= MIN && r[c][0] == "L" && '
-        'r[c].all(x, type(x) == string || type(x) == int || type(x) == uint || type(x) == double))')
+        'r[c].all(x, TEXT_ITEM || type(x) == int || type(x) == uint || type(x) == double))')
 
 
 def grist_rows(tool, keys, extra, value):
@@ -682,11 +682,12 @@ GUARDRAILS += [" ".join(g.split()) for g in (
     r'''mcp.params.name.endsWith("create_event") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["calendarUrl", "summary", "start", "end", "wholeDay", "description", "location", "recurrenceRule", "reminderBefore", "transparent"]) && mcp.params.arguments.all(k, !(k in ["summary", "description", "location"]) || (type(mcp.params.arguments[k]) == string && !mcp.params.arguments[k].matches(CONTROL))) && (!has(mcp.params.arguments.recurrenceRule) || (type(mcp.params.arguments.recurrenceRule) == map && mcp.params.arguments.recurrenceRule.all(k, k in ["freq", "interval", "count", "until", "byday", "bymonth", "bymonthday"]) && (!has(mcp.params.arguments.recurrenceRule.byday) || (type(mcp.params.arguments.recurrenceRule.byday) == list && mcp.params.arguments.recurrenceRule.byday.all(d, type(d) == string && d.matches(r"^[+-]?[0-9]{0,2}(MO|TU|WE|TH|FR|SA|SU)$")))))))''',
     r'''mcp.params.name.endsWith("update_event") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["calendarUrl", "uid", "summary", "description", "location", "reminderBefore", "transparent"]) && mcp.params.arguments.all(k, !(k in ["summary", "description", "location"]) || (type(mcp.params.arguments[k]) == string && mcp.params.arguments[k].matches(r"\S") && !mcp.params.arguments[k].matches(CONTROL))) && (!has(mcp.params.arguments.reminderBefore) || type(mcp.params.arguments.reminderBefore) == string) && (!has(mcp.params.arguments.transparent) || type(mcp.params.arguments.transparent) == bool))''',
     grist_rows("add_records", '["doc_id", "table_id", "records"]', "",
-               "r[c] == null || type(r[c]) == string || " + CELL.replace("MIN", "1")),
+               "r[c] == null || type(r[c]) == string || " + CELL.replace("MIN", "1").replace("TEXT_ITEM", "type(x) == string")),
     grist_rows("update_records", '["doc_id", "table_id", "record_ids", "records"]',
                "has(mcp.params.arguments.record_ids) && type(mcp.params.arguments.record_ids) == list && "
                "mcp.params.arguments.record_ids.all(i, (type(i) == int || type(i) == uint) && double(i) >= 1.0) && ",
-               r'''(type(r[c]) == string && r[c].matches(r"\S")) || ''' + CELL.replace("MIN", "2")),
+               r'''(type(r[c]) == string && r[c].matches(r'[^\s\x{FEFF},"\[\]]') && !r[c].matches(r"^[\s\x{FEFF}]*\[")) || '''
+               + CELL.replace("MIN", "2").replace("TEXT_ITEM", r'''(type(x) == string && x.matches(r"[^\s\x{FEFF}]"))''')),
 )]
 GUARDRAILS = [g.replace("CONTROL", CONTROL) for g in GUARDRAILS]
 # Apres les gardes, la passerelle ecrit elle-meme l'objet schema.org : ni adresse ni image de l'agent.
@@ -2340,8 +2341,16 @@ CALENDAR_KO = [("calendar_create_event", a) for a in (
 # Tableaux : des lignes de valeurs simples dans une table de l'utilisateur.
 ROWS = {"doc_id": "d", "table_id": "Suivi", "records": [{"Nom": "a", "Montant": 1.5, "Fait": False, "Tags": ["L", "x"], "Note": None}]}
 EDIT = {"doc_id": "d", "table_id": "Suivi", "record_ids": [1, 2], "records": [{"Nom": "a", "Montant": 0}, {"Fait": False, "Tags": ["L", 1]}]}
+# Textes que Grist 1.7.23 lit comme une case vide (ChoiceList, RefList), ou qui commencent par un crochet.
+GRIST_EMPTYING = ("[]", " [ ]", "\ufeff[]", '[""]', '[" "]', "[null]", ",", " , ,", '""', '" "', '"",""', "\ufeff",
+                  "\u00a0", "]", "[a]", "\n,\n")
 GRIST_OK = [("grist_grist_add_records", ROWS), ("grist_grist_update_records", EDIT),
-            ("grist_grist_add_records", {**ROWS, "records": [{"Nom": "a"}] * 50})]
+            ("grist_grist_add_records", {**ROWS, "records": [{"Nom": "a"}] * 50}),
+            # Textes legitimes : virgules, guillemets, crochets au milieu, accents.
+            *[("grist_grist_update_records", {**EDIT, "records": [{"Nom": text}, {"Nom": "a"}]}) for text in (
+                "a, b", 'dit "oui"', '"a"', "voir [1]", "a[]", "é", "\u00c9t\u00e9, c\u0153ur", ", a", "0", "-", "\ufeffa")],
+            # Un ajout n'ecrase rien : ces textes y restent admis.
+            ("grist_grist_add_records", {**ROWS, "records": [{"Tags": "[]", "Nom": ","}]})]
 BOTH_KO = (
     *[{"table_id": t} for t in ("_grist_Tables_column", "_grist_ACLRules", "_grist_Triggers", "_grist_Shares",
                                 "_gristsys_Action", "suivi", "Suivi/x", "", 1, ["Suivi"])],
@@ -2353,6 +2362,8 @@ GRIST_KO = [("grist_grist_add_records", {**ROWS, **a}) for a in (
     {"records": [{"Nom": ["L", ["x"]]}]})] + [
     ("grist_grist_update_records", {**EDIT, **a}) for a in (
         *BOTH_KO, {"records": [{"Nom": ""}, {"Nom": "a"}]}, {"records": [{"Nom": "a"}, {"Nom": "  "}]},
+        *[{"records": [{"Tags": text}, {"Nom": "a"}]} for text in GRIST_EMPTYING],
+        *[{"records": [{"Tags": ["L", item]}, {"Nom": "a"}]} for item in ("", " ", "\ufeff")],
         {"records": [{"Nom": None}, {"Nom": "a"}]}, {"records": [{"Tags": ["L"]}, {"Nom": "a"}]},
         {"records": [{"id": 9}, {"Nom": "a"}]}, {"records": [{}, {"Nom": "a"}]}, {"records": [{"Nom": "a"}]},
         {"record_ids": [1]}, {"record_ids": [0, 1]}, {"record_ids": [-1, 1]}, {"record_ids": ["1", "2"]},

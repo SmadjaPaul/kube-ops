@@ -601,7 +601,9 @@ binds:
                       (r[c] == null || type(r[c]) == string || type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double ||
                       (type(r[c]) == list && size(r[c]) >= 1 && r[c][0] == "L" && r[c].all(x, type(x) == string || type(x) == int || type(x) == uint || type(x) == double))))))
                     reject: only 1 to 50 rows of plain values in a user table
-                  # Grist, change of rows: the same bounds, and no value that empties a cell.
+                  # Grist, change of rows: the same bounds, and no value that empties a cell. Grist parses a string by the
+                  # column type: "[]", "," or quotes alone empty a choice list or a reference list. So a text needs another
+                  # character than space, comma, quote or bracket, and does not start with "[". New rows overwrite nothing.
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
@@ -614,8 +616,8 @@ binds:
                       has(mcp.params.arguments.records) && type(mcp.params.arguments.records) == list && size(mcp.params.arguments.records) >= 1 && size(mcp.params.arguments.records) <= 50 &&
                       size(mcp.params.arguments.records) == size(mcp.params.arguments.record_ids) &&
                       mcp.params.arguments.records.all(r, type(r) == map && size(r) >= 1 && r.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" &&
-                      ((type(r[c]) == string && r[c].matches(r"\S")) || type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double ||
-                      (type(r[c]) == list && size(r[c]) >= 2 && r[c][0] == "L" && r[c].all(x, type(x) == string || type(x) == int || type(x) == uint || type(x) == double))))))
+                      ((type(r[c]) == string && r[c].matches(r'[^\s\x{FEFF},"\[\]]') && !r[c].matches(r"^[\s\x{FEFF}]*\[")) || type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double ||
+                      (type(r[c]) == list && size(r[c]) >= 2 && r[c][0] == "L" && r[c].all(x, (type(x) == string && x.matches(r"[^\s\x{FEFF}]")) || type(x) == int || type(x) == uint || type(x) == double))))))
                     reject: only 1 to 50 rows of a user table, with no value that empties a cell
                   # The file API lists the whole space: only the names under Agent/ leave the gateway.
                   # An evaluation error rejects the answer.

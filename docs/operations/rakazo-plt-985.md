@@ -323,6 +323,7 @@ un adaptateur CalDAV que seule la passerelle joint. La route `paul-agent` ouvre 
 
 `update_event` ne déplace pas un rendez-vous. L'adaptateur efface les occurrences passées d'une série dont le début
 change, et la passerelle ne distingue pas une série d'un rendez-vous simple. Déplacer reste un geste de Paul.
+Modifier le rappel remplace tous les rappels affichés existants de l'événement par un seul.
 `MCP_ACCESS=no-send` : l'adaptateur refuse en plus toute écriture sur un événement qui a des participants. Il offre
 aussi la suppression et les tâches : seule la liste d'outils de la passerelle les ferme.
 
@@ -372,7 +373,10 @@ Grist (PLT-970) : serveur MCP intégré à l'édition complète, que la passerel
 `grist_add_records` et `grist_update_records` (D-2026-12-07-09). Les gardes admettent 1 à 50 lignes par appel, dans une
 table de l'utilisateur (nom qui commence par une majuscule) et un document sans `~`. Elles refusent les tables internes
 `_grist_` (formules, droits, partages, webhooks), les valeurs autres qu'un texte, un nombre, un booléen ou une liste, et
-à la modification toute valeur qui vide une case. Restent fermés : retrait, structure, pages, code de widget, nouveau
+à la modification toute valeur qui vide une case. Grist lit un texte selon le type de la colonne : `[]`, `,` ou des
+guillemets seuls vident une liste de choix ou de références. À la modification, un texte doit donc porter un autre
+caractère qu'un espace, une virgule, un guillemet ou un crochet, et un texte qui commence par `[` est refusé. Le nombre
+`0` reste admis : sur une colonne Référence, il efface le lien. Un ajout de ligne n'écrase aucune case. Restent fermés : retrait, structure, pages, code de widget, nouveau
 document et liens signés. Un webhook ou un déclencheur déjà posé sur la table part aussi sur une écriture de l'agent.
 
 Écriture (NOT_TESTED) : le compte de service doit être Editor sur le document voulu, sinon Grist refuse l'ajout et la
