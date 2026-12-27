@@ -192,6 +192,7 @@ REDIRECTS = {
     "mcp-photos": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-fichiers": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-sante": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-modifier": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-paul-agent": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
@@ -258,7 +259,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. trek : ouverte a family, fiche a ecrire dans la source Atlas. lasuite-docs et lasuite-drive : en veille. vikunja : abandonnee, jamais proposee par l'assistant. ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-sante", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e", "trek"}
+SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e", "trek"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -403,7 +404,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["famille-demandes", "fichiers", "photos", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES]
+IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -889,6 +890,14 @@ SANTE_REWRITE = {"response": {
             '{"jsonrpc": "2.0", "id": json(request.body).id, "result": {"isError": true, "content": [{"type": "text", '
             '"text": "Santé indisponible pour le moment. Redemander dans une minute."}]}} : '
             '{"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})'}}
+MODIFIER_REWRITE = json.loads(json.dumps(SANTE_REWRITE, ensure_ascii=False).replace("santePassed", "modifierPassed").replace(
+    "Santé indisponible pour le moment. Redemander dans une minute.", "Non confirmé. Vérifie dans l'application avant de recommencer."))
+MODIFIER_LIMITS = {"conditional": [
+    {"condition": 'request.method != "POST" || json(request.body).method != "tools/call"',
+     "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"},
+    {"condition": 'json(request.body).params.name in ["documents_get_document", "documents_list_tags", "documents_list_correspondents", "documents_list_document_types"]',
+     "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"},
+    {"maxTokens": 30, "tokensPerFill": 30, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"}]}
 SANTE_LIMITS = {"conditional": [
     {"condition": 'request.method != "POST" || json(request.body).method != "tools/call"',
      "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"},
@@ -934,10 +943,30 @@ RAKAZO["famille-demandes"][2]["documents"] = ("query_documents get_document_cont
                                              "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", None)
 DOCUMENTS_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "paperless" in jwt.apps && '
                    'has(jwt.courriel) && size("${PAPERLESS_ASSISTANT_SEED:-}") >= 32')
+# « Modifier mes applications » (modifier-assistant.md) : connexion a part, ecritures sur les memes comptes calcules.
+MODIFIER_READS = "get_document list_tags list_correspondents list_document_types"
+MODIFIER_WRITES = "update_document create_document_note create_tag create_correspondent create_document_type"
+RAKAZO["modifier"] = ("modifier", "mcp-modifier", {
+    "documents": (f"{MODIFIER_READS} {MODIFIER_WRITES}", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", None),
+    "actualites": ("updateEntries", "openapi http://miniflux.miniflux.svc.cluster.local:80 /config/modifier-actualites-openapi.json", None)})
+MODIFIER_GUARDS = {
+    "documents": (' && has(jwt.apps) && type(jwt.apps) == list && "paperless" in jwt.apps && '
+                  'has(jwt.modifier_documents) && jwt.modifier_documents == true && has(jwt.courriel) && '
+                  'type(jwt.sub) == string && jwt.sub.matches("^[0-9a-f]{64}$") && size("${PAPERLESS_ASSISTANT_SEED:-}") >= 32'),
+    "actualites": (' && has(jwt.apps) && type(jwt.apps) == list && "miniflux" in jwt.apps && '
+                   'has(jwt.modifier_actualites) && jwt.modifier_actualites == true && '
+                   'type(jwt.sub) == string && jwt.sub.matches("^[0-9a-f]{64}$") && size("${MINIFLUX_ASSISTANT_SEED:-}") >= 32')}
+# Rakazo (action-approval.ts, v0.43.0) prend pour une lecture un nom qui porte un de ces mots entre `_` ou `-`.
+RAKAZO_READ = re.compile(r"(^|[_-])(get|list|search|find|read)([_-]|$)", re.I)
+RELATIVE_WRITES = [f"documents_{t}" for t in MODIFIER_WRITES.split()] + ["actualites_updateEntries", "demandes_CreateIssue", "demandes_save_issue"]
+RELATIVE_WRITES += [f"ha_{t}" for p in PROCHES for t in RAKAZO[f"{p}-agent"][2]["ha"][0].split()
+                    if not re.search(r"GetLiveContext|GetDateTime|get_items|search_media", t)]
+if [t for t in RELATIVE_WRITES if RAKAZO_READ.search(t)]:
+    errors.append("modifier: un outil d'ecriture d'un proche porte un nom que Rakazo prend pour une lecture")
 DOCUMENTS_TARGET = {"requestHeaderModifier": {"remove": ["mcp-protocol-version"]}, "http": {"requestTimeout": "15s"},
                     "backendAuth": {"key": {"expression": 'sha256.encode("${PAPERLESS_ASSISTANT_SEED:-}:paperless:" + jwt.courriel).substring(0, 40)'}}}
 if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
-        if "PAPERLESS_ASSISTANT_SEED" in json.dumps(t)] != [DOCUMENTS_TARGET]:
+        if "PAPERLESS_ASSISTANT_SEED" in json.dumps(t)] != [DOCUMENTS_TARGET] * 2:
     errors.append("documents: jeton different de celui revu, ou calcule ailleurs que sur cette cible")
 # Actualites (actualites-assistant.md) : quatre lectures de Miniflux, cle calculee par la passerelle pour la personne.
 RAKAZO["famille-demandes"][2]["actualites"] = ("listFeeds listCategories searchEntries readEntry",
@@ -949,13 +978,21 @@ ACTUALITES_TARGET = {"requestHeaderModifier": {"remove": ["authorization"]}, "ht
                      "backendAuth": {"key": {"expression": 'sha256.encode("${MINIFLUX_ASSISTANT_SEED:-}:miniflux:" + jwt.sub)',
                                              "location": {"header": {"name": "x-auth-token"}}}}}
 if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
-        if "MINIFLUX_ASSISTANT_SEED" in json.dumps(t)] != [ACTUALITES_TARGET]:
+        if "MINIFLUX_ASSISTANT_SEED" in json.dumps(t)] != [ACTUALITES_TARGET] * 2:
     errors.append("actualites: cle differente de celle revue, ou calculee ailleurs que sur cette cible")
 news = json.load(open("k8s/applications/platform/mcp-gateway/actualites-openapi.json"))
 if news["servers"] != [{"url": "/v1"}] or {(path, verb, op["operationId"]) for path, ops in news["paths"].items() for verb, op in ops.items()} != {
         ("/feeds", "get", "listFeeds"), ("/categories", "get", "listCategories"), ("/entries", "get", "searchEntries"),
         ("/entries/{entryID}", "get", "readEntry")}:
     errors.append("actualites: autre operation que les quatre lectures dans le fichier OpenAPI")
+state = json.load(open("k8s/applications/platform/mcp-gateway/modifier-actualites-openapi.json"))
+body = state["paths"].get("/entries", {}).get("put", {}).get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema", {})
+if state["servers"] != [{"url": "/v1"}] or {(path, verb, op["operationId"]) for path, ops in state["paths"].items() for verb, op in ops.items()} != {
+        ("/entries", "put", "updateEntries")} or set(body.get("properties", {})) != {"entry_ids", "status", "starred"} \
+        or body.get("additionalProperties") is not False or body["properties"]["entry_ids"].get("maxItems") != 20:
+    errors.append("modifier: le fichier OpenAPI doit porter la seule ecriture d'etat des articles, 20 au plus")
+if "modifier-actualites-openapi.json" not in yaml.safe_load(open("k8s/applications/platform/mcp-gateway/kustomization.yaml"))["configMapGenerator"][0]["files"]:
+    errors.append("modifier: fichier OpenAPI absent de la configuration montee")
 # Sante (sante-assistant.md) : connexion a part, cinq lectures de SparkyFitness, jeton calcule du sujet signe.
 RAKAZO["sante"] = ("sante", "mcp-sante", {"sante": ("sparky_get_food_diary sparky_get_nutrition_summary sparky_get_exercise_diary "
                                                     "sparky_get_daily_exercise_totals sparky_manage_checkin",
@@ -1102,6 +1139,11 @@ for route in routes:
             if not text.endswith(SANTE_GUARD):
                 errors.append(f"{name}: sante ouverte sans application, sujet signe ou graine")
             text = text.removesuffix(SANTE_GUARD)
+        if name == "modifier":
+            guard = MODIFIER_GUARDS["documents" if text.startswith('mcp.tool.target == "documents"') else "actualites"]
+            if not text.endswith(guard):
+                errors.append("modifier: un lot ouvert sans application, portee signee, sujet ou graine")
+            text = text.removesuffix(guard)
         if name == "fichiers":
             if not text.endswith(" && jwt.fichiers == true"):
                 errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers")
@@ -1137,7 +1179,7 @@ for route in routes:
     # Reecritures admises : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare), et la
     # reponse de la route famille.
     if pol.get("transformations") != {"claude-cloud": EMPTY_LISTINGS, "famille-demandes": FAMILLE_REWRITE,
-                                      "paul-agent": ACCUEIL_REWRITE, "sante": SANTE_REWRITE}.get(name):
+                                      "paul-agent": ACCUEIL_REWRITE, "sante": SANTE_REWRITE, "modifier": MODIFIER_REWRITE}.get(name):
         errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     if name == "plateforme-rakazo":
@@ -1171,6 +1213,12 @@ for route in routes:
         processors, accueil = processors[:-len(ACCUEIL_STEPS)], processors[-len(ACCUEIL_STEPS):]
         if [(g.get("methods"), " ".join(g.get("condition", "").split()), bool(g.get("reject"))) for g in accueil] != ACCUEIL_STEPS:
             errors.append(f"{name}: gardes de « mes applications » absentes ou modifiees")
+    if name == "modifier":  # six gardes d'arguments, six reponses filtrees, liste reecrite : jouees par play_modifier
+        if [(g.get("methods"), bool(g.get("reject")), "transform" in g) for g in processors] != [
+                ({"tools/call": "request"}, True, False)] * 6 + [({"tools/call": "response"}, False, True)] * 6 \
+                + [({"tools/list": "response"}, False, True)]:
+            errors.append("modifier: gardes absentes ou modifiees")
+        processors = []
     if name == "sante":  # deux gardes d'arguments, texte fixe, liste reecrite : jouees par play_sante
         if [(g.get("methods"), bool(g.get("reject")), "transform" in g) for g in processors] != [
                 ({"tools/call": "request"}, True, False)] * 2 + [({"tools/call": "response"}, False, True),
@@ -1232,7 +1280,7 @@ for route in routes:
                        if name == "plateforme-rakazo"
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "photos", "sante") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "sante") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1358,11 +1406,11 @@ for route in routes:
             errors.append(f"{name}: un amont absent ne doit pas fermer les autres")
         if set(claims) != {"exp", "sub", "aud", "iss"}:
             errors.append(f"{name}: claims exp, sub, aud et iss exiges sur chaque appel")
-        if pol.get("localRateLimit") != (FAMILLE_LIMITS if name == "famille-demandes" else SANTE_LIMITS if name == "sante" else [
+        if pol.get("localRateLimit") != (FAMILLE_LIMITS if name == "famille-demandes" else SANTE_LIMITS if name == "sante" else MODIFIER_LIMITS if name == "modifier" else [
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["fichiers"] if name == "fichiers" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1428,6 +1476,8 @@ for route in routes:
             continue  # jeton calcule pour la personne : compare a DOCUMENTS_TARGET
         if name == "famille-demandes" and target["name"] == "actualites" and value is None:
             continue  # cle calculee pour la personne : comparee a ACTUALITES_TARGET
+        if name == "modifier" and target["name"] in ("documents", "actualites") and value is None:
+            continue  # memes jeton et cle calcules : compares a DOCUMENTS_TARGET et ACTUALITES_TARGET
         if name == "sante" and target["name"] == "sante" and value is None:
             continue  # jeton calcule pour la personne : compare a SANTE_TARGET
         if name in CLES_POLITIQUES and value is None:
@@ -1504,19 +1554,21 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       if client == "mcp-engineering" else
                       # Demandes, fichiers, photos et recettes : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-recettes", "mcp-sante") else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-recettes", "mcp-sante", "mcp-modifier") else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
 
 # « Mes applications » (PLT-1112) : la liste `apps` va aux deux clients qui la lisent, et a eux seuls.
-APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante"}
+APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-modifier"}
 default_openid = [["authentik_providers_oauth2.scopemapping", ["scope_name", "openid"]], "mcp_offline_access_scope"]
 for e in entries:
     if e["model"].endswith("oauth2provider"):
         client, wanted = e["attrs"]["client_id"], default_openid + ["mcp_apps_scope"]
         if client == "mcp-famille-demandes":
             wanted = wanted + ["mcp_documents_scope", "mcp_actualites_scope"]
+        if client == "mcp-modifier":  # l'adresse par `documents`, puis une portee d'ecriture par lot, a elle seule
+            wanted = wanted + ["mcp_documents_scope", "mcp_modifier_documents_scope", "mcp_modifier_actualites_scope"]
         if client == "mcp-sante":  # la portee sante a cette connexion seule
             wanted = wanted + ["mcp_sante_scope"]
         if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers" else default_openid) \
@@ -1540,6 +1592,14 @@ def sante_claims():
 if len(SANTE_SCOPE) != 1 or SANTE_SCOPE[0].get("scope_name") != "sante" \
         or "fournisseur de son modèle" not in SANTE_SCOPE[0].get("description", "") or sante_claims() != {"sante": True}:
     errors.append("sante: portee distincte avec texte explicite exigee")
+# Ecritures : une portee par lot, nommee au consentement.
+for lot, words in (("documents", ("rien n'est supprimé ni partagé", "sans te redemander", "« Demander »")),
+                   ("actualites", ("lus, non lus ou favoris",))):
+    scopes = [e["attrs"] for e in entries if e.get("id") == f"mcp_modifier_{lot}_scope"]
+    if len(scopes) != 1 or scopes[0].get("scope_name") != f"modifier_{lot}" \
+            or not all(w in scopes[0].get("description", "") for w in words) \
+            or scopes[0].get("expression", "").strip() != f'return {{"modifier_{lot}": True}}':
+        errors.append(f"modifier: portee {lot} distincte avec texte explicite exigee")
 FICHIERS_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_fichiers_scope"]
 if len(FICHIERS_SCOPE) != 1 or FICHIERS_SCOPE[0].get("scope_name") != "fichiers" \
         or "fournisseur de son modèle" not in FICHIERS_SCOPE[0].get("description", "") \
@@ -5151,6 +5211,288 @@ def play_sante(work):
     return errors
 
 
+RAKAZO_READ = re.compile(r"(^|[_-])(get|list|search|find|read)([_-]|$)", re.I)  # meme motif qu'au premier bloc
+
+
+def play_modifier(work):
+    """« Modifier mes applications » : ecritures sur les comptes calcules de la personne, rien sans application, portee ou graine."""
+    jwks, sign = signer(work)
+    errors, port, seen, mode, NOM = Echecs(), free_port(), [], ["ok"], "modifier: ecritures"
+    seeds = {"PAPERLESS_ASSISTANT_SEED": "GRAINEDOCUMENTS0123456789abcdefghijklmnopqr",
+             "MINIFLUX_ASSISTANT_SEED": "GRAINEACTUALITES0123456789abcdefghijklmnop"}
+    subs = {p: hashlib.sha256(p.encode()).hexdigest() for p in ("alice", "bob")}
+    mails = {p: f"{p}@exemple.test" for p in subs}
+
+    def jeton(person):
+        return hashlib.sha256(f"{seeds['PAPERLESS_ASSISTANT_SEED']}:paperless:{mails[person]}".encode()).hexdigest()[:40]
+
+    def cle(person):
+        return hashlib.sha256(f"{seeds['MINIFLUX_ASSISTANT_SEED']}:miniflux:{subs[person]}".encode()).hexdigest()
+
+    doc = {"id": 7, "title": "Facture", "created": "2026-07-01", "correspondent": {"id": 1, "name": "EDF"}, "document_type": None,
+           "tags": [{"id": 2, "name": "maison"}], "user_can_change": True, "owner": FUITE, "permissions": FUITE,
+           "notes": [{"user": FUITE}], "original_file_name": FUITE, "content": FUITE}
+    named = {"id": 9, "name": "Impots", "owner": FUITE, "match": FUITE}
+
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, status, body=None):
+            data = b"" if body is None else json.dumps(body).encode()
+            self.send_response(status)
+            if body is not None:
+                self.send_header("Content-Type", "application/json")
+            if status != 204:
+                self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_PUT(self):  # Miniflux
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            sent = json.loads(self.rfile.read(int(headers.get("content-length") or 0)))
+            seen.append(("PUT " + self.path, sent, headers))
+            if mode[0] != "ok" or headers.get("x-auth-token") not in [cle(p) for p in subs]:
+                return self.reply(401, {"error_message": FUITE})
+            return self.reply(204)
+
+        def do_POST(self):  # paperless-mcp
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            message = json.loads(self.rfile.read(int(headers.get("content-length") or 0)))
+            method = message.get("method")
+            who = next((p for p in subs if headers.get("authorization") == f"Bearer {jeton(p)}"), None)
+            seen.append((method, message.get("params"), headers))
+            if "id" not in message:
+                return self.reply(202)
+            if method == "initialize":
+                result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "p", "version": "1"}}
+            elif method == "tools/list":
+                result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in (
+                    *MODIFIER_TOOLS, "delete_document", "bulk_edit_documents", "post_document", "update_tag", "delete_tag",
+                    "create_custom_field", "delete_document_note", "email_document", "get_document_content")]}
+            else:
+                tool = message["params"]["name"]
+                body = doc if tool in ("get_document", "update_document") else \
+                    {"count": 1, "results": [named]} if tool.startswith("list_") else \
+                    [{"id": 3, "note": "x", "user": FUITE}] if tool == "create_document_note" else named
+                result = {"content": [{"type": "text", "text": json.dumps(body)}]}
+                if who is None or mode[0] != "ok":  # l'adaptateur rend le corps de Paperless dans son erreur
+                    result = {"isError": True, "content": [{"type": "text", "text": FUITE}]}
+            return self.reply(200, {"jsonrpc": "2.0", "id": message["id"], "result": result})
+
+    reads = (("get_document", {"id": 7}), ("list_tags", {}), ("list_correspondents", {"name__icontains": "ed"}),
+             ("list_document_types", {"page": 1, "page_size": 100}))
+    writes = (("update_document", {"id": 7, "title": "Facture EDF", "created": "2026-07-02", "correspondent": 1,
+                                   "document_type": 2, "tags": [2, 3]}),
+              ("create_document_note", {"id": 7, "note": "payee"}), ("create_tag", {"name": "eau"}),
+              ("create_correspondent", {"name": "EDF"}), ("create_document_type", {"name": "Facture"}))
+    MODIFIER_TOOLS = [t for t, _ in (*reads, *writes)]
+    state = ("actualites_updateEntries", {"body": {"entry_ids": [1, 2], "status": "read", "starred": True}})
+    calls = [*((f"documents_{t}", a) for t, a in (*reads, *writes)), state]
+    documents = {f"documents_{t}" for t in MODIFIER_TOOLS}
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes["modifier"]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    famille = json.loads(json.dumps(routes["famille-demandes"]))  # pour les refus croises
+    famille["policies"]["mcpAuthentication"]["jwks"] = jwks
+    famille["backends"][0]["mcp"]["targets"] = [t for t in famille["backends"][0]["mcp"]["targets"] if t["name"] == "documents"]
+    famille["backends"][0]["mcp"]["targets"][0]["mcp"]["host"] = f"http://127.0.0.1:{upstream.server_address[1]}/mcp"
+    for target in route["backends"][0]["mcp"]["targets"]:
+        if target["name"] == "documents":
+            target["mcp"]["host"] = f"http://127.0.0.1:{upstream.server_address[1]}/mcp"
+        else:
+            target["openapi"]["host"] = f"http://127.0.0.1:{upstream.server_address[1]}"
+            target["openapi"]["schema"] = {"file": os.path.abspath(f"{app}/modifier-actualites-openapi.json")}
+    limits = route["policies"].pop("localRateLimit")  # jouee a part : elle refuserait les derniers cas a la place des gardes
+    route["matches"].append({"path": {"exact": "/mcp"}})  # chemin de rpc()
+
+    def write(name, served):
+        with open(os.path.join(work, name), "w") as f:
+            json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                                  "readinessAddr": f"127.0.0.1:{free_port()}"},
+                       "frontendPolicies": config["frontendPolicies"],
+                       "binds": [{"port": port, "listeners": [{"routes": served}]}]}, f)
+        return os.path.join(work, name)
+
+    path = write("modifier.json", [famille, route])
+    with open("k8s/infrastructure/auth/authentik/extra/blueprints/apps-mcp-gateway.yaml") as f:
+        entries = yaml.load(f, yaml.BaseLoader)["entries"]
+    consented = {}
+    for lot in ("documents", "actualites"):  # la revendication vient de l'expression reelle du blueprint
+        expression = next(e["attrs"]["expression"] for e in entries if e.get("id") == f"mcp_modifier_{lot}_scope")
+        namespace = {}
+        exec("def mapping(request):\n" + "".join(f"    {line}\n" for line in expression.splitlines()), {}, namespace)
+        consented.update(namespace["mapping"](None))
+
+    def claims(person, **more):
+        base = {"sub": subs[person], "apps": ["paperless", "miniflux"], "courriel": mails[person], **consented, **more}
+        return {k: v for k, v in base.items() if v is not None}
+
+    def token(body, audience="modifier"):
+        auth = routes[audience]["policies"]["mcpAuthentication"]
+        return sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, **body})
+
+    def ask(body, method, params, headers=None):
+        return json.dumps(rpc(port, method, params, headers={"Authorization": f"Bearer {token(body)}", **(headers or {})}), ensure_ascii=False)
+
+    def call(body, name, arguments, **more):
+        return ask(body, "tools/call", {"name": name, "arguments": arguments}, **more)
+
+    def listed(body):
+        return (json.loads(ask(body, "tools/list", {})).get("result") or {}).get("tools", [])
+
+    def received():
+        return sum(1 for m, _, _ in seen if m == "tools/call" or m.startswith("PUT "))
+
+    def start(served, env, log):
+        gateway = subprocess.Popen([binary, "-f", served], stdout=log, stderr=subprocess.STDOUT, env=env)
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                rpc(port, "tools/list", {})
+                break
+            except OSError:
+                pass
+        return gateway
+
+    def stop(gateway):
+        gateway.terminate()
+        gateway.wait(timeout=20)
+
+    without = {k: v for k, v in os.environ.items() if k not in seeds}
+    answers = []
+    log = open(os.path.join(work, "modifier.log"), "w+")
+    try:
+        # Graine absente, vide ou courte : la passerelle demarre et le lot reste ferme.
+        for absent in (None, "", "x" * 31):
+            gateway = start(path, {**without, **({} if absent is None else {k: absent for k in seeds})}, log)
+            try:
+                seen.clear()
+                shown = listed(claims("alice"))
+                for name, arguments in calls:
+                    call(claims("alice"), name, arguments)
+                if shown or received() or gateway.poll() is not None:
+                    errors.append(f"{NOM}: graine {absent!r} : {len(shown)} outils, {received()} appel(s) partis")
+            finally:
+                stop(gateway)
+        gateway = start(path, {**without, **seeds}, log)
+        try:
+            closed = [(claims("alice", **more), wanted) for more, wanted in (
+                ({"apps": []}, set()), ({"apps": None}, set()), ({"apps": "paperless"}, set()),
+                ({"modifier_documents": None, "modifier_actualites": None}, set()),
+                ({"modifier_documents": "true", "modifier_actualites": "true"}, set()),
+                ({"sub": ""}, set()), ({"sub": "pas-un-sujet"}, set()),
+                ({"modifier_documents": None}, {"actualites_updateEntries"}), ({"courriel": None}, {"actualites_updateEntries"}),
+                ({"apps": ["miniflux"]}, {"actualites_updateEntries"}),
+                ({"modifier_actualites": None}, documents), ({"apps": ["paperless"]}, documents))]
+            for body, wanted in [(claims("alice"), documents | {"actualites_updateEntries"}), *closed]:
+                shown = {t["name"] for t in listed(body)}
+                if shown != wanted:
+                    errors.append(f"{NOM}: outils listes {sorted(shown)} pour {body}")
+                seen.clear()
+                for name, arguments in calls:
+                    answers.append(call(body, name, arguments))
+                if received() != len(wanted):
+                    errors.append(f"{NOM}: {received()} appel(s) partis au lieu de {len(wanted)} pour {body}")
+            tools = {t["name"]: t for t in listed(claims("alice"))}
+            read_names = {f"documents_{t}" for t, _ in reads}
+            for name, tool in tools.items():
+                hint = (tool.get("annotations") or {}).get("readOnlyHint")
+                if hint is not (name in read_names) or tool["inputSchema"].get("additionalProperties") is not False \
+                        or (name not in read_names and RAKAZO_READ.search(f"mcp__modifier_{name}")):
+                    errors.append(f"{NOM}: {name} annonce comme lecture, ou schema ouvert : {tool}")
+            forged = {"x-cle-personnelle": jeton("bob"), "cookie": "a=b", "x-api-key": "autre", "x-auth-token": cle("bob")}
+            for person in ("alice", "bob"):
+                seen.clear()
+                for name, arguments in calls:
+                    answers.append(call(claims(person), name, arguments, headers=forged))
+                    if '"isError": true' in answers[-1] or '"error"' in answers[-1] or FUITE in answers[-1]:
+                        errors.append(f"{NOM}: {name} de {person} : {answers[-1][:300]}")
+                got = [(h.get("authorization"), h.get("x-auth-token")) for m, _, h in seen if m == "tools/call" or m.startswith("PUT ")]
+                if got != [(f"Bearer {jeton(person)}", None)] * 9 + [(None, cle(person))] \
+                        or any("eyJ" in json.dumps(h) or {"cookie", "x-cle-personnelle", "x-api-key"} & set(h) for _, _, h in seen) \
+                        or [m for m, _, _ in seen if m.startswith("PUT ")] != ["PUT /v1/entries"]:
+                    errors.append(f"{NOM}: autre compte, jeton Authentik ou en-tete de l'appelant recu en amont : {got}")
+            # Suppression, partage, champ vide, modification en masse, sujet de l'appelant : rien ne part.
+            seen.clear()
+            bad = [("documents_delete_document", {"id": 7}), ("documents_delete_document_note", {"id": 7, "note_id": 3}),
+                   ("documents_bulk_edit_documents", {"documents": [7], "method": "delete"}), ("documents_delete_tag", {"id": 2}),
+                   ("documents_update_tag", {"id": 2, "name": "x"}), ("documents_email_document", {"id": 7}),
+                   ("documents_post_document", {"file": "eA=="}), ("documents_create_custom_field", {"name": "x", "data_type": "string"}),
+                   ("documents_get_document_content", {"id": 7}), ("actualites_searchEntries", {"query": {"limit": 1}})]
+            bad += [("documents_update_document", {"id": 7, **a}) for a in (
+                {}, {"title": ""}, {"title": "  "}, {"title": None}, {"title": "x" * 129}, {"created": ""}, {"created": "hier"},
+                {"correspondent": None}, {"correspondent": 0}, {"document_type": None}, {"tags": []}, {"tags": None},
+                {"tags": [0]}, {"tags": list(range(1, 22))}, {"owner": 3}, {"owner": None}, {"set_permissions": {}},
+                {"content": "x"}, {"custom_fields": []}, {"storage_path": 1}, {"archive_serial_number": 1},
+                {"remove_inbox_tags": True}, {"deleted_at": None})]
+            bad += [("documents_update_document", a) for a in ({"title": "x"}, {"id": "7", "title": "x"}, {"id": [7], "title": "x"})]
+            bad += [("documents_create_document_note", a) for a in (
+                {"id": 7}, {"id": 7, "note": ""}, {"id": 7, "note": " "}, {"id": 7, "note": "x" * 2001}, {"id": 7, "note": "x", "user": 1})]
+            bad += [(f"documents_create_{kind}", a) for kind in ("tag", "correspondent", "document_type") for a in (
+                {}, {"name": ""}, {"name": "x", "match": "a"}, {"name": "x", "matching_algorithm": 1}, {"name": "x", "owner": 3})]
+            bad += [("documents_get_document", a) for a in ({}, {"id": 0}, {"id": 7, "original": True})]
+            bad += [("documents_list_tags", a) for a in ({"page_size": 101}, {"ordering": "owner"}, {"name__icontains": "x" * 101})]
+            bad += [("actualites_updateEntries", {"body": b}) for b in (
+                {}, {"entry_ids": [], "status": "read"}, {"entry_ids": [1]}, {"entry_ids": [1], "status": ""},
+                {"entry_ids": [1], "status": "removed"}, {"entry_ids": list(range(1, 22)), "status": "read"},
+                {"entry_ids": ["1"], "status": "read"}, {"entry_ids": [1], "status": "read", "user_id": 1})]
+            for name, arguments in bad:
+                answers.append(call(claims("alice"), name, arguments))
+                if received():
+                    errors.append(f"{NOM}: {name} {arguments} parti en amont")
+                    seen.clear()
+            # Refus de l'application (droit manquant, panne, compte inconnu) : texte fixe, aucun corps.
+            for body, state in ((claims("alice", courriel="inconnue@exemple.test", sub="0" * 64), "ok"), (claims("alice"), "panne")):
+                mode[0] = state
+                for name, arguments in calls:
+                    answers.append(call(body, name, arguments))
+                    if '"isError": true' not in answers[-1] or FUITE in answers[-1]:
+                        errors.append(f"{NOM}: refus de l'application pour {name} : {answers[-1][:300]}")
+            mode[0] = "ok"
+            # Jeton d'une autre connexion, dans les deux sens ; sans jeton ; portees annoncees.
+            codes = []
+            for audience, where in (("modifier", "/modifier/mcp"), ("famille-demandes", "/modifier/mcp"), ("modifier", "/famille/demandes/mcp")):
+                request = urllib.request.Request(f"http://127.0.0.1:{port}{where}", method="POST", data=json.dumps(
+                    {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(), headers={
+                    "Authorization": f"Bearer {token(claims('alice'), audience)}", "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream"})
+                try:
+                    codes.append(urllib.request.urlopen(request, timeout=10).status)
+                except urllib.error.HTTPError as error:
+                    codes.append(error.code)
+            if codes != [200, 401, 401]:
+                errors.append(f"{NOM}: jetons croises avec « Mes applications » : {codes}")
+            published = json.load(urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/.well-known/oauth-protected-resource/modifier/mcp", timeout=10))
+            if published.get("scopes_supported") != ["openid", "offline_access", "documents", "modifier_documents", "modifier_actualites"]:
+                errors.append(f"{NOM}: portees annoncees {published}")
+        finally:
+            stop(gateway)
+        # Limite de debit : 30 ecritures par personne et par heure, sans rien prendre a l'autre.
+        route["policies"]["localRateLimit"] = limits
+        gateway = start(write("modifier-limite.json", [route]), {**without, **seeds}, log)
+        try:
+            seen.clear()
+            for _ in range(35):
+                call(claims("alice"), "documents_create_tag", {"name": "x"})
+            alice = received()
+            call(claims("bob"), "documents_create_tag", {"name": "x"})
+            if not 1 <= alice <= 30 or received() != alice + 1:
+                errors.append(f"{NOM}: limite de debit : {alice} ecritures d'alice, puis {received() - alice} de bob")
+        finally:
+            stop(gateway)
+        log.seek(0)
+        journal = log.read()
+        if any(secret in text for secret in (*seeds.values(), *map(jeton, subs), *map(cle, subs)) for text in (journal, *answers)):
+            errors.append(f"{NOM}: graine ou jeton visible dans le journal ou dans une reponse")
+    finally:
+        upstream.shutdown()
+    return errors
+
+
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
@@ -5176,6 +5518,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_mutations(work, fake.server_address[1])
     errors += play_sante(work)
     errors += play_trek(work)
+    errors += play_modifier(work)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)

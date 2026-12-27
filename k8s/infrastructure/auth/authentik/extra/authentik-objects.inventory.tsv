@@ -34,6 +34,7 @@ application	mcp-famille-demandes
 application	mcp-fichiers
 application	mcp-fichiers-echange
 application	mcp-maureen-agent
+application	mcp-modifier
 application	mcp-paul-agent
 application	mcp-paul-agent-postmill
 application	mcp-paul-claude-code
@@ -123,6 +124,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-herme
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/photos
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/plateforme-rakazo
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/recettes
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/modifier
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/sante
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit

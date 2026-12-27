@@ -1,7 +1,7 @@
 # Ses documents Paperless dans « Mes applications »
 
-L'assistant d'une personne cherche et lit **ses** documents Paperless. Il ne modifie rien. La personne ne crée et ne
-colle aucune clé.
+L'assistant d'une personne cherche et lit **ses** documents Paperless. Cette connexion ne modifie rien (les écritures sont
+une connexion à part : [modifier-assistant.md](modifier-assistant.md)). La personne ne crée et ne colle aucune clé.
 
 ## Qui a accès
 
