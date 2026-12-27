@@ -613,6 +613,8 @@ création et modification ; la route n’expose que la création et la lecture d
 le Secret `mcp-gateway-famille-linear` manque, le nouveau pod attend et l'ancien sert les autres routes (un replica,
 stratégie par défaut, ExternalSecret une vague avant).
 
+La même route donne cinq lectures des recettes à qui a Mealie dans ses applications : [recettes-assistant.md](recettes-assistant.md).
+
 Chaque personne ajoute le serveur dans son espace Rakazo et se connecte avec son compte Authentik :
 
 | Champ | Valeur |
@@ -655,7 +657,7 @@ L'e-mail tient en 140 mots (contrat). Le reste est dit par l'assistant :
 | Relier ses photos, pas à pas | `accueil.json`, `liaisons`, rendu avec le guide de Photos ([photos-assistant.md](photos-assistant.md)) |
 | Ce que l'assistant peut faire | `config.yaml`, `ce_que_je_peux_faire`, route `famille-demandes` seule |
 
-L'assistant d'un proche ne lit le contenu d'aucune application, sauf celles que la personne lui a reliées, comme Photos : la route a trois cibles, `demandes`, `accueil` et `etat`. Phrases à
+L'assistant d'un proche lit les recettes, les menus et les listes de courses de qui a Mealie, et les applications que la personne lui a reliées, comme Photos. Il ne lit le contenu d'aucune autre : la route a quatre cibles, `demandes`, `recettes`, `accueil` et `etat`. Phrases à
 ajouter à `ce_que_je_peux_faire` le jour où la liaison est prouvée avec deux comptes :
 
 | Liaison | Phrase à activer | Ce qui manque |
