@@ -619,6 +619,13 @@ binds:
                       ((type(r[c]) == string && r[c].matches(r'[^\s\x{FEFF},"\[\]]') && !r[c].matches(r"^[\s\x{FEFF}]*\[")) || type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double ||
                       (type(r[c]) == list && size(r[c]) >= 2 && r[c][0] == "L" && r[c].all(x, (type(x) == string && x.matches(r"[^\s\x{FEFF}]")) || type(x) == int || type(x) == uint || type(x) == double))))))
                     reject: only 1 to 50 rows of a user table, with no value that empties a cell
+                  # TREK: no picture by address (arbitrary URL). The picture is added in TREK.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      (mcp.params.name.endsWith("create_place") || mcp.params.name.endsWith("create_and_assign_place") ||
+                      mcp.params.name.endsWith("update_place")) && has(mcp.params.arguments) && has(mcp.params.arguments.image_url)
+                    reject: image_url is not allowed, the person adds the picture in TREK
                   # The file API lists the whole space: only the names under Agent/ leave the gateway.
                   # An evaluation error rejects the answer.
                   - kind: expression
@@ -1009,6 +1016,23 @@ binds:
                   # Web search (PLT-1106): search, start a research, read it. No page extraction (arbitrary URL).
                   - allow: >-
                       mcp.tool.target == "web" && mcp.tool.name in ["webSearch", "startResearch", "getResearch"]
+                  # TREK, the owner's trips (voyages-assistant.md). Token computed from a seed and the signed subject.
+                  # No delete, no share, no update_trip (shorter dates delete days and their content).
+                  - allow: >-
+                      mcp.tool.target == "trek" && mcp.tool.name in ["list_trips", "get_trip_summary",
+                      "list_trip_members", "list_reservations", "list_upcoming_reservations", "list_places",
+                      "list_accommodations", "list_budget_items", "get_budget_per_person", "list_packing_items",
+                      "list_packing_bags", "list_todos", "list_trip_files", "search_airports", "export_trip_ics"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32
+                  - allow: >-
+                      mcp.tool.target == "trek" && mcp.tool.name in ["create_trip", "update_day", "create_day_note",
+                      "create_place", "create_and_assign_place", "update_place", "assign_place_to_day",
+                      "update_assignment_time", "create_transport", "update_transport", "create_reservation",
+                      "update_reservation", "create_accommodation", "create_place_accommodation",
+                      "link_hotel_accommodation", "create_budget_item", "update_budget_item", "create_packing_item",
+                      "toggle_packing_item", "create_todo", "toggle_todo", "list_categories", "update_day_note",
+                      "move_assignment", "update_assignment_notes", "update_accommodation"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32
                   # Ses applications et leur etat, en lecture (PLT-1112, PLT-1113).
                   - &accueil_read
                     allow: 'mcp.tool.target == "accueil" && mcp.tool.name in ["get_guide_application", "get_mot_accueil", "get_securite", "list_mes_applications"]'
@@ -1066,6 +1090,19 @@ binds:
                           remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 15s
+                    # TREK built-in MCP server, through the internal Gateway. TREK stays up (minReplicaCount 1).
+                    - name: trek
+                      mcp:
+                        host: https://voyages.smadja.dev/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            # The same computation as the provisioner (catalog/trek/cle-assistant.py).
+                            expression: '"trekoa_" + sha256.encode("${TREK_ASSISTANT_SEED:-absent}:trek:" + jwt.sub)'
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
+                        http:
+                          requestTimeout: 6s  # as sure
                     # Sure built-in MCP server, through the internal Gateway: the KEDA interceptor wakes it.
                     - name: sure
                       mcp:

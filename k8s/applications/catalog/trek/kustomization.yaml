@@ -9,6 +9,17 @@ resources:
   - networkpolicy.yaml
   - interceptorroute.yaml
   - trek-oidc-externalsecret.yaml
+  - assistant-seed.yaml
+  - eso-k8s-reader-rbac.yaml
+  - assistant-mesures.yaml
+configMapGenerator:
+  # Dans le backup, sinon le pod restaure ne demarre pas.
+  - name: trek-cle-assistant
+    files:
+      - cle-assistant.py
+    options:
+      labels:
+        app.kubernetes.io/name: trek
 components:
   - ../../../components/sqlite-copie
 patches:

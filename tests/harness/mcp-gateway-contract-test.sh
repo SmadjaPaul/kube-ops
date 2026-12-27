@@ -691,6 +691,9 @@ GUARDRAILS += [" ".join(g.split()) for g in (
                + CELL.replace("MIN", "2").replace("TEXT_ITEM", r'''(type(x) == string && x.matches(r"[^\s\x{FEFF}]"))''')),
 )]
 GUARDRAILS = [g.replace("CONTROL", CONTROL) for g in GUARDRAILS]
+# TREK : aucune image par adresse.
+GUARDRAILS += ['(mcp.params.name.endsWith("create_place") || mcp.params.name.endsWith("create_and_assign_place") || '
+               'mcp.params.name.endsWith("update_place")) && has(mcp.params.arguments) && has(mcp.params.arguments.image_url)']
 # Apres les gardes, la passerelle ecrit elle-meme l'objet schema.org : ni adresse ni image de l'agent.
 MEALIE_RECIPE = ("expression", {"tools/call": "request"}, 'mcp.params.name.endsWith("createRecipe")',
                  'mcp.params.merge({"arguments": {"body": {"data": toJson(mcp.params.arguments.body.merge( '
@@ -949,6 +952,23 @@ SANTE_TARGET = {"requestHeaderModifier": {"remove": ["x-api-key", "x-on-behalf-o
 if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
         if "SPARKYFITNESS_ASSISTANT_SEED" in json.dumps(t)] != [SANTE_TARGET]:
     errors.append("sante: jeton different de celui revu, ou calcule ailleurs que sur cette cible")
+# TREK (voyages-assistant.md) : outils revus, jeton calcule du sujet signe, agent personnel du proprietaire seulement.
+TREK_TOOLS = ("list_trips get_trip_summary list_trip_members list_reservations list_upcoming_reservations list_places list_accommodations list_budget_items "
+              "get_budget_per_person list_packing_items list_packing_bags list_todos list_trip_files search_airports export_trip_ics "
+              "create_trip update_day create_day_note create_place create_and_assign_place update_place assign_place_to_day update_assignment_time "
+              "create_transport update_transport create_reservation update_reservation create_accommodation create_place_accommodation link_hotel_accommodation "
+              "create_budget_item update_budget_item create_packing_item toggle_packing_item create_todo toggle_todo "
+              "list_categories update_day_note move_assignment update_assignment_notes update_accommodation")
+RAKAZO["paul-agent"][2]["trek"] = (TREK_TOOLS, "https://voyages.smadja.dev/mcp", None)
+PERSONAL_TARGETS.add("trek")
+TREK_GUARD = (' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32')
+TREK_TARGET = {"requestHeaderModifier": {"remove": ["mcp-protocol-version"]}, "http": {"requestTimeout": "6s"},
+               "backendAuth": {"key": {"expression": '"trekoa_" + sha256.encode("${TREK_ASSISTANT_SEED:-absent}:trek:" + jwt.sub)'}}}
+if [(r["name"], t["policies"]) for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if "TREK_ASSISTANT_SEED" in json.dumps(t)] != [("paul-agent", TREK_TARGET)]:
+    errors.append("trek: jeton different de celui revu, ou calcule ailleurs que sur la route de l'agent personnel")
+if re.search("delete|share|remove|clear|update_trip|copy_trip|import", TREK_TOOLS):
+    errors.append("trek: suppression, partage ou changement de dates admis")
 RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^([A-Za-z0-9_-]{10,900}\\.){2}[A-Za-z0-9_-]{10,200}$")'] + [
     g for t in RECETTES_TOOLS.split() for g in GUARDRAILS if g.startswith(f'mcp.params.name.endsWith("{t}") &&')]
 # Photos : quatre lectures d'Immich, meme modele. Une application de plus a cle personnelle : une ligne ici, une dans CLES (plus bas).
@@ -1069,6 +1089,10 @@ for route in routes:
             if not text.endswith(" && jwt.fichiers == true"):
                 errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers")
             text = text.removesuffix(" && jwt.fichiers == true")
+        if 'mcp.tool.target == "trek"' in text:
+            if not text.endswith(TREK_GUARD):
+                errors.append(f"{name}: TREK ouvert sans sujet signe ou graine")
+            text = text.removesuffix(TREK_GUARD)
         match = RULE.match(text)
         if set(rule) != {"allow"} or not match:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
@@ -2160,12 +2184,13 @@ if version != pinned:
 config = yaml.safe_load(open(f"{app}/config.yaml"))
 routes = {r["name"]: r for b in config["binds"] for l in b["listeners"] for r in l["routes"]}
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[(.+)\]$')
+TREK_GUARD = ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32'
 
 
 def allowed(name):
     found = set()
     for rule in routes[name]["policies"]["mcpAuthorization"]["rules"]:
-        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(
+        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(
             ' && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps')).groups()
         found |= {f"{target}_{tool}" for tool in re.findall(r'"([^"]+)"', tools)}
     return found
@@ -2666,6 +2691,15 @@ if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resourc
 CASES["paul-agent"][0].extend(CALENDAR_OK + GRIST_OK)
 CASES["paul-agent"][0].extend(REST_OK)
 CASES["paul-agent"][1].extend(REST_KO)
+# TREK : lectures et ecritures revues ; ni suppression, ni partage, ni dates d'un voyage, ni image par adresse.
+CASES["paul-agent"][0].extend((("trek_list_trips", {}), ("trek_create_trip", {"title": "Essai"}),
+                               ("trek_create_reservation", {"tripId": 1, "title": "Vol", "type": "flight"}),
+                               ("trek_create_place", {"tripId": 1, "name": "Hotel"})))
+CASES["paul-agent"][1].extend([(f"trek_{tool}", {"tripId": 1}) for tool in (
+    "delete_trip", "update_trip", "delete_day", "delete_reservation", "delete_place", "bulk_delete_places",
+    "create_share_link", "delete_share_link", "add_trip_member", "copy_trip", "import_places_from_url")]
+    + [(f"trek_{tool}", {"tripId": 1, "name": "x", "image_url": "https://exemple.test/a.png"})
+       for tool in ("create_place", "create_and_assign_place", "update_place")])
 # Espace personnel : memes appels admis et memes refus que l'espace commun.
 for cases in CASES["paul-agent"]:
     cases.extend([(tool.replace("notes_", "notesperso_", 1), arguments) for tool, arguments in cases if tool.startswith("notes_")])
@@ -2975,7 +3009,11 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
     route["policies"].pop("mcpAuthentication" if "mcpAuthentication" in route["policies"] else "apiKey")
     # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
     route["policies"].pop("localRateLimit", None)
+    for rule in route["policies"]["mcpAuthorization"]["rules"]:
+        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD)
     for target in route["backends"][0]["mcp"]["targets"]:
+        if target["name"] == "trek":
+            target["policies"]["backendAuth"] = {"key": {"value": {"file": key}}}
         kind = "openapi" if "openapi" in target else "mcp"
         target[kind]["host"] = f"http://{'localhost' if target['name'] == named else '127.0.0.1'}:{upstream}/{target['name']}"
         if kind == "openapi":
@@ -3209,6 +3247,8 @@ def play_isolation(work, upstream):
             target[kind]["host"] = f"http://127.0.0.1:{counted.server_address[1]}/{target['name']}"
             if kind == "openapi":
                 target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
+            if target["name"] == "trek":  # jeton calcule : joue par play_trek
+                target["policies"]["backendAuth"] = {"key": {"value": {"file": key}}}
             target.get("policies", {}).get("backendAuth", {}).pop("oauthTokenExchange", None)  # joue par play_fichiers
             auth = target.get("policies", {}).get("backendAuth", {}).get("key", {})
             if isinstance(auth.get("value"), dict):
@@ -4775,6 +4815,95 @@ def play_mutations(work, upstream):
     return errors
 
 
+def play_trek(work):
+    """TREK sur l'agent personnel : le jeton de la passerelle est celui que le provisionneur inscrit, et rien ne part
+    sans graine ou avec un sujet qui n'est pas celui d'Authentik."""
+    jwks, sign = signer(work)
+    errors, port, seen, NOM = Echecs(), free_port(), [], "trek: agent personnel"
+    seed, person = "GRAINETREKFACTICE0123456789abcdefghijklmnopqrs", hashlib.sha256(b"proprietaire").hexdigest()
+    provisioner = {"__name__": "cle_assistant"}
+    with open("k8s/applications/catalog/trek/cle-assistant.py", encoding="utf-8") as f:
+        exec(compile(f.read(), "cle-assistant.py", "exec"), provisioner)
+
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            message = json.loads(self.rfile.read(int(headers.get("content-length") or 0)))
+            method = message.get("method")
+            seen.append((method, headers))
+            if "id" not in message:
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            if method == "initialize":
+                result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "t", "version": "1"}}
+            elif method == "tools/list":
+                result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in ("list_trips", "delete_trip")]}
+            else:
+                result = {"content": [{"type": "text", "text": "voyages"}]}
+            data = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes["paul-agent"]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    route["matches"] = [{"path": {"exact": "/mcp"}}]  # chemin de rpc()
+    route["policies"].pop("transformations", None)
+    targets = route["backends"][0]["mcp"]["targets"]
+    targets[:] = [t for t in targets if t["name"] == "trek"]
+    targets[0]["mcp"]["host"] = f"http://127.0.0.1:{upstream.server_address[1]}/mcp"
+    path = os.path.join(work, "trek.json")
+    with open(path, "w") as f:
+        json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}"},
+                   "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+    auth = routes["paul-agent"]["policies"]["mcpAuthentication"]
+
+    def ask(sub, method, params):
+        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, "sub": sub})
+        return json.dumps(rpc(port, method, params, headers={"Authorization": f"Bearer {token}"}))
+
+    for value, sub, opened in ((None, person, False), ("x" * 31, person, False), (seed, "pas-un-sujet", False), (seed, person, True)):
+        env = {k: v for k, v in os.environ.items() if k != "TREK_ASSISTANT_SEED"}
+        if value:
+            env["TREK_ASSISTANT_SEED"] = value
+        with open(os.path.join(work, "trek.log"), "w+") as log:
+            gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env=env)
+            try:
+                listing = ""
+                for _ in range(100):
+                    time.sleep(0.2)
+                    try:
+                        listing = ask(sub, "tools/list", {})
+                        break
+                    except OSError:
+                        pass
+                seen.clear()
+                answer = ask(sub, "tools/call", {"name": "trek_list_trips", "arguments": {}})
+                calls = [h for m, h in seen if m == "tools/call"]
+                wanted = ["Bearer " + provisioner["jeton"](seed, person)] if opened else []
+                if gateway.poll() is not None or [h.get("authorization") for h in calls] != wanted \
+                        or ("trek_list_trips" in listing) != opened or "trek_delete_trip" in listing \
+                        or any("eyJ" in json.dumps(h) for _, h in seen):
+                    errors.append(f"{NOM}: graine={bool(value)} sujet={sub[:8]} : {listing[:200]} {answer[:200]}")
+                log.seek(0)
+                if seed in log.read() + listing + answer:
+                    errors.append(f"{NOM}: graine visible dans le journal ou dans une reponse")
+            finally:
+                gateway.terminate()
+                gateway.wait(timeout=20)
+    upstream.shutdown()
+    return errors
+
+
 def play_sante(work):
     """Connexion « Ma santé » : jeton calcule du sujet signe, lecture seule, une personne ne recoit que le sien."""
     jwks, sign = signer(work)
@@ -5001,6 +5130,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_actualites(work)
     errors += play_mutations(work, fake.server_address[1])
     errors += play_sante(work)
+    errors += play_trek(work)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)

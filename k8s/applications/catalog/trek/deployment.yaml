@@ -1,5 +1,5 @@
-# PRD-233 : TREK, carnet de voyages. Un seul pod (SQLite), endormi sans visite (interceptorroute.yaml).
-# Endormi, il n'envoie aucun rappel.
+# PRD-233 : TREK, carnet de voyages. Un seul pod (SQLite), toujours eveille pour l'agent personnel
+# (interceptorroute.yaml).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,7 +8,7 @@ metadata:
   annotations:
     secret.reloader.stakater.com/reload: "trek-oidc"
 spec:
-  # Replica count is controlled by the KEDA ScaledObject (minReplicaCount 0); do not pin it in GitOps.
+  # Replica count is controlled by the KEDA ScaledObject; do not pin it in GitOps.
   strategy:
     type: Recreate
   selector:
@@ -79,7 +79,43 @@ spec:
             - { name: data, mountPath: /app/data, subPath: data }
             - { name: data, mountPath: /app/uploads, subPath: uploads }
             - { name: tmp, mountPath: /tmp }
+        # Inscrit l'empreinte du jeton de l'assistant dans la base de TREK (cle-assistant.py).
+        - name: cle-assistant
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: ["python3", "-I", "/scripts/cle-assistant.py"]
+          env:
+            - { name: SQLITE_BASE, value: /app/data/travel.db }
+            - { name: GRAINE_FICHIER, value: /graine/seed }
+            - { name: APP_URL, value: "https://voyages.smadja.dev" }
+            - { name: OIDC_ISSUER, value: "https://auth.smadja.dev/application/o/trek/" }
+          ports:
+            - { name: cle-mesures, containerPort: 9464 }
+          # Sur le fichier seulement : une inscription en echec ne retire jamais TREK du service.
+          readinessProbe:
+            exec:
+              command: ["test", "-r", "/scripts/cle-assistant.py"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["test", "-r", "/scripts/cle-assistant.py"]
+            periodSeconds: 60
+          resources:
+            requests: { cpu: 5m, memory: 24Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /app/data, subPath: data }
+            - { name: cle-assistant, mountPath: /scripts, readOnly: true }
+            - { name: graine, mountPath: /graine, readOnly: true }
       volumes:
+        - name: cle-assistant
+          configMap: { name: trek-cle-assistant }
+        # Facultatif : sans graine, rien n'est inscrit et TREK demarre quand meme.
+        - name: graine
+          secret: { secretName: trek-assistant-seed, optional: true, defaultMode: 0440 }
         - name: data
           persistentVolumeClaim: { claimName: trek-data }
         - name: tmp

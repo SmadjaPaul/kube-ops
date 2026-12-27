@@ -1,0 +1,39 @@
+# Inscription de la cle de l'assistant (cle-assistant.py) : alerte quand rien n'est ecrit (schema de TREK change,
+# plusieurs administrateurs, base illisible).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: trek-cle-assistant
+  namespace: trek
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: trek
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: trek
+  podMetricsEndpoints:
+    - port: cle-mesures
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: trek-cle-assistant
+  namespace: trek
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: trek
+spec:
+  groups:
+    - name: trek-cle-assistant.rules
+      rules:
+        - alert: TrekCleAssistantEnEchec
+          expr: max by (namespace) (trek_assistant_erreur{namespace="trek"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            summary: "TREK : la cle de l'agent personnel n'est pas inscrite"
+            description: "Lire le journal du conteneur cle-assistant (docs/operations/voyages-assistant.md)."
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/voyages-assistant.md#contrôles
