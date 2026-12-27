@@ -117,6 +117,12 @@ configuration:
       prefix: velero
       default: true
       accessMode: ReadWrite
+      # Défaut Velero : 1 min, soit un ListObjects R2 (classe A) par minute pour
+      # la synchro bucket -> Backup CR. Sans effet sur les sauvegardes ni les
+      # restaurations des Backup déjà présents dans le cluster. Une BSL neuve
+      # (cluster reconstruit) se synchronise dès qu'elle est Available. La
+      # validation de la BSL (validationFrequency, 1 min) ne change pas.
+      backupSyncPeriod: 1h
       credential:
         name: velero-r2-credentials
         key: cloud
