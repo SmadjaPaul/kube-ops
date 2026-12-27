@@ -22,6 +22,7 @@ configMapGenerator:
       - silverbullet-perso-openapi.json
       - mealie-openapi.json
       - miniflux-openapi.json
+      - actualites-openapi.json
       - tavily-openapi.json
       - accueil-openapi.json
       - etat-openapi.json

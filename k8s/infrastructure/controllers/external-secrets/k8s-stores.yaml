@@ -217,3 +217,38 @@ metadata:
   name: eso-k8s-paperless-reader
   namespace: external-secrets
 automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: k8s-miniflux
+  annotations:
+    smadja.dev/provider: kubernetes
+    kube-ops.io/secret-store-scope: "namespace miniflux, read-only, get on the Secret miniflux-assistant-seed only (RBAC next to the source)"
+spec:
+  conditions:
+    - namespaceSelector:
+        matchExpressions:
+          - {key: kubernetes.io/metadata.name, operator: In, values: [mcp-gateway]}
+          - {key: smadja.dev/preview, operator: NotIn, values: ["true"]}
+  provider:
+    kubernetes:
+      remoteNamespace: miniflux
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+          namespace: external-secrets
+      auth:
+        serviceAccount:
+          name: eso-k8s-miniflux-reader
+          namespace: external-secrets
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eso-k8s-miniflux-reader
+  namespace: external-secrets
+automountServiceAccountToken: false

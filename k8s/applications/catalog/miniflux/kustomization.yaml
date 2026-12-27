@@ -4,5 +4,7 @@ resources:
   - namespace.yaml
   - externalsecret.yaml
   - deployment.yaml
+  - assistant.yaml
+  - eso-k8s-reader-rbac.yaml
   - service-route.yaml
   - networkpolicy.yaml

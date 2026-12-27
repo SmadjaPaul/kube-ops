@@ -91,6 +91,19 @@ entries:
             return {}
         except Exception:
             return {}
+  # Lecture des actualités par « Mes applications » (docs/operations/actualites-assistant.md) : portée `actualites`, à
+  # elle seule, comme `documents` : la page de consentement la nomme et une connexion faite avant ne la reçoit pas. Le
+  # compte Miniflux est désigné par le sujet du jeton, que la personne ne peut pas changer.
+  - id: mcp_actualites_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: news of the person"}
+    attrs:
+      name: "MCP gateway: news of the person"
+      scope_name: actualites
+      description: >-
+        Lire pour toi les sites que tu suis et leurs articles ; ce que ton assistant lit est envoyé au fournisseur de son modèle
+      expression: |
+        return {"actualites": "lecture"}
   - id: mcp_paul_claude_code_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}
@@ -246,6 +259,7 @@ entries:
         - !KeyOf mcp_offline_access_scope
         - !KeyOf mcp_apps_scope
         - !KeyOf mcp_documents_scope
+        - !KeyOf mcp_actualites_scope
   - id: mcp_famille_demandes_application
     model: authentik_core.application
     identifiers: {slug: mcp-famille-demandes}

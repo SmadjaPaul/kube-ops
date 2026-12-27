@@ -1,0 +1,207 @@
+# Jetons Miniflux de l'assistant (docs/operations/actualites-assistant.md). La graine est faite dans le cluster ; la
+# passerelle MCP la lit par le store k8s-miniflux. La tache inscrit en base l'empreinte seule, jamais le jeton.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: miniflux-assistant-seed
+  namespace: miniflux
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: miniflux-assistant-seed
+  namespace: miniflux
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: miniflux-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: miniflux-assistant-seed
+---
+# Connexion du role borne miniflux_assistant (miniflux-database.yaml).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: miniflux-assistant-db
+  namespace: miniflux
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: k8s-databases
+    kind: ClusterSecretStore
+  target:
+    name: miniflux-assistant-db
+    creationPolicy: Owner
+  data:
+    - secretKey: password
+      remoteRef: { key: pg-miniflux--assistant, property: password }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: miniflux-assistant
+  namespace: miniflux
+data:
+  # Une cle par compte lie a Authentik et non administrateur : sha256(graine:miniflux:sujet), dont Miniflux garde le
+  # sha256 (storage/api_key.go, 2.3.6). La notre porte la date 2000 : une cle creee par la personne n'est jamais
+  # touchee. La graine passe en parametre (\bind), hors du texte des requetes et donc des journaux.
+  provision.sql: |
+    \set ON_ERROR_STOP on
+    \getenv seed ASSISTANT_KEY_SEED
+    DO $check$
+    DECLARE missing text;
+    BEGIN
+      SELECT string_agg(w.col, ', ') INTO missing FROM (VALUES
+        ('users.id', 'integer'), ('users.openid_connect_id', 'text'), ('users.is_admin', 'boolean'),
+        ('api_keys.id', 'integer'), ('api_keys.user_id', 'integer'), ('api_keys.token_hash', 'bytea'),
+        ('api_keys.description', 'text'), ('api_keys.created_at', 'timestamp with time zone')) AS w(col, type)
+      WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema = 'public'
+        AND c.table_name || '.' || c.column_name = w.col AND c.data_type = w.type);
+      IF missing IS NOT NULL OR NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'users'
+          AND indexdef LIKE 'CREATE UNIQUE INDEX % (openid_connect_id)%') THEN
+        RAISE EXCEPTION 'schema Miniflux inattendu, rien n''est ecrit : %', coalesce(missing, 'index unique openid_connect_id');
+      END IF;
+    END
+    $check$;
+    SELECT set_config('assistant.seed', $1::text, false) \bind :seed \g /dev/null
+    DO $provision$
+    DECLARE
+      seed text := current_setting('assistant.seed');
+      mine constant text := 'Assistant (Mes applications)';
+      mark constant timestamptz := '2000-01-01 00:00:00+00';
+      r record;
+      failed int := 0;
+    BEGIN
+      -- D'abord les orphelines : compte délié, lien passé ailleurs, administrateur, graine changée.
+      FOR r IN SELECT k.id, k.user_id FROM public.api_keys k WHERE k.description = mine AND k.created_at = mark
+          AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = k.user_id AND u.is_admin IS FALSE
+            AND u.openid_connect_id ~ '^[0-9a-f]{64}$'
+            AND k.token_hash = sha256(convert_to(encode(sha256(convert_to(seed || ':miniflux:' || u.openid_connect_id, 'UTF8')), 'hex'), 'UTF8')))
+      LOOP
+        BEGIN
+          DELETE FROM public.api_keys WHERE id = r.id;
+        EXCEPTION WHEN OTHERS THEN
+          failed := failed + 1;
+          RAISE WARNING 'compte % : suppression en échec (%)', r.user_id, SQLSTATE;
+        END;
+      END LOOP;
+      FOR r IN SELECT u.id, u.openid_connect_id AS sub FROM public.users u
+          WHERE u.is_admin IS FALSE AND u.openid_connect_id ~ '^[0-9a-f]{64}$' ORDER BY u.id
+      LOOP
+        BEGIN
+          INSERT INTO public.api_keys (user_id, token_hash, description, created_at)
+          VALUES (r.id, sha256(convert_to(encode(sha256(convert_to(seed || ':miniflux:' || r.sub, 'UTF8')), 'hex'), 'UTF8')), mine, mark)
+          ON CONFLICT DO NOTHING;
+        EXCEPTION WHEN OTHERS THEN
+          failed := failed + 1;
+          RAISE WARNING 'compte % : création en échec (%)', r.id, SQLSTATE;
+        END;
+      END LOOP;
+      PERFORM set_config('assistant.failed', failed::text, false);
+    END
+    $provision$;
+    DO $result$
+    BEGIN
+      IF current_setting('assistant.failed') <> '0' THEN
+        RAISE EXCEPTION '% compte(s) en échec, les autres sont à jour', current_setting('assistant.failed');
+      END IF;
+    END
+    $result$;
+  provision.sh: |
+    set -eu
+    seed="${ASSISTANT_KEY_SEED:-}"
+    [ "${#seed}" -ge 32 ] || { echo "graine absente ou trop courte : rien n'est ecrit" >&2; exit 1; }
+    exec psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse -f /script/provision.sql
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: miniflux-assistant, namespace: miniflux }
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels: { app.kubernetes.io/name: miniflux-assistant }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: provision
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: ["sh", "/script/provision.sh"]
+              env:
+                - { name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local }
+                - { name: PGDATABASE, value: miniflux }
+                - { name: PGUSER, value: miniflux_assistant }
+                - { name: PGSSLMODE, value: require }
+                - { name: PGCONNECT_TIMEOUT, value: "10" }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: miniflux-assistant-db, key: password } }
+                - name: ASSISTANT_KEY_SEED
+                  valueFrom: { secretKeyRef: { name: miniflux-assistant-seed, key: seed, optional: true } }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { cpu: "1", memory: 128Mi }
+              volumeMounts:
+                - { name: script, mountPath: /script, readOnly: true }
+          volumes:
+            - name: script
+              configMap: { name: miniflux-assistant }
+---
+# La tache : aucune entree, DNS et PostgreSQL seulement.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: miniflux-assistant, namespace: miniflux }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: miniflux-assistant }
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5432" }
