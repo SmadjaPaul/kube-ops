@@ -275,6 +275,9 @@ appConfig:
   catalog:
     rules:
       - allow: [Component, System, API, Resource, Location, Domain, Group, User, Template, AiResource]
+    # Retraitement de chaque entité : 30 à 45 min (défaut amont : 100 à 150 s, une écriture Postgres à chaque
+    # passage, PLT-1036). Un changement dans Atlas apparaît donc avec ce délai.
+    processingInterval: { minutes: 30 }
     locations:
       # Source unique : Atlas (catalogue généré : dépôts, capacités, puis décisions et ressources IA de
       # knowledge/generated, PLT-701). Dépôt privé : lu avec le jeton de integrations.github (Secret rhdh-poc-github).
