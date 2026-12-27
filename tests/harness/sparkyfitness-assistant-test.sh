@@ -160,11 +160,11 @@ SQL
 if out="$(job "$seed" "$admin" 2>&1)"; then fail "echec d'un compte non signale"; fi
 grep -q '1 compte(s) non inscrit(s)' <<<"$out" || fail "message d'echec : $out"
 [ "$(rows)" = "$(want "$seed" bob)" ] || fail "echec d'un compte : $(rows | cut -d' ' -f1 | tr '\n' ' ')"
-! grep -q "$(want "$seed" bob | cut -d' ' -f2)" <<<"$out" || fail "empreinte au journal de la tache"
+if grep -q "$(want "$seed" bob | cut -d' ' -f2)" <<<"$out"; then fail "empreinte au journal de la tache"; fi
 sql -c 'DROP TRIGGER refuse ON api_key'
 
 sql -c 'ALTER TABLE api_key ADD COLUMN nouveaute text'
 if out="$(job "$seed" "$admin" 2>&1)"; then fail "schema change accepte"; fi
 grep -q 'schéma de api_key changé' <<<"$out" || fail "message de schema : $out"
-! grep -qE "$(printf 'S%.0s' {1..48})|$(printf 'R%.0s' {1..48})" "$work/data/server.log" || fail "graine au journal du serveur"
+if grep -qE "$(printf 'S%.0s' {1..48})|$(printf 'R%.0s' {1..48})" "$work/data/server.log"; then fail "graine au journal du serveur"; fi
 echo "SPARKYFITNESS_ASSISTANT=PASS"

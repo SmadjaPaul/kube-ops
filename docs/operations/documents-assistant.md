@@ -76,7 +76,7 @@ Supprimer le Secret ne sert à rien : avec `refreshPolicy: CreatedOnce` et `crea
    `target.name: paperless-assistant-seed`. Le `Password` peut garder son nom. PR, fusion, synchronisation : ESO génère
    une nouvelle valeur et met à jour le Secret en place.
 2. Rien d'autre à changer, parce que le nom du Secret ne change pas : Role `eso-k8s-paperless-reader`, garde Kyverno
-   `eso-k8s-store-guard` et `repo-contract.yaml`, store `k8s-paperless`, copie `mcp-gateway-paperless-assistant`,
+   `eso-k8s-store-guard` et `repo-contract.yaml`, store `k8s-paperless`, copie `mcp-gateway-paperless-seed`,
    module `assistant.py`.
 3. Redémarrer Paperless (Reloader ne surveille pas ce Secret) : il remplace les jetons au démarrage.
 4. La copie vers `mcp-gateway` suit en une heure au plus, ou tout de suite en forçant sa synchronisation ; la passerelle

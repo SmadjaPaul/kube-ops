@@ -44,8 +44,8 @@ orphelins (compte délié, lien passé à un autre compte, administrateur). Un c
 
 - Nouveau compte : accès au plus 10 minutes après la première connexion à Miniflux.
 - Tâche en échec « schema Miniflux inattendu » : une montée de version a changé les tables. Rien n'est écrit.
-- Actualités absentes après le premier déploiement : vérifier l'ExternalSecret `mcp-gateway-miniflux-assistant`, puis
-  redémarrer la passerelle (la graine est lue au démarrage).
+- Actualités absentes après le premier déploiement : vérifier l'ExternalSecret `mcp-gateway-miniflux-seed`. Quand il
+  aboutit, Reloader redémarre la passerelle sans geste (`assistant-seed-slots.yaml`).
 - Après la fusion : vérifier que `app-mcp-gateway` est `Synced` au commit fusionné. Sinon (la copie de la graine
   attend le store ou la source, posés par d'autres applications), relancer sa synchronisation.
 
@@ -61,7 +61,7 @@ Supprimer le Secret ne sert à rien : avec `refreshPolicy: CreatedOnce` et `crea
    `target.name: miniflux-assistant-seed`. Le `Password` peut garder son nom. PR, fusion, synchronisation : ESO génère
    une nouvelle valeur et met à jour le Secret en place.
 3. Rien d'autre à changer, parce que le nom du Secret ne change pas : Role `eso-k8s-miniflux-reader`, garde Kyverno
-   `eso-k8s-store-guard` et `repo-contract.yaml`, store `k8s-miniflux`, copie `mcp-gateway-miniflux-assistant`, CronJob
+   `eso-k8s-store-guard` et `repo-contract.yaml`, store `k8s-miniflux`, copie `mcp-gateway-miniflux-seed`, CronJob
    `miniflux-assistant`.
 4. La copie vers `mcp-gateway` suit en une heure au plus (la passerelle redémarre seule, Reloader). Pour ne pas
    attendre, forcer la synchronisation de cet ExternalSecret. Le CronJob lit la nouvelle graine au passage suivant.

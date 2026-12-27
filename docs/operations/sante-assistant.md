@@ -121,9 +121,17 @@ rotation se fait par renommage, dans Git :
 3. La tâche remplace les empreintes au passage suivant (5 min). Entre les deux, la santé répond « indisponible ».
 
 Au premier déploiement, la passerelle peut démarrer avant la graine (la source n'existe pas encore) : seule la santé
-est fermée. Son Secret est déclaré vide dans Git (`assistant-seed-secrets.yaml`) ; quand External Secrets y fusionne la
+est fermée. Son Secret est créé d'abord sans la graine (`assistant-seed-slots.yaml`) ; quand External Secrets y fusionne la
 graine, Reloader voit la mise à jour et redémarre la passerelle, sans geste. La reprise d'External Secrets après des
 échecs peut prendre plusieurs minutes. Même mécanisme pour les graines de Documents et d'Actualités.
+
+**Migration de Documents et d'Actualités.** Les Secrets `mcp-gateway-paperless-assistant` et
+`mcp-gateway-miniflux-assistant` existent en production. Ils ne changent pas : leurs ExternalSecrets restent tels quels.
+La passerelle lit désormais `mcp-gateway-<app>-seed`, créé puis rempli avant son Deployment (vagues -3, -2, -1) avec la
+même graine : un seul redémarrage, celui du changement de manifeste, et les accès restent les mêmes. Une graine vide ou
+absente ferme la route (32 caractères exigés). Retrait des deux anciennes copies : PR à part. Si la nouvelle copie
+échoue à ce passage, Documents ou Actualités reste fermé jusqu'à sa réussite, qui redémarre la passerelle.
+Ordre réel dans le cluster : NOT_TESTED.
 
 ## Si la tâche échoue
 
