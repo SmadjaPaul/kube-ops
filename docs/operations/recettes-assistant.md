@@ -5,28 +5,90 @@ Cinq lectures : chercher une recette, la lire, voir les menus prévus, voir les 
 
 | Voie | Adresse | Clé |
 |---|---|---|
-| « Mes applications » | `https://mcp.smadja.dev/famille/demandes/mcp` | Compte technique `assistant`, tenue par la passerelle |
+| « Mes applications » | `https://mcp.smadja.dev/famille/demandes/mcp` | Celle du compte de la personne, calculée par la passerelle |
 | Connecteur Recettes | `https://mcp.smadja.dev/recettes/mcp` | Celle de la personne |
 
 ## Fiche pour la personne
 
 Aucune clé à créer. Avec le connecteur « Mes applications », demande « Quelles recettes avons-nous ? ».
+Si les recettes manquent alors que Mealie est dans tes applications : ouvre Mealie une fois avec Authentik, puis supprime
+« Mes applications » de ton assistant, ajoute-le de nouveau et accepte la ligne sur les recettes.
 
 - Mealie dort quand personne ne s'en sert : si la première réponse manque, redemande une minute après.
-- L'assistant lit les recettes, les menus et les listes de courses de la maison. Il ne change rien.
+- L'assistant lit les recettes, communes à tous, et les menus et listes de courses de chez toi. Il ne change rien.
 - Les recettes n'apparaissent pas ? Mealie doit être dans tes applications. Demande à ton assistant de prévenir Paul.
 
 ## Recettes par « Mes applications »
 
-- Qui lit : une personne dont le jeton vérifié porte `mealie` dans `apps`, la liste de ses applications. Sans elle, les outils
-  n'existent pas pour elle.
-- Condition : un seul foyer et un seul groupe dans Mealie, celui du compte technique. Un second foyer demande de revoir cette voie avant de le créer.
-- Clé : `APP_MCP_GATEWAY_FAMILY_MEALIE_TOKEN` (Doppler `cluster/prd`), compte `assistant`, sans administration, invitation,
-  gestion ni organisation. Jamais la clé d'une personne.
-- Limite : 120 lectures par heure et par personne. Une erreur de Mealie devient un texte fixe.
-- Ordre : la clé dans Doppler, puis la fusion. Sans la clé, la synchronisation attend et l'ancien pod sert.
-- Preuve, NOT_TESTED avant la mise en service : une personne avec Mealie lit une recette ; une personne sans Mealie ne voit pas les outils.
-- Retour arrière : annuler le commit, supprimer la clé dans Mealie, puis dans Doppler, puis le compte `assistant`.
+Recettes communes au groupe Mealie ; menus et listes de courses propres au foyer (cloisonnement natif de Mealie).
+L'assistant lit avec le compte de la personne, donc avec son foyer.
+
+- Qui lit : `mealie` dans ses applications (jeton vérifié), portée `recettes` acceptée (adresse signée
+  `courriel_recettes`), compte Mealie à cette adresse, placé dans un autre foyer que « Nouveaux ». Sinon, rien. Il n'y a
+  aucun repli sur un compte technique.
+- Clé : `sha256(graine:mealie:adresse)`, calculée par la passerelle. Graine de 48 caractères faite dans le cluster
+  (`mealie-assistant-seed`, store `k8s-mealie`). Personne ne la voit ni ne la tape.
+- Jeton : Mealie n'accepte que des jetons signés par son secret. La clé ne peut donc pas être un jeton Mealie. Le
+  conteneur `assistant` du pod Mealie (`assistant-foyer.py`) la traduit en un jeton de session d'une minute. Le secret
+  ne sort pas du pod, rien n'est écrit dans la base, cinq lectures GET seulement.
+- Chemin : Service `mealie-assistant` (ExternalName) vers le proxy KEDA, InterceptorRoute `mealie-assistant`, port 8090.
+  Aucune HTTPRoute.
+- Limite : 120 lectures par heure et par personne.
+
+### Sources Mealie v3.33.0
+
+| Fait | Preuve |
+|---|---|
+| Un jeton, de session ou d'API, est un JWT HS256 signé par le secret de Mealie | `core/security/tokens.py:30`, `core/dependencies/dependencies.py:107` |
+| Un jeton d'API doit en plus être inscrit en base | `dependencies.py:111-112`, `:159-173`, `routes/users/api_tokens.py:36-45` |
+| Listes et menus filtrés par le foyer de l'utilisateur, administrateur compris | `routes/_base/base_controllers.py:148-154`, `repos/repository_factory.py:459-481`, `repos/repository_generic.py:93-94` |
+| Le foyer d'une liste ou d'un menu est celui de son créateur | `db/models/household/shopping_list.py:154`, `mealplan.py:67` |
+| Un nouveau compte entre dans `DEFAULT_HOUSEHOLD` ; foyer absent, pas de compte | `db/models/users/users.py:145-171` |
+| Un compte ordinaire ne change pas son foyer | `routes/users/_helpers.py` |
+
+Recette sur un Mealie v3.33.0 local, comptes fictifs, le 27/12 : une personne du foyer A lit ses listes et menus ; la
+liste du foyer B par identifiant répond 404 ; les recettes sont communes ; le foyer « Nouveaux » est refusé ; après
+déplacement d'une personne, ses listes et menus partent avec elle.
+
+### Foyers : les gestes du propriétaire
+
+Faire les étapes 1 et 2 avant la fusion. Sans le foyer « Nouveaux », un nouveau compte ne peut pas être créé après la
+fusion ; les comptes existants ne changent pas. Les noms des foyers et des personnes restent dans Mealie, jamais dans Git.
+
+Avant de séparer les foyers, dans la liste des utilisateurs (`/admin/manage/users`) :
+
+- Aucun pseudo Mealie ne doit contenir « @ » : à la connexion web, Mealie cherche le pseudo avant l'adresse.
+- Supprimer le compte Mealie d'une personne partie.
+
+Les personnes placées en « Nouveaux » partagent entre elles menus et listes sur le web. L'assistant ne leur lit rien.
+
+1. Avec un compte administrateur, ouvrir `https://recettes.smadja.dev/admin/manage/households`, « Créer ». Choisir le
+   groupe existant dans « Groupe du foyer », écrire `Nouveaux` dans « Nom du foyer », valider avec « Créer ».
+2. Même geste pour chaque autre logement, avec un nom au choix.
+3. Ouvrir `https://recettes.smadja.dev/admin/manage/users`, cliquer la personne, choisir son foyer dans le champ
+   « Utilisateur du foyer », puis « Mettre à jour ».
+4. Chaque personne relie « Mes applications » de nouveau et accepte.
+
+Libellés lus dans le code de Mealie ; écran réel NOT_TESTED. Avant l'étape 3, vérifier qui a créé les listes et les
+menus communs : ils suivent leur créateur, et l'ancien foyer ne les voit plus. Rien n'est supprimé ; remettre la
+personne dans le foyer les ramène. Un compte nouveau reste sans assistant jusqu'à l'étape 3.
+
+### Mise en service
+
+- Argo CD synchronise à part external-secrets, les politiques, authentik, mealie et mcp-gateway : l'ordre entre eux n'est
+  pas garanti. mcp-gateway peut rester en échec après 3 essais ; relancer alors sa synchronisation, une fois les autres
+  à jour. Sans graine, seules les recettes sont fermées.
+- Preuve, NOT_TESTED avant la mise en service : réveil de Mealie par `mealie-assistant`, deux personnes de deux foyers
+  lisent chacune le sien, une connexion ancienne ne voit plus les outils de recettes.
+- Couper : retirer la cible `recettes` de la route.
+- Retour arrière : une fois les personnes séparées, ne pas faire de revert. Il redonnerait à tous le foyer du compte
+  technique. Couper la cible `recettes` à la place.
+- Rotation : renommer l'ExternalSecret source
+  `mealie-assistant-seed` (`--r2`), comme pour la santé.
+- À retirer dans une PR à part : `mcp-gateway-famille-mealie`, la clé `APP_MCP_GATEWAY_FAMILY_MEALIE_TOKEN` et le compte
+  `assistant`. Garder la clé Doppler jusqu'à cette PR : l'ancien ExternalSecret la lit encore.
+- Route de l'agent du propriétaire (`paul-agent`) et connecteur Recettes ci-dessous : inchangés. Chacun lit le foyer du
+  compte dont la clé est utilisée.
 
 ## Connecteur Recettes, avec ta clé
 

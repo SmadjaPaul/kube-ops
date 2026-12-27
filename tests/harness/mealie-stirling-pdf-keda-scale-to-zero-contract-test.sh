@@ -79,18 +79,18 @@ for entry in "${apps[@]}"; do
 
   # 1. InterceptorRoute -------------------------------------------------------------------------
   check "$docs" "un InterceptorRoute est requis dans le namespace $ns" \
-    '[.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns)] | length == 1'
+    '[.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns and .metadata.name==$app)] | length == 1'
   check "$docs" "l'InterceptorRoute doit viser le Service $service:$svc_port" \
-    '([.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns)] | .[0]) as $ir
+    '([.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns and .metadata.name==$app)] | .[0]) as $ir
      | ($ir.spec.target.service==$service) and ($ir.spec.target.port==$svc_port)'
   check "$docs" "l'InterceptorRoute doit porter l'hote public $host" \
-    '([.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns)] | .[0]) as $ir
+    '([.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns and .metadata.name==$app)] | .[0]) as $ir
      | any($ir.spec.rules[]?.hosts[]?; .==$host)'
   check "$docs" "timeouts.readiness doit valoir $readiness" \
-    '([.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns)] | .[0]) as $ir
+    '([.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns and .metadata.name==$app)] | .[0]) as $ir
      | $ir.spec.timeouts.readiness==$readiness'
   check "$docs" "metrique de concurrence et coldStart doivent etre declares" \
-    '([.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns)] | .[0]) as $ir
+    '([.[] | select(.kind=="InterceptorRoute" and .metadata.namespace==$ns and .metadata.name==$app)] | .[0]) as $ir
      | ($ir.spec.scalingMetric.concurrency.targetValue >= 1) and ($ir.spec.coldStart.maxPendingRequests >= 1)'
 
   # 2. ScaledObject -----------------------------------------------------------------------------
