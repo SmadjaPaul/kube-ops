@@ -45,6 +45,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["romm", "http://romm-mcp.romm.svc.cluster.local:8000/mcp"],
        ["immich", "http://immich-mcp.immich.svc.cluster.local:3000/mcp"],
        ["mail", "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp"],
+       ["trek", "https://voyages.smadja.dev/mcp"],
        ["sure", "https://sure.smadja.dev/mcp"],
        ["grist", "https://grist.smadja.dev/api/mcp"],
        ["karakeep", "http://web.karakeep.svc.cluster.local:3000"],

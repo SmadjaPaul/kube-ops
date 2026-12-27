@@ -33,7 +33,9 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: trek
-  minReplicaCount: 0
+  # 1 et non 0 (voyages-assistant.md) : la passerelle MCP interroge TREK a chaque liste d'outils ; endormi, il fait
+  # depasser les 20 s de Rakazo et l'agent perd tous ses outils (PLT-970).
+  minReplicaCount: 1
   maxReplicaCount: 1
   cooldownPeriod: 300
   triggers:

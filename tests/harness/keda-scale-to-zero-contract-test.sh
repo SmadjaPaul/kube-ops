@@ -216,8 +216,8 @@ check_app "$work/romm.yaml" "$keda_dir" romm romm romm.smadja.dev romm 8080 8080
 check_app "$work/grist.yaml" "$keda_dir" grist grist grist.smadja.dev grist 80 8484 "grist" 1 ||
   fail "grist : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 
-# PRD-233 : trek (interne seulement) dort sans visite.
-check_app "$work/trek.yaml" "$keda_dir" trek trek voyages.smadja.dev trek 80 3000 "trek" ||
+# trek (interne seulement) reste eveille pour l'agent personnel (voyages-assistant.md).
+check_app "$work/trek.yaml" "$keda_dir" trek trek voyages.smadja.dev trek 80 3000 "trek" 1 ||
   fail "trek : le pilote KEDA (InterceptorRoute, ScaledObject, HTTPRoute, ReferenceGrant, CiliumNetworkPolicy) n est pas conforme"
 
 # --- noms par fonction ----------------------------------------------------------------------

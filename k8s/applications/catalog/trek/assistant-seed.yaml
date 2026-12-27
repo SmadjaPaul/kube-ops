@@ -1,0 +1,37 @@
+# Graine de l'acces de l'agent personnel du proprietaire a TREK, faite dans le cluster : aucun geste, aucune copie
+# hors de lui. La passerelle MCP la lit par le store k8s-trek ; le conteneur cle-assistant la monte. CreatedOnce +
+# Orphan : un Secret supprime n'est pas recree ; la rotation se fait en renommant l'ExternalSecret source
+# (docs/operations/voyages-assistant.md).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: trek-assistant-seed
+  namespace: trek
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: trek-assistant-seed
+  namespace: trek
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: trek-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: trek-assistant-seed

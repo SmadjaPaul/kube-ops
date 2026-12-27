@@ -1,0 +1,50 @@
+# Inscription de la cle de l'assistant (cle-assistant.py) : alerte quand la tache ferme l'acces (schema de TREK change,
+# graine absente, plusieurs administrateurs, base illisible) ou ne publie plus rien.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: trek-cle-assistant
+  namespace: trek
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: trek
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: trek
+  podMetricsEndpoints:
+    - port: cle-mesures
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: trek-cle-assistant
+  namespace: trek
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: trek
+spec:
+  groups:
+    - name: trek-cle-assistant.rules
+      rules:
+        - alert: TrekCleAssistantEnEchec
+          expr: max by (namespace) (trek_assistant_erreur{namespace="trek"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            summary: "TREK : la cle de l'agent personnel n'est pas inscrite"
+            description: "Lire le journal du conteneur cle-assistant (docs/operations/voyages-assistant.md)."
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/voyages-assistant.md#contrôles
+        # La tache ne publie plus rien : conteneur absent, mesures non collectees ou port ferme.
+        - alert: TrekCleAssistantMuet
+          expr: absent(trek_assistant_erreur{namespace="trek"})
+          for: 30m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            summary: "TREK : aucune mesure de la cle de l'agent personnel"
+            description: "Lire le conteneur cle-assistant et la collecte (docs/operations/voyages-assistant.md)."
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/voyages-assistant.md#contrôles
