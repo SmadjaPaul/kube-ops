@@ -52,7 +52,8 @@ spec:
         - ports:
             - port: "3010"
               protocol: TCP
-    # MCP gateway of the agents (PLT-798): the only other caller of the server.
+    # MCP gateway of the agents (PLT-798): the only other caller of the server. L7: /mcp only, because
+    # a SparkyFitness "read" key passes every GET of the API.
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: mcp-gateway
@@ -61,6 +62,11 @@ spec:
         - ports:
             - port: "3010"
               protocol: TCP
+          rules:
+            http:
+              - {method: POST, path: "/mcp"}
+              - {method: GET, path: "/mcp"}
+              - {method: DELETE, path: "/mcp"}
   egress:
     - toEndpoints:
         - matchLabels:
@@ -152,6 +158,15 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+    # Accès en lecture de « Ma santé » (assistant-keys.yaml).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: wellness
+            app.kubernetes.io/name: sparkyfitness-assistant-keys
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
     # Entre instances de la base (réplication et état), avant d'ajouter une réplique.
     - fromEndpoints:
         - matchLabels:
@@ -162,6 +177,38 @@ spec:
             - port: "5432"
               protocol: TCP
             - port: "8000"
+              protocol: TCP
+---
+# Accès en lecture de « Ma santé » (assistant-keys.yaml) : la base et le DNS en sortie, aucune entrée.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: sparkyfitness-assistant-keys
+  namespace: wellness
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: sparkyfitness-assistant-keys
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: wellness
+            cnpg.io/cluster: sparkyfitness-db
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
               protocol: TCP
 ---
 apiVersion: cilium.io/v2

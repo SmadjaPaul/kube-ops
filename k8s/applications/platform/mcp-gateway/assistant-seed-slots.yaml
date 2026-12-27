@@ -1,0 +1,77 @@
+# Emplacements des graines des clés des personnes. Le Secret de chaque graine est créé ici, sans dépendre d'un autre
+# namespace (générateur local, une seule fois), puis external-secrets.yaml y fusionne la graine (creationPolicy Merge).
+# Sans cela le Secret est CRÉÉ après le démarrage de la passerelle quand sa source manque au premier passage, et Reloader
+# ignore les créations (reloadOnCreate: false) : l'application restait fermée jusqu'à un redémarrage manuel. La clé
+# `slot` est tirée au hasard et n'est lue par personne. Ne pas supprimer ces Secrets : ils ne sont pas recréés
+# (renommer l'ExternalSecret `-slot` le fait).
+# Ne JAMAIS viser ici un Secret qui contient déjà une valeur : avec creationPolicy Orphan, External Secrets remplace
+# toutes ses clés (ApplyTemplate).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: mcp-gateway-seed-slot
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  length: 16
+  digits: 4
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [slot]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-gateway-paperless-seed-slot
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mcp-gateway-paperless-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mcp-gateway-seed-slot
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-gateway-miniflux-seed-slot
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mcp-gateway-miniflux-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mcp-gateway-seed-slot
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-gateway-sparkyfitness-seed-slot
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mcp-gateway-sparkyfitness-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mcp-gateway-seed-slot

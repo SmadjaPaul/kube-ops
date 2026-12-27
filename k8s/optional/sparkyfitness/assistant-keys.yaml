@@ -1,0 +1,179 @@
+# Accès en lecture de « Ma santé » (docs/operations/sante-assistant.md). Toutes les 5 minutes, chaque
+# compte ordinaire relié à Authentik reçoit une ligne `assistant-lecture-<compte>` dans api_key, sous la forme exacte de
+# SparkyFitness 1.13.2 (le « read » amont laisse passer tout GET : voir frontend-guard.yaml) : base64url(sha256(valeur)), mention amont « read ». La valeur n'est jamais écrite : la
+# passerelle la recalcule, "sfassistant_" + sha256(graine:sparkyfitness:sujet Authentik). Jamais un administrateur, un compte banni, un
+# compte à identifiant ambigu, ni une personne à qui un autre compte a ouvert ses données (partage familial). Les lignes
+# créées par la personne ne sont ni lues ni modifiées. Le rôle est le propriétaire des tables (secret -app).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sparkyfitness-assistant-keys
+  namespace: wellness
+data:
+  assistant-keys.sql: |
+    \set ON_ERROR_STOP on
+    \set seed ''
+    \set admin ''
+    \getenv seed ASSISTANT_KEY_SEED
+    \getenv admin ADMIN_EMAIL
+    BEGIN;
+    SET LOCAL statement_timeout = '60s';
+    SET LOCAL lock_timeout = '10s';
+    -- Arrêt si le schéma change : api_key en entier, les colonnes lues ailleurs.
+    DO $check$
+    DECLARE
+      found text;
+      wanted record;
+    BEGIN
+      SELECT string_agg(column_name, ' ' ORDER BY column_name COLLATE "C") INTO found
+        FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'api_key';
+      IF found IS DISTINCT FROM 'config_id created_at enabled expires_at id key last_refill_at last_request last_used_at metadata name permissions prefix rate_limit_enabled rate_limit_max rate_limit_time_window reference_id refill_amount refill_interval remaining request_count start updated_at' THEN
+        RAISE EXCEPTION 'schéma de api_key changé : relire SparkyFitness avant toute écriture';
+      END IF;
+      FOR wanted IN SELECT * FROM (VALUES
+          ('user', 'id'), ('user', 'email'), ('user', 'role'), ('user', 'banned'),
+          ('account', 'user_id'), ('account', 'provider_id'), ('account', 'account_id'),
+          ('family_access', 'family_user_id'), ('family_access', 'is_active'), ('family_access', 'access_end_date')
+        ) AS c(t, c) LOOP
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'public' AND table_name = wanted.t AND column_name = wanted.c) THEN
+          RAISE EXCEPTION 'schéma changé : colonne %.% absente', wanted.t, wanted.c;
+        END IF;
+      END LOOP;
+    END
+    $check$;
+    CREATE TEMP TABLE eligible (user_id uuid PRIMARY KEY, sub text NOT NULL);
+    INSERT INTO eligible
+    WITH linked AS (
+      SELECT user_id, min(account_id) AS sub FROM public.account
+      WHERE provider_id = 'authentik' GROUP BY user_id HAVING count(DISTINCT account_id) = 1
+    )
+    SELECT u.id, l.sub FROM public."user" u JOIN linked l ON l.user_id = u.id
+    WHERE u.role = 'user' AND u.banned IS NOT TRUE
+      AND $1::text <> '' AND lower(u.email) <> lower($1::text)
+      AND l.sub ~ '^[0-9a-f]{64}$'
+      AND NOT EXISTS (SELECT 1 FROM public.account other
+                      WHERE other.provider_id = 'authentik' AND other.account_id = l.sub AND other.user_id <> u.id)
+      AND NOT EXISTS (SELECT 1 FROM public.family_access f
+                      WHERE f.family_user_id = u.id AND f.is_active
+                        AND (f.access_end_date IS NULL OR f.access_end_date > now()))
+    \bind :admin \g
+    -- Paramètre lié : la graine n'entre ni dans le texte d'une requête ni dans les journaux. Elle reste en mémoire de
+    -- la session, qui se ferme avec la tâche.
+    SELECT set_config('assistant.seed', $1::text, false) IS NULL \bind :seed \g (format=unaligned tuples_only=on) /dev/null
+    CREATE FUNCTION pg_temp.stored(sub text) RETURNS text LANGUAGE sql AS $fn$
+      SELECT rtrim(translate(encode(sha256(convert_to(
+        'sfassistant_' || encode(sha256(convert_to(current_setting('assistant.seed') || ':sparkyfitness:' || sub, 'UTF8')), 'hex'),
+        'UTF8')), 'base64'), '+/', '-_'), '=')
+    $fn$;
+    -- D'abord retirer, et valider : tout ce qui ne correspond plus au lien Authentik du compte (lien disparu, passé à un
+    -- autre compte, graine changée). Une ligne coupée par la personne reste coupée : elle est mise à jour plus bas.
+    DELETE FROM public.api_key k
+    WHERE starts_with(k.id, 'assistant-lecture-')
+      AND NOT EXISTS (SELECT 1 FROM eligible e
+                      WHERE k.id = 'assistant-lecture-' || e.user_id AND k.reference_id = e.user_id
+                        AND (k.enabled IS FALSE OR k.key = pg_temp.stored(e.sub)));
+    COMMIT;
+    -- Puis inscrire, compte par compte : un échec n'arrête pas les autres. `enabled` et `expires_at` ne sont pas réécrits.
+    DO $write$
+    DECLARE
+      account record;
+      failed integer := 0;
+    BEGIN
+      FOR account IN SELECT user_id, sub FROM eligible WHERE length(current_setting('assistant.seed')) >= 32 LOOP
+        BEGIN
+          INSERT INTO public.api_key (id, name, key, reference_id, config_id, permissions, enabled,
+                                      rate_limit_enabled, rate_limit_time_window, rate_limit_max, request_count)
+          VALUES ('assistant-lecture-' || account.user_id, 'assistant-lecture', pg_temp.stored(account.sub),
+                  account.user_id, 'default', '{"sparky":["read"]}', true, true, 60000, 100, 0)
+          ON CONFLICT (id) DO UPDATE
+            SET key = excluded.key, permissions = excluded.permissions, updated_at = now()
+            WHERE api_key.key IS DISTINCT FROM excluded.key OR api_key.permissions IS DISTINCT FROM excluded.permissions;
+        EXCEPTION WHEN OTHERS THEN
+          failed := failed + 1;
+          RAISE WARNING 'un compte non inscrit (SQLSTATE %)', SQLSTATE;
+        END;
+      END LOOP;
+      PERFORM set_config('assistant.failed', failed::text, false);
+    END
+    $write$;
+    SELECT 'comptes ouverts en lecture : ' || (count(*) - current_setting('assistant.failed')::int) FROM eligible;
+    DO $end$
+    BEGIN
+      IF current_setting('assistant.failed') <> '0' THEN
+        RAISE EXCEPTION '% compte(s) non inscrit(s)', current_setting('assistant.failed');
+      END IF;
+    END
+    $end$;
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sparkyfitness-assistant-keys
+  namespace: wellness
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  # KubeJobFailed attend 15 min : avec un seul Job gardé, chaque échec chasse le précédent avant l'alerte.
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 180
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: sparkyfitness-assistant-keys
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: keys
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, -ec]
+              args:
+                - |
+                  [ "${#ASSISTANT_KEY_SEED}" -ge 32 ] || { echo "graine absente ou trop courte : rien à inscrire" >&2; exit 1; }
+                  exec psql -X -q -tA -f /sql/assistant-keys.sql
+              env:
+                - {name: PGHOST, value: sparkyfitness-db-rw.wellness.svc}
+                - {name: PGDATABASE, value: sparkyfitness}
+                - {name: PGSSLMODE, value: verify-full}
+                - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - name: PGUSER
+                  valueFrom: {secretKeyRef: {name: sparkyfitness-db-app, key: username}}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: sparkyfitness-db-app, key: password}}
+                - name: ADMIN_EMAIL
+                  valueFrom: {secretKeyRef: {name: sparkyfitness-runtime, key: SPARKY_FITNESS_ADMIN_EMAIL}}
+                - name: ASSISTANT_KEY_SEED
+                  valueFrom: {secretKeyRef: {name: sparkyfitness-assistant-seed, key: seed}}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: sql, mountPath: /sql, readOnly: true}
+                - {name: ca, mountPath: /ca, readOnly: true}
+          volumes:
+            - name: sql
+              configMap: {name: sparkyfitness-assistant-keys}
+            - name: ca
+              secret:
+                secretName: sparkyfitness-db-ca
+                items: [{key: ca.crt, path: ca.crt}]

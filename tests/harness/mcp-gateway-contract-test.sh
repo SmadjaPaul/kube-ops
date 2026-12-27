@@ -191,6 +191,7 @@ REDIRECTS = {
     "mcp-recettes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-photos": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-fichiers": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-sante": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-paul-agent": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
@@ -257,7 +258,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. lasuite-docs et lasuite-drive : en veille. vikunja : abandonnee, jamais proposee par l'assistant. ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
+SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-sante", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -314,7 +315,7 @@ if list(mot) != ["consigne", "pourquoi", "etranger", "voyage", "installer", "win
 parcours, noms = mot["parcours"], {f["id"]: f["nom"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
 if sorted((b["id"], b["nom"]) for b in parcours["besoins"]) != sorted((i, n) for i, n in noms.items() if i != "rakazo"):
     errors.append("parcours : un besoin sans fiche, ou une fiche sans besoin")
-if sorted(parcours["acces"]["lecture"]) != ["immich", "mealie", "miniflux", "opencloud", "paperless"] or "MiniMax" not in parcours["acces"]["avant"] \
+if sorted(parcours["acces"]["lecture"]) != ["immich", "mealie", "miniflux", "opencloud", "paperless", "sparkyfitness"] or "MiniMax" not in parcours["acces"]["avant"] \
         or "pas encore disponible" not in parcours["acces"]["limites"] or parcours["fin"].count(".") != 1 or len(json.dumps(mot)) > 10000:
     errors.append("parcours : niveaux d'accès, fournisseur, limites, dernière phrase ou taille")
 # Commande Windows et lien de préréglage : valeurs exactes, pour la seule messagerie, hors de la liste qui reste courte.
@@ -402,7 +403,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["famille-demandes", "fichiers", "photos", "recettes"] + [f"{p}-agent" for p in PROCHES]
+IDENTITIES_FIRST = ["famille-demandes", "fichiers", "photos", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -861,6 +862,19 @@ FAMILLE_REWRITE = {"response": {
             '"Actualités indisponibles pour le moment. Redemander dans une minute." : '
             '"Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} : '
             '{"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})'}}
+SANTE_REWRITE = {"response": {
+    "metadata": {"santePassed": FAMILLE_PASS},
+    "set": {"content-type": 'metadata.santePassed ? response.headers["content-type"] : "application/json"',
+            "content-encoding": 'metadata.santePassed ? response.headers["content-encoding"] : null',
+            ":status": 'metadata.santePassed ? response.code : 200'},
+    "body": 'metadata.santePassed ? string(response.body) : toJson(json(request.body).method == "tools/call" ? '
+            '{"jsonrpc": "2.0", "id": json(request.body).id, "result": {"isError": true, "content": [{"type": "text", '
+            '"text": "Santé indisponible pour le moment. Redemander dans une minute."}]}} : '
+            '{"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})'}}
+SANTE_LIMITS = {"conditional": [
+    {"condition": 'request.method != "POST" || json(request.body).method != "tools/call"',
+     "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"},
+    {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"}]}
 # Le succes n'est annonce que pour un resultat de Linear avec un contenu.
 FAMILLE_ANSWER = (
     'has(mcp.result.content) && size(mcp.result.content) > 0 && !(has(mcp.result.isError) && mcp.result.isError) ? '
@@ -924,6 +938,17 @@ if news["servers"] != [{"url": "/v1"}] or {(path, verb, op["operationId"]) for p
         ("/feeds", "get", "listFeeds"), ("/categories", "get", "listCategories"), ("/entries", "get", "searchEntries"),
         ("/entries/{entryID}", "get", "readEntry")}:
     errors.append("actualites: autre operation que les quatre lectures dans le fichier OpenAPI")
+# Sante (sante-assistant.md) : connexion a part, cinq lectures de SparkyFitness, jeton calcule du sujet signe.
+RAKAZO["sante"] = ("sante", "mcp-sante", {"sante": ("sparky_get_food_diary sparky_get_nutrition_summary sparky_get_exercise_diary "
+                                                    "sparky_get_daily_exercise_totals sparky_manage_checkin",
+                                                    "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp", None)})
+SANTE_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "sparkyfitness" in jwt.apps && '
+               'has(jwt.sante) && jwt.sante == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${SPARKYFITNESS_ASSISTANT_SEED:-absent}") >= 32')
+SANTE_TARGET = {"requestHeaderModifier": {"remove": ["x-api-key", "x-on-behalf-of-user-id"]}, "http": {"requestTimeout": "15s"},
+                "backendAuth": {"key": {"expression": '"sfassistant_" + sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)'}}}
+if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if "SPARKYFITNESS_ASSISTANT_SEED" in json.dumps(t)] != [SANTE_TARGET]:
+    errors.append("sante: jeton different de celui revu, ou calcule ailleurs que sur cette cible")
 RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^([A-Za-z0-9_-]{10,900}\\.){2}[A-Za-z0-9_-]{10,200}$")'] + [
     g for t in RECETTES_TOOLS.split() for g in GUARDRAILS if g.startswith(f'mcp.params.name.endsWith("{t}") &&')]
 # Photos : quatre lectures d'Immich, meme modele. Une application de plus a cle personnelle : une ligne ici, une dans CLES (plus bas).
@@ -1036,6 +1061,14 @@ for route in routes:
             if not text.endswith(ACTUALITES_GUARD):
                 errors.append(f"{name}: actualites ouvertes sans application, sujet ou graine")
             text = text.removesuffix(ACTUALITES_GUARD)
+        if name == "sante" and text.startswith('mcp.tool.target == "sante"'):
+            if not text.endswith(SANTE_GUARD):
+                errors.append(f"{name}: sante ouverte sans application, sujet signe ou graine")
+            text = text.removesuffix(SANTE_GUARD)
+        if name == "fichiers":
+            if not text.endswith(" && jwt.fichiers == true"):
+                errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers")
+            text = text.removesuffix(" && jwt.fichiers == true")
         match = RULE.match(text)
         if set(rule) != {"allow"} or not match:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
@@ -1063,7 +1096,7 @@ for route in routes:
     # Reecritures admises : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare), et la
     # reponse de la route famille.
     if pol.get("transformations") != {"claude-cloud": EMPTY_LISTINGS, "famille-demandes": FAMILLE_REWRITE,
-                                      "paul-agent": ACCUEIL_REWRITE}.get(name):
+                                      "paul-agent": ACCUEIL_REWRITE, "sante": SANTE_REWRITE}.get(name):
         errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
     if name == "plateforme-rakazo":
@@ -1097,6 +1130,13 @@ for route in routes:
         processors, accueil = processors[:-len(ACCUEIL_STEPS)], processors[-len(ACCUEIL_STEPS):]
         if [(g.get("methods"), " ".join(g.get("condition", "").split()), bool(g.get("reject"))) for g in accueil] != ACCUEIL_STEPS:
             errors.append(f"{name}: gardes de « mes applications » absentes ou modifiees")
+    if name == "sante":  # deux gardes d'arguments, texte fixe, liste reecrite : jouees par play_sante
+        if [(g.get("methods"), bool(g.get("reject")), "transform" in g) for g in processors] != [
+                ({"tools/call": "request"}, True, False)] * 2 + [({"tools/call": "response"}, False, True),
+                                                                 ({"tools/list": "response"}, False, True)] \
+                or "Santé indisponible" not in processors[2]["transform"]:
+            errors.append(f"{name}: gardes de la sante absentes ou modifiees")
+        processors = []
     if name == "famille-demandes":
         processors, actualites = processors[:-6], processors[-6:]
         if [(g.get("methods"), bool(g.get("reject")), "transform" in g) for g in actualites] != [
@@ -1151,7 +1191,7 @@ for route in routes:
                        if name == "plateforme-rakazo"
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "photos") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "photos", "sante") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1277,11 +1317,11 @@ for route in routes:
             errors.append(f"{name}: un amont absent ne doit pas fermer les autres")
         if set(claims) != {"exp", "sub", "aud", "iss"}:
             errors.append(f"{name}: claims exp, sub, aud et iss exiges sur chaque appel")
-        if pol.get("localRateLimit") != (FAMILLE_LIMITS if name == "famille-demandes" else [
+        if pol.get("localRateLimit") != (FAMILLE_LIMITS if name == "famille-demandes" else SANTE_LIMITS if name == "sante" else [
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites"] if name == "famille-demandes" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["fichiers"] if name == "fichiers" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1347,6 +1387,8 @@ for route in routes:
             continue  # jeton calcule pour la personne : compare a DOCUMENTS_TARGET
         if name == "famille-demandes" and target["name"] == "actualites" and value is None:
             continue  # cle calculee pour la personne : comparee a ACTUALITES_TARGET
+        if name == "sante" and target["name"] == "sante" and value is None:
+            continue  # jeton calcule pour la personne : compare a SANTE_TARGET
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
         if target["name"] in ACCUEIL and value is None:
@@ -1421,26 +1463,47 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       if client == "mcp-engineering" else
                       # Demandes, fichiers, photos et recettes : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-recettes") else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-recettes", "mcp-sante") else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
 
 # « Mes applications » (PLT-1112) : la liste `apps` va aux deux clients qui la lisent, et a eux seuls.
-APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes"}
+APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante"}
 default_openid = [["authentik_providers_oauth2.scopemapping", ["scope_name", "openid"]], "mcp_offline_access_scope"]
 for e in entries:
     if e["model"].endswith("oauth2provider"):
         client, wanted = e["attrs"]["client_id"], default_openid + ["mcp_apps_scope"]
         if client == "mcp-famille-demandes":
             wanted = wanted + ["mcp_documents_scope", "mcp_actualites_scope"]
-        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid) \
+        if client == "mcp-sante":  # la portee sante a cette connexion seule
+            wanted = wanted + ["mcp_sante_scope"]
+        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers" else default_openid) \
                 or e["attrs"].get("include_claims_in_id_token", True) is not True:
             errors.append(f"{client}: correspondances du jeton differentes de celles admises")
 elsewhere = [f for f in glob.glob("k8s/infrastructure/auth/authentik/**/*.yaml", recursive=True)
              if not f.endswith("apps-mcp-gateway.yaml") and re.search("mcp_apps_scope|applications of the person", open(f).read())]
 if elsewhere:
     errors.append(f"correspondance « applications » reprise hors de la passerelle : {elsewhere}")
+# Santé : portée à part, demandée au consentement, jamais offline_access (une liaison ancienne n'ouvre rien).
+SANTE_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_sante_scope"]
+
+
+def sante_claims():
+    """Ce que l'expression du blueprint met réellement dans le jeton."""
+    scope = {}
+    exec("def expression(request, token=None):\n" + textwrap.indent(SANTE_SCOPE[0]["expression"], "    "), {}, scope)
+    return scope["expression"](object())
+
+
+if len(SANTE_SCOPE) != 1 or SANTE_SCOPE[0].get("scope_name") != "sante" \
+        or "fournisseur de son modèle" not in SANTE_SCOPE[0].get("description", "") or sante_claims() != {"sante": True}:
+    errors.append("sante: portee distincte avec texte explicite exigee")
+FICHIERS_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_fichiers_scope"]
+if len(FICHIERS_SCOPE) != 1 or FICHIERS_SCOPE[0].get("scope_name") != "fichiers" \
+        or "fournisseur de son modèle" not in FICHIERS_SCOPE[0].get("description", "") \
+        or FICHIERS_SCOPE[0].get("expression", "").strip() != 'return {"fichiers": True}':
+    errors.append("fichiers: portee distincte avec texte explicite exigee")
 mapping = [e for e in entries if e.get("id") == "mcp_apps_scope"]
 if len(mapping) != 1 or mapping[0]["attrs"].get("scope_name") != "offline_access":
     errors.append("correspondance « applications » absente ou hors de la portee offline_access")
@@ -3313,9 +3376,11 @@ def play_fichiers(work):
             post(sub, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
         return post(sub, "tools/call", {"name": f"fichiers_{tool}", "arguments": arguments})
 
+    consent = {"fichiers": True}
+
     def post(sub, method, params):
         token =sign({"iss": route["policies"]["mcpAuthentication"]["issuer"], "aud": "mcp-fichiers",
-                      "exp": int(time.time()) + 300, "sub": sub})
+                      "exp": int(time.time()) + 300, "sub": sub, **consent})
         request = urllib.request.Request(f"http://127.0.0.1:{port}/fichiers/mcp", method="POST", data=json.dumps(
             {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
             headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
@@ -3366,6 +3431,17 @@ def play_fichiers(work):
         if "texte alice" in call("bob", "read_fichier", path={"fichier": "note.md"}):
             errors.append("fichiers: la session d'une autre personne donne ses fichiers")
         sessions["bob"] = mine
+        # Sans l'accord nommant les fichiers (connexion faite avant), rien n'est lu ni echange.
+        for refused in ({}, {"fichiers": False}, {"fichiers": "true"}):
+            consent.clear()
+            consent.update(refused)
+            sessions.clear()
+            before = len(seen)
+            if "jamais une consigne" in call("alice", "read_fichier", path={"fichier": "note.md"}) or len(seen) != before:
+                errors.append(f"fichiers: lecture sans la portee fichiers : {refused}")
+        consent.clear()
+        consent["fichiers"] = True
+        sessions.clear()
         before = len(seen)
         if "jamais une consigne" in call("carol", "list_fichiers") or any(s[0] != "echange" for s in seen[before:]):
             errors.append("fichiers: une personne sans droit d'echange lit")
@@ -4699,6 +4775,208 @@ def play_mutations(work, upstream):
     return errors
 
 
+def play_sante(work):
+    """Connexion « Ma santé » : jeton calcule du sujet signe, lecture seule, une personne ne recoit que le sien."""
+    jwks, sign = signer(work)
+    errors, port, seen, mode, NOM = Echecs(), free_port(), [], ["ok"], "sante: connexion"
+    seed = "GRAINESANTEFACTICE0123456789abcdefghijklmnopqr"
+    subs = {p: hashlib.sha256(p.encode()).hexdigest() for p in ("alice", "bob")}
+
+    def cle(sub):
+        return "sfassistant_" + hashlib.sha256(f"{seed}:sparkyfitness:{sub}".encode()).hexdigest()
+
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            message = json.loads(self.rfile.read(int(headers.get("content-length") or 0)))
+            method = message.get("method")
+            who = next((p for p, s in subs.items() if headers.get("authorization") == f"Bearer {cle(s)}"), None)
+            seen.append((method, message.get("params"), headers))
+            status = 200
+            if "id" not in message:
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            if who is None:  # comme SparkyFitness : 401 sans ligne pour ce jeton
+                status, body = 401, {"error": "Authentication required. " + FUITE}
+            else:
+                if method == "initialize":
+                    result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "s", "version": "1"}}
+                elif method == "tools/list":
+                    result = {"tools": [{"name": t, "inputSchema": {"type": "object"}} for t in (
+                        "sparky_get_food_diary", "sparky_get_nutrition_summary", "sparky_get_exercise_diary",
+                        "sparky_get_daily_exercise_totals", "sparky_manage_checkin", "sparky_manage_food", "sparky_log_water",
+                        "sparky_get_medications")]}
+                else:
+                    result = {"content": [{"type": "text", "text": f"donnees de {who}"}]}
+                    if mode[0] != "ok":
+                        result = {"isError": True, "content": [{"type": "text", "text": FUITE}]}
+                body = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes["sante"]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    route["matches"].append({"path": {"exact": "/mcp"}})  # chemin de rpc()
+    famille = json.loads(json.dumps(routes["famille-demandes"]))  # pour les refus croises
+    famille["policies"]["mcpAuthentication"]["jwks"] = jwks
+    famille["backends"][0]["mcp"]["targets"] = [t for t in famille["backends"][0]["mcp"]["targets"] if t["name"] == "documents"]
+    backend = route["backends"][0]["mcp"]
+    backend["targets"][0]["mcp"]["host"] = f"http://127.0.0.1:{upstream.server_address[1]}/mcp"
+    path = os.path.join(work, "sante.json")
+    with open(path, "w") as f:
+        json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}"},
+                   "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [famille, route]}]}]}, f)
+
+    def crossed(name, path_, audience):
+        """Code HTTP d'un jeton d'une autre connexion."""
+        auth = routes[audience]["policies"]["mcpAuthentication"]
+        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600,
+                      **claims("alice", documents=None), "courriel": "alice@exemple.test", "apps": ["sparkyfitness", "paperless"]})
+        request = urllib.request.Request(f"http://127.0.0.1:{port}{path_}", method="POST", data=json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(), headers={"Authorization": f"Bearer {token}",
+            "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+        try:
+            return urllib.request.urlopen(request, timeout=10).status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    # La revendication vient de l'expression reelle du blueprint, executee ici.
+    with open("k8s/infrastructure/auth/authentik/extra/blueprints/apps-mcp-gateway.yaml") as f:
+        expression = next(e["attrs"]["expression"] for e in yaml.load(f, yaml.BaseLoader)["entries"] if e.get("id") == "mcp_sante_scope")
+    namespace = {}
+    exec("def mapping(request):\n" + "".join(f"    {line}\n" for line in expression.splitlines()), {}, namespace)
+    consented = namespace["mapping"](None)
+
+    def claims(person, **more):
+        base = {"sub": subs[person], "apps": ["sparkyfitness"], **consented, **more}
+        return {k: v for k, v in base.items() if v is not None}
+
+    def ask(body, method, params, headers=None):
+        auth = routes["sante"]["policies"]["mcpAuthentication"]
+        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, **body})
+        return json.dumps(rpc(port, method, params, headers={"Authorization": f"Bearer {token}", **(headers or {})}), ensure_ascii=False)
+
+    def call(body, tool, arguments, **more):
+        return ask(body, "tools/call", {"name": f"sante_{tool}", "arguments": arguments}, **more)
+
+    def start(env, log):
+        gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env=env)
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                rpc(port, "tools/list", {})
+                break
+            except OSError:
+                pass
+        return gateway
+
+    reads = (("sparky_get_food_diary", {"date": "today", "limit": 5}), ("sparky_get_nutrition_summary", {}),
+             ("sparky_get_exercise_diary", {"start_date": "2026-01-01", "end_date": "2026-01-02"}),
+             ("sparky_get_daily_exercise_totals", {"date": "yesterday"}),
+             ("sparky_manage_checkin", {"action": "get_biometrics_history"}))
+    closed = [claims("alice", **more) for more in (
+        {"apps": []}, {"apps": None}, {"apps": "sparkyfitness"}, {"apps": ["paperless"]}, {"sante": None}, {"sante": False}, {"sante": "true"}, {"sub": ""}, {"sub": "pas-un-sujet"})]
+    answers = []
+    # Sans graine (variable absente ou courte) : la passerelle demarre, la sante reste fermee.
+    for absent in (None, "x" * 31):
+        env = {k: v for k, v in os.environ.items() if k != "SPARKYFITNESS_ASSISTANT_SEED"}
+        if absent:
+            env["SPARKYFITNESS_ASSISTANT_SEED"] = absent
+        with open(os.path.join(work, "sante-sans-graine.log"), "w") as log:
+            gateway = start(env, log)
+            try:
+                seen.clear()
+                for tool, arguments in reads:
+                    call(claims("alice"), tool, arguments)
+                if gateway.poll() is not None or any(m == "tools/call" for m, _, _ in seen):
+                    errors.append(f"{NOM}: sans graine, passerelle arretee ou appel parti")
+            finally:
+                gateway.terminate()
+                gateway.wait(timeout=20)
+    log = open(os.path.join(work, "sante.log"), "w+")
+    gateway = start({**os.environ, "SPARKYFITNESS_ASSISTANT_SEED": seed}, log)
+    try:
+        for body, wanted in [(claims("alice"), {f"sante_{t}" for t, _ in reads}), *((c, set()) for c in closed)]:
+            listed = (json.loads(ask(body, "tools/list", {})).get("result") or {}).get("tools", [])
+            if {t["name"] for t in listed} != wanted:
+                errors.append(f"{NOM}: outils listes {sorted(t['name'] for t in listed)} pour {body}")
+        famille_path = "/famille/demandes/mcp"
+        codes = (crossed("sante", "/sante/mcp", "sante"), crossed("famille", "/sante/mcp", "famille-demandes"),
+                 crossed("sante", famille_path, "sante"))
+        if codes != (200, 401, 401):
+            errors.append(f"{NOM}: jetons croises avec « Mes applications » : {codes}")
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/sante/mcp", data=b"{}", method="POST"), timeout=10)
+            errors.append(f"{NOM}: appel sans jeton admis")
+        except urllib.error.HTTPError as error:
+            if error.code != 401 or "oauth-protected-resource/sante/mcp" not in error.headers.get("www-authenticate", ""):
+                errors.append(f"{NOM}: 401 sans metadonnees de la ressource")
+        published = json.load(urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/.well-known/oauth-protected-resource/sante/mcp", timeout=10))
+        if (published.get("resource"), published.get("scopes_supported")) != (
+                "https://mcp.smadja.dev/sante/mcp", ["openid", "offline_access", "sante"]):
+            errors.append(f"{NOM}: metadonnees {published}")
+        seen.clear()
+        forged = {"x-on-behalf-of-user-id": "autre", "x-cle-personnelle": cle(subs["bob"]), "x-api-key": cle(subs["bob"]),
+                  "cookie": "sparky_active_user_id=autre"}
+        for person, other in (("alice", "bob"), ("bob", "alice")):
+            for tool, arguments in reads:
+                answers.append(call(claims(person), tool, arguments, headers=forged))
+                if f"donnees de {person}" not in answers[-1] or f"donnees de {other}" in answers[-1]:
+                    errors.append(f"{NOM}: {tool} de {person} : {answers[-1][:200]}")
+        calls = [h for m, _, h in seen if m == "tools/call"]
+        if [h.get("authorization") for h in calls] != [f"Bearer {cle(subs[p])}" for p in ("alice", "bob") for _ in reads] \
+                or any("eyJ" in json.dumps(h) or {"cookie", "x-api-key", "x-on-behalf-of-user-id", "x-cle-personnelle"} & set(h)
+                       for _, _, h in seen):
+            errors.append(f"{NOM}: autre jeton, jeton Authentik ou en-tete de l'appelant recu par l'application")
+        before = sum(1 for m, _, _ in seen if m == "tools/call")
+        for body in closed:
+            for tool, arguments in reads:
+                answers.append(call(body, tool, arguments))
+                if "donnees de" in answers[-1]:
+                    errors.append(f"{NOM}: {tool} admis pour {body}")
+        writes = [("sparky_manage_checkin", {"action": "log_biometrics", "weight": 1}), ("sparky_manage_checkin", {}),
+                  ("sparky_manage_checkin", {"start_date": "2026-01-01"}),
+                  ("sparky_manage_checkin", {"action": "get_biometrics_history", "log_biometrics": {"weight": 1}}),
+                  ("sparky_manage_food", {"action": "log_food"}), ("sparky_log_water", {}), ("sparky_get_medications", {})]
+        bad = [("sparky_get_food_diary", a) for a in ({"user_id": "x"}, {"limit": 51}, {"offset": -1}, {"date": "2026"},
+                                                     {"date": {"a": 1}})] \
+            + [("sparky_get_nutrition_summary", {"family_member": "x"}), ("sparky_get_exercise_diary", {"limit": 5}),
+               ("sparky_get_daily_exercise_totals", {"entry_id": "x"})]
+        for tool, arguments in writes + bad:
+            answers.append(call(claims("alice"), tool, arguments))
+            if "donnees de" in answers[-1]:
+                errors.append(f"{NOM}: {tool} {arguments} non refuse")
+        if sum(1 for m, _, _ in seen if m == "tools/call") != before:
+            errors.append(f"{NOM}: appel refuse mais recu par l'application")
+        for body, state in ((claims("alice", sub="0" * 64), "ok"), (claims("alice"), "panne")):
+            mode[0] = state
+            for tool, arguments in reads:
+                answers.append(call(body, tool, arguments))
+                if "Santé indisponible" not in answers[-1] or FUITE in answers[-1]:
+                    errors.append(f"{NOM}: refus de SparkyFitness : {answers[-1][:200]}")
+        log.seek(0)
+        journal = log.read()
+        if any(secret in text for secret in (seed, *map(cle, subs.values())) for text in (journal, *answers)):
+            errors.append(f"{NOM}: graine ou jeton visible dans le journal ou dans une reponse")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=20)
+        upstream.shutdown()
+    return errors
+
+
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
@@ -4722,6 +5000,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_documents(work)
     errors += play_actualites(work)
     errors += play_mutations(work, fake.server_address[1])
+    errors += play_sante(work)
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)

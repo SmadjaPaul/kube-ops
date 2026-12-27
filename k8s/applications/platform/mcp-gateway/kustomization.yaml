@@ -8,6 +8,7 @@ resources:
   - http-route.yaml
   - network-policy.yaml
   - external-secrets.yaml
+  - assistant-seed-slots.yaml
   - calendar-mcp.yaml
   - mail-mcp.yaml
   - famille-demandes-secret.yaml

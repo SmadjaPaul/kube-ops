@@ -44,8 +44,8 @@ orphelins (compte délié, lien passé à un autre compte, administrateur). Un c
 
 - Nouveau compte : accès au plus 10 minutes après la première connexion à Miniflux.
 - Tâche en échec « schema Miniflux inattendu » : une montée de version a changé les tables. Rien n'est écrit.
-- Actualités absentes après le premier déploiement : vérifier l'ExternalSecret `mcp-gateway-miniflux-assistant`, puis
-  redémarrer la passerelle (la graine est lue au démarrage).
+- Actualités absentes après le premier déploiement : vérifier l'ExternalSecret `mcp-gateway-miniflux-seed`. Quand il
+  aboutit, Reloader redémarre la passerelle sans geste (`assistant-seed-slots.yaml`).
 - Après la fusion : vérifier que `app-mcp-gateway` est `Synced` au commit fusionné. Sinon (la copie de la graine
   attend le store ou la source, posés par d'autres applications), relancer sa synchronisation.
 
@@ -61,7 +61,7 @@ Supprimer le Secret ne sert à rien : avec `refreshPolicy: CreatedOnce` et `crea
    `target.name: miniflux-assistant-seed`. Le `Password` peut garder son nom. PR, fusion, synchronisation : ESO génère
    une nouvelle valeur et met à jour le Secret en place.
 3. Rien d'autre à changer, parce que le nom du Secret ne change pas : Role `eso-k8s-miniflux-reader`, garde Kyverno
-   `eso-k8s-store-guard` et `repo-contract.yaml`, store `k8s-miniflux`, copie `mcp-gateway-miniflux-assistant`, CronJob
+   `eso-k8s-store-guard` et `repo-contract.yaml`, store `k8s-miniflux`, copie `mcp-gateway-miniflux-seed`, CronJob
    `miniflux-assistant`.
 4. La copie vers `mcp-gateway` suit en une heure au plus (la passerelle redémarre seule, Reloader). Pour ne pas
    attendre, forcer la synchronisation de cet ExternalSecret. Le CronJob lit la nouvelle graine au passage suivant.
@@ -81,6 +81,9 @@ cluster. Il faut la retirer de la base. Gestes de Paul ou d'un agent admin manda
 2. En superutilisateur sur la base `miniflux` :
    `DELETE FROM api_keys WHERE description = 'Assistant (Mes applications)' AND created_at = '2000-01-01 00:00:00+00';`
    L'effet est immédiat. Les clés créées par les personnes restent.
+   Une clé sortie du cluster permet aussi d'en créer d'autres sur le même compte, sous un autre nom : lister toutes les
+   clés récentes, `SELECT id, user_id, description, created_at, last_used_at FROM api_keys ORDER BY created_at DESC;`,
+   vérifier avec la personne celles qu'elle ne reconnaît pas et les supprimer (`DELETE FROM api_keys WHERE id = <id>;`).
 3. Si la graine ou le mot de passe du rôle a fui, la changer (ci-dessus ; pour le rôle, « Database role passwords » du
    runbook) avant de retirer `suspend`. Sinon la tâche réinscrit les mêmes clés.
 
