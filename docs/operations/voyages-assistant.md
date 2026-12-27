@@ -38,6 +38,10 @@ La passerelle refuse aussi, dans toutes les chaînes d'une écriture (imbriquée
 - Pour un `update_*` : un texte vide ou blanc, `null`, une liste vide ou un objet vide. La personne efface dans TREK.
 - `update_assignment_time` sans `place_time` et `end_time` : TREK efface l'heure non nommée.
 
+Trois outils peuvent encore effacer un détail : `link_hotel_accommodation` sans heures (heures du séjour),
+`update_transport` avec des `metadata` ou `endpoints` partiels (numéro de vol, étapes), `update_reservation` passé au
+type `hotel` (heures de la réservation). Relire avant d'accepter.
+
 L'agent peut toujours **réécrire** le texte d'un proche par un autre texte : la garde empêche de le vider, pas de le
 remplacer.
 
@@ -50,7 +54,8 @@ Pour changer les dates d'un voyage, la personne le fait dans TREK.
 - Activer le module `mcp` l'ouvre à **tous les comptes TREK** : chacun sur ses propres données, avec ses propres
   jetons, et avec l'enregistrement dynamique de clients OAuth (`/oauth/register`). TREK 5.3.0 n'a aucun réglage pour
   fermer cet enregistrement sans couper tout le module (plafond amont : 500 clients anonymes). La barrière d'accès
-  reste Cloudflare Access sur l'hôte public.
+  reste Cloudflare Access sur l'hôte public. Par l'entrée interne (LAN, VPN, pods admis), l'enregistrement ne demande
+  aucun compte TREK ; une session demande toujours un compte et son accord.
 - La graine `trek-assistant-seed` est un Secret du namespace `trek` : elle est dans les sauvegardes de ce namespace.
   Qui lit une sauvegarde et connaît le sujet Authentik peut calculer le jeton.
 
