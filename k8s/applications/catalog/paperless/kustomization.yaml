@@ -8,6 +8,7 @@ resources:
   - database-r2-initial-backup.yaml
   - runtime.yaml
   - agent-share.yaml
+  - documents-mail.yaml
   - app.yaml
   - mcp.yaml
   - networkpolicy.yaml

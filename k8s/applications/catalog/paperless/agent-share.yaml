@@ -117,5 +117,153 @@ data:
             post_migrate.connect(
                 owner_admin, sender=self.apps.get_app_config("documents"), dispatch_uid="owner-admin"
             )
+            from agent_share.documents_mail import connect
+
+            connect(self.apps)
             pre_save.connect(adopt, sender="documents.Document", dispatch_uid="agent-share-adopt")
             post_save.connect(sync, sender="documents.Document", dispatch_uid="agent-share")
+  documents_mail.py: |
+    # Documents par courriel : document-<prenom>@smadja.dev arrivent dans la boîte technique
+    # documents@ (homelab-infra, terraform/migadu-lechaplais). Un compte, une règle par personne :
+    # les pièces jointes appartiennent à la personne de l'alias. Rien à saisir dans l'interface.
+    # Une personne sans compte Paperless n'a pas de règle : son courriel reste non lu et la règle
+    # est créée à sa première connexion.
+    import logging
+    import os
+
+    from django.db import transaction
+    from django.db.models.signals import post_migrate, post_save
+
+    ACCOUNT = "Documents par courriel"
+    logger = logging.getLogger("paperless.documents_mail")
+
+
+    def provision(**kwargs):
+        from django.contrib.auth.models import User
+        from documents.models import Tag
+        from paperless_mail.models import MailAccount, MailRule
+
+        address = os.environ.get("DOCUMENTS_IMAP_USER")
+        password = os.environ.get("DOCUMENTS_IMAP_PASSWORD")
+        if not address or not password:
+            return
+        domain = address.partition("@")[2]
+        owner_id = int(os.environ["AGENT_SHARE_OWNER_ID"])
+        admin = User.objects.filter(pk=owner_id).first()
+        if admin is None:
+            return
+        account, _ = MailAccount.objects.update_or_create(
+            name=ACCOUNT,
+            defaults={
+                "imap_server": "imap.migadu.com",
+                "imap_port": 993,
+                "imap_security": MailAccount.ImapSecurity.SSL,
+                "username": address,
+                "password": password,
+                "owner": admin,
+            },
+        )
+        names = []
+        for entry in os.environ["DOCUMENTS_USERS"].split(","):
+            # « prenom » ou « prenom=identifiant de connexion ».
+            person, _, login = entry.partition("=")
+            # Le propriétaire des documents partagés est connu par son identifiant.
+            if person == os.environ["DOCUMENTS_ADMIN_PERSON"]:
+                user = admin
+            else:
+                user = User.objects.filter(username=login or person, is_active=True).exclude(pk=owner_id).first()
+            if user is None:
+                continue
+            rule, _ = MailRule.objects.update_or_create(
+                account=account,
+                name=f"document-{person}",
+                defaults={
+                    "owner": user,
+                    "assign_owner_from_rule": True,
+                    "folder": "INBOX",
+                    "filter_to": f"document-{person}@{domain}",
+                    "maximum_age": 30,
+                    "attachment_type": MailRule.AttachmentProcessing.ATTACHMENTS_ONLY,
+                    "consumption_scope": MailRule.ConsumptionScope.ATTACHMENTS_ONLY,
+                    "filter_attachment_filename_include": "*.pdf,*.jpg,*.jpeg,*.png",
+                    "action": MailRule.MailAction.MARK_READ,
+                },
+            )
+            names.append(rule.name)
+            if user.pk == owner_id:
+                rule.assign_tags.set(Tag.objects.filter(name="À traiter"))
+        # Une personne retirée de la liste perd sa règle ; les autres comptes ne sont pas touchés.
+        MailRule.objects.filter(account=account).exclude(name__in=names).delete()
+
+
+    def safe_provision(**kwargs):
+        # Une erreur ici ne doit jamais empêcher Paperless de démarrer ou un compte de se créer.
+        try:
+            with transaction.atomic():
+                provision()
+        except Exception:
+            logger.exception("documents_mail: provisionnement en échec")
+
+
+    def on_user_saved(sender, instance, created=False, raw=False, **kwargs):
+        if created and not raw:
+            transaction.on_commit(safe_provision)
+
+
+    def connect(apps):
+        post_migrate.connect(safe_provision, sender=apps.get_app_config("documents"), dispatch_uid="documents-mail")
+        post_save.connect(on_user_saved, sender="auth.User", dispatch_uid="documents-mail-user")
+  purge_documents_mail.py: |
+    # Vide la boîte technique documents@ : les courriels de plus de 30 jours sont supprimés de tous
+    # les dossiers. La boîte n'est pas un lieu de stockage, Paperless garde les pièces jointes.
+    import datetime
+    import imaplib
+    import os
+    import re
+    import ssl
+
+    MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    DAYS = 30
+
+
+    def folders(listing):
+        for line in listing:
+            match = re.match(rb'\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$', line)
+            if match and rb"\Noselect" not in match["flags"]:
+                yield match["name"].strip(b'"').decode()
+
+
+    def purge(client, today):
+        limit = today - datetime.timedelta(days=DAYS)
+        before = f"{limit.day:02d}-{MONTHS[limit.month - 1]}-{limit.year}"
+        status, listing = client.list()
+        assert status == "OK", "LIST"
+        total = 0
+        for folder in folders(listing):
+            status, _ = client.select(f'"{folder}"')
+            assert status == "OK", f"SELECT {folder}"
+            status, data = client.search(None, "BEFORE", before)
+            assert status == "OK", "SEARCH"
+            ids = data[0].split()
+            if ids:
+                status, _ = client.store(b",".join(ids).decode(), "+FLAGS", "\\Deleted")
+                assert status == "OK", "STORE"
+                status, _ = client.expunge()
+                assert status == "OK", "EXPUNGE"
+            total += len(ids)
+        return total
+
+
+    def main():
+        user = os.environ["DOCUMENTS_IMAP_USER"]
+        # Suppression définitive : jamais sur une autre boîte que documents@.
+        if user.partition("@")[0] != "documents":
+            raise SystemExit("PURGE=REFUSED boite inattendue")
+        client = imaplib.IMAP4_SSL("imap.migadu.com", 993, ssl_context=ssl.create_default_context(), timeout=60)
+        client.login(user, os.environ["DOCUMENTS_IMAP_PASSWORD"])
+        print(f"PURGE=PASS supprimes={purge(client, datetime.date.today())}")
+        client.logout()
+
+
+    if __name__ == "__main__":
+        main()

@@ -22,6 +22,8 @@ django = {name: MagicMock() for name in (
     "django", "django.apps", "django.db", "django.db.models", "django.db.models.signals",
     "django.contrib", "django.contrib.auth", "django.contrib.auth.models")}
 django["django.apps"].AppConfig = object
+for name in ("agent_share", "agent_share.documents_mail"):
+    django[name] = MagicMock()
 sys.modules.update(django)
 
 module = runpy.run_path(os.environ["APPS"])
