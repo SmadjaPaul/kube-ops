@@ -120,8 +120,10 @@ rotation se fait par renommage, dans Git :
 2. La copie vers `mcp-gateway` suit (1 h au plus) et la passerelle redémarre (Reloader).
 3. La tâche remplace les empreintes au passage suivant (5 min). Entre les deux, la santé répond « indisponible ».
 
-Au premier déploiement, si la passerelle a démarré avant la copie de la graine, la redémarrer (la route santé reste
-fermée jusque-là, les autres non).
+Au premier déploiement, la passerelle peut démarrer avant la graine (la source n'existe pas encore) : seule la santé
+est fermée. Son Secret est déclaré vide dans Git (`assistant-seed-secrets.yaml`) ; quand External Secrets y fusionne la
+graine, Reloader voit la mise à jour et redémarre la passerelle, sans geste. La reprise d'External Secrets après des
+échecs peut prendre plusieurs minutes. Même mécanisme pour les graines de Documents et d'Actualités.
 
 ## Si la tâche échoue
 
