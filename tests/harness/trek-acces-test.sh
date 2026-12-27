@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 immich=k8s/infrastructure/network/policies/applications/media/immich/allow-immich-access.yaml
 politique=k8s/applications/catalog/trek/networkpolicy.yaml
 blueprint=k8s/infrastructure/auth/authentik/extra/blueprints/apps-trek.yaml
-groupes='["authentik-admins"]'
+groupes='["authentik-admins","family"]'
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -55,7 +55,7 @@ yq '.spec.egress[1].toEntities = ["world"]' "$politique" >"$tmp/world-dans-une-r
 yq '.spec.egress += [{"toFQDNs": [{"matchName": "example.org"}]}]' "$politique" >"$tmp/fqdn.yaml"
 yq '.spec.egress[1].toCIDRSet[0].cidr = "0.0.0.0/0"' "$politique" >"$tmp/cidr.yaml"
 yq 'del(.spec.egress)' "$politique" >"$tmp/sans-sortie-declaree.yaml"
-sed 's/"authentik-admins"/"professional"/' "$blueprint" >"$tmp/groupe.yaml"
+sed 's/"family"/"professional"/' "$blueprint" >"$tmp/groupe.yaml"
 yq '.entries += [{"model": "authentik_policies.policybinding", "identifiers": {"target": "trek_application", "group": ["g", ["name", "professional"]]}}]' \
   "$blueprint" >"$tmp/groupe-ajoute.yaml"
 yq '.spec.egress[3].toPorts[0].ports += [{"protocol": "TCP", "port": "5432"}]' "$politique" >"$tmp/port-immich.yaml"
