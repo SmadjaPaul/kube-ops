@@ -50,7 +50,8 @@ Longhorn recurring-job source labels; no application restart is required.
 
 ## Explicit inclusion (PLT-264)
 
-Only volumes in the `offsite` group (or with a named job) are backed up. A new
+Only volumes in the `offsite` or `offsite-weekly` group (or with a named job)
+are backed up (schedules: [next section](#schedules-and-retention)). A new daily
 PVC is not backed up until it carries `recurring-job.longhorn.io/source: enabled`
 and `recurring-job-group.longhorn.io/offsite: enabled` (CNPG:
 `spec.inheritedMetadata.labels`). Give it `recurring-job-group.longhorn.io/default:
@@ -95,14 +96,33 @@ Two PVCs come from external charts with no label value
 (`wellness/sparkyfitness-server-backup`, `wellness/sparkyfitness-server-uploads`):
 their labels are set once on the PVC. Set them again after any PVC re-creation.
 
+## Schedules and retention
+
+Three recurring jobs in `k8s/infrastructure/storage/longhorn/`, each with
+concurrency 1:
+
+| RecurringJob | Selects | Schedule (UTC) | Retains |
+| --- | --- | --- | --- |
+| `persistent-offsite-backup` | volumes that name the job | daily 03:17 | 7 |
+| `persistent-offsite-backup-default-group` | group `offsite` | daily 03:17 | 7 |
+| `persistent-offsite-backup-weekly` | group `offsite-weekly` | Wednesday 03:22 | 4 |
+
+Since [kube-ops#3321](https://github.com/SmadjaPaul/kube-ops/pull/3321) (merged
+2026-12-27), 34 volumes that have another R2 copy (CNPG, restic or Velero) are
+copied weekly; the others stay daily. A weekly volume has a Longhorn RPO of 7
+days, or 14 if it is detached at the Wednesday run.
+
+Longhorn counts retention per job name. The former daily backups of the 34
+volumes (up to 7 each) are no longer pruned: they stay on R2 until someone
+deletes them explicitly, with the owner's approval.
+
 ## Four PVCs
 
-The official `persistent-offsite-backup` recurring job runs daily at 03:17 UTC,
-retains seven backups per volume and allows one concurrent backup. The four
-PVCs are explicitly marked as the recurring-job source:
+The four original retained PVCs:
 
-- `agentgateway/agentgateway-state` — SQLite; snapshot/restore validation
-  must run `PRAGMA integrity_check` and a read-only application-level check.
+- `agentgateway/agentgateway-state` — SQLite, now copied weekly (group
+  `offsite-weekly`); snapshot/restore validation must run
+  `PRAGMA integrity_check` and a read-only application-level check.
 - `atlantis-system/atlantis-pilot-data` — dormant pilot state; deleted on
   purpose under MANDAT 16 (D-2026-11-16-05), no backup on R2, no longer
   protected.
@@ -113,12 +133,12 @@ PVCs are explicitly marked as the recurring-job source:
 (2026-11-12). With the `default` group job it attached about 95 orphaned
 detached volumes every night (PV Released, DR exercises) for an identical
 incremental backup. A detached volume cannot be written: its latest Longhorn
-backups (retain 7, never pruned while no new backup is taken) still hold its
+backups (never pruned while no new backup is taken) still hold its
 content. atlantis-pilot-data (PVC Bound, unmounted) and the PVs of
 listmonk-uploads and twenty-storage (PVCs deleted since 2026-11-03, PV
 Released) already have completed backups taken after their last mount. When
-such a volume is attached again, the nightly job backs it up as usual.
-Residual risk: a volume written and detached again between two 03:17 runs is
+such a volume is attached again, its recurring job backs it up as usual.
+Residual risk: a volume written and detached again between two runs of its job is
 not backed up until it is attached at run time; Velero file-system backups do
 not cover a PVC without a running pod either. Set the value back to `true` to
 restore the attach/backup/detach cycle.
