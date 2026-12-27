@@ -63,11 +63,36 @@ Journal Paperless, sans aucune valeur : `jetons de l'assistant : N provisionnés
 
 - Une personne : voir « Arrêter ». Pour détruire son jeton Paperless, le supprimer dans l'administration de Paperless
   (il est recréé au démarrage suivant).
-- Tous les jetons : supprimer le Secret `paperless-assistant-seed` du namespace `paperless`, forcer la synchronisation
-  de l'ExternalSecret `paperless-assistant-seed`, redémarrer Paperless, puis forcer la synchronisation de
-  `mcp-gateway-paperless-assistant`. La passerelle redémarre seule (Reloader).
 - Tout fermer : retirer la cible `documents` de la route et `assistant.py` de Paperless, puis supprimer les jetons datés
   du 1er janvier 2000.
+
+## Changer la graine (tous les jetons)
+
+Supprimer le Secret ne sert à rien : avec `refreshPolicy: CreatedOnce` et `creationPolicy: Orphan`, ESO ne le recrée pas
+(`secrets-generated-runbook.md`, « Loss of a generated Secret »). La rotation se fait par renommage, dans Git :
+
+1. Dans `k8s/applications/catalog/paperless/assistant-seed.yaml`, renommer l'ExternalSecret **source**
+   `paperless-assistant-seed` en `paperless-assistant-seed--r2` (puis `--r3`…), en gardant
+   `target.name: paperless-assistant-seed`. Le `Password` peut garder son nom. PR, fusion, synchronisation : ESO génère
+   une nouvelle valeur et met à jour le Secret en place.
+2. Rien d'autre à changer, parce que le nom du Secret ne change pas : Role `eso-k8s-paperless-reader`, garde Kyverno
+   `eso-k8s-store-guard` et `repo-contract.yaml`, store `k8s-paperless`, copie `mcp-gateway-paperless-assistant`,
+   module `assistant.py`.
+3. Redémarrer Paperless (Reloader ne surveille pas ce Secret) : il remplace les jetons au démarrage.
+4. La copie vers `mcp-gateway` suit en une heure au plus, ou tout de suite en forçant sa synchronisation ; la passerelle
+   redémarre seule. Entre les deux, Documents est fermé.
+5. Vérifier, sans lire de valeur : dans le pod redémarré, le journal dit `jetons de l'assistant : N provisionnés`, et ce
+   comptage rend `0` jeton qui ne suit pas la graine actuelle (`python3 manage.py shell`) :
+   `from agent_share import assistant as a; import os; from allauth.socialaccount.models import SocialAccount as S; from rest_framework.authtoken.models import Token as T; print(sum(1 for t in T.objects.filter(created=a.MARK) if not any(a.key(os.environ["ASSISTANT_KEY_SEED"], s.uid) == t.key for s in S.objects.filter(user_id=t.user_id, provider="authentik"))))`
+   Puis un essai réel : une personne reliée lit un document.
+
+## Révoquer en urgence
+
+L'API de Paperless est joignable hors de la passerelle : fermer la passerelle ne révoque pas un jeton sorti du cluster.
+Supprimer un jeton dans l'administration de Paperless a un effet immédiat, mais Paperless le recrée, avec la même
+valeur, à son prochain démarrage ou au prochain changement de compte. La voie sûre, par Paul ou un agent admin mandaté :
+fusionner le retrait de `assistant.py` (« Tout fermer »), attendre le nouveau pod, puis supprimer les jetons datés du
+1er janvier 2000. Il n'y a pas de voie sûre en un seul geste.
 
 ## Mise à jour de Paperless ou d'agentgateway
 
