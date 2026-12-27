@@ -502,6 +502,60 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: mealie-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: mealie-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-mealie
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mealie-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: mealie-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-mealie
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mealie-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: mealie-runtime
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-mealie
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: oidc-other-namespace
   namespace: app
 spec:

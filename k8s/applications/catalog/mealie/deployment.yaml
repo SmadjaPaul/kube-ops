@@ -4,7 +4,7 @@ metadata:
   name: mealie
   namespace: mealie
   annotations:
-    secret.reloader.stakater.com/reload: "mealie-runtime"
+    secret.reloader.stakater.com/reload: "mealie-runtime,mealie-assistant-seed"
 spec:
   # Replica count is controlled by the KEDA ScaledObject (minReplicaCount 0); do not pin it in GitOps.
   strategy:
@@ -53,6 +53,9 @@ spec:
             - { name: OIDC_USER_GROUP, value: "family" }
             - { name: OIDC_ADMIN_GROUP, value: "authentik-admins" }
             - { name: OIDC_SIGNUP_ENABLED, value: "true" }
+            # Foyer d'attente des nouveaux comptes : jamais le foyer d'une famille. Il est créé à la main dans Mealie
+            # (docs/operations/recettes-assistant.md) ; sans lui, aucun nouveau compte ne se crée.
+            - { name: DEFAULT_HOUSEHOLD, value: "Nouveaux" }
             - { name: OIDC_REQUIRES_EMAIL_VERIFICATION, value: "false" }
             # PLT-176 : Mealie 3.28 accepte /api/auth/token pour tout compte auth_method=MEALIE, même
             # formulaire masqué : aucun compte ne doit garder cette méthode. Une base neuve ou restaurée
@@ -68,6 +71,36 @@ spec:
             limits: { cpu: "1", memory: 1Gi }
           volumeMounts:
             - { name: data, mountPath: /app/data }
+        # Lectures de l'assistant au nom de la personne (assistant-foyer.py) : base et secret de Mealie en lecture seule.
+        - name: assistant
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: ["python3", "-I", "/scripts/assistant-foyer.py"]
+          env:
+            - { name: ASSISTANT_NEUTRAL_HOUSEHOLD, value: "Nouveaux" }
+            # Facultatif : sans graine, tout est refusé et Mealie démarre.
+            - name: ASSISTANT_KEY_SEED
+              valueFrom: { secretKeyRef: { name: mealie-assistant-seed, key: seed, optional: true } }
+          ports:
+            - { name: assistant, containerPort: 8090 }
+          readinessProbe:
+            tcpSocket: { port: assistant }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: assistant }
+            periodSeconds: 30
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 5m, memory: 24Mi }
+            limits: { cpu: "1", memory: 128Mi }
+          volumeMounts:
+            - { name: data, mountPath: /app/data, readOnly: true }
+            - { name: assistant, mountPath: /scripts, readOnly: true }
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: mealie-data }
+        - name: assistant
+          configMap: { name: mealie-assistant }

@@ -45,7 +45,8 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-paperless": ("paperless", "paperless-", r"^paperless-assistant-seed$"),
           "k8s-miniflux": ("miniflux", "miniflux-", r"^miniflux-assistant-seed$"),
           "k8s-wellness": ("wellness", "sparkyfitness-", r"^sparkyfitness-assistant-seed$"),
-          "k8s-trek": ("trek", "trek-", r"^trek-assistant-seed$")}
+          "k8s-trek": ("trek", "trek-", r"^trek-assistant-seed$"),
+          "k8s-mealie": ("mealie", "mealie-", r"^mealie-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -303,6 +304,11 @@ def world():
         "rb-trek": binding("k8s-trek", "trek"),
         "src-trek": source("trek-assistant-seed", "trek", "T5", "seed"),
         "copy-trek": copy_es("mcp-gateway-trek", "mcp-gateway", "k8s-trek", "trek-assistant-seed"),
+        "store-mealie": store("k8s-mealie", "mealie"),
+        "role-mealie": role("k8s-mealie", "mealie", ["mealie-assistant-seed"]),
+        "rb-mealie": binding("k8s-mealie", "mealie"),
+        "src-mealie": source("mealie-assistant-seed", "mealie", "T5", "seed"),
+        "copy-mealie": copy_es("mcp-gateway-mealie", "mcp-gateway", "k8s-mealie", "mealie-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),
@@ -345,6 +351,7 @@ add("bad-paperless-other-secret", "role-name-not-allowed", lambda w: w["role-pap
 add("bad-miniflux-other-secret", "role-name-not-allowed", lambda w: w["role-miniflux"]["rules"][0]["resourceNames"].append("miniflux-oidc"))
 add("bad-wellness-other-secret", "role-name-not-allowed", lambda w: w["role-wellness"]["rules"][0]["resourceNames"].append("sparkyfitness-db-app"))
 add("bad-trek-other-secret", "role-name-not-allowed", lambda w: w["role-trek"]["rules"][0]["resourceNames"].append("trek-oidc"))
+add("bad-mealie-other-secret", "role-name-not-allowed", lambda w: w["role-mealie"]["rules"][0]["resourceNames"].append("mealie-runtime"))
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
 add("bad-generator-no-refreshpolicy", "generator-not-createdonce", lambda w: w["grafana"]["spec"].pop("refreshPolicy"))

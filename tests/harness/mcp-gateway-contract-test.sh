@@ -334,7 +334,7 @@ for texte, voulus in (
         (acces["guide"], ("si tu autorises l'accès à ton ordinateur, je peux y lire et changer des fichiers",)),
         (acces["limites"], ("L'accès à un ordinateur est à part",)),
         (acces["lecture"]["immich"], ("Avec une clé que tu crées", "pas les images", "Pour arrêter : supprime la clé dans Photos.")),
-        (acces["lecture"]["mealie"], ("communs à tous", "dis-le à Paul")),
+        (acces["lecture"]["mealie"], ("communes à tous", "de chez toi", "dis-le à Paul")),
         (acces["lecture"]["opencloud"], ("En essai.", "après ton oui", "« Ajouter un serveur »", "« Connecter OAuth » et accepte", "supprime « Mes fichiers »")),
         (parcours["changements"], ("après un oui, je transmets ta demande à Paul",))):
     errors += [f"parcours : consentement ou limite sans « {p} »" for p in voulus if p not in texte]
@@ -734,19 +734,19 @@ SURE_ENV = "${SURE_MCP_TOKEN:-absent}"  # variable facultative, jamais un fichie
 ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms romm_get_rom "
               "romm_get_collection_roms romm_list_firmware romm_manage_saves romm_manage_states "
               "romm_play_history romm_recommendations")
-FAMILLE_MEALIE_ENV = "${FAMILY_MEALIE_MCP_TOKEN:-absent}"
 FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; valeur refusee par Linear si vide
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
             ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV, ("paul-agent", "notesperso"): NOTES_ENV,
             ("paul-agent", "mealie"): MEALIE_ENV, ("paul-agent", "miniflux"): MINIFLUX_ENV,
             ("paul-agent", "web"): WEB_ENV,
-            ("famille-demandes", "demandes"): FAMILLE_ENV, ("famille-demandes", "recettes"): FAMILLE_MEALIE_ENV}
-# Recettes du foyer : la cle est celle d'un compte technique ; seule la liste signee dans le jeton ouvre la lecture.
+            ("famille-demandes", "demandes"): FAMILLE_ENV}
+# Recettes (recettes-assistant.md) : cle calculee par la passerelle pour la personne ; Mealie, l'adresse et la graine ouvrent la lecture.
 FAMILLE_MEALIE_PANNE = (
     "expression", {"tools/call": "response"}, 'mcp.tool.target == "recettes" && default(has(json(mcp.result.content[0].text).detail), true)',
     '{"isError": true, "content": [{"type": "text", "text": "Recette introuvable, ou recettes indisponibles pour le moment. '
     'Chercher la recette par son nom, ou redemander dans une minute."}]}')
-FAMILLE_MEALIE_GUARD = ' && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps'
+FAMILLE_MEALIE_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps && '
+                        'has(jwt.courriel_recettes) && size("${MEALIE_ASSISTANT_SEED:-}") >= 32')
 RAKAZO = {
     "paul-agent": ("paul-agent", "mcp-paul-agent", {
         "ha": (" ".join(sorted(PAUL_AGENT_HA)), "http://10.0.20.60:8123/api/mcp/assist", "/secrets/ha/token"),
@@ -927,8 +927,14 @@ for name in ("paul-agent", "famille-demandes"):
     RAKAZO[name][2].update(ACCUEIL)
 # Recettes : cinq lectures de Mealie, avec la cle que la personne depose elle-meme ; aucune cle tenue par la passerelle.
 RECETTES_TOOLS = "searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList"
-RAKAZO["famille-demandes"][2]["recettes"] = (RECETTES_TOOLS, MEALIE_URL, FAMILLE_MEALIE_ENV)
+RAKAZO["famille-demandes"][2]["recettes"] = (
+    RECETTES_TOOLS, "openapi http://mealie-assistant.mealie.svc.cluster.local:8080 /config/mealie-openapi.json", None)
+MEALIE_TARGET = {"http": {"requestTimeout": "19s"}, "backendAuth": {"key": {
+    "expression": 'sha256.encode("${MEALIE_ASSISTANT_SEED:-}:mealie:" + jwt.courriel_recettes)'}}}
 RAKAZO["recettes"] = ("recettes", "mcp-recettes", {"recettes": (RECETTES_TOOLS, MEALIE_URL, None)})
+if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if "MEALIE_ASSISTANT_SEED" in json.dumps(t)] != [MEALIE_TARGET]:
+    errors.append("recettes: cle differente de celle revue, ou calculee ailleurs que sur cette cible")
 # Documents (documents-assistant.md) : deux lectures de Paperless, jeton calcule par la passerelle pour la personne.
 RAKAZO["famille-demandes"][2]["documents"] = ("query_documents get_document_content",
                                              "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", None)
@@ -1088,7 +1094,7 @@ for route in routes:
         text = " ".join(rule.get("allow", "").split())
         if name == "famille-demandes" and text.startswith('mcp.tool.target == "recettes"'):
             if not text.endswith(FAMILLE_MEALIE_GUARD):
-                errors.append(f"{name}: recettes ouvertes sans l'application mealie dans le jeton")
+                errors.append(f"{name}: recettes ouvertes sans application, adresse ou graine")
             text = text.removesuffix(FAMILLE_MEALIE_GUARD)
         if name == "famille-demandes" and text.startswith('mcp.tool.target == "documents"'):
             if not text.endswith(DOCUMENTS_GUARD):
@@ -1362,7 +1368,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["fichiers"] if name == "fichiers" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["fichiers"] if name == "fichiers" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1428,6 +1434,8 @@ for route in routes:
             continue  # jeton calcule pour la personne : compare a DOCUMENTS_TARGET
         if name == "famille-demandes" and target["name"] == "actualites" and value is None:
             continue  # cle calculee pour la personne : comparee a ACTUALITES_TARGET
+        if name == "famille-demandes" and target["name"] == "recettes" and value is None:
+            continue  # cle calculee pour la personne : comparee a MEALIE_TARGET
         if name == "sante" and target["name"] == "sante" and value is None:
             continue  # jeton calcule pour la personne : compare a SANTE_TARGET
         if name in CLES_POLITIQUES and value is None:
@@ -1516,7 +1524,7 @@ for e in entries:
     if e["model"].endswith("oauth2provider"):
         client, wanted = e["attrs"]["client_id"], default_openid + ["mcp_apps_scope"]
         if client == "mcp-famille-demandes":
-            wanted = wanted + ["mcp_documents_scope", "mcp_actualites_scope"]
+            wanted = wanted + ["mcp_documents_scope", "mcp_actualites_scope", "mcp_recettes_scope"]
         if client == "mcp-sante":  # la portee sante a cette connexion seule
             wanted = wanted + ["mcp_sante_scope"]
         if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers" else default_openid) \
@@ -1823,14 +1831,12 @@ if FAMILLE_SECRET not in yaml.safe_load(open(f"{app}/kustomization.yaml"))["reso
 if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("FAMILY_LINEAR_API_KEY") != {
         "name": "mcp-gateway-famille-linear", "key": "api-key"}:
     errors.append("famille-demandes: cle obligatoire")
-# Recettes du foyer : cle dediee, creee avant la passerelle ; sans elle, seules les recettes manquent.
-if doppler_keys(f"{app}/external-secrets.yaml", "mcp-gateway-famille-mealie") != {"token": "APP_MCP_GATEWAY_FAMILY_MEALIE_TOKEN"} \
-        or [d["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave") for d in load(f"{app}/external-secrets.yaml")
-            if d and d["metadata"]["name"] == "mcp-gateway-famille-mealie"] != ["-1"]:
-    errors.append("famille-demandes: cle Mealie dediee, creee avant la passerelle")
-if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("FAMILY_MEALIE_MCP_TOKEN") != {
-        "name": "mcp-gateway-famille-mealie", "key": "token", "optional": True}:
-    errors.append("famille-demandes: FAMILY_MEALIE_MCP_TOKEN doit venir d'un secret facultatif")
+# Recettes : plus aucun compte technique. Sans graine, les recettes restent fermees.
+if "FAMILY_MEALIE" in open(f"{app}/config.yaml").read() + open(f"{app}/deployment.yaml").read():
+    errors.append("famille-demandes: le compte technique de Mealie ne doit plus servir la route")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("MEALIE_ASSISTANT_SEED") != {
+        "name": "mcp-gateway-mealie-seed", "key": "seed", "optional": True}:
+    errors.append("famille-demandes: MEALIE_ASSISTANT_SEED doit venir d'un secret facultatif")
 if any(d["spec"].get("strategy") for d in load(f"{app}/deployment.yaml") if d and d["kind"] == "Deployment"
        and d["metadata"]["name"] == "mcp-gateway"):
     errors.append("mcp-gateway: strategie par defaut exigee (un replica : l'ancien pod sert tant que le nouveau n'est pas pret)")
@@ -2145,7 +2151,7 @@ PY
 # tient), les amonts (factices, en local) et les fichiers de cle (factices). Aucun service reel n'est appele.
 #   AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/mcp-gateway-contract-test.sh
 python3 - <<'PY'
-import base64, gzip, hashlib, json, os, re, socket, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, yaml
+import base64, gzip, hashlib, json, os, re, socket, sqlite3, subprocess, sys, tempfile, threading, time, unicodedata, uuid, urllib.error, urllib.parse, urllib.request, yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LABEL = "RAKAZO_GATEWAY_GUARD"
@@ -4413,10 +4419,25 @@ def play_cle(name, work):
 
 
 def play_recettes_foyer(work):
-    """Route famille, compte technique de Mealie : seul un jeton qui porte l'application mealie lit, et rien d'autre ne part."""
+    """Route famille : la passerelle calcule la cle de la personne, le traducteur de Mealie en fait le jeton de son compte.
+    Amont factice qui cloisonne par foyer comme Mealie (preuve sur Mealie reel : recettes-assistant.md)."""
     jwks, sign = signer(work)
     errors, port, seen, status = Echecs(), free_port(), [], [200]
-    key, NOM = "CLE-FACTICE-FOYER-0123456789", "famille-demandes: recettes"
+    seed, NOM = "GRAINEFACTICE0123456789abcdefghijklmnopqrstuv02", "famille-demandes: recettes"
+    comptes = {"alice": ("Foyer A", QUI["alice"]), "bob": ("Foyer B", QUI["bob"]), "dan": ("Nouveaux", "dan-en-attente")}
+    ids = {p: str(uuid.uuid5(uuid.NAMESPACE_URL, p)) for p in comptes}
+    data = os.path.join(work, "mealie-data")
+    os.makedirs(data, exist_ok=True)
+    with open(os.path.join(data, ".secret"), "w") as f:
+        f.write("SECRET-FACTICE-DE-MEALIE")
+    base = sqlite3.connect(os.path.join(data, "mealie.db"))
+    base.executescript("DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS households;"
+                       "CREATE TABLE households (id TEXT, name TEXT); CREATE TABLE users (id TEXT, email TEXT, household_id TEXT);")
+    for person, (house, _) in comptes.items():
+        base.execute("INSERT INTO households VALUES (?, ?)", (person, house))
+        base.execute("INSERT INTO users VALUES (?, ?, ?)", (uuid.UUID(ids[person]).hex, f"{person}@exemple.test", person))
+    base.commit()
+    base.close()
 
     class Upstream(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -4424,7 +4445,13 @@ def play_recettes_foyer(work):
 
         def answer(self):
             seen.append((self.command, self.path, {k.lower(): v for k, v in self.headers.items()}))
-            body = json.dumps({"compte": QUI["alice"]} if status[0] == 200 else {"detail": FUITE}).encode()
+            bearer = self.headers.get("authorization", "")[7:]
+            try:
+                sub = json.loads(base64.urlsafe_b64decode(bearer.split(".")[1] + "=="))["sub"]
+            except (IndexError, ValueError, KeyError):
+                sub = None
+            who = next((p for p, i in ids.items() if i == sub), None)
+            body = json.dumps({"compte": comptes[who][1] if who else "personne"} if status[0] == 200 else {"detail": FUITE}).encode()
             self.send_response(status[0])
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -4434,6 +4461,10 @@ def play_recettes_foyer(work):
 
     upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
     threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    probe = free_port()
+    translator = subprocess.Popen([sys.executable, "-I", "k8s/applications/catalog/mealie/assistant-foyer.py"], env={
+        "ASSISTANT_KEY_SEED": seed, "ASSISTANT_NEUTRAL_HOUSEHOLD": "Nouveaux", "MEALIE_DATA": data,
+        "MEALIE_UPSTREAM": f"127.0.0.1:{upstream.server_address[1]}", "PORT": str(probe)})
     route = json.loads(json.dumps(routes["famille-demandes"]))
     route["policies"]["mcpAuthentication"]["jwks"] = jwks
     if os.environ.get("CONTRAT_ROUGE") == "recettes_sans_garde":  # essai negatif : la regle oublie la liste signee
@@ -4442,7 +4473,7 @@ def play_recettes_foyer(work):
     route["matches"].append({"path": {"exact": "/mcp"}})  # chemin de rpc()
     backend = route["backends"][0]["mcp"]
     backend["targets"] = [t for t in backend["targets"] if t["name"] == "recettes"]
-    backend["targets"][0]["openapi"].update(host=f"http://127.0.0.1:{upstream.server_address[1]}",
+    backend["targets"][0]["openapi"].update(host=f"http://127.0.0.1:{probe}",
                                             schema={"file": os.path.abspath(f"{app}/mealie-openapi.json")})
     path = os.path.join(work, "recettes-foyer.json")
     with open(path, "w") as f:
@@ -4451,17 +4482,18 @@ def play_recettes_foyer(work):
                    "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
     persons = iter(range(1000))
 
-    def ask(apps, method, params, sub=None, headers=None):
+    def ask(apps, method, params, sub=None, headers=None, person="alice"):
         auth = routes["famille-demandes"]["policies"]["mcpAuthentication"]
         token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600,
-                      "sub": sub or f"p{next(persons)}", **({} if apps is None else {"apps": apps})})
+                      "sub": sub or f"p{next(persons)}", **({} if apps is None else {"apps": apps}),
+                      **({} if person is None else {"courriel_recettes": f"{person}@exemple.test"})})
         return json.dumps(rpc(port, method, params, headers={"Authorization": f"Bearer {token}", **(headers or {})}), ensure_ascii=False)
 
     def call(apps, tool, arguments, **more):
         return ask(apps, "tools/call", {"name": f"recettes_{tool}", "arguments": arguments}, **more)
 
     log = open(os.path.join(work, "recettes-foyer.log"), "w+")
-    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "FAMILY_MEALIE_MCP_TOKEN": key})
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "MEALIE_ASSISTANT_SEED": seed, "FAMILY_MEALIE_MCP_TOKEN": "CLE-TECHNIQUE-FACTICE"})
     try:
         for _ in range(100):
             time.sleep(0.2)
@@ -4481,9 +4513,21 @@ def play_recettes_foyer(work):
             answers.append(call(has, tool, arguments, headers=forged))
             if QUI["alice"] not in answers[-1]:
                 errors.append(f"{NOM}: {tool} refuse : {answers[-1][:200]}")
-        if len(seen) != len(reads) or any(command != "GET" or headers.get("authorization") != f"Bearer {key}" or {"cookie", "x-recettes-key", "x-cle-personnelle"} & set(headers)
-                                          or "eyJ" in json.dumps(headers) for command, _, headers in seen):
-            errors.append(f"{NOM}: autre methode, autre cle, ou en-tete de l'appelant recu par Mealie")
+        if len(seen) != len(reads) or any(command != "GET" or {"cookie", "x-recettes-key", "x-cle-personnelle"} & set(headers)
+                                          or "CLE-TECHNIQUE" in json.dumps(headers) for command, _, headers in seen):
+            errors.append(f"{NOM}: autre methode, cle technique, ou en-tete de l'appelant recu par Mealie")
+        # Deux foyers : chacun ne lit que le sien. Foyer d'attente, adresse inconnue ou absente : rien.
+        for tool, arguments in reads:
+            for person in ("alice", "bob"):
+                answers.append(call(has, tool, arguments, person=person))
+                other = "bob" if person == "alice" else "alice"
+                if QUI[person] not in answers[-1] or QUI[other] in answers[-1]:
+                    errors.append(f"{NOM}: {tool} de {person} : autre foyer lu, ou rien : {answers[-1][:200]}")
+            for person in ("dan", "inconnue", None):
+                before = len(seen)
+                answers.append(call(has, tool, arguments, person=person))
+                if len(seen) != before or any(v[1] in answers[-1] for v in comptes.values()):
+                    errors.append(f"{NOM}: {tool} lu pour {person}")
         before = len(seen)
         for apps in without:
             for tool, arguments in reads:
@@ -4507,11 +4551,13 @@ def play_recettes_foyer(work):
             errors.append(f"{NOM}: limite par personne : {len(seen) - before}")
         log.seek(0)
         journal = log.read()
-        if any(key in text for text in (journal, *answers)):
+        if any(seed in text for text in (journal, *answers)):
             errors.append(f"{NOM}: cle visible dans le journal ou dans une reponse")
     finally:
         gateway.terminate()
         gateway.wait(timeout=20)
+        translator.terminate()
+        translator.wait(timeout=20)
         upstream.shutdown()
     return errors
 
@@ -4620,7 +4666,7 @@ def play_documents(work):
         # consentement montre.
         published = json.load(urllib.request.urlopen(
             f"http://127.0.0.1:{port}/.well-known/oauth-protected-resource/famille/demandes/mcp", timeout=10))
-        if published.get("scopes_supported") != ["openid", "offline_access", "documents", "actualites"]:
+        if published.get("scopes_supported") != ["openid", "offline_access", "documents", "actualites", "recettes"]:
             errors.append(f"{NOM}: portees annoncees {published.get('scopes_supported')}")
         try:
             urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/mcp", data=b"{}", method="POST"), timeout=10)

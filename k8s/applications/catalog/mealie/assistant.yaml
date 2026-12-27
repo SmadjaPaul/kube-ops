@@ -1,0 +1,47 @@
+# Lecture de Mealie par « Mes applications » (docs/operations/recettes-assistant.md). La graine est faite dans le cluster ;
+# la passerelle MCP la lit par le store k8s-mealie. Le conteneur `assistant` du Deployment traduit la clé calculée en
+# jeton Mealie. Rotation par renommage de l'ExternalSecret.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: mealie-assistant-seed
+  namespace: mealie
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mealie-assistant-seed
+  namespace: mealie
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mealie-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mealie-assistant-seed
+---
+# Le proxy KEDA sous un nom à part : il réveille Mealie puis relaie vers le traducteur. Aucune HTTPRoute, donc aucune
+# adresse publique.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mealie-assistant
+  namespace: mealie
+spec:
+  type: ExternalName
+  externalName: keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local
