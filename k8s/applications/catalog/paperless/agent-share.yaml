@@ -183,8 +183,8 @@ data:
                     "folder": "INBOX",
                     "maximum_age": 30,
                     # Aussi les pièces « dans le corps » (Apple Mail, photos de téléphone) : mieux vaut
-                # un logo de signature en trop qu'une facture ignorée puis purgée.
-                "attachment_type": MailRule.AttachmentProcessing.EVERYTHING,
+                    # un logo de signature en trop qu'une facture ignorée puis purgée.
+                    "attachment_type": MailRule.AttachmentProcessing.EVERYTHING,
                     "consumption_scope": MailRule.ConsumptionScope.ATTACHMENTS_ONLY,
                     "filter_attachment_filename_include": "*.pdf,*.jpg,*.jpeg,*.png,*.tif,*.tiff,*.webp",
                     "action": MailRule.MailAction.MARK_READ,
