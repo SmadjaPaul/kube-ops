@@ -3,6 +3,9 @@
 Le relevé va dans le journal du pod : une ligne `finops_<mesure>{étiquettes} valeur`.
 Alloy porte le journal à Loki et le tableau Grafana « Coûts » le lit.
 
+Une seule alerte : le total du mois des plateformes (hors abonnements de modèles) au-dessus du
+seuil est envoyé à l'Alertmanager du cluster, qui le porte à ntfy.
+
 Règle : inconnu n'est jamais zéro. Une source sans jeton, en erreur ou sans ligne
 exploitable rend `finops_source_status{status="inconnu"}` et aucun montant. Le travail réussit.
 Aucune valeur de secret n'est écrite dans le journal : la raison d'un échec est un code HTTP
@@ -29,6 +32,9 @@ GOOGLE_STS_URL = "https://sts.googleapis.com/v1/token"
 GOOGLE_IAM_API = "https://iamcredentials.googleapis.com/v1"
 BIGQUERY_API = "https://bigquery.googleapis.com/bigquery/v2"
 KEY_PREFIX = "FINOPS_"
+ALERTMANAGER_URL = "http://kube-prometheus-stack-alertmanager.monitoring.svc:9093/api/v2/alerts"
+RUNBOOK_URL = ("https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/"
+               "alert-runbooks.md#finopsplatformcosthigh")
 
 METRICS = (
     "finops_source_status",
@@ -40,6 +46,9 @@ METRICS = (
     "finops_unknown_sources",
     "finops_budget_eur",
     "finops_amount_age_days",
+    "finops_platform_month_eur",
+    "finops_platform_budget_eur",
+    "finops_platforms_total_eur",
 )
 
 # Classes de facturation R2 (developers.cloudflare.com/r2/pricing). Une opération absente
@@ -61,14 +70,14 @@ class Unknown(Exception):
 
 
 def http(method, url, headers, body=None):
-    if not url.startswith("https://"):  # urllib sait aussi lire file://
+    if not url.startswith("https://") and url != ALERTMANAGER_URL:  # urllib sait aussi lire file://
         raise Unknown("adresse refusée")
     request = urllib.request.Request(url, data=body, method=method)
     for name, value in headers.items():
         # Non retransmis en cas de redirection : le jeton ne suit pas vers un autre hôte.
         request.add_unredirected_header(name, value)
     try:
-        # Schéma vérifié ci-dessus ; les hôtes sont des constantes du module.
+        # Adresse vérifiée ci-dessus ; les hôtes sont des constantes du module.
         with urllib.request.urlopen(request, timeout=60) as response:  # nosemgrep: dynamic-urllib-use-detected
             return response.status, dict(response.headers), response.read()
     except urllib.error.HTTPError as error:
@@ -380,13 +389,66 @@ def private_amounts(secrets, amounts):
     return budgets, list(entries.values()), "montant non saisi"
 
 
-def report(secrets, amounts, today, fetch=http):
+def platform_report(platforms, amounts, month):
+    """Coût du mois par plateforme ; rend les lignes et l'alerte (ou None).
+
+    `platforms` : {nom: [montant connu ou None, inconnu quelque part]}. Une part inconnue
+    n'est pas comptée à zéro : la plateforme et le total sont dits partiels.
+    """
+    lines, partial, total, known = [], [], 0.0, False
+    for name, budget in amounts["budgets_plateformes_eur"].items():
+        amount, missing = platforms[name]
+        lines.append(line("finops_platform_budget_eur", budget, platform=name, month=month))
+        if missing:
+            partial.append(name)
+        if amount is not None:
+            total, known = total + amount, True
+            lines.append(line("finops_platform_month_eur", amount, platform=name,
+                              complet="non" if missing else "oui", month=month))
+    if known:
+        lines.append(line("finops_platforms_total_eur", total,
+                          complet="non" if partial else "oui", month=month))
+    threshold = amounts["seuil_alerte_eur"]
+    if not known or round(total, 2) <= threshold:
+        return lines, None
+    description = "Abonnements de modèles exclus. " + (
+        f"Total PARTIEL : une part est inconnue pour {', '.join(partial)} ; le vrai total peut être plus haut."
+        if partial else "Toutes les plateformes sont connues.")
+    return lines, {
+        "labels": {"alertname": "FinopsPlatformCostHigh", "severity": "warning", "namespace": "monitoring",
+                   "automation": "human", "month": month},
+        "annotations": {
+            "summary": f"Coût {month} des plateformes : {total:.2f} EUR{' (partiel)' if partial else ''}, "
+                       f"au-dessus de {threshold} EUR.",
+            "description": description, "runbook_url": RUNBOOK_URL},
+    }
+
+
+def send_alert(alert, now, fetch=http):
+    # Sans relevé suivant au-dessus du seuil, l'alerte s'éteint seule 30 h plus tard.
+    body = json.dumps([dict(alert, endsAt=(now + dt.timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%SZ"))]).encode()
+    status, _, _ = fetch("POST", ALERTMANAGER_URL, {"Content-Type": "application/json"}, body)
+    if status != 200:
+        raise SystemExit(f"finops: alerte non envoyée, HTTP {status}")
+
+
+def report(secrets, amounts, today, fetch=http, alerts=None):
     lines = []
     current = today.strftime("%Y-%m")
     rates = amounts["taux_vers_eur"]
     budgets, entries, missing = private_amounts(secrets, amounts)
     scopes = {name: {"total": 0.0, "known": 0, "unknown": 0}
               for name in dict.fromkeys([*budgets, *(entry["budget"] for entry in entries)])}
+
+    platforms = {name: [None, False] for name in amounts["budgets_plateformes_eur"]}
+
+    def platform_cost(name, amount):
+        """Ajoute un montant connu d'une plateforme suivie ; None : une part est inconnue."""
+        if name in platforms:
+            if amount is None:
+                platforms[name][1] = True
+            else:
+                platforms[name][0] = (platforms[name][0] or 0.0) + amount
 
     def status(provider, source, value, reason=""):
         lines.append(line("finops_source_status", 1, provider=provider, source=source, status=value,
@@ -422,7 +484,9 @@ def report(secrets, amounts, today, fetch=http):
             scope["total"] += sum(converted)
             scope["known"] += 1
             status(provider, "coût", "mesuré")
+            platform_cost(provider, sum(converted))
         else:
+            platform_cost(provider, None)
             scope["unknown"] += 1
             status(provider, "coût", "inconnu", reason or ("devise sans taux" if converted else "réponse vide"))
 
@@ -440,11 +504,13 @@ def report(secrets, amounts, today, fetch=http):
         converted = None if value == "inconnu" else to_eur(value, entry["devise"], rates)
         if converted is None:
             scope["unknown"] += 1
+            platform_cost(entry["fournisseur"], None)
             status(entry["fournisseur"], entry["service"], "inconnu", missing)
             continue
         scope["total"] += converted
         scope["known"] += 1
         status(entry["fournisseur"], entry["service"], "saisi")
+        platform_cost(entry["fournisseur"], converted)
         lines.append(line("finops_cost", value, provider=entry["fournisseur"], service=entry["service"],
                           month=current, currency=entry["devise"], status="saisi"))
         if entry.get("verifie_le"):
@@ -458,7 +524,10 @@ def report(secrets, amounts, today, fetch=http):
         lines.append(line("finops_unknown_sources", scope["unknown"], scope=name, month=current))
         if scope["known"]:  # sans aucune source connue, pas de total : jamais 0
             lines.append(line("finops_total_eur", scope["total"], scope=name, month=current))
-    return lines
+    platform_lines, alert = platform_report(platforms, amounts, current)
+    if alert and alerts is not None:
+        alerts.append(alert)
+    return lines + platform_lines
 
 
 def read_secrets(directory):
@@ -479,8 +548,11 @@ def read_settings(secrets_directory, environment):
 
 def main():
     amounts = json.loads(Path(sys.argv[1]).read_text())
-    today = dt.datetime.now(dt.timezone.utc).date()
-    print("\n".join(report(read_settings(sys.argv[2], os.environ), amounts, today)))
+    now = dt.datetime.now(dt.timezone.utc)
+    alerts = []
+    print("\n".join(report(read_settings(sys.argv[2], os.environ), amounts, now.date(), alerts=alerts)), flush=True)
+    for alert in alerts:
+        send_alert(alert, now)
 
 
 if __name__ == "__main__":

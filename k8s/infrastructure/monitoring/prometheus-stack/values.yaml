@@ -524,6 +524,12 @@ alertmanager:
         - receiver: ntfy-critical
           matchers: ['alertname = LonghornBackupOrphans']
           repeat_interval: 120h
+        # PLT-1133: the monthly platform cost alert. The finops CronJob posts it to
+        # the Alertmanager API, so it is not in ALERTS and the Grafana Cloud warning
+        # digest never sees it: this route is its only way out.
+        - receiver: ntfy-critical
+          matchers: ['alertname = FinopsPlatformCostHigh']
+          repeat_interval: 120h
     receivers:
       - name: 'null'
       - name: healthchecks-watchdog
