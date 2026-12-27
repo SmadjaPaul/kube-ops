@@ -104,14 +104,12 @@ spec:
             - { name: PYTHONPATH, value: /usr/src/paperless/ext }
             - { name: AGENT_SHARE_OWNER_ID, value: "14" }
             - { name: AGENT_SHARE_USER, value: agent-paul }
-            # Documents par courriel (agent-share.yaml) : un prénom par alias document-<prenom>@, avec
+            # Documents par courriel (agent-share.yaml) : un prénom par boîte document-<prenom>@, avec
             # l'identifiant Authentik s'il diffère. Mêmes prénoms que homelab-infra terraform/migadu-lechaplais (local.document_users).
             - { name: DOCUMENTS_USERS, value: "corinne=corinne.smadja,jocelyne,mamie,manon=manon.smadja,maureen,paul,philippe=philippe.smadja,theo=theo.smadja" }
             - { name: DOCUMENTS_ADMIN_PERSON, value: paul }
-            - name: DOCUMENTS_IMAP_USER
-              valueFrom: { secretKeyRef: { name: paperless-documents-imap, key: user, optional: true } }
-            - name: DOCUMENTS_IMAP_PASSWORD
-              valueFrom: { secretKeyRef: { name: paperless-documents-imap, key: password, optional: true } }
+            - name: DOCUMENTS_MAILBOXES
+              valueFrom: { secretKeyRef: { name: paperless-documents-imap, key: mailboxes, optional: true } }
           ports: [{ name: http, containerPort: 8000 }]
           securityContext:
             allowPrivilegeEscalation: false

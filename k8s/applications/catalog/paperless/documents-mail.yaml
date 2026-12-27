@@ -1,4 +1,4 @@
-# Documents par courriel : identifiants de la boîte technique documents@ (publiés par
+# Documents par courriel : identifiants des boîtes techniques document-<prenom>@ (publiés par
 # homelab-infra dans cluster/prd) et purge à 30 jours. Voir agent-share.yaml.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -8,10 +8,8 @@ spec:
   secretStoreRef: { name: doppler-cluster, kind: ClusterSecretStore }
   target: { name: paperless-documents-imap, creationPolicy: Owner }
   data:
-    - secretKey: user
-      remoteRef: { key: APP_PAPERLESS_DOCUMENTS_IMAP_USER }
-    - secretKey: password
-      remoteRef: { key: APP_PAPERLESS_DOCUMENTS_IMAP_PASSWORD }
+    - secretKey: mailboxes
+      remoteRef: { key: APP_PAPERLESS_DOCUMENTS_MAILBOXES }
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -42,10 +40,8 @@ spec:
               image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
               command: ["python3", "/script/purge_documents_mail.py"]
               env:
-                - name: DOCUMENTS_IMAP_USER
-                  valueFrom: { secretKeyRef: { name: paperless-documents-imap, key: user } }
-                - name: DOCUMENTS_IMAP_PASSWORD
-                  valueFrom: { secretKeyRef: { name: paperless-documents-imap, key: password } }
+                - name: DOCUMENTS_MAILBOXES
+                  valueFrom: { secretKeyRef: { name: paperless-documents-imap, key: mailboxes } }
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

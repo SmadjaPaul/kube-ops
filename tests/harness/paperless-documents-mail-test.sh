@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Paperless : une règle de courriel par personne, filtrée sur son alias et lui appartenant ;
-# purge à 30 jours de la seule boîte documents@ (agent-share.yaml).
+# Paperless : un compte et une règle de courriel par personne, lui appartenant ; purge à 30
+# jours des seules boîtes document-<prenom>@ (agent-share.yaml).
 # Lecture seule : aucun cluster, aucun reseau, aucune ecriture dans le depot.
 set -euo pipefail
 
@@ -18,7 +18,7 @@ done
 users="$(yq -r 'select(.kind == "Deployment" and .metadata.name == "paperless") | .spec.template.spec.containers[0].env[] | select(.name == "DOCUMENTS_USERS") | .value' "$dir/app.yaml")"
 
 DOCUMENTS_USERS="$users" SOURCES="$tmp" python3 -I - <<'PY'
-import datetime, os, runpy, sys
+import datetime, json, os, runpy, sys
 from unittest.mock import MagicMock
 
 names = ("django", "django.db", "django.db.models", "django.db.models.signals", "django.contrib",
@@ -30,10 +30,10 @@ sys.modules.update(mods)
 User = mods["django.contrib.auth.models"].User
 Account = mods["paperless_mail.models"].MailAccount
 Rule = mods["paperless_mail.models"].MailRule
-accounts = {"paul": 14, "maureen": 20, "corinne.smadja": 21}
+logins = {"paul": 14, "maureen": 20, "corinne.smadja": 21}
 
 def users_filter(**kwargs):
-    pk = kwargs.get("pk", accounts.get(kwargs.get("username")))
+    pk = kwargs.get("pk", logins.get(kwargs.get("username")))
     found = MagicMock(pk=pk) if pk else None
     query = MagicMock()
     query.first.return_value = found
@@ -41,32 +41,39 @@ def users_filter(**kwargs):
     return query
 
 User.objects.filter.side_effect = users_filter
-Account.objects.update_or_create.return_value = (MagicMock(), True)
-rules = {}
+accounts, rules = {}, {}
 
-def rule(account, name, defaults):
-    rules[name] = defaults
+def account(name, defaults):
+    accounts[name] = defaults
     made = MagicMock()
     made.name = name
     return made, True
 
+def rule(account, name, defaults):
+    rules[name] = dict(defaults, account=account.name)
+    return MagicMock(), True
+
+Account.objects.update_or_create.side_effect = account
 Rule.objects.update_or_create.side_effect = rule
 provision = runpy.run_path(os.environ["SOURCES"] + "/documents_mail.py")["provision"]
 
-os.environ.pop("DOCUMENTS_IMAP_USER", None)
+os.environ.pop("DOCUMENTS_MAILBOXES", None)
 provision()
-assert not Account.objects.update_or_create.called, "no credential must do nothing"
+assert not accounts and not Account.objects.filter.called, "no credential must do nothing"
 
-os.environ.update(DOCUMENTS_IMAP_USER="documents@example.test", DOCUMENTS_IMAP_PASSWORD="x",
-                  AGENT_SHARE_OWNER_ID="14", DOCUMENTS_ADMIN_PERSON="paul")
+people = [entry.partition("=")[0] for entry in os.environ["DOCUMENTS_USERS"].split(",")]
+mailboxes = {p: {"user": f"document-{p}@example.test", "password": "x-" + p} for p in people}
+os.environ.update(DOCUMENTS_MAILBOXES=json.dumps(mailboxes), AGENT_SHARE_OWNER_ID="14",
+                  DOCUMENTS_ADMIN_PERSON="paul")
 provision()
 assert sorted(rules) == ["document-corinne", "document-maureen", "document-paul"], sorted(rules)
-for name, rule_ in rules.items():
-    assert rule_["filter_to"] == name + "@example.test", rule_["filter_to"]
-    assert rule_["folder"] == "INBOX" and rule_["assign_owner_from_rule"]
-assert rules["document-paul"]["owner"].pk == 14
-assert rules["document-corinne"]["owner"].pk == 21
-assert rules["document-maureen"]["owner"].pk == 20
+for person, pk in {"corinne": 21, "maureen": 20, "paul": 14}.items():
+    rule_ = rules["document-" + person]
+    assert rule_["owner"].pk == pk
+    assert "filter_to" not in rule_, "Cc and Bcc must be imported too"
+    assert accounts[rule_["account"]]["username"] == f"document-{person}@example.test"
+    assert accounts[rule_["account"]]["password"] == "x-" + person
+Account.objects.filter.return_value.exclude.assert_called_with(name__in=list(accounts))
 
 purge = runpy.run_path(os.environ["SOURCES"] + "/purge_documents_mail.py")
 
@@ -85,8 +92,9 @@ class Client:
         self.calls.append(("store", ids, flags))
         return "OK", []
     def expunge(self):
-        self.calls.append(("expunge",))
         return "OK", []
+    def logout(self):
+        self.calls.append(("logout",))
 
 client = Client()
 assert purge["purge"](client, datetime.date(2027, 1, 31)) == 4
@@ -94,12 +102,28 @@ assert ("search", "BEFORE", "01-Jan-2027") in client.calls, client.calls
 assert [c[1] for c in client.calls if c[0] == "select"] == ['"INBOX"', '"Trash"']
 assert ("store", "1,2", "\\Deleted") in client.calls
 
-os.environ["DOCUMENTS_IMAP_USER"] = "paul@example.test"
+opened = []
+
+def connect(user, password):
+    opened.append(user)
+    if user.startswith("document-maureen@"):
+        raise OSError("down")
+    return Client()
+
 try:
-    purge["main"]()
+    purge["main"](connect)
+except SystemExit as error:
+    assert error.code == 1
+assert len(opened) == len(people), "one broken mailbox must not stop the others"
+
+os.environ["DOCUMENTS_MAILBOXES"] = json.dumps({"paul": {"user": "paul@example.test", "password": "x"}})
+opened.clear()
+try:
+    purge["main"](connect)
 except SystemExit as error:
     assert "REFUSED" in str(error)
 else:
     raise AssertionError("purge must refuse any other mailbox")
+assert not opened
 PY
 echo "PASS paperless-documents-mail"
