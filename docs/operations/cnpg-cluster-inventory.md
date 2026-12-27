@@ -22,9 +22,6 @@ La consolidation se fait au fil de l'eau, une base à la fois, avec restauration
 | `bookorbit-postgresql` | BookOrbit | à consolider | `pg-shared` |
 | `polyfin-db` | Polyfin | à consolider | `pg-shared` |
 | `pinepods-db` | PinePods | à consolider | `pg-shared` |
-| `lasuite-docs-db` | La Suite | à consolider | `pg-shared` |
-| `lasuite-yhub-db` | La Suite | à consolider | `pg-shared` |
-| `lasuite-drive-db` | La Suite | à consolider | `pg-shared` |
 | `hindsight-db` | Hindsight | à consolider | `pg-shared` |
 | `hindsight-db-restore` | Hindsight (restauration) | à consolider | retrait après restauration |
 | `hindsight-db-offsite` | Hindsight (drill de restauration hors Oracle, PLT-301) | à consolider | retrait après le drill |
