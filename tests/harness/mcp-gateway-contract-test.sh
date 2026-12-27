@@ -660,6 +660,35 @@ GUARDRAILS += [" ".join(g.split()) for g in (
     r'''mcp.params.name.endsWith("webSearch") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["query", "search_depth", "max_results", "topic"]) && has(mcp.params.arguments.body.query) && type(mcp.params.arguments.body.query) == string && size(mcp.params.arguments.body.query) <= 400 && !mcp.params.arguments.body.query.contains("://") && mcp.params.arguments.body.query.matches(r"[^\s\p{Z}\p{Cc}]") && !mcp.params.arguments.body.query.matches(r"(?i)(^|[^\p{L}\p{N}-])www\.[\p{L}\p{N}]") && !mcp.params.arguments.body.query.matches(r"(?i)[\p{L}\p{N}-]+\.(xn--[a-z0-9-]+|\p{L}{2,}|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(:[0-9]+)?/") && (!has(mcp.params.arguments.body.search_depth) || mcp.params.arguments.body.search_depth in ["basic", "advanced"]) && (!has(mcp.params.arguments.body.max_results) || (type(mcp.params.arguments.body.max_results) == uint && mcp.params.arguments.body.max_results >= 1u && mcp.params.arguments.body.max_results <= 10u)) && (!has(mcp.params.arguments.body.topic) || mcp.params.arguments.body.topic in ["general", "news", "finance"]))''',
     r'''mcp.params.name.endsWith("getResearch") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") && has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "request_id") && has(mcp.params.arguments.path.request_id) && mcp.params.arguments.path.request_id.matches(r"^[0-9a-f-]{36}$"))''',
 )]
+# Agenda et tableaux (D-2026-12-07-09) : creer et modifier seulement, pour le seul agent personnel.
+CONTROL = r'''r"[\x00-\x08\x0B-\x1F\x7F]"'''
+CELL = ('type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double || '
+        '(type(r[c]) == list && size(r[c]) >= MIN && r[c][0] == "L" && '
+        'r[c].all(x, type(x) == string || type(x) == int || type(x) == uint || type(x) == double))')
+
+
+def grist_rows(tool, keys, extra, value):
+    return (f'mcp.params.name.endsWith("grist_{tool}") && !(has(mcp.params.arguments) && '
+            f'mcp.params.arguments.all(k, k in {keys}) && '
+            r'''has(mcp.params.arguments.doc_id) && type(mcp.params.arguments.doc_id) == string && mcp.params.arguments.doc_id.matches(r"^[A-Za-z0-9_-]{1,100}$") && has(mcp.params.arguments.table_id) && type(mcp.params.arguments.table_id) == string && mcp.params.arguments.table_id.matches(r"^[A-Z][A-Za-z0-9_]{0,99}$") && '''
+            f'{extra}has(mcp.params.arguments.records) && type(mcp.params.arguments.records) == list && '
+            'size(mcp.params.arguments.records) >= 1 && size(mcp.params.arguments.records) <= 50 && '
+            + ('size(mcp.params.arguments.records) == size(mcp.params.arguments.record_ids) && ' if extra else '')
+            + r'''mcp.params.arguments.records.all(r, type(r) == map && size(r) >= 1 && r.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" && '''
+            f'({value}))))')
+
+
+GUARDRAILS += [" ".join(g.split()) for g in (
+    r'''mcp.params.name.endsWith("create_event") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["calendarUrl", "summary", "start", "end", "wholeDay", "description", "location", "recurrenceRule", "reminderBefore", "transparent"]) && mcp.params.arguments.all(k, !(k in ["summary", "description", "location"]) || (type(mcp.params.arguments[k]) == string && !mcp.params.arguments[k].matches(CONTROL))) && (!has(mcp.params.arguments.recurrenceRule) || (type(mcp.params.arguments.recurrenceRule) == map && mcp.params.arguments.recurrenceRule.all(k, k in ["freq", "interval", "count", "until", "byday", "bymonth", "bymonthday"]) && (!has(mcp.params.arguments.recurrenceRule.byday) || (type(mcp.params.arguments.recurrenceRule.byday) == list && mcp.params.arguments.recurrenceRule.byday.all(d, type(d) == string && d.matches(r"^[+-]?[0-9]{0,2}(MO|TU|WE|TH|FR|SA|SU)$")))))))''',
+    r'''mcp.params.name.endsWith("update_event") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["calendarUrl", "uid", "summary", "description", "location", "reminderBefore", "transparent"]) && mcp.params.arguments.all(k, !(k in ["summary", "description", "location"]) || (type(mcp.params.arguments[k]) == string && mcp.params.arguments[k].matches(r"\S") && !mcp.params.arguments[k].matches(CONTROL))) && (!has(mcp.params.arguments.reminderBefore) || type(mcp.params.arguments.reminderBefore) == string) && (!has(mcp.params.arguments.transparent) || type(mcp.params.arguments.transparent) == bool))''',
+    grist_rows("add_records", '["doc_id", "table_id", "records"]', "",
+               "r[c] == null || type(r[c]) == string || " + CELL.replace("MIN", "1")),
+    grist_rows("update_records", '["doc_id", "table_id", "record_ids", "records"]',
+               "has(mcp.params.arguments.record_ids) && type(mcp.params.arguments.record_ids) == list && "
+               "mcp.params.arguments.record_ids.all(i, (type(i) == int || type(i) == uint) && double(i) >= 1.0) && ",
+               r'''(type(r[c]) == string && r[c].matches(r"\S")) || ''' + CELL.replace("MIN", "2")),
+)]
+GUARDRAILS = [g.replace("CONTROL", CONTROL) for g in GUARDRAILS]
 # Apres les gardes, la passerelle ecrit elle-meme l'objet schema.org : ni adresse ni image de l'agent.
 MEALIE_RECIPE = ("expression", {"tools/call": "request"}, 'mcp.params.name.endsWith("createRecipe")',
                  'mcp.params.merge({"arguments": {"body": {"data": toJson(mcp.params.arguments.body.merge( '
@@ -710,7 +739,8 @@ RAKAZO = {
         "bookorbit": ("list_libraries search_books get_book get_reading_progress get_book_shelf get_next_series_book "
                       "get_related_books get_reading_history get_reading_stats",
                       "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp", None),
-        "calendar": ("list_calendars list_events",
+        # Creer et modifier (D-2026-12-07-09) ; ni suppression, ni tache, ni participant.
+        "calendar": ("list_calendars list_events create_event update_event",
                      "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/calendar/token"),
         "romm": (ROMM_TOOLS,
                  "http://romm-mcp.romm.svc.cluster.local:8000/mcp", None),
@@ -720,9 +750,9 @@ RAKAZO = {
         "sure": ("get_transactions get_recurring_transactions get_accounts get_holdings get_balance_sheet "
                  "get_income_statement get_tags get_categories get_merchants",
                  "https://sure.smadja.dev/mcp", SURE_ENV),
-        # Grist (PLT-970) : lecture seule ; ni ecriture, ni lien de telechargement signe.
+        # Grist (PLT-970) : lecture, ajout et modification de lignes ; ni retrait, ni structure, ni lien signe.
         "grist": ("grist_help grist_list_docs grist_get_doc_info grist_get_tables grist_get_table_columns "
-                  "grist_list_records grist_query_document",
+                  "grist_list_records grist_query_document grist_add_records grist_update_records",
                   "https://grist.smadja.dev/api/mcp", GRIST_ENV),
         # Karakeep (PLT-806) : lecture seule, quatre GET d'un fichier OpenAPI reduit.
         "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV),
@@ -1833,7 +1863,7 @@ if "bookorbit-mcp" not in [v for e in media_wide["spec"]["endpointSelector"]["ma
                            if e["key"] == "app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
     errors.append("bookorbit-mcp herite de la regle large media-access (Internet, 10.0.0.0/8, entree 8000)")
 # D-2026-12-23-05 : agenda RustiCal, premier lot en lecture seule (applique par l'adaptateur et par la route).
-CAL_TOOLS = {"list_calendars", "list_events"}
+CAL_TOOLS = {"list_calendars", "list_events", "create_event", "update_event"}
 def calendar_refusals(candidates):
     found = []
     for route in candidates:
@@ -1844,7 +1874,7 @@ def calendar_refusals(candidates):
             listed = re.fullmatch(r'mcp\.tool\.target == "calendar" && mcp\.tool\.name in \[([^\]]*)\]', text)
             admitted = set(re.findall(r'"([^"]+)"', listed[1])) if listed else set()
             if route["name"] != "paul-agent" or not admitted or admitted - CAL_TOOLS:
-                found.append("agenda: lecture seule, pour le seul agent personnel")
+                found.append("agenda: lire, creer et modifier, pour le seul agent personnel")
     return found
 errors += calendar_refusals(routes)
 def calendar_sample(name, tool):
@@ -1852,16 +1882,16 @@ def calendar_sample(name, tool):
         "mcpAuthorization": {"rules": [{"allow": f'mcp.tool.target == "calendar" && mcp.tool.name in ["{tool}"]'}]}}}]
 if calendar_refusals(calendar_sample("paul-agent", "list_events")):
     errors.append("agenda: la regle attendue est refusee")
-for refused in (calendar_sample("paul-agent", "create_event"), calendar_sample("paul-agent", "update_event"),
-                calendar_sample("paul-agent", "delete_event"), calendar_sample("paul-claude-code", "list_events")):
+for refused in (calendar_sample("paul-agent", "delete_event"), calendar_sample("paul-agent", "create_todo"),
+                calendar_sample("paul-claude-code", "create_event")):
     if not calendar_refusals(refused):
         errors.append("agenda: un refus attendu n'a pas eu lieu")
 cal_docs = load(f"{app}/calendar-mcp.yaml")
 cal_box = next(d for d in cal_docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0]
 if not re.fullmatch(r"ghcr\.io/langmail/caldav-mcp:[0-9.]+@sha256:[0-9a-f]{64}", cal_box["image"]):
     errors.append("calendar-mcp: image revue et epinglee par digest exigee")
-if [e for e in cal_box["env"] if e["name"] == "MCP_ACCESS"] != [{"name": "MCP_ACCESS", "value": "read-only"}]:
-    errors.append("calendar-mcp: lecture seule appliquee par l'adaptateur exigee")
+if [e for e in cal_box["env"] if e["name"] == "MCP_ACCESS"] != [{"name": "MCP_ACCESS", "value": "no-send"}]:
+    errors.append("calendar-mcp: refus des participants par l'adaptateur (no-send) exige")
 if cal_box.get("command") != ["sh", "-c", "exec node dist/index.js --http >/dev/null 2>&1"]:
     errors.append("calendar-mcp ne doit rien ecrire dans le journal du conteneur")
 cal_alloy = open("k8s/infrastructure/monitoring/alloy/values.yaml").read()
@@ -2284,6 +2314,51 @@ REST_KO += [("miniflux_searchEntries", {"query": {"limit": 5, **bad}}) for bad i
     {"status": "removed"}, {"status": ["read"]}, {"status": {"read": 1}}, {"search": {"a": "b"}}, {"search": ["a"]},
     {"search": "x" * 201}, {"offset": -1}, {"offset": "0"}, {"starred": "true"}, {"feed_id": "1"}, {"category_id": [1]},
     {"published_after": -1}, {"order": "title"}, {"direction": {"asc": 1}})]
+# Agenda : un evenement sans participant ; modification du texte seulement.
+CAL = {"calendarUrl": "/caldav/principal/p/c/"}
+EVENT = {**CAL, "summary": "Dentiste", "start": "2027-01-04T09:00:00+01:00", "end": "2027-01-04T10:00:00+01:00"}
+CHANGE = {**CAL, "uid": "u1"}
+CALENDAR_OK = [("calendar_create_event", a) for a in (
+    EVENT, {**EVENT, "description": "ligne 1\nligne 2\tsuite", "location": "Cabinet", "transparent": False,
+            "reminderBefore": "PT30M", "wholeDay": False},
+    {**EVENT, "recurrenceRule": {"freq": "WEEKLY", "interval": 2, "count": 3, "byday": ["MO", "-1FR"]}})] + [
+    ("calendar_update_event", a) for a in (
+        {**CHANGE, "summary": "Dentiste (confirme)"}, {**CHANGE, "description": "a\nb", "location": "Salle 2"},
+        {**CHANGE, "reminderBefore": "P1D", "transparent": True})]
+CALENDAR_KO = [("calendar_create_event", a) for a in (
+    {**EVENT, "attendees": ["x@example.org"]}, {**EVENT, "attendees": []}, {**EVENT, "organizer": "x@example.org"},
+    {**EVENT, "url": "https://example.org"}, {**EVENT, "summary": "a\rATTENDEE:mailto:x@example.org"},
+    {**EVENT, "description": "a\r\nORGANIZER:mailto:x@example.org"}, {**EVENT, "location": 1},
+    {**EVENT, "recurrenceRule": {"freq": "DAILY", "byday": ["MO\r\nATTENDEE:mailto:x@example.org"]}},
+    {**EVENT, "recurrenceRule": {"freq": "DAILY", "byday": "MO"}}, {**EVENT, "recurrenceRule": {"freq": "DAILY", "x": 1}},
+    {**EVENT, "recurrenceRule": "DAILY"}, {**EVENT, "recurrenceRule": None})] + [
+    ("calendar_update_event", {**CHANGE, **a}) for a in (
+        {"attendees": []}, {"attendees": ["x@example.org"]}, {"organizer": ""}, {"start": "2027-01-05T09:00:00+01:00"},
+        {"end": "2027-01-05T10:00:00+01:00"}, {"wholeDay": True}, {"recurrenceRule": {"count": 1}},
+        {"summary": ""}, {"summary": "  "}, {"description": ""}, {"location": " "}, {"description": None},
+        {"summary": "a\rb"}, {"reminderBefore": None}, {"transparent": None})]
+# Tableaux : des lignes de valeurs simples dans une table de l'utilisateur.
+ROWS = {"doc_id": "d", "table_id": "Suivi", "records": [{"Nom": "a", "Montant": 1.5, "Fait": False, "Tags": ["L", "x"], "Note": None}]}
+EDIT = {"doc_id": "d", "table_id": "Suivi", "record_ids": [1, 2], "records": [{"Nom": "a", "Montant": 0}, {"Fait": False, "Tags": ["L", 1]}]}
+GRIST_OK = [("grist_grist_add_records", ROWS), ("grist_grist_update_records", EDIT),
+            ("grist_grist_add_records", {**ROWS, "records": [{"Nom": "a"}] * 50})]
+BOTH_KO = (
+    *[{"table_id": t} for t in ("_grist_Tables_column", "_grist_ACLRules", "_grist_Triggers", "_grist_Shares",
+                                "_gristsys_Action", "suivi", "Suivi/x", "", 1, ["Suivi"])],
+    *[{"doc_id": d} for d in ("d~v=1", "d~f~1", "../d", "", 1)], {"x": 1})
+GRIST_KO = [("grist_grist_add_records", {**ROWS, **a}) for a in (
+    *BOTH_KO, {"records": []}, {"records": [{"Nom": "a"}] * 51}, {"records": {"Nom": "a"}}, {"records": ["a"]},
+    {"records": [{}]}, {"records": [{"id": 1}]}, {"records": [{"_grist": "a"}]}, {"records": [{"a b": 1}]},
+    {"records": [{"Nom": {"x": 1}}]}, {"records": [{"Nom": ["x"]}]}, {"records": [{"Nom": []}]},
+    {"records": [{"Nom": ["L", ["x"]]}]})] + [
+    ("grist_grist_update_records", {**EDIT, **a}) for a in (
+        *BOTH_KO, {"records": [{"Nom": ""}, {"Nom": "a"}]}, {"records": [{"Nom": "a"}, {"Nom": "  "}]},
+        {"records": [{"Nom": None}, {"Nom": "a"}]}, {"records": [{"Tags": ["L"]}, {"Nom": "a"}]},
+        {"records": [{"id": 9}, {"Nom": "a"}]}, {"records": [{}, {"Nom": "a"}]}, {"records": [{"Nom": "a"}]},
+        {"record_ids": [1]}, {"record_ids": [0, 1]}, {"record_ids": [-1, 1]}, {"record_ids": ["1", "2"]},
+        {"record_ids": [1.5, 2]}, {"record_ids": 1}, {"record_ids": list(range(1, 52)), "records": [{"Nom": "a"}] * 51})] + [
+    ("grist_grist_add_records", {"doc_id": "d"}), ("grist_grist_update_records", {"doc_id": "d"}),
+    ("grist_grist_add_records", {}), ("grist_grist_update_records", {})]
 CASES = {
     "paul-agent": ([
         ("ha_homeassistant__GetLiveContext", {}), ("ha_calendar__get_events", {}), ("ha_intent__HassTurnOn", light),
@@ -2301,9 +2376,11 @@ CASES = {
         ("grist_grist_list_docs", {}), ("grist_grist_list_records", {"doc_id": "d", "table_id": "T"}),
         ("grist_grist_query_document", {"doc_id": "d", "query": "SELECT 1"}),
     ], [
-        # Grist : ni ecriture, ni structure, ni lien de telechargement signe.
+        # Agenda et tableaux : creer et modifier sans retrait, invitation, ni structure.
+        *CALENDAR_KO, *GRIST_KO,
+        # Grist : ni retrait, ni structure, ni lien de telechargement signe.
         *[(f"grist_grist_{tool}", {"doc_id": "d"}) for tool in (
-            "add_records", "update_records", "remove_records", "create_doc", "create_table", "remove_table",
+            "remove_records", "create_doc", "create_table", "remove_table",
             "update_table_column", "update_page", "set_creator_html", "get_attachment_url", "get_doc_download_url",
             "get_doc_download_url_xlsx", "get_table_download_url")],
         # Sure : aucune ecriture, ni get_budget (il cree le budget du mois), ni recherche de fichiers.
@@ -2342,7 +2419,8 @@ CASES = {
         ("notes_readNote", {"path": ["name"]}), ("notes_createNote", {"path": ["name"], "body": "x"}),
         ("notes_listNotes", {"query": {"folders": "true"}}), ("notes_deleteNote", {"path": {"name": "a"}}),
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
-        ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
+        ("calendar_delete_event", {}), ("calendar_create_todo", {}), ("calendar_delete_todo", {}),
+        ("calendar_update_todo", {}), ("calendar_complete_todo", {}),
         ("romm_romm_manage_collections", {}), ("romm_romm_update_rom", {}), ("romm_romm_system", {}),
         ("immich_delete_asset", {}), ("immich_upload_asset", {}), ("immich_create_shared_link", {}),
         # Serrures, volets, scripts et alarme : jamais, meme par une action generique.
@@ -2511,6 +2589,7 @@ CASES = {
 }
 if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
     CASES["paul-agent"][0].extend((f"mail_imap_{tool}", {}) for tool in ("list_mailboxes", "search_messages", "get_message"))
+CASES["paul-agent"][0].extend(CALENDAR_OK + GRIST_OK)
 CASES["paul-agent"][0].extend(REST_OK)
 CASES["paul-agent"][1].extend(REST_KO)
 # Espace personnel : memes appels admis et memes refus que l'espace commun.
@@ -4592,6 +4671,23 @@ def play_actualites(work):
     return errors
 
 
+def play_mutations(work, upstream):
+    """Essai par mutation : sans une garde d'ecriture de l'agenda ou des tableaux, ses cas de refus echouent."""
+    errors = Echecs()
+    guardrails, cases = routes["paul-agent"]["policies"]["mcpGuardrails"], CASES["paul-agent"]
+    processors = guardrails["processors"]
+    CASES["paul-agent"] = (CALENDAR_OK + GRIST_OK, CALENDAR_KO + GRIST_KO)
+    for marker in ('endsWith("create_event")', 'endsWith("update_event")', 'endsWith("grist_add_records")',
+                   'endsWith("grist_update_records")'):
+        kept = [g for g in processors if marker not in g.get("condition", "")]
+        guardrails["processors"] = kept
+        if len(kept) != len(processors) - 1 or not play("paul-agent", work, upstream):
+            errors.append(f"mutation: la garde {marker} retiree ne fait echouer aucun cas")
+        guardrails["processors"] = processors
+    CASES["paul-agent"] = cases
+    return errors
+
+
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
@@ -4614,6 +4710,7 @@ with tempfile.TemporaryDirectory() as work:
     errors += play_recettes_foyer(work)
     errors += play_documents(work)
     errors += play_actualites(work)
+    errors += play_mutations(work, fake.server_address[1])
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)

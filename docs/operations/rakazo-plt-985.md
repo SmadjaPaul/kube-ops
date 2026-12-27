@@ -299,8 +299,8 @@ reste avec `just kubectl -n rakazo get job,cm,cnp -o name`. Puis, dans Rakazo, s
 
 L'agent personnel joint les services de Paul par la passerelle MCP, route `paul-agent`, avec le compte Authentik de
 Paul : Home Assistant (`ha_`), Paperless (`pl_`) et SparkyFitness (`sf_`), en lecture et en écriture courante.
-En lecture seule : BookOrbit (`bookorbit_`), RustiCal (`calendar_`), RomM (`romm_`), Immich (`immich_`),
-et Sure (`sure_`).
+En lecture seule : BookOrbit (`bookorbit_`), RomM (`romm_`), Immich (`immich_`)
+et Sure (`sure_`). Lecture, création et modification bornées : RustiCal (`calendar_`) et Grist (`grist_`).
 Aucun outil de plateforme. Suppression, partage, envoi, serrures et alarme restent refusés par la passerelle.
 Ajouter un service ou un agent, le prouver ou l'annuler : [mcp-ajouter.md](mcp-ajouter.md).
 
@@ -312,12 +312,23 @@ seule la passerelle joint. La route `paul-agent` l'ouvre en lecture. Avant la fu
 `read`, sans permission ni accès administrateur, et la dépose dans Doppler `cluster/prd` sous
 `APP_MCP_GATEWAY_PAUL_BOOKORBIT_API_KEY`. Retour arrière : annuler le commit, puis révoquer la clé.
 
-Agenda RustiCal (D-2026-12-23-05) : `k8s/applications/platform/mcp-gateway/calendar-mcp.yaml` déploie un adaptateur
-CalDAV en lecture seule (`MCP_ACCESS=read-only` : il n'offre aucun outil d'écriture), que seule la passerelle joint. La
-route `paul-agent` l'ouvre en lecture : `list_calendars` et `list_events`. La création et la modification d'événements
-viendront dans un second lot. Avant la fusion, Paul crée dans RustiCal un jeton d'application pour cet agent et dépose
-l'identifiant et le jeton dans Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_RUSTICAL_USER` et
-`APP_MCP_GATEWAY_PAUL_RUSTICAL_APP_TOKEN`. Retour arrière : annuler le commit, puis supprimer le jeton dans RustiCal.
+Agenda RustiCal (D-2026-12-23-05, D-2026-12-07-09) : `k8s/applications/platform/mcp-gateway/calendar-mcp.yaml` déploie
+un adaptateur CalDAV que seule la passerelle joint. La route `paul-agent` ouvre `list_calendars`, `list_events`,
+`create_event` et `update_event`. Les gardes de la passerelle :
+
+| Appel | Admis | Refusé |
+|---|---|---|
+| `create_event` | agenda, titre, début, fin, journée entière, description, lieu, répétition, rappel, libre ou occupé | participant, organisateur, argument non déclaré, retour chariot dans un texte, jour de répétition hors `MO` à `SU` |
+| `update_event` | titre, description, lieu, rappel, libre ou occupé | dates, journée entière, répétition, participant, organisateur, texte vide, `null` |
+
+`update_event` ne déplace pas un rendez-vous. L'adaptateur efface les occurrences passées d'une série dont le début
+change, et la passerelle ne distingue pas une série d'un rendez-vous simple. Déplacer reste un geste de Paul.
+`MCP_ACCESS=no-send` : l'adaptateur refuse en plus toute écriture sur un événement qui a des participants. Il offre
+aussi la suppression et les tâches : seule la liste d'outils de la passerelle les ferme.
+
+Le jeton d'application RustiCal n'a pas de portée : il donne tous les droits du compte. Le même jeton sert donc à
+l'écriture, sans geste. Un agenda partagé avec d'autres personnes et visible du compte reçoit aussi les écritures.
+Retour arrière : annuler le commit, puis supprimer le jeton dans RustiCal.
 
 Jeux (D-2026-12-23-05) : `romm-mcp` lit RomM avec un jeton client limité aux portées de lecture. La route `paul-agent`
 l'ouvre en lecture. Avant la fusion, Paul dépose dans Doppler `cluster/prd` `APP_MCP_GATEWAY_PAUL_ROMM_API_KEY`. Retour
@@ -357,12 +368,21 @@ Ce délai borne aussi chaque appel d'outil de Sure et de Grist. Retour arrière 
 deux clés Doppler.
 
 Grist (PLT-970) : serveur MCP intégré à l'édition complète, que la passerelle joint à
-`https://grist.smadja.dev/api/mcp`. Lecture seule, par la liste d'outils (préfixe `grist_grist_`) et par le rôle Viewer
-du compte. Mise en service (NOT_TESTED), une fois l'édition complète active :
+`https://grist.smadja.dev/api/mcp` (préfixe `grist_grist_`). La liste d'outils ouvre la lecture,
+`grist_add_records` et `grist_update_records` (D-2026-12-07-09). Les gardes admettent 1 à 50 lignes par appel, dans une
+table de l'utilisateur (nom qui commence par une majuscule) et un document sans `~`. Elles refusent les tables internes
+`_grist_` (formules, droits, partages, webhooks), les valeurs autres qu'un texte, un nombre, un booléen ou une liste, et
+à la modification toute valeur qui vide une case. Restent fermés : retrait, structure, pages, code de widget, nouveau
+document et liens signés. Un webhook ou un déclencheur déjà posé sur la table part aussi sur une écriture de l'agent.
+
+Écriture (NOT_TESTED) : le compte de service doit être Editor sur le document voulu, sinon Grist refuse l'ajout et la
+modification. Retour : le repasser en Viewer. L'historique du document permet de revenir sur une écriture.
+
+Mise en service (NOT_TESTED), une fois l'édition complète active :
 
 1. Connecté à Grist avec son compte, Paul crée un compte de service par l'API : `POST /api/service-accounts` avec
    `label`, `description` et `expiresAt` (date ISO). La réponse donne `login` et `key`.
-2. Il partage le seul document voulu avec `login`, en Viewer, et dépose `key` dans Doppler `cluster/prd` sous
+2. Il partage le seul document voulu avec `login`, en Editor (Viewer pour la lecture seule), et dépose `key` dans Doppler `cluster/prd` sous
    `APP_MCP_GATEWAY_PAUL_GRIST_API_KEY`.
 3. Fusion après la création de la clé, puis synchronisation Argo de `mcp-gateway`. Si les outils `grist_` manquent,
    redémarrer une fois ce Deployment, comme pour Sure.

@@ -558,6 +558,65 @@ binds:
                       type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "request_id") && has(mcp.params.arguments.path.request_id) &&
                       mcp.params.arguments.path.request_id.matches(r"^[0-9a-f-]{36}$"))
                     reject: request_id is the identifier returned by startResearch
+                  # RustiCal, new event (D-2026-12-07-09). Declared arguments only: no attendee, no organizer (an
+                  # invitation is a message to a third party). The adapter writes text into the .ics as received: a
+                  # carriage return or a free value in byday would add lines to the event, so both are refused.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("create_event") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["calendarUrl", "summary", "start", "end", "wholeDay", "description", "location", "recurrenceRule", "reminderBefore", "transparent"]) &&
+                      mcp.params.arguments.all(k, !(k in ["summary", "description", "location"]) ||
+                      (type(mcp.params.arguments[k]) == string && !mcp.params.arguments[k].matches(r"[\x00-\x08\x0B-\x1F\x7F]"))) &&
+                      (!has(mcp.params.arguments.recurrenceRule) || (type(mcp.params.arguments.recurrenceRule) == map &&
+                      mcp.params.arguments.recurrenceRule.all(k, k in ["freq", "interval", "count", "until", "byday", "bymonth", "bymonthday"]) &&
+                      (!has(mcp.params.arguments.recurrenceRule.byday) || (type(mcp.params.arguments.recurrenceRule.byday) == list &&
+                      mcp.params.arguments.recurrenceRule.byday.all(d, type(d) == string && d.matches(r"^[+-]?[0-9]{0,2}(MO|TU|WE|TH|FR|SA|SU)$")))))))
+                    reject: only the declared event arguments, with no attendee and no organizer
+                  # RustiCal, change of an event: text, free or busy, reminder. No date and no repeat rule: moving a
+                  # series drops its past occurrences, and the gateway cannot tell a series from one event. An empty
+                  # text or a null would erase the stored value.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("update_event") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["calendarUrl", "uid", "summary", "description", "location", "reminderBefore", "transparent"]) &&
+                      mcp.params.arguments.all(k, !(k in ["summary", "description", "location"]) ||
+                      (type(mcp.params.arguments[k]) == string && mcp.params.arguments[k].matches(r"\S") &&
+                      !mcp.params.arguments[k].matches(r"[\x00-\x08\x0B-\x1F\x7F]"))) &&
+                      (!has(mcp.params.arguments.reminderBefore) || type(mcp.params.arguments.reminderBefore) == string) &&
+                      (!has(mcp.params.arguments.transparent) || type(mcp.params.arguments.transparent) == bool))
+                    reject: only a non-empty text, free or busy, or a reminder; no date, repeat rule or attendee
+                  # Grist, new rows. A table id starts with a capital letter: the internal tables (_grist_...) hold
+                  # formulas, access rules, shares and webhooks. No "~" in the document id (snapshot or fork).
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("grist_add_records") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["doc_id", "table_id", "records"]) &&
+                      has(mcp.params.arguments.doc_id) && type(mcp.params.arguments.doc_id) == string && mcp.params.arguments.doc_id.matches(r"^[A-Za-z0-9_-]{1,100}$") &&
+                      has(mcp.params.arguments.table_id) && type(mcp.params.arguments.table_id) == string && mcp.params.arguments.table_id.matches(r"^[A-Z][A-Za-z0-9_]{0,99}$") &&
+                      has(mcp.params.arguments.records) && type(mcp.params.arguments.records) == list && size(mcp.params.arguments.records) >= 1 && size(mcp.params.arguments.records) <= 50 &&
+                      mcp.params.arguments.records.all(r, type(r) == map && size(r) >= 1 && r.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" &&
+                      (r[c] == null || type(r[c]) == string || type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double ||
+                      (type(r[c]) == list && size(r[c]) >= 1 && r[c][0] == "L" && r[c].all(x, type(x) == string || type(x) == int || type(x) == uint || type(x) == double))))))
+                    reject: only 1 to 50 rows of plain values in a user table
+                  # Grist, change of rows: the same bounds, and no value that empties a cell.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("grist_update_records") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["doc_id", "table_id", "record_ids", "records"]) &&
+                      has(mcp.params.arguments.doc_id) && type(mcp.params.arguments.doc_id) == string && mcp.params.arguments.doc_id.matches(r"^[A-Za-z0-9_-]{1,100}$") &&
+                      has(mcp.params.arguments.table_id) && type(mcp.params.arguments.table_id) == string && mcp.params.arguments.table_id.matches(r"^[A-Z][A-Za-z0-9_]{0,99}$") &&
+                      has(mcp.params.arguments.record_ids) && type(mcp.params.arguments.record_ids) == list &&
+                      mcp.params.arguments.record_ids.all(i, (type(i) == int || type(i) == uint) && double(i) >= 1.0) &&
+                      has(mcp.params.arguments.records) && type(mcp.params.arguments.records) == list && size(mcp.params.arguments.records) >= 1 && size(mcp.params.arguments.records) <= 50 &&
+                      size(mcp.params.arguments.records) == size(mcp.params.arguments.record_ids) &&
+                      mcp.params.arguments.records.all(r, type(r) == map && size(r) >= 1 && r.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" &&
+                      ((type(r[c]) == string && r[c].matches(r"\S")) || type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double ||
+                      (type(r[c]) == list && size(r[c]) >= 2 && r[c][0] == "L" && r[c].all(x, type(x) == string || type(x) == int || type(x) == uint || type(x) == double))))))
+                    reject: only 1 to 50 rows of a user table, with no value that empties a cell
                   # The file API lists the whole space: only the names under Agent/ leave the gateway.
                   # An evaluation error rejects the answer.
                   - kind: expression
@@ -894,9 +953,11 @@ binds:
                       mcp.tool.target == "bookorbit" && mcp.tool.name in ["list_libraries", "search_books",
                       "get_book", "get_reading_progress", "get_book_shelf", "get_next_series_book",
                       "get_related_books", "get_reading_history", "get_reading_stats"]
-                  # RustiCal calendar, read. Bearer generated in the cluster, not an owner key.
+                  # RustiCal calendar: read, create and change (D-2026-12-07-09). Bearer generated in the cluster, not
+                  # an owner key. The guards below bound the writes; no delete, no task, no attendee.
                   - allow: >-
-                      mcp.tool.target == "calendar" && mcp.tool.name in ["list_calendars", "list_events"]
+                      mcp.tool.target == "calendar" && mcp.tool.name in ["list_calendars", "list_events",
+                      "create_event", "update_event"]
                   # RomM, read. The adapter holds its own read token (namespace romm).
                   - allow: >-
                       mcp.tool.target == "romm" && mcp.tool.name in ["romm_stats", "romm_list_platforms",
@@ -916,11 +977,13 @@ binds:
                   - allow: >-
                       mcp.tool.target == "mail" && mcp.tool.name in ["imap_list_mailboxes", "imap_search_messages",
                       "imap_get_message"]
-                  # Grist, read (PLT-970). Left out: every write, and the tools that return a signed download URL.
+                  # Grist, read (PLT-970), and create or change of rows (D-2026-12-07-09), bounded by the guards below.
+                  # Left out: removal, structure (tables, columns, formulas), pages, widget code, new documents, and
+                  # the tools that return a signed download URL.
                   - allow: >-
                       mcp.tool.target == "grist" && mcp.tool.name in ["grist_help", "grist_list_docs",
                       "grist_get_doc_info", "grist_get_tables", "grist_get_table_columns", "grist_list_records",
-                      "grist_query_document"]
+                      "grist_query_document", "grist_add_records", "grist_update_records"]
                   # Karakeep, read (PLT-806). The reduced OpenAPI file holds these four GET operations only,
                   # and the key of the owner is created with the read scopes only.
                   - allow: >-

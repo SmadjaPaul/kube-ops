@@ -1,6 +1,6 @@
 # D-2026-12-23-05: CalDAV MCP adapter for Paul's personal agent (langmail/caldav-mcp, MIT), on RustiCal,
-# called by the MCP gateway only. First lot is read only, enforced by the adapter itself (MCP_ACCESS=read-only:
-# no write tool is offered). Event creation and change come in a later lot.
+# called by the MCP gateway only. MCP_ACCESS=no-send: the adapter refuses every write on an event with
+# attendees. It has no "no delete" level: the gateway tool list and guards are what keep delete and tasks closed.
 # Gateway-to-adapter bearer: born in the cluster, never outside it.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
@@ -88,7 +88,7 @@ spec:
           env:
             - {name: MCP_HOST, value: 0.0.0.0}
             - {name: MCP_PORT, value: "3000"}
-            - {name: MCP_ACCESS, value: read-only}
+            - {name: MCP_ACCESS, value: no-send}
             - {name: CALDAV_BASE_URL, value: "https://calendar.smadja.dev/caldav"}
             - name: CALDAV_USERNAME
               valueFrom:
