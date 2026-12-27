@@ -92,8 +92,8 @@ spec:
               valueFrom: { secretKeyRef: { name: paperless-runtime, key: PAPERLESS_SECRET_KEY } }
             - { name: PAPERLESS_TIME_ZONE, value: "Europe/Paris" }
             - { name: PAPERLESS_OCR_LANGUAGE, value: "fra+eng" }
-            # PLT-799 : voir agent-share.yaml. 14 = compte Authentik du propriétaire des documents partagés
-            # (sans administration). 2 = ancien compte local, administrateur.
+            # PLT-799 : voir agent-share.yaml. 14 = compte Authentik du propriétaire des documents partagés,
+            # administrateur depuis le 2026-12-27. 2 = ancien compte local, administrateur.
             # agent_share (PLT-799) et connexion Authentik de la famille (PLT-176).
             - { name: PAPERLESS_APPS, value: "agent_share,allauth.socialaccount.providers.openid_connect" }
             - name: PAPERLESS_SOCIALACCOUNT_PROVIDERS

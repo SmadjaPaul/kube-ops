@@ -95,6 +95,17 @@ data:
         )
 
 
+    # Administration de Paperless pour le seul propriétaire (demande de Paul, 2026-12-27) : mails,
+    # automatisations et partage. Il voit alors les documents de tous les comptes. Retirer ce code
+    # ne retire pas le droit : le décocher dans l'administration des utilisateurs.
+    def owner_admin(sender, **kwargs):
+        from django.contrib.auth.models import User
+
+        User.objects.filter(pk=int(os.environ["AGENT_SHARE_OWNER_ID"]), is_active=True).update(
+            is_superuser=True, is_staff=True
+        )
+
+
     class AgentShareConfig(AppConfig):
         name = "agent_share"
 
@@ -102,6 +113,9 @@ data:
             # Pas de modèle ici : post_migrate est lié à l'application documents.
             post_migrate.connect(
                 family_group, sender=self.apps.get_app_config("documents"), dispatch_uid="family-group"
+            )
+            post_migrate.connect(
+                owner_admin, sender=self.apps.get_app_config("documents"), dispatch_uid="owner-admin"
             )
             pre_save.connect(adopt, sender="documents.Document", dispatch_uid="agent-share-adopt")
             post_save.connect(sync, sender="documents.Document", dispatch_uid="agent-share")
