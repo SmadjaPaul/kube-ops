@@ -320,3 +320,5 @@ tests/harness/rustical-copie-sqlite-test.sh
 # PRD-233 : changedetection.io derrière Authentik, sans chemin exempté.
 tests/harness/changedetection-acces-test.sh
 tests/harness/trek-acces-test.sh
+# PLT-1133 : relevé des coûts sur réponses fictives (python3, openssl).
+tests/harness/finops-collecte-test.sh
