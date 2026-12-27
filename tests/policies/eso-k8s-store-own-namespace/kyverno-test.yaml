@@ -120,6 +120,24 @@ results:
   kind: ExternalSecret
   policy: repo-contract-eso-k8s-store-own-namespace
   resources:
+  - miniflux-gateway-seed
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - miniflux-seed-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - miniflux-other-secret
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
   - oidc-other-namespace
   result: fail
 - isValidatingPolicy: true

@@ -108,6 +108,7 @@ d'abord les rôles cités, sinon `pg_restore` sort en code 1. Pour `miniflux`, e
 
 ```sql
 CREATE ROLE orilue_src_miniflux NOLOGIN;
+CREATE ROLE miniflux_assistant NOLOGIN;
 ```
 
 Pour `orilue`, en superutilisateur dans la base `orilue` :

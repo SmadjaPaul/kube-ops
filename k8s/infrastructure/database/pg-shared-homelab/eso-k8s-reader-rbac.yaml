@@ -16,6 +16,7 @@ rules:
       - eso-k8s-sentinel-none   # never remove: an empty list would grant all Secrets
       - pg-optio   # PLT-339
       - pg-miniflux   # PRD-150
+      - pg-miniflux--assistant   # jetons de l'assistant Miniflux (droits bornes)
       - pg-postmill   # PLT-1075
       - pg-postmill--inngest   # PLT-1075
       - pg-orilue   # PLT-821: base analytique Orilue

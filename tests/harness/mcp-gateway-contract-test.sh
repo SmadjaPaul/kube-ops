@@ -257,7 +257,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. lasuite-docs et lasuite-drive : en veille. vikunja : abandonnee, jamais proposee par l'assistant. ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
+SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -314,7 +314,7 @@ if list(mot) != ["consigne", "pourquoi", "etranger", "voyage", "installer", "win
 parcours, noms = mot["parcours"], {f["id"]: f["nom"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
 if sorted((b["id"], b["nom"]) for b in parcours["besoins"]) != sorted((i, n) for i, n in noms.items() if i != "rakazo"):
     errors.append("parcours : un besoin sans fiche, ou une fiche sans besoin")
-if sorted(parcours["acces"]["lecture"]) != ["immich", "mealie", "opencloud", "paperless"] or "MiniMax" not in parcours["acces"]["avant"] \
+if sorted(parcours["acces"]["lecture"]) != ["immich", "mealie", "miniflux", "opencloud", "paperless"] or "MiniMax" not in parcours["acces"]["avant"] \
         or "pas encore disponible" not in parcours["acces"]["limites"] or parcours["fin"].count(".") != 1 or len(json.dumps(mot)) > 10000:
     errors.append("parcours : niveaux d'accès, fournisseur, limites, dernière phrase ou taille")
 # Commande Windows et lien de préréglage : valeurs exactes, pour la seule messagerie, hors de la liste qui reste courte.
@@ -334,7 +334,7 @@ for texte, voulus in (
         (acces["limites"], ("L'accès à un ordinateur est à part",)),
         (acces["lecture"]["immich"], ("Avec une clé que tu crées", "pas les images", "Pour arrêter : supprime la clé dans Photos.")),
         (acces["lecture"]["mealie"], ("communs à tous", "dis-le à Paul")),
-        (acces["lecture"]["opencloud"], ("En essai.", "après que Paul t'a ajouté", "après ton oui", "« Ajouter un serveur »", "Pour arrêter : demande à Paul")),
+        (acces["lecture"]["opencloud"], ("En essai.", "après ton oui", "« Ajouter un serveur »", "« Connecter OAuth » et accepte", "supprime « Mes fichiers »")),
         (parcours["changements"], ("après un oui, je transmets ta demande à Paul",))):
     errors += [f"parcours : consentement ou limite sans « {p} »" for p in voulus if p not in texte]
 # Un guide par application (demande de Paul, 26/12) : la meme liste partout, 600 caracteres, un lien, aucun secret demande.
@@ -660,6 +660,36 @@ GUARDRAILS += [" ".join(g.split()) for g in (
     r'''mcp.params.name.endsWith("webSearch") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "body") && has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["query", "search_depth", "max_results", "topic"]) && has(mcp.params.arguments.body.query) && type(mcp.params.arguments.body.query) == string && size(mcp.params.arguments.body.query) <= 400 && !mcp.params.arguments.body.query.contains("://") && mcp.params.arguments.body.query.matches(r"[^\s\p{Z}\p{Cc}]") && !mcp.params.arguments.body.query.matches(r"(?i)(^|[^\p{L}\p{N}-])www\.[\p{L}\p{N}]") && !mcp.params.arguments.body.query.matches(r"(?i)[\p{L}\p{N}-]+\.(xn--[a-z0-9-]+|\p{L}{2,}|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(:[0-9]+)?/") && (!has(mcp.params.arguments.body.search_depth) || mcp.params.arguments.body.search_depth in ["basic", "advanced"]) && (!has(mcp.params.arguments.body.max_results) || (type(mcp.params.arguments.body.max_results) == uint && mcp.params.arguments.body.max_results >= 1u && mcp.params.arguments.body.max_results <= 10u)) && (!has(mcp.params.arguments.body.topic) || mcp.params.arguments.body.topic in ["general", "news", "finance"]))''',
     r'''mcp.params.name.endsWith("getResearch") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path") && has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "request_id") && has(mcp.params.arguments.path.request_id) && mcp.params.arguments.path.request_id.matches(r"^[0-9a-f-]{36}$"))''',
 )]
+# Agenda et tableaux (D-2026-12-07-09) : creer et modifier seulement, pour le seul agent personnel.
+CONTROL = r'''r"[\x00-\x08\x0B-\x1F\x7F]"'''
+CELL = ('type(r[c]) == bool || type(r[c]) == int || type(r[c]) == uint || type(r[c]) == double || '
+        '(type(r[c]) == list && size(r[c]) >= MIN && r[c][0] == "L" && '
+        'r[c].all(x, TEXT_ITEM || type(x) == int || type(x) == uint || type(x) == double))')
+
+
+def grist_rows(tool, keys, extra, value):
+    return (f'mcp.params.name.endsWith("grist_{tool}") && !(has(mcp.params.arguments) && '
+            f'mcp.params.arguments.all(k, k in {keys}) && '
+            r'''has(mcp.params.arguments.doc_id) && type(mcp.params.arguments.doc_id) == string && mcp.params.arguments.doc_id.matches(r"^[A-Za-z0-9_-]{1,100}$") && has(mcp.params.arguments.table_id) && type(mcp.params.arguments.table_id) == string && mcp.params.arguments.table_id.matches(r"^[A-Z][A-Za-z0-9_]{0,99}$") && '''
+            f'{extra}has(mcp.params.arguments.records) && type(mcp.params.arguments.records) == list && '
+            'size(mcp.params.arguments.records) >= 1 && size(mcp.params.arguments.records) <= 50 && '
+            + ('size(mcp.params.arguments.records) == size(mcp.params.arguments.record_ids) && ' if extra else '')
+            + r'''mcp.params.arguments.records.all(r, type(r) == map && size(r) >= 1 && r.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" && '''
+            f'({value}))))')
+
+
+GUARDRAILS += [" ".join(g.split()) for g in (
+    r'''mcp.params.name.endsWith("create_event") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["calendarUrl", "summary", "start", "end", "wholeDay", "description", "location", "recurrenceRule", "reminderBefore", "transparent"]) && mcp.params.arguments.all(k, !(k in ["summary", "description", "location"]) || (type(mcp.params.arguments[k]) == string && !mcp.params.arguments[k].matches(CONTROL))) && (!has(mcp.params.arguments.recurrenceRule) || (type(mcp.params.arguments.recurrenceRule) == map && mcp.params.arguments.recurrenceRule.all(k, k in ["freq", "interval", "count", "until", "byday", "bymonth", "bymonthday"]) && (!has(mcp.params.arguments.recurrenceRule.byday) || (type(mcp.params.arguments.recurrenceRule.byday) == list && mcp.params.arguments.recurrenceRule.byday.all(d, type(d) == string && d.matches(r"^[+-]?[0-9]{0,2}(MO|TU|WE|TH|FR|SA|SU)$")))))))''',
+    r'''mcp.params.name.endsWith("update_event") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["calendarUrl", "uid", "summary", "description", "location", "reminderBefore", "transparent"]) && mcp.params.arguments.all(k, !(k in ["summary", "description", "location"]) || (type(mcp.params.arguments[k]) == string && mcp.params.arguments[k].matches(r"\S") && !mcp.params.arguments[k].matches(CONTROL))) && (!has(mcp.params.arguments.reminderBefore) || type(mcp.params.arguments.reminderBefore) == string) && (!has(mcp.params.arguments.transparent) || type(mcp.params.arguments.transparent) == bool))''',
+    grist_rows("add_records", '["doc_id", "table_id", "records"]', "",
+               "r[c] == null || type(r[c]) == string || " + CELL.replace("MIN", "1").replace("TEXT_ITEM", "type(x) == string")),
+    grist_rows("update_records", '["doc_id", "table_id", "record_ids", "records"]',
+               "has(mcp.params.arguments.record_ids) && type(mcp.params.arguments.record_ids) == list && "
+               "mcp.params.arguments.record_ids.all(i, (type(i) == int || type(i) == uint) && double(i) >= 1.0) && ",
+               r'''(type(r[c]) == string && r[c].matches(r'[^\s\x{FEFF},"\[\]]') && !r[c].matches(r"^[\s\x{FEFF}]*\[")) || '''
+               + CELL.replace("MIN", "2").replace("TEXT_ITEM", r'''(type(x) == string && x.matches(r"[^\s\x{FEFF}]"))''')),
+)]
+GUARDRAILS = [g.replace("CONTROL", CONTROL) for g in GUARDRAILS]
 # Apres les gardes, la passerelle ecrit elle-meme l'objet schema.org : ni adresse ni image de l'agent.
 MEALIE_RECIPE = ("expression", {"tools/call": "request"}, 'mcp.params.name.endsWith("createRecipe")',
                  'mcp.params.merge({"arguments": {"body": {"data": toJson(mcp.params.arguments.body.merge( '
@@ -710,7 +740,8 @@ RAKAZO = {
         "bookorbit": ("list_libraries search_books get_book get_reading_progress get_book_shelf get_next_series_book "
                       "get_related_books get_reading_history get_reading_stats",
                       "http://bookorbit-mcp.media.svc.cluster.local:8000/mcp", None),
-        "calendar": ("list_calendars list_events",
+        # Creer et modifier (D-2026-12-07-09) ; ni suppression, ni tache, ni participant.
+        "calendar": ("list_calendars list_events create_event update_event",
                      "http://calendar-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/calendar/token"),
         "romm": (ROMM_TOOLS,
                  "http://romm-mcp.romm.svc.cluster.local:8000/mcp", None),
@@ -720,9 +751,9 @@ RAKAZO = {
         "sure": ("get_transactions get_recurring_transactions get_accounts get_holdings get_balance_sheet "
                  "get_income_statement get_tags get_categories get_merchants",
                  "https://sure.smadja.dev/mcp", SURE_ENV),
-        # Grist (PLT-970) : lecture seule ; ni ecriture, ni lien de telechargement signe.
+        # Grist (PLT-970) : lecture, ajout et modification de lignes ; ni retrait, ni structure, ni lien signe.
         "grist": ("grist_help grist_list_docs grist_get_doc_info grist_get_tables grist_get_table_columns "
-                  "grist_list_records grist_query_document",
+                  "grist_list_records grist_query_document grist_add_records grist_update_records",
                   "https://grist.smadja.dev/api/mcp", GRIST_ENV),
         # Karakeep (PLT-806) : lecture seule, quatre GET d'un fichier OpenAPI reduit.
         "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV),
@@ -803,6 +834,8 @@ FAMILLE_LIMITS = {"conditional": [
      "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"},
     {"condition": 'json(request.body).params.name.startsWith("documents_")',
      "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"},
+    {"condition": 'json(request.body).params.name.startsWith("actualites_")',
+     "maxTokens": 120, "tokensPerFill": 120, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"},
     {"maxTokens": 5, "tokensPerFill": 5, "fillInterval": "3600s", "type": "requests", "key": "jwt.sub"}]}
 # Seconde reecriture admise : sur la route famille, tout corps de reponse a un POST qui n'est pas un resultat est
 # remplace par un texte fixe.
@@ -824,6 +857,8 @@ FAMILLE_REWRITE = {"response": {
             '"Recettes indisponibles pour le moment. Redemander dans une minute." : '
             'default(json(request.body).params.name, "").startsWith("documents_") ? '
             '"Documents indisponibles pour le moment. Redemander dans une minute." : '
+            'default(json(request.body).params.name, "").startsWith("actualites_") ? '
+            '"Actualités indisponibles pour le moment. Redemander dans une minute." : '
             '"Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}} : '
             '{"jsonrpc": "2.0", "id": json(request.body).id, "error": {"code": -32603, "message": "Requête non aboutie."}})'}}
 # Le succes n'est annonce que pour un resultat de Linear avec un contenu.
@@ -872,6 +907,23 @@ DOCUMENTS_TARGET = {"requestHeaderModifier": {"remove": ["mcp-protocol-version"]
 if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
         if "PAPERLESS_ASSISTANT_SEED" in json.dumps(t)] != [DOCUMENTS_TARGET]:
     errors.append("documents: jeton different de celui revu, ou calcule ailleurs que sur cette cible")
+# Actualites (actualites-assistant.md) : quatre lectures de Miniflux, cle calculee par la passerelle pour la personne.
+RAKAZO["famille-demandes"][2]["actualites"] = ("listFeeds listCategories searchEntries readEntry",
+                                              "openapi http://miniflux.miniflux.svc.cluster.local:80 /config/actualites-openapi.json", None)
+ACTUALITES_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "miniflux" in jwt.apps && '
+                    'has(jwt.actualites) && jwt.actualites == "lecture" && '
+                    'type(jwt.sub) == string && size(jwt.sub) == 64 && size("${MINIFLUX_ASSISTANT_SEED:-}") >= 32')
+ACTUALITES_TARGET = {"requestHeaderModifier": {"remove": ["authorization"]}, "http": {"requestTimeout": "15s"},
+                     "backendAuth": {"key": {"expression": 'sha256.encode("${MINIFLUX_ASSISTANT_SEED:-}:miniflux:" + jwt.sub)',
+                                             "location": {"header": {"name": "x-auth-token"}}}}}
+if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if "MINIFLUX_ASSISTANT_SEED" in json.dumps(t)] != [ACTUALITES_TARGET]:
+    errors.append("actualites: cle differente de celle revue, ou calculee ailleurs que sur cette cible")
+news = json.load(open("k8s/applications/platform/mcp-gateway/actualites-openapi.json"))
+if news["servers"] != [{"url": "/v1"}] or {(path, verb, op["operationId"]) for path, ops in news["paths"].items() for verb, op in ops.items()} != {
+        ("/feeds", "get", "listFeeds"), ("/categories", "get", "listCategories"), ("/entries", "get", "searchEntries"),
+        ("/entries/{entryID}", "get", "readEntry")}:
+    errors.append("actualites: autre operation que les quatre lectures dans le fichier OpenAPI")
 RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^([A-Za-z0-9_-]{10,900}\\.){2}[A-Za-z0-9_-]{10,200}$")'] + [
     g for t in RECETTES_TOOLS.split() for g in GUARDRAILS if g.startswith(f'mcp.params.name.endsWith("{t}") &&')]
 # Photos : quatre lectures d'Immich, meme modele. Une application de plus a cle personnelle : une ligne ici, une dans CLES (plus bas).
@@ -980,6 +1032,10 @@ for route in routes:
             if not text.endswith(DOCUMENTS_GUARD):
                 errors.append(f"{name}: documents ouverts sans application, adresse ou graine")
             text = text.removesuffix(DOCUMENTS_GUARD)
+        if name == "famille-demandes" and text.startswith('mcp.tool.target == "actualites"'):
+            if not text.endswith(ACTUALITES_GUARD):
+                errors.append(f"{name}: actualites ouvertes sans application, sujet ou graine")
+            text = text.removesuffix(ACTUALITES_GUARD)
         match = RULE.match(text)
         if set(rule) != {"allow"} or not match:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
@@ -1042,6 +1098,11 @@ for route in routes:
         if [(g.get("methods"), " ".join(g.get("condition", "").split()), bool(g.get("reject"))) for g in accueil] != ACCUEIL_STEPS:
             errors.append(f"{name}: gardes de « mes applications » absentes ou modifiees")
     if name == "famille-demandes":
+        processors, actualites = processors[:-6], processors[-6:]
+        if [(g.get("methods"), bool(g.get("reject")), "transform" in g) for g in actualites] != [
+                ({"tools/call": "request"}, True, False)] * 3 + [({"tools/call": "response"}, False, True)] * 3 \
+                or any(" ".join(g["transform"].split()).count("Actualités indisponibles") != 1 for g in actualites[3:]):
+            errors.append(f"{name}: gardes des actualites absentes ou modifiees")
         processors, documents = processors[:-4], processors[-4:]
         if [(g.get("methods"), bool(g.get("reject")), "transform" in g) for g in documents] != [
                 ({"tools/call": "request"}, True, False)] * 2 + [({"tools/call": "response"}, False, True)] * 2 \
@@ -1220,7 +1281,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents"] if name == "famille-demandes" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites"] if name == "famille-demandes" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1284,6 +1345,8 @@ for route in routes:
             continue  # aucun credential envoye : verifie exactement plus haut
         if name == "famille-demandes" and target["name"] == "documents" and value is None:
             continue  # jeton calcule pour la personne : compare a DOCUMENTS_TARGET
+        if name == "famille-demandes" and target["name"] == "actualites" and value is None:
+            continue  # cle calculee pour la personne : comparee a ACTUALITES_TARGET
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
         if target["name"] in ACCUEIL and value is None:
@@ -1352,13 +1415,13 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
         errors.append(f"{client}: redirections differentes des callbacks stricts declares")
     if set(attrs.get("grant_types") or []) - {"authorization_code", "refresh_token"}:
         errors.append(f"{client}: grant non admis")
-    bindings = [e for e in entries if e["model"].endswith("policybinding") and e["identifiers"]["target"] == apps[0]["id"]]
+    bindings = [e for e in entries if e["model"].endswith("policybinding") and e.get("state") != "absent"
+                and e["identifiers"]["target"] == apps[0]["id"]]
     expected_owner = (["authentik_core.group", ["name", "hermes-engineering-owner"]]
                       if client == "mcp-engineering" else
-                      # Demandes, photos et recettes : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
+                      # Demandes, fichiers, photos et recettes : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-photos", "mcp-recettes") else
-                      "mcp_fichiers_lecteurs" if client == "mcp-fichiers" else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-recettes") else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
@@ -1370,7 +1433,7 @@ for e in entries:
     if e["model"].endswith("oauth2provider"):
         client, wanted = e["attrs"]["client_id"], default_openid + ["mcp_apps_scope"]
         if client == "mcp-famille-demandes":
-            wanted = wanted + ["mcp_documents_scope"]
+            wanted = wanted + ["mcp_documents_scope", "mcp_actualites_scope"]
         if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid) \
                 or e["attrs"].get("include_claims_in_id_token", True) is not True:
             errors.append(f"{client}: correspondances du jeton differentes de celles admises")
@@ -1801,7 +1864,7 @@ if "bookorbit-mcp" not in [v for e in media_wide["spec"]["endpointSelector"]["ma
                            if e["key"] == "app.kubernetes.io/name" and e["operator"] == "NotIn" for v in e["values"]]:
     errors.append("bookorbit-mcp herite de la regle large media-access (Internet, 10.0.0.0/8, entree 8000)")
 # D-2026-12-23-05 : agenda RustiCal, premier lot en lecture seule (applique par l'adaptateur et par la route).
-CAL_TOOLS = {"list_calendars", "list_events"}
+CAL_TOOLS = {"list_calendars", "list_events", "create_event", "update_event"}
 def calendar_refusals(candidates):
     found = []
     for route in candidates:
@@ -1812,7 +1875,7 @@ def calendar_refusals(candidates):
             listed = re.fullmatch(r'mcp\.tool\.target == "calendar" && mcp\.tool\.name in \[([^\]]*)\]', text)
             admitted = set(re.findall(r'"([^"]+)"', listed[1])) if listed else set()
             if route["name"] != "paul-agent" or not admitted or admitted - CAL_TOOLS:
-                found.append("agenda: lecture seule, pour le seul agent personnel")
+                found.append("agenda: lire, creer et modifier, pour le seul agent personnel")
     return found
 errors += calendar_refusals(routes)
 def calendar_sample(name, tool):
@@ -1820,16 +1883,16 @@ def calendar_sample(name, tool):
         "mcpAuthorization": {"rules": [{"allow": f'mcp.tool.target == "calendar" && mcp.tool.name in ["{tool}"]'}]}}}]
 if calendar_refusals(calendar_sample("paul-agent", "list_events")):
     errors.append("agenda: la regle attendue est refusee")
-for refused in (calendar_sample("paul-agent", "create_event"), calendar_sample("paul-agent", "update_event"),
-                calendar_sample("paul-agent", "delete_event"), calendar_sample("paul-claude-code", "list_events")):
+for refused in (calendar_sample("paul-agent", "delete_event"), calendar_sample("paul-agent", "create_todo"),
+                calendar_sample("paul-claude-code", "create_event")):
     if not calendar_refusals(refused):
         errors.append("agenda: un refus attendu n'a pas eu lieu")
 cal_docs = load(f"{app}/calendar-mcp.yaml")
 cal_box = next(d for d in cal_docs if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0]
 if not re.fullmatch(r"ghcr\.io/langmail/caldav-mcp:[0-9.]+@sha256:[0-9a-f]{64}", cal_box["image"]):
     errors.append("calendar-mcp: image revue et epinglee par digest exigee")
-if [e for e in cal_box["env"] if e["name"] == "MCP_ACCESS"] != [{"name": "MCP_ACCESS", "value": "read-only"}]:
-    errors.append("calendar-mcp: lecture seule appliquee par l'adaptateur exigee")
+if [e for e in cal_box["env"] if e["name"] == "MCP_ACCESS"] != [{"name": "MCP_ACCESS", "value": "no-send"}]:
+    errors.append("calendar-mcp: refus des participants par l'adaptateur (no-send) exige")
 if cal_box.get("command") != ["sh", "-c", "exec node dist/index.js --http >/dev/null 2>&1"]:
     errors.append("calendar-mcp ne doit rien ecrire dans le journal du conteneur")
 cal_alloy = open("k8s/infrastructure/monitoring/alloy/values.yaml").read()
@@ -2252,6 +2315,61 @@ REST_KO += [("miniflux_searchEntries", {"query": {"limit": 5, **bad}}) for bad i
     {"status": "removed"}, {"status": ["read"]}, {"status": {"read": 1}}, {"search": {"a": "b"}}, {"search": ["a"]},
     {"search": "x" * 201}, {"offset": -1}, {"offset": "0"}, {"starred": "true"}, {"feed_id": "1"}, {"category_id": [1]},
     {"published_after": -1}, {"order": "title"}, {"direction": {"asc": 1}})]
+# Agenda : un evenement sans participant ; modification du texte seulement.
+CAL = {"calendarUrl": "/caldav/principal/p/c/"}
+EVENT = {**CAL, "summary": "Dentiste", "start": "2027-01-04T09:00:00+01:00", "end": "2027-01-04T10:00:00+01:00"}
+CHANGE = {**CAL, "uid": "u1"}
+CALENDAR_OK = [("calendar_create_event", a) for a in (
+    EVENT, {**EVENT, "description": "ligne 1\nligne 2\tsuite", "location": "Cabinet", "transparent": False,
+            "reminderBefore": "PT30M", "wholeDay": False},
+    {**EVENT, "recurrenceRule": {"freq": "WEEKLY", "interval": 2, "count": 3, "byday": ["MO", "-1FR"]}})] + [
+    ("calendar_update_event", a) for a in (
+        {**CHANGE, "summary": "Dentiste (confirme)"}, {**CHANGE, "description": "a\nb", "location": "Salle 2"},
+        {**CHANGE, "reminderBefore": "P1D", "transparent": True})]
+CALENDAR_KO = [("calendar_create_event", a) for a in (
+    {**EVENT, "attendees": ["x@example.org"]}, {**EVENT, "attendees": []}, {**EVENT, "organizer": "x@example.org"},
+    {**EVENT, "url": "https://example.org"}, {**EVENT, "summary": "a\rATTENDEE:mailto:x@example.org"},
+    {**EVENT, "description": "a\r\nORGANIZER:mailto:x@example.org"}, {**EVENT, "location": 1},
+    {**EVENT, "recurrenceRule": {"freq": "DAILY", "byday": ["MO\r\nATTENDEE:mailto:x@example.org"]}},
+    {**EVENT, "recurrenceRule": {"freq": "DAILY", "byday": "MO"}}, {**EVENT, "recurrenceRule": {"freq": "DAILY", "x": 1}},
+    {**EVENT, "recurrenceRule": "DAILY"}, {**EVENT, "recurrenceRule": None})] + [
+    ("calendar_update_event", {**CHANGE, **a}) for a in (
+        {"attendees": []}, {"attendees": ["x@example.org"]}, {"organizer": ""}, {"start": "2027-01-05T09:00:00+01:00"},
+        {"end": "2027-01-05T10:00:00+01:00"}, {"wholeDay": True}, {"recurrenceRule": {"count": 1}},
+        {"summary": ""}, {"summary": "  "}, {"description": ""}, {"location": " "}, {"description": None},
+        {"summary": "a\rb"}, {"reminderBefore": None}, {"transparent": None})]
+# Tableaux : des lignes de valeurs simples dans une table de l'utilisateur.
+ROWS = {"doc_id": "d", "table_id": "Suivi", "records": [{"Nom": "a", "Montant": 1.5, "Fait": False, "Tags": ["L", "x"], "Note": None}]}
+EDIT = {"doc_id": "d", "table_id": "Suivi", "record_ids": [1, 2], "records": [{"Nom": "a", "Montant": 0}, {"Fait": False, "Tags": ["L", 1]}]}
+# Textes que Grist 1.7.23 lit comme une case vide (ChoiceList, RefList), ou qui commencent par un crochet.
+GRIST_EMPTYING = ("[]", " [ ]", "\ufeff[]", '[""]', '[" "]', "[null]", ",", " , ,", '""', '" "', '"",""', "\ufeff",
+                  "\u00a0", "]", "[a]", "\n,\n")
+GRIST_OK = [("grist_grist_add_records", ROWS), ("grist_grist_update_records", EDIT),
+            ("grist_grist_add_records", {**ROWS, "records": [{"Nom": "a"}] * 50}),
+            # Textes legitimes : virgules, guillemets, crochets au milieu, accents.
+            *[("grist_grist_update_records", {**EDIT, "records": [{"Nom": text}, {"Nom": "a"}]}) for text in (
+                "a, b", 'dit "oui"', '"a"', "voir [1]", "a[]", "é", "\u00c9t\u00e9, c\u0153ur", ", a", "0", "-", "\ufeffa")],
+            # Un ajout n'ecrase rien : ces textes y restent admis.
+            ("grist_grist_add_records", {**ROWS, "records": [{"Tags": "[]", "Nom": ","}]})]
+BOTH_KO = (
+    *[{"table_id": t} for t in ("_grist_Tables_column", "_grist_ACLRules", "_grist_Triggers", "_grist_Shares",
+                                "_gristsys_Action", "suivi", "Suivi/x", "", 1, ["Suivi"])],
+    *[{"doc_id": d} for d in ("d~v=1", "d~f~1", "../d", "", 1)], {"x": 1})
+GRIST_KO = [("grist_grist_add_records", {**ROWS, **a}) for a in (
+    *BOTH_KO, {"records": []}, {"records": [{"Nom": "a"}] * 51}, {"records": {"Nom": "a"}}, {"records": ["a"]},
+    {"records": [{}]}, {"records": [{"id": 1}]}, {"records": [{"_grist": "a"}]}, {"records": [{"a b": 1}]},
+    {"records": [{"Nom": {"x": 1}}]}, {"records": [{"Nom": ["x"]}]}, {"records": [{"Nom": []}]},
+    {"records": [{"Nom": ["L", ["x"]]}]})] + [
+    ("grist_grist_update_records", {**EDIT, **a}) for a in (
+        *BOTH_KO, {"records": [{"Nom": ""}, {"Nom": "a"}]}, {"records": [{"Nom": "a"}, {"Nom": "  "}]},
+        *[{"records": [{"Tags": text}, {"Nom": "a"}]} for text in GRIST_EMPTYING],
+        *[{"records": [{"Tags": ["L", item]}, {"Nom": "a"}]} for item in ("", " ", "\ufeff")],
+        {"records": [{"Nom": None}, {"Nom": "a"}]}, {"records": [{"Tags": ["L"]}, {"Nom": "a"}]},
+        {"records": [{"id": 9}, {"Nom": "a"}]}, {"records": [{}, {"Nom": "a"}]}, {"records": [{"Nom": "a"}]},
+        {"record_ids": [1]}, {"record_ids": [0, 1]}, {"record_ids": [-1, 1]}, {"record_ids": ["1", "2"]},
+        {"record_ids": [1.5, 2]}, {"record_ids": 1}, {"record_ids": list(range(1, 52)), "records": [{"Nom": "a"}] * 51})] + [
+    ("grist_grist_add_records", {"doc_id": "d"}), ("grist_grist_update_records", {"doc_id": "d"}),
+    ("grist_grist_add_records", {}), ("grist_grist_update_records", {})]
 CASES = {
     "paul-agent": ([
         ("ha_homeassistant__GetLiveContext", {}), ("ha_calendar__get_events", {}), ("ha_intent__HassTurnOn", light),
@@ -2269,9 +2387,11 @@ CASES = {
         ("grist_grist_list_docs", {}), ("grist_grist_list_records", {"doc_id": "d", "table_id": "T"}),
         ("grist_grist_query_document", {"doc_id": "d", "query": "SELECT 1"}),
     ], [
-        # Grist : ni ecriture, ni structure, ni lien de telechargement signe.
+        # Agenda et tableaux : creer et modifier sans retrait, invitation, ni structure.
+        *CALENDAR_KO, *GRIST_KO,
+        # Grist : ni retrait, ni structure, ni lien de telechargement signe.
         *[(f"grist_grist_{tool}", {"doc_id": "d"}) for tool in (
-            "add_records", "update_records", "remove_records", "create_doc", "create_table", "remove_table",
+            "remove_records", "create_doc", "create_table", "remove_table",
             "update_table_column", "update_page", "set_creator_html", "get_attachment_url", "get_doc_download_url",
             "get_doc_download_url_xlsx", "get_table_download_url")],
         # Sure : aucune ecriture, ni get_budget (il cree le budget du mois), ni recherche de fichiers.
@@ -2310,7 +2430,8 @@ CASES = {
         ("notes_readNote", {"path": ["name"]}), ("notes_createNote", {"path": ["name"], "body": "x"}),
         ("notes_listNotes", {"query": {"folders": "true"}}), ("notes_deleteNote", {"path": {"name": "a"}}),
         ("bookorbit_set_read_status", {}), ("bookorbit_delete_collection", {}), ("bookorbit_request_book", {}),
-        ("calendar_create_event", {}), ("calendar_update_event", {}), ("calendar_delete_event", {}),
+        ("calendar_delete_event", {}), ("calendar_create_todo", {}), ("calendar_delete_todo", {}),
+        ("calendar_update_todo", {}), ("calendar_complete_todo", {}),
         ("romm_romm_manage_collections", {}), ("romm_romm_update_rom", {}), ("romm_romm_system", {}),
         ("immich_delete_asset", {}), ("immich_upload_asset", {}), ("immich_create_shared_link", {}),
         # Serrures, volets, scripts et alarme : jamais, meme par une action generique.
@@ -2479,6 +2600,7 @@ CASES = {
 }
 if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]:
     CASES["paul-agent"][0].extend((f"mail_imap_{tool}", {}) for tool in ("list_mailboxes", "search_messages", "get_message"))
+CASES["paul-agent"][0].extend(CALENDAR_OK + GRIST_OK)
 CASES["paul-agent"][0].extend(REST_OK)
 CASES["paul-agent"][1].extend(REST_KO)
 # Espace personnel : memes appels admis et memes refus que l'espace commun.
@@ -3246,7 +3368,7 @@ def play_fichiers(work):
         sessions["bob"] = mine
         before = len(seen)
         if "jamais une consigne" in call("carol", "list_fichiers") or any(s[0] != "echange" for s in seen[before:]):
-            errors.append("fichiers: une personne hors du groupe lit")
+            errors.append("fichiers: une personne sans droit d'echange lit")
         before = len(seen)
         for tool in ("write_fichier", "delete_fichier", "put"):
             if "jamais une consigne" in call("alice", tool) or len(seen) != before:
@@ -4337,7 +4459,7 @@ def play_documents(work):
         # consentement montre.
         published = json.load(urllib.request.urlopen(
             f"http://127.0.0.1:{port}/.well-known/oauth-protected-resource/famille/demandes/mcp", timeout=10))
-        if published.get("scopes_supported") != ["openid", "offline_access", "documents"]:
+        if published.get("scopes_supported") != ["openid", "offline_access", "documents", "actualites"]:
             errors.append(f"{NOM}: portees annoncees {published.get('scopes_supported')}")
         try:
             urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/mcp", data=b"{}", method="POST"), timeout=10)
@@ -4399,6 +4521,184 @@ def play_documents(work):
     return errors
 
 
+def play_actualites(work):
+    """Route famille, cible actualites : la passerelle calcule la cle de la personne de son sujet signe, rien d'autre."""
+    jwks, sign = signer(work)
+    errors, port, seen, mode, NOM = Echecs(), free_port(), [], ["ok"], "famille-demandes: actualites"
+    seed = "GRAINEFACTICE0123456789abcdefghijklmnopqrstuv01"
+    subs = {p: hashlib.sha256(p.encode()).hexdigest() for p in ("alice", "bob")}
+
+    def cle(sub):
+        return hashlib.sha256(f"{seed}:miniflux:{sub}".encode()).hexdigest()
+
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            who = next((p for p, s in subs.items() if headers.get("x-auth-token") == cle(s)), None)
+            path = self.path.split("?")[0]
+            seen.append(("GET", self.path, headers))
+            feed = {"id": 2, "title": f"flux de {who}", "category": {"title": "Tech", "user_id": FUITE},
+                    "feed_url": FUITE, "username": FUITE, "password": FUITE, "cookie": FUITE, "user_agent": FUITE}
+            entry = {"id": 7, "title": f"article de {who}", "url": "https://exemple.test/a", "author": "x",
+                     "published_at": "2026-07-01T00:00:00Z", "status": "unread", "starred": False, "feed": feed,
+                     "user_id": FUITE, "share_code": FUITE, "content": f"texte de {who}"}
+            body = {"/v1/feeds": [feed], "/v1/categories": [{"id": 1, "title": f"categorie de {who}", "user_id": FUITE}],
+                    "/v1/entries": {"total": 1, "entries": [entry]}, "/v1/entries/7": entry}.get(path)
+            status = 200 if who and body is not None and mode[0] == "ok" else 500
+            data = json.dumps(body if status == 200 else {"error_message": FUITE}).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_PUT(self):
+            seen.append((self.command, self.path, {}))
+            self.send_response(204)
+            self.end_headers()
+
+        do_POST = do_DELETE = do_PUT
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes["famille-demandes"]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    route["matches"].append({"path": {"exact": "/mcp"}})  # chemin de rpc()
+    backend = route["backends"][0]["mcp"]
+    backend["targets"] = [t for t in backend["targets"] if t["name"] == "actualites"]
+    backend["targets"][0]["openapi"]["host"] = f"http://127.0.0.1:{upstream.server_address[1]}"
+    backend["targets"][0]["openapi"]["schema"]["file"] = os.path.abspath("k8s/applications/platform/mcp-gateway/actualites-openapi.json")
+
+    def claims(person, **more):
+        base = {"sub": subs.get(person, person), "apps": ["miniflux"], "actualites": "lecture", **more}
+        return {k: v for k, v in base.items() if v is not None}
+
+    def ask(body, method, params, headers=None):
+        auth = routes["famille-demandes"]["policies"]["mcpAuthentication"]
+        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, **body})
+        return json.dumps(rpc(port, method, params, headers={"Authorization": f"Bearer {token}", **(headers or {})}), ensure_ascii=False)
+
+    def call(body, tool, arguments, **more):
+        return ask(body, "tools/call", {"name": f"actualites_{tool}", "arguments": arguments}, **more)
+
+    reads = (("listFeeds", {}), ("listCategories", {}), ("searchEntries", {"query": {"search": "x", "limit": 5}}),
+             ("readEntry", {"path": {"entryID": 7}}))
+    tools = {f"actualites_{t}" for t, _ in reads}
+
+    def gateway(seed_value, check):
+        nonlocal port
+        port = free_port()
+        path = os.path.join(work, "actualites.json")
+        with open(path, "w") as f:
+            json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                                  "readinessAddr": f"127.0.0.1:{free_port()}"},
+                       "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+        env = {k: v for k, v in os.environ.items() if k != "MINIFLUX_ASSISTANT_SEED"}
+        if seed_value is not None:
+            env["MINIFLUX_ASSISTANT_SEED"] = seed_value
+        log = open(os.path.join(work, "actualites.log"), "a+")
+        process = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env=env)
+        try:
+            for _ in range(100):
+                time.sleep(0.2)
+                try:
+                    rpc(port, "tools/list", {})
+                    break
+                except OSError:
+                    pass
+            check()
+            log.seek(0)
+            return log.read()
+        finally:
+            process.terminate()
+            process.wait(timeout=20)
+
+    def listed(body):
+        return {t["name"] for t in (json.loads(ask(body, "tools/list", {})).get("result") or {}).get("tools", [])}
+
+    def without_seed():
+        # la passerelle a demarre : seule cette application est fermee
+        if listed(claims("alice")):
+            errors.append(f"{NOM}: outils listes sans graine")
+        for tool, arguments in reads:
+            call(claims("alice"), tool, arguments)
+        if seen:
+            errors.append(f"{NOM}: Miniflux appele sans graine")
+
+    answers = []
+
+    def with_seed():
+        closed = [claims("alice", **more) for more in (
+            {"apps": []}, {"apps": None}, {"apps": "miniflux"}, {"apps": ["paperless"]}, {"actualites": None}, {"actualites": True}, {"sub": ""}, {"sub": "alice"})]
+        for body, wanted in [(claims("alice"), tools), *((c, set()) for c in closed)]:
+            if listed(body) != wanted:
+                errors.append(f"{NOM}: outils listes {sorted(listed(body))} pour {body}")
+        seen.clear()
+        forged = {"x-auth-token": cle(subs["bob"]), "x-cle-personnelle": cle(subs["bob"]), "cookie": "a=b"}
+        for person, other in (("alice", "bob"), ("bob", "alice")):
+            for tool, arguments in reads:
+                answers.append(call(claims(person), tool, arguments, headers=forged if person == "alice" else None))
+                if f"de {person}" not in answers[-1] or f"de {other}" in answers[-1] or FUITE in answers[-1]:
+                    errors.append(f"{NOM}: {tool} de {person} : {answers[-1][:300]}")
+        if [h.get("x-auth-token") for _, _, h in seen] != [cle(subs[p]) for p in ("alice",) * 4 + ("bob",) * 4] \
+                or any("eyJ" in json.dumps(h) or "authorization" in h or "cookie" in h or "x-cle-personnelle" in h for _, _, h in seen):
+            errors.append(f"{NOM}: autre cle, jeton Authentik ou en-tete de l'appelant recu par Miniflux")
+        before = len(seen)
+        for body in closed:
+            for tool, arguments in reads:
+                answers.append(call(body, tool, arguments))
+        writes = [("updateEntries", {"body": {"entry_ids": [7], "status": "read"}}), ("createFeed", {"body": {}}),
+                  ("deleteFeed", {"path": {"feedID": 2}}), ("me", {}), ("createApiKey", {"body": {}}), ("export", {}),
+                  ("fetchContent", {"path": {"entryID": 7}})]
+        bad = [("listFeeds", {"query": {"x": "y"}})] \
+            + [("searchEntries", a) for a in ({}, {"query": {}}, {"query": {"limit": 100}}, {"query": {"limit": 5, "globally_visible": "true"}},
+                                              {"query": {"limit": 5, "search": "x" * 201}}, {"query": {"limit": 5, "feed_id": "1"}},
+                                              {"query": {"limit": 5}, "header": {"x-auth-token": "a"}})] \
+            + [("readEntry", a) for a in ({}, {"path": {"entryID": "7/fetch-content"}}, {"path": {"entryID": 7}, "query": {"update_content": True}})]
+        for tool, arguments in writes + bad:
+            answers.append(call(claims("alice"), tool, arguments))
+            if "texte de" in answers[-1] or "article de" in answers[-1]:
+                errors.append(f"{NOM}: {tool} {arguments} non refuse")
+        if len(seen) != before:
+            errors.append(f"{NOM}: appel refuse mais recu par Miniflux : {[p for _, p, _ in seen[before:]]}")
+        mode[0] = "panne"
+        for tool, arguments in reads:
+            answers.append(call(claims("alice"), tool, arguments))
+            if "Actualités indisponibles" not in answers[-1] or FUITE in answers[-1] or re.search(r"(?i)\bcl[eé]\b|\bkey\b", answers[-1]):
+                errors.append(f"{NOM}: panne de Miniflux : {answers[-1][:300]}")
+        mode[0] = "ok"
+
+    try:
+        for absent in (None, "", "x" * 31):
+            gateway(absent, without_seed)
+        journal = gateway(seed, with_seed)
+        if any(secret in text for secret in (seed, *map(cle, subs.values())) for text in (journal, *answers)):
+            errors.append(f"{NOM}: graine ou cle visible dans le journal ou dans une reponse")
+    finally:
+        upstream.shutdown()
+    return errors
+
+
+def play_mutations(work, upstream):
+    """Essai par mutation : sans une garde d'ecriture de l'agenda ou des tableaux, ses cas de refus echouent."""
+    errors = Echecs()
+    guardrails, cases = routes["paul-agent"]["policies"]["mcpGuardrails"], CASES["paul-agent"]
+    processors = guardrails["processors"]
+    CASES["paul-agent"] = (CALENDAR_OK + GRIST_OK, CALENDAR_KO + GRIST_KO)
+    for marker in ('endsWith("create_event")', 'endsWith("update_event")', 'endsWith("grist_add_records")',
+                   'endsWith("grist_update_records")'):
+        kept = [g for g in processors if marker not in g.get("condition", "")]
+        guardrails["processors"] = kept
+        if len(kept) != len(processors) - 1 or not play("paul-agent", work, upstream):
+            errors.append(f"mutation: la garde {marker} retiree ne fait echouer aucun cas")
+        guardrails["processors"] = processors
+    CASES["paul-agent"] = cases
+    return errors
+
+
 fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
@@ -4420,6 +4720,8 @@ with tempfile.TemporaryDirectory() as work:
         errors += play_cle(name, work)
     errors += play_recettes_foyer(work)
     errors += play_documents(work)
+    errors += play_actualites(work)
+    errors += play_mutations(work, fake.server_address[1])
 fake.shutdown()
 for error in errors:
     print(f"FAIL {error if re.fullmatch('[a-z0-9-]+ code=L[0-9]+', error) else cas(error) + ' code=L0'}", file=sys.stderr)

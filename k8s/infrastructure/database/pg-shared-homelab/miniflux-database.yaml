@@ -110,6 +110,57 @@ spec:
             k8s:io.kubernetes.pod.namespace: miniflux
         - matchLabels:
             app.kubernetes.io/name: pg-shared-homelab-miniflux-isolation
+        - matchLabels:
+            app.kubernetes.io/name: pg-shared-homelab-miniflux-assistant-grants
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
+---
+# Role `miniflux_assistant` : la tache miniflux-assistant inscrit l'empreinte des jetons de « Mes applications »
+# (docs/operations/actualites-assistant.md). Droits bornes aux colonnes lues et ecrites.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: pg-miniflux--assistant, namespace: databases}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: pg-miniflux--assistant, namespace: databases, annotations: {kube-ops.io/secret-class: T1}}
+spec:
+  refreshPolicy: CreatedOnce
+  target: {name: pg-miniflux--assistant, creationPolicy: Orphan, template: {engineVersion: v2, type: kubernetes.io/basic-auth, metadata: {labels: {cnpg.io/reload: "true"}}, data: {username: miniflux_assistant, password: "{{ .password }}"}}}
+  dataFrom: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: pg-miniflux--assistant}}}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: pg-shared-homelab-miniflux-assistant-grants, namespace: databases, annotations: {argocd.argoproj.io/hook: PostSync, argocd.argoproj.io/hook-delete-policy: BeforeHookCreation}}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata: {labels: {app.kubernetes.io/name: pg-shared-homelab-miniflux-assistant-grants}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext: {runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, fsGroup: 26, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: grant
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0; until [ "$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT 1 FROM pg_roles r, pg_class c WHERE r.rolname = 'miniflux_assistant' AND c.oid = to_regclass('public.api_keys')" 2>/dev/null)" = 1 ]; do i=$((i+1)); [ "$i" -ge 60 ] && { echo "role ou tables Miniflux indisponibles" >&2; exit 1; }; sleep 10; done
+              psql -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
+              GRANT CONNECT ON DATABASE miniflux TO miniflux_assistant;
+              GRANT USAGE ON SCHEMA public TO miniflux_assistant;
+              REVOKE ALL ON public.users, public.api_keys FROM miniflux_assistant;
+              GRANT SELECT (id, openid_connect_id, is_admin) ON public.users TO miniflux_assistant;
+              GRANT SELECT (id, user_id, token_hash, description, created_at), INSERT (user_id, token_hash, description, created_at), DELETE ON public.api_keys TO miniflux_assistant;
+              SELECT format('GRANT USAGE ON SEQUENCE %s TO miniflux_assistant', pg_get_serial_sequence('public.api_keys', 'id')) \gexec
+              SQL
+          env: [{name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}, {name: PGDATABASE, value: miniflux}, {name: PGSSLMODE, value: require}, {name: PGCONNECT_TIMEOUT, value: "10"}, {name: PGUSER, valueFrom: {secretKeyRef: {name: pg-miniflux, key: username}}}, {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: pg-miniflux, key: password}}}]
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}

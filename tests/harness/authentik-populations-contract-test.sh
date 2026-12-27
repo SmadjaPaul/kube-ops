@@ -191,6 +191,16 @@ assert any(e.get("model") == "authentik_policies.policybinding" and e.get("state
            and group_ref((e.get("identifiers") or {}).get("group")) == "professional"
            for e in postmill), "the former professional binding of postmill must stay state: absent"
 
+# « Mes fichiers »: `family` for the client and for the token exchange, no agreement group. The former bindings are
+# removed explicitly, after the new ones.
+for filename, slug, app_id in (("apps-mcp-gateway.yaml", "mcp-fichiers", "mcp_fichiers_application"),
+                               ("apps-agent-fichiers.yaml", "mcp-fichiers-echange", "agent_fichiers_echange_app")):
+    assert bindings(filename).get(slug) == {"family"}, f"{slug} must admit only family, got {bindings(filename).get(slug)}"
+    links = [(e.get("state", "present"), group_ref(e["identifiers"].get("group"))) for e in entries(filename)
+             if e.get("model") == "authentik_policies.policybinding" and e["identifiers"].get("target") == ["!KeyOf", app_id]]
+    former = "mcp_fichiers_lecteurs" if slug == "mcp-fichiers" else "agent-fichiers"
+    assert links == [("present", "family"), ("absent", former)], f"{slug}: family then former binding absent, got {links}"
+
 # PLT-731: the technical portal is reserved to the operator admins.
 assert bindings("apps-backstage.yaml").get("backstage") == {"authentik-admins"}, (
     f"backstage must admit only authentik-admins, got {bindings('apps-backstage.yaml').get('backstage')}")
