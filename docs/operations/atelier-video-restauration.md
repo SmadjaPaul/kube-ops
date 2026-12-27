@@ -7,7 +7,7 @@ Personne n'a `kubectl` : chaque geste est une PR. Statut au 24/12/2026 : la copi
 | Mécanisme | Quand (UTC) | Où | Garde | Base SQLite |
 |---|---|---|---|---|
 | Velero/Kopia, fichier par fichier (référence) | 05:40 | R2 `homelab-backup-velero` | 14 jours | copie cohérente `sauvegarde/atelier.sqlite3`, écrite par le hook du pod |
-| Longhorn, instantané du volume (filet) | 03:17 | R2 `homelab-backup-longhorn` | 7 sauvegardes | tous les fichiers au même instant ; restauration jamais essayée |
+| Longhorn, instantané du volume (filet) | mercredi 03:22 | R2 `homelab-backup-longhorn` | 4 sauvegardes hebdomadaires | tous les fichiers au même instant ; restauration jamais essayée |
 
 - Relevé du 24/12 à 09:47 UTC : **aucune sauvegarde du volume n'existe encore**. Velero compte 0 tentative ; le volume date de 08:01, après les deux créneaux du jour. L'état des sauvegardes Longhorn n'est pas exporté vers Grafana Cloud.
 - Ensuite, on perd au plus les écritures faites depuis la sauvegarde de la veille.

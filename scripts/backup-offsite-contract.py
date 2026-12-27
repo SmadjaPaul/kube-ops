@@ -17,6 +17,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEEP = {'IRREPLACEABLE', 'USEFUL'}
 GROUP = 'recurring-job-group.longhorn.io/offsite'
+WEEKLY = 'recurring-job-group.longhorn.io/offsite-weekly'
 JOB = 'recurring-job.longhorn.io/persistent-offsite-backup'
 SOURCE = 'recurring-job.longhorn.io/source'
 # Namespaces whose volume names are generated and never backed up.
@@ -102,7 +103,7 @@ def classes():
 
 
 def selected(labels):
-    return labels.get(GROUP) == 'enabled' or labels.get(JOB) == 'enabled'
+    return 'enabled' in (labels.get(GROUP), labels.get(WEEKLY), labels.get(JOB))
 
 
 def oke_only(path):
