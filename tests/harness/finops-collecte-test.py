@@ -27,10 +27,12 @@ def secrets():
         "CLOUDFLARE_API_TOKEN": "jeton-factice", "CLOUDFLARE_ACCOUNT_ID": "compte",
         "GITHUB_TOKEN": "jeton-factice", "OCI_TENANCY_OCID": "ocid1.tenancy.x",
         "OCI_USER_OCID": "ocid1.user.x", "OCI_KEY_FINGERPRINT": "aa:bb", "OCI_PRIVATE_KEY": KEY,
-        "OCI_REGION": "eu-paris-1", "GCP_BQ_TABLE": "projet.jeu.gcp_billing_export_v1_X",
-        "GCP_SERVICE_ACCOUNT_KEY": json.dumps(
-            {"client_email": "lecteur@projet.invalid", "private_key": KEY, "project_id": "projet"}),
-    }.items()}
+        "OCI_REGION": "eu-paris-1",
+    }.items()} | GCP
+
+
+GCP = {"GCP_SUBJECT_TOKEN": "jeton-projete-factice", "GCP_AUDIENCE": "//iam.googleapis.com/factice",
+       "GCP_SERVICE_ACCOUNT": "lecteur@projet.invalid", "GCP_PROJECT": "projet", "GCP_DATASET": "jeu"}
 
 
 def ok(body, headers=None):
@@ -58,9 +60,14 @@ def fake(method, url, headers, body=None):
     if "usage/summary" in url:
         return ok({"usageItems": [{"product": "actions", "sku": "actions_linux", "unitType": "minutes",
                                    "grossQuantity": 100, "netAmount": 2}]})
-    if url == finops.GOOGLE_TOKEN_URL:
-        return ok({"access_token": "factice"})
+    if url == finops.GOOGLE_STS_URL:
+        assert json.loads(body)["subjectToken"] == "jeton-projete-factice"
+        return ok({"access_token": "federe-factice"})
+    if url.endswith(":generateAccessToken"):
+        assert headers["Authorization"] == "Bearer federe-factice"
+        return ok({"accessToken": "lecteur-factice"})
     if "bigquery" in url:
+        assert "`projet.jeu.gcp_billing_export_v1_*`" in json.loads(body)["query"]
         return ok({"jobComplete": True, "rows": [
             {"f": [{"v": "202612"}, {"v": "Cloud Run"}, {"v": "EUR"}, {"v": "0.1"}]}]})
     raise AssertionError("hôte inattendu : " + url)
@@ -127,6 +134,20 @@ class Collecte(unittest.TestCase):
                                       check=True, capture_output=True).stdout
         for pem in (KEY, pkcs1, KEY + "OCI_API_KEY\n"):
             self.assertEqual(finops.rs256(pem, b"message"), expected)
+
+    def test_cronjob_et_reglages_gcp(self):
+        manifest = (SOURCE / "cronjob.yaml").read_text()
+        audience = re.search(r"audience: (\S+)", manifest).group(1)
+        self.assertIn("{name: GCP_AUDIENCE, value: %s}" % audience, manifest)
+        for name in GCP:
+            if name != "GCP_SUBJECT_TOKEN":
+                self.assertIn("name: %s," % name, manifest)
+        with tempfile.TemporaryDirectory() as work:
+            token = Path(work, "token")
+            token.write_text("jeton\n")
+            settings = finops.read_settings(work, {"GCP_TOKEN_FILE": str(token), "HOME": "/x"})
+        self.assertEqual(settings["GCP_SUBJECT_TOKEN"], "jeton")
+        self.assertNotIn("HOME", settings)
 
     def test_signature_oracle(self):
         headers = finops.oci_headers(secrets(), "POST", "https://usageapi.eu-paris-1.oci.oraclecloud.com/20200107/usage",

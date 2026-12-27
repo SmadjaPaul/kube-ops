@@ -13,6 +13,7 @@ import base64
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -23,7 +24,8 @@ from pathlib import Path
 
 CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 GITHUB_API = "https://api.github.com"
-GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_STS_URL = "https://sts.googleapis.com/v1/token"
+GOOGLE_IAM_API = "https://iamcredentials.googleapis.com/v1"
 BIGQUERY_API = "https://bigquery.googleapis.com/bigquery/v2"
 KEY_PREFIX = "FINOPS_"
 
@@ -106,7 +108,7 @@ def secret(secrets, name):
     return value
 
 
-# --- RS256 (signature Oracle et jeton Google), sans dépendance ------------------------------
+# --- RS256 (signature Oracle), sans dépendance - ------------------------------
 
 def _der(data, offset):
     tag, length, offset = data[offset], data[offset + 1], offset + 2
@@ -143,10 +145,6 @@ def rs256(pem, message):
     digest = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(message).digest()
     block = b"\x00\x01" + b"\xff" * (size - len(digest) - 3) + b"\x00" + digest
     return pow(int.from_bytes(block, "big"), d, n).to_bytes(size, "big")
-
-
-def b64url(data):
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
 # --- Cloudflare ------------------------------------------------------------------------------
@@ -297,33 +295,39 @@ def oci(secrets, today, fetch):
 
 # --- GCP (export de facturation BigQuery) ----------------------------------------------------
 
-def google_token(account, now, fetch):
-    issued = int(now.timestamp())
-    claims = {"iss": account["client_email"], "scope": "https://www.googleapis.com/auth/bigquery",
-              "aud": GOOGLE_TOKEN_URL, "iat": issued, "exp": issued + 600}
-    signing = b64url(b'{"alg":"RS256","typ":"JWT"}') + "." + b64url(json.dumps(claims).encode())
-    assertion = signing + "." + b64url(rs256(account["private_key"], signing.encode()))
-    body = urllib.parse.urlencode({"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                                   "assertion": assertion}).encode()
-    _, answer = call(fetch, "POST", GOOGLE_TOKEN_URL,
-                     {"Content-Type": "application/x-www-form-urlencoded"}, body)
-    return answer["access_token"]
+def google_token(settings, fetch):
+    """Fédération d'identité, sans clé : jeton du ServiceAccount, STS, puis le compte lecteur."""
+    exchange = {
+        "grantType": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "audience": settings["GCP_AUDIENCE"],
+        "scope": "https://www.googleapis.com/auth/cloud-platform",
+        "requestedTokenType": "urn:ietf:params:oauth:token-type:access_token",
+        "subjectTokenType": "urn:ietf:params:oauth:token-type:jwt",
+        "subjectToken": settings["GCP_SUBJECT_TOKEN"],
+    }
+    json_type = {"Content-Type": "application/json"}
+    _, federated = call(fetch, "POST", GOOGLE_STS_URL, json_type, json.dumps(exchange).encode())
+    reader = urllib.parse.quote(settings["GCP_SERVICE_ACCOUNT"], safe="@")
+    _, answer = call(
+        fetch, "POST", f"{GOOGLE_IAM_API}/projects/-/serviceAccounts/{reader}:generateAccessToken",
+        {**json_type, "Authorization": "Bearer " + federated["access_token"]},
+        json.dumps({"scope": ["https://www.googleapis.com/auth/bigquery"], "lifetime": "600s"}).encode())
+    return answer["accessToken"]
 
 
-def gcp(secrets, today, fetch):
-    raw, table = secret(secrets, "GCP_SERVICE_ACCOUNT_KEY"), secret(secrets, "GCP_BQ_TABLE")
-    if not re.fullmatch(r"[a-z0-9.:-]+\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+", table):
-        raise Unknown("nom de table invalide")
-    account = json.loads(raw)
-    token = google_token(account, dt.datetime.now(dt.timezone.utc), fetch)
+def gcp(settings, today, fetch):
+    if not settings.get("GCP_SUBJECT_TOKEN"):
+        raise Unknown("jeton absent")
+    project, dataset = settings["GCP_PROJECT"], settings["GCP_DATASET"]
+    token = google_token(settings, fetch)
     wanted = ", ".join(f"'{first:%Y%m}'" for _, first, _ in months(today))
+    # Table joker : son nom porte l'identifiant du compte de facturation, absent de ce dépôt public.
     query = (
         "SELECT invoice.month, service.description, currency, "
         "SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)) "
-        f"FROM `{table}` WHERE invoice.month IN ({wanted}) GROUP BY 1, 2, 3")
-    project = urllib.parse.quote(account["project_id"], safe="")
+        f"FROM `{project}.{dataset}.gcp_billing_export_v1_*` WHERE invoice.month IN ({wanted}) GROUP BY 1, 2, 3")
     _, answer = call(
-        fetch, "POST", f"{BIGQUERY_API}/projects/{project}/queries",
+        fetch, "POST", f"{BIGQUERY_API}/projects/{urllib.parse.quote(project, safe='')}/queries",
         {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
         # Plafond de 1 Gio facturé par passage : la requête échoue au lieu de coûter.
         json.dumps({"query": query, "useLegacySql": False, "timeoutMs": 45000,
@@ -421,10 +425,20 @@ def read_secrets(directory):
     return {entry.name: entry.read_text() for entry in path.glob(KEY_PREFIX + "*") if entry.is_file()}
 
 
+def read_settings(secrets_directory, environment):
+    """Clés Doppler montées, réglages GCP_* (non secrets) et jeton projeté du ServiceAccount."""
+    settings = read_secrets(secrets_directory)
+    settings.update({name: value for name, value in environment.items() if name.startswith("GCP_")})
+    token = Path(settings.get("GCP_TOKEN_FILE", ""))
+    if token.is_file():
+        settings["GCP_SUBJECT_TOKEN"] = token.read_text().strip()
+    return settings
+
+
 def main():
     amounts = json.loads(Path(sys.argv[1]).read_text())
     today = dt.datetime.now(dt.timezone.utc).date()
-    print("\n".join(report(read_secrets(sys.argv[2]), amounts, today)))
+    print("\n".join(report(read_settings(sys.argv[2], os.environ), amounts, today)))
 
 
 if __name__ == "__main__":

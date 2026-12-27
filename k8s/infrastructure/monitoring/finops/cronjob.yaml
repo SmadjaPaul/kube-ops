@@ -21,6 +21,7 @@ spec:
           labels: {app.kubernetes.io/name: finops, app.kubernetes.io/part-of: monitoring}
         spec:
           restartPolicy: Never
+          serviceAccountName: finops
           automountServiceAccountToken: false
           enableServiceLinks: false
           securityContext:
@@ -34,12 +35,27 @@ spec:
               configMap: {name: finops}
             - name: secrets
               secret: {secretName: finops-sources, optional: true, defaultMode: 0440}
+            - name: gcp-token
+              projected:
+                defaultMode: 0440
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      expirationSeconds: 3600
+                      audience: //iam.googleapis.com/projects/754441152177/locations/global/workloadIdentityPools/homelab-cluster/providers/talos
           containers:
             - name: finops
               # Même image que factory-dora : déjà présente sur le nœud.
               image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
               imagePullPolicy: IfNotPresent
               command: [python3, -I, /code/finops.py, /code/montants.json, /secrets]
+              env:
+                # Valeurs de homelab-infra terraform/gcp-arc (sorties finops_*), non secrètes.
+                - {name: GCP_TOKEN_FILE, value: /var/run/finops-gcp/token}
+                - {name: GCP_AUDIENCE, value: //iam.googleapis.com/projects/754441152177/locations/global/workloadIdentityPools/homelab-cluster/providers/talos}
+                - {name: GCP_SERVICE_ACCOUNT, value: finops-reader@perso-stockage.iam.gserviceaccount.com}
+                - {name: GCP_PROJECT, value: perso-stockage}
+                - {name: GCP_DATASET, value: billing_export}
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -50,3 +66,4 @@ spec:
               volumeMounts:
                 - {name: code, mountPath: /code, readOnly: true}
                 - {name: secrets, mountPath: /secrets, readOnly: true}
+                - {name: gcp-token, mountPath: /var/run/finops-gcp, readOnly: true}

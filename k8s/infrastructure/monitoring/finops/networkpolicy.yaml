@@ -3,7 +3,7 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: finops-egress, namespace: monitoring}
 spec:
-  description: "finops: DNS, Cloudflare, GitHub, Oracle Usage API, Google (jeton et BigQuery)"
+  description: "finops: DNS, Cloudflare, GitHub, Oracle Usage API, Google (STS, IAM Credentials, BigQuery)"
   endpointSelector:
     matchLabels: {app.kubernetes.io/name: finops}
   egress:
@@ -17,7 +17,8 @@ spec:
         - matchName: api.cloudflare.com
         - matchName: api.github.com
         - matchPattern: "usageapi.*.oci.oraclecloud.com"
-        - matchName: oauth2.googleapis.com
+        - matchName: sts.googleapis.com
+        - matchName: iamcredentials.googleapis.com
         - matchName: bigquery.googleapis.com
       toPorts:
         - ports: [{port: "443", protocol: TCP}]

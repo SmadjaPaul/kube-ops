@@ -4,6 +4,7 @@ kind: Kustomization
 # Alloy les porte à Loki, le tableau « Coûts » (prometheus-stack/grafana-finops.yaml) les affiche.
 resources:
   - externalsecret.yaml
+  - serviceaccount.yaml
   - networkpolicy.yaml
   - cronjob.yaml
 configMapGenerator:
