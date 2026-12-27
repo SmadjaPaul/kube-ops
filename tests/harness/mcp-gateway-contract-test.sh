@@ -301,13 +301,27 @@ if installables != {"rakazo", "immich", "opencloud", "polyfin", "bookorbit", "ma
 for wanted in ("Demande d'abord quel appareil", "un seul lien à la fois", "c'est la personne qui installe", "sans son accord", "Ne demande jamais un mot de passe",
                # Demarche et etranger (demande de Paul, 26/12) : honnete sur l'IA exterieure, aucune promesse d'ouverture.
                "Rien n'est infaillible", "extérieure, MiniMax. Elle voit ton prénom et lit nos échanges", "Un petit mot de Paul : « J'ai", "redemande-moi", "avant de partir", "c'est lui qui décide", "Montre le récapitulatif et attends un oui",
-               "ne promets pas l'ouverture", "Sans nom ni e-mail"):
+               "ne promets pas l'ouverture", "Sans nom ni e-mail",
+               # Parcours d'accueil (27/12) : besoin avant produit, aucune commande inventée.
+               "Demande le besoin, pas un produit", "attends son accord, lance exactement celle-là", "N'invente aucune commande", "Ne contourne ni une demande de Windows"):
     if wanted not in open(f"{app}/config.yaml").read():
         errors.append(f"accueil : consigne sans {wanted}")
 # La liste reste courte (Rakazo coupe a 12 000 caracteres) : le mot d'accueil se lit a part. L'IA exterieure reste dite dans la liste.
 mot = json.load(open(f"{app}/accueil.json"))["mot_accueil"]
-if list(mot) != ["consigne", "pourquoi", "etranger", "voyage", "installer"] or "`pourquoi` puis `etranger`, mot pour mot" not in mot["consigne"] or not mot["pourquoi"].startswith("Si tu oublies quelque chose"):
+if list(mot) != ["consigne", "pourquoi", "etranger", "voyage", "installer", "windows", "prereglage", "parcours"] or "`pourquoi` puis `etranger`, mot pour mot" not in mot["consigne"] or not mot["pourquoi"].startswith("Si tu oublies quelque chose"):
     errors.append("accueil : mot d'accueil incomplet")
+# Parcours par besoin : chaque fiche sauf l'assistant a sa question, sous son nom exact ; lecture seulement là où une voie existe.
+parcours, noms = mot["parcours"], {f["id"]: f["nom"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
+if sorted((b["id"], b["nom"]) for b in parcours["besoins"]) != sorted((i, n) for i, n in noms.items() if i != "rakazo"):
+    errors.append("parcours : un besoin sans fiche, ou une fiche sans besoin")
+if sorted(parcours["acces"]["lecture"]) != ["immich", "mealie", "opencloud"] or "MiniMax" not in parcours["acces"]["avant"] \
+        or "pas encore disponible" not in parcours["acces"]["limites"] or parcours["fin"].count(".") != 1 or len(json.dumps(mot)) > 10000:
+    errors.append("parcours : niveaux d'accès, fournisseur, limites, dernière phrase ou taille")
+# Commande Windows et lien de préréglage : valeurs exactes, pour la seule messagerie, hors de la liste qui reste courte.
+# La commande a été lue dans l'index winget (portée utilisateur).
+if (mot["windows"], mot["prereglage"]) != ({"matrix": "winget install --id Element.Element --exact --source winget --scope user "
+        "--accept-package-agreements --accept-source-agreements"}, {"matrix": "https://mobile.element.io/element?account_provider=smadja.dev"}):
+    errors.append("accueil : commande Windows ou préréglage")
 # Un guide par application (demande de Paul, 26/12) : la meme liste partout, 600 caracteres, un lien, aucun secret demande.
 sheet = json.load(open(f"{app}/accueil.json"))
 wanted = [f["id"] for f in sheet["fiches"]]
