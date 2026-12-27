@@ -33,7 +33,8 @@ verifier() { # <networkpolicy> <blueprint> <politique immich>
   # Les étiquettes YAML d'Authentik (!KeyOf, !Find) se lisent comme leur valeur.
   yq -o=json -I=0 '.' "$2" | jq -se --argjson groupes "$groupes" '
     [.[0].entries[] | select(.model == "authentik_policies.policybinding")] as $b
-    | all($b[]; .identifiers.target == "trek_application")
+    | all($b[]; .identifiers.target == "trek_application" and (keys - ["model", "identifiers", "attrs"]) == []
+                and (.identifiers | keys) == ["group", "target"] and (.attrs | keys) == ["order"])
       and ([$b[].identifiers.group[1][1]] | sort) == ($groupes | sort)
   ' >/dev/null || return 1
 }
@@ -56,8 +57,10 @@ yq '.spec.egress += [{"toFQDNs": [{"matchName": "example.org"}]}]' "$politique" 
 yq '.spec.egress[1].toCIDRSet[0].cidr = "0.0.0.0/0"' "$politique" >"$tmp/cidr.yaml"
 yq 'del(.spec.egress)' "$politique" >"$tmp/sans-sortie-declaree.yaml"
 sed 's/"family"/"professional"/' "$blueprint" >"$tmp/groupe.yaml"
-yq '.entries += [{"model": "authentik_policies.policybinding", "identifiers": {"target": "trek_application", "group": ["g", ["name", "professional"]]}}]' \
+yq '.entries += [{"model": "authentik_policies.policybinding", "identifiers": {"target": "trek_application", "group": ["g", ["name", "professional"]]}, "attrs": {"order": 120}}]' \
   "$blueprint" >"$tmp/groupe-ajoute.yaml"
+yq '(.entries[] | select(.identifiers.group[1][1] == "family") | .attrs.negate) = true' "$blueprint" >"$tmp/inverse.yaml"
+yq '(.entries[] | select(.model == "authentik_policies.policybinding") | .state) = "absent"' "$blueprint" >"$tmp/retiree.yaml"
 yq '.spec.egress[3].toPorts[0].ports += [{"protocol": "TCP", "port": "5432"}]' "$politique" >"$tmp/port-immich.yaml"
 yq 'del(.spec.egress[3].toEndpoints[0].matchLabels."app.kubernetes.io/name")' "$politique" >"$tmp/pods-immich.yaml"
 yq '(select(.metadata.name == "immich-access") | .spec.ingress[] | select(.fromEndpoints[0].matchLabels."k8s:io.kubernetes.pod.namespace" == "trek")
@@ -75,4 +78,6 @@ refuse "toute adresse" "$tmp/cidr.yaml" "$blueprint"
 refuse "sortie non bornée" "$tmp/sans-sortie-declaree.yaml" "$blueprint"
 refuse "autre groupe" "$politique" "$tmp/groupe.yaml"
 refuse "groupe en plus" "$politique" "$tmp/groupe-ajoute.yaml"
-echo "TREK_ACCES=PASS STATIC negatives=11"
+refuse "liaison inversée" "$politique" "$tmp/inverse.yaml"
+refuse "liaisons retirées" "$politique" "$tmp/retiree.yaml"
+echo "TREK_ACCES=PASS STATIC negatives=13"
