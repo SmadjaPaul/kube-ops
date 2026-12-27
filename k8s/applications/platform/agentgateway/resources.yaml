@@ -397,8 +397,9 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
-        # PLT-1057: family alias, admitted by the rakazo-famille key only. Same MiniMax-M4 route and
-        # subscription credential as above: no Claude, no fallback, no PAYG.
+        # PLT-1057: family alias, admitted by the rakazo-famille key only. DeepSeek-Flash of the MiniMax subscription
+        # (as code/standard): it reads images and weighs less than M4 on the weekly quota (minimax-quota.md). Same
+        # credential as above: no Claude, no fallback, no PAYG.
         - name: personal/famille
           provider:
             custom:
@@ -406,7 +407,7 @@ data:
                 - type: completions
           params:
             baseUrl: https://api.minimax.io/v1
-            model: MiniMax-M4
+            model: DeepSeek-Flash
             apiKey: "$MINIMAX_API_KEY"
         # PLT-1084: images of Postmill, admitted by the postmill key and the keys of persons only. Postmill 2.0.0 asks for this name and
         # has no setting for it; the gateway sends MiniMax-H3-Image. Same subscription credential: the images

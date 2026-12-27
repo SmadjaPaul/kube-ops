@@ -504,11 +504,11 @@ jq -e '
   ($exprs | any(test("\\* 0.15 / 1000000"))) and
   ($exprs | any(test("\\* 0.60 / 1000000"))) and
   ($exprs | any(test("\\* 0.015 / 1000000"))) and
-  ($exprs | any(test("personal/famille\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | any(test("text/research\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | any(test("\\* 0.80 / 1000000"))) and
   ($exprs | any(test("\\* 3.10 / 1000000"))) and
   ($exprs | any(test("\\* 0.05 / 1000000"))) and
-  ($exprs | any(test("code/standard\\|DeepSeek-Flash"))) and
+  ($exprs | any(test("code/standard\\|personal/famille\\|DeepSeek-Flash"))) and
   ($exprs | any(test("\\* 0.006 / 1000000"))) and
   ($exprs | any(test("chatgpt-image-latest\\|MiniMax-H3-Image"))) and
   ($exprs | any(test("\\* 2.30 / 1000000"))) and
@@ -530,7 +530,7 @@ jq -e '
   ($exprs | all(test("\\* 0.15 / 1000000"))) and
   ($exprs | all(test("\\* 0.60 / 1000000"))) and
   ($exprs | all(test("\\* 0.015 / 1000000"))) and
-  ($exprs | all(test("personal/famille\\|text/research\\|text/strongest\\|MiniMax-M4"))) and
+  ($exprs | all(test("text/research\\|text/strongest\\|MiniMax-M4"))) and
   ($exprs | all(test("\\* 0.80 / 1000000"))) and
   ($exprs | all(test("\\* 3.10 / 1000000"))) and
   ($exprs | all(test("\\* 0.05 / 1000000")))

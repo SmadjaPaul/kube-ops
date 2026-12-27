@@ -20,7 +20,8 @@ observation of the platform and no personal service. The same test refuses an up
 
 ## Family share: personal/famille
 
-The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: MiniMax (`MiniMax-M4`), no
+The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: `DeepSeek-Flash`, served
+by the MiniMax subscription (text and images; it weighs less than M4 on the weekly quota, see `minimax-quota.md`), no
 fallback, 10,000,000 tokens per 24 h. The `rolling` window of Agentgateway is fixed and restarts at 00:00 UTC; it does
 not slide (this applies to every key). Cached tokens count in the cap. Reason (measured 25/12/2026): a call takes
 17,400 input tokens on average, so 2,000,000 tokens allowed only about 110 calls a day for the whole family. Known
@@ -82,6 +83,7 @@ egress to `agentgateway:4000`, and sets on the API and the worker:
 
 ```text
 RAKAZO_LOCAL_MODELS=personal/famille
+RAKAZO_LOCAL_VISION_MODELS=personal/famille
 RAKAZO_LOCAL_MODELS_URL=http://agentgateway.agentgateway.svc.cluster.local:4000/v1
 RAKAZO_LOCAL_MODELS_API_KEY=<from the Secret rakazo-llm-famille>
 PI_DEFAULT_PROVIDER=local
@@ -106,7 +108,7 @@ Expected last line: `AGENTGATEWAY_FAILOVER_DRILL=PASS`.
 ## Proof on the cluster
 
 From the `homelab-infra` clone. The command tests the default model and prints the status and the model only.
-Expected: `200 MiniMax-M4`.
+Expected: `200 DeepSeek-Flash`.
 
 ```bash
 just kubectl -n rakazo exec deploy/rakazo-api -- node -e 'fetch(process.env.RAKAZO_LOCAL_MODELS_URL+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.RAKAZO_LOCAL_MODELS_API_KEY},body:JSON.stringify({model:"personal/famille",max_tokens:64,messages:[{role:"user",content:"Reply OK"}]})}).then(async r=>console.log(r.status,(await r.json()).model))'

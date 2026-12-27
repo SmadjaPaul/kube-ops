@@ -116,7 +116,7 @@ Préalables : liaison `family` appliquée dans Authentik (au moins 12 minutes ap
    n'est créé.
 7. Une inscription par mot de passe avec une adresse inconnue est refusée.
 8. A envoie un message à son bot : le tableau de bord Agentgateway le compte sous la clé `rakazo-famille`, modèle
-   `MiniMax-M4`, et rien ne s'ajoute à la clé `rakazo`. Un bot du propriétaire reste compté sous `rakazo`. Son
+   `DeepSeek-Flash`, et rien ne s'ajoute à la clé `rakazo`. Un bot du propriétaire reste compté sous `rakazo`. Son
    approbation automatique suit la même connexion : sans autre activité, faire exécuter par son bot une action approuvée
    automatiquement ; rien ne s'ajoute à la clé `rakazo-famille`.
 9. Supprimer les objets de test. Noter le résultat de chaque point dans PLT-1057.
@@ -203,7 +203,7 @@ lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets
 
 | Compte | Alias d'Agentgateway | Clé | Plafond par 24 h |
 |---|---|---|---|
-| Sans connexion propre (défaut de l'instance) | `personal/famille` (MiniMax) | `rakazo-famille` | 10 M de jetons, partagés |
+| Sans connexion propre (défaut de l'instance) | `personal/famille` (DeepSeek-Flash, abonnement MiniMax) | `rakazo-famille` | 10 M de jetons, partagés |
 | Propriétaire, par sa connexion personnelle | `personal/rakazo` (Claude, puis MiniMax) | `rakazo` | 10 M de jetons |
 
 Le défaut passe par le fournisseur `local` (API compatible OpenAI), réglé dans `rakazo-config`. `rakazo-api` et
@@ -270,7 +270,10 @@ Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur sec
 | `DEJA_PRESENT` | connexion déjà là ; seuls sont complétés un rôle sans choix et la lecture des images |
 | `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `images`, `role-principal` ou `role-approbation` |
 
-**Photos jointes** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
+**Photos jointes, proches** : `RAKAZO_LOCAL_VISION_MODELS` déclare que `personal/famille` lit les images. La photo part
+chez MiniMax, comme le texte. Photo jointe par un proche : NOT_TESTED.
+
+**Photos jointes, propriétaire** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
 alors au modèle, sans ordinateur ni sandbox. Une connexion nouvelle le porte dès sa création. Sur une connexion déjà là,
 le Job pose ce seul réglage du modèle, garde les limites en service et journalise `RAKAZO_MODELE_IMAGES=POSEES`. Git
 fait foi : une case décochée dans l'interface est recochée à la synchronisation suivante. Claude et le repli MiniMax-M4

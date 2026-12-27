@@ -99,7 +99,7 @@ jq -rn \
   | [ $cat[] | select(.model == $model) ] as $tariff
 
   # 1. The existing Factory alias stays; one review alias is added.
-  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $review_alias, $code_alias, "personal/rakazo-minimax", "personal/famille", "text/research"] | sort);
+  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $review_alias, $code_alias, "personal/rakazo-minimax", "text/research"] | sort);
             "MiniMax-M4 must be exposed only as the Factory, review, code and research aliases, and the fallback target of personal/rakazo"),
       check(([ $keys[] | select(((.allowedModels // []) | index($code_alias)) != null) | .metadata.name ]) != ["optio-pi"];
             "the worker alias \($code_alias) must be admitted only by the optio-pi key"),

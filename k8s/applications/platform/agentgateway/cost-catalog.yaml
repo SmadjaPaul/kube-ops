@@ -86,7 +86,6 @@ catalog:
       - review/default
       - code/strong
       - personal/rakazo-minimax
-      - personal/famille
     usd_per_million_tokens:
       input: "0.80"
       output: "3.10"
@@ -101,6 +100,7 @@ catalog:
   - model: DeepSeek-Flash
     aliases:
       - code/standard
+      - personal/famille
     usd_per_million_tokens:
       input: "0.30"
       output: "1.20"
