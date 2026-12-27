@@ -28,8 +28,9 @@ la personne, qui relie « Mes fichiers » et accepte la page de consentement. Ce
 fichiers du dossier « Agent », envoyés au fournisseur du modèle. La route exige cette portée. La population d'OpenCloud
 reste vérifiée à l'échange. Un compte hors de `family`, même dans `professional`, est refusé.
 
-**Connexion faite avant ce changement** : elle ne porte pas la portée, les trois outils ne sont plus offerts. La personne
-supprime « Mes fichiers » dans ses connecteurs, l'ajoute de nouveau et accepte la page.
+**Connexion faite avant ce changement** : elle ne porte pas la portée. L'assistant voit une liste d'outils **vide, sans
+erreur**, et le renouvellement du jeton ne donne pas la portée. Il faut **retirer** « Mes fichiers » des connecteurs,
+puis **l'ajouter** de nouveau et accepter la page.
 
 ## Fermer
 

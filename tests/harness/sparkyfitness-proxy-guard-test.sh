@@ -81,7 +81,20 @@ for path in ("/api/admin/backup/list", "/api/admin", "/api//admin/users", "/api/
     want(403, path, [("x-api-key", user)])
     want(403, path, [("Authorization", "Bearer " + user)])
     want(200, path, [("Authorization", "Bearer " + session)]) if "\\" not in path else None
-for path in ("/mcp", "/api/measurements", "/api/external-providers", "/api/auth/get-session"):
+uuid = "c67fdb7e-afea-4958-9647-0ce2f6c1cbcc"
+for path in ("/api/external-providers/" + uuid, "/api/external-providers/" + uuid.upper().replace("-", ""),
+             "/api/external-providers/%7B" + uuid + "%7D", "/api//external-providers//" + uuid,
+             "/api/external-providers\\" + uuid, "/api/external-providers/types/../" + uuid,
+             "/api/external-providers/%63" + uuid[1:]):
+    want(403, path, [("x-api-key", user)])
+    want(403, path, [("Authorization", "Bearer " + user)])
+    want(200, path, [("Authorization", "Bearer " + session)]) if "\\" not in path else None
+    want(200, path, [("Cookie", "a=b")]) if "\\" not in path else None
+# Seule l'URI brute nomme la zone refusée : nginx la normalise ailleurs, SparkyFitness reçoit l'originale.
+want(403, "/api/admin/../x", [("x-api-key", user)])
+want(403, "/api/external-providers/x/../../y", [("x-api-key", user)])
+for path in ("/mcp", "/api/measurements", "/api/external-providers", "/api/external-providers/",
+             "/api/external-providers/types", "/api/external-providers/types?x=1", "/api/auth/get-session"):
     want(200, path, [("x-api-key", user)])
 want(204, "/assets/__garde")
 assert not bad, bad

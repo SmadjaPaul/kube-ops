@@ -18,12 +18,20 @@ data:
     if ($uri ~* "list-sessions") { return 403; }
     if ($request_uri ~* "list-sessions") { return 403; }
     # Avec une clé API (et non une session) : ni administration (sauvegarde de toute la base), ni clés des
-    # fournisseurs, que SparkyFitness rend déchiffrées.
+    # fournisseurs, que SparkyFitness rend déchiffrées : tout ce qui suit external-providers/ sauf « types », en lecture
+    # (l'identifiant est accepté sous plusieurs écritures, d'où le refus par défaut).
     set $sf_key "";
     if ($http_x_api_key != "") { set $sf_key "K"; }
     if ($http_authorization ~* "^Bearer [^ .]{64}") { set $sf_key "K"; }
+    set $sf_read "";
+    if ($request_method ~ "^(GET|HEAD)$") { set $sf_read "R"; }
+    set $sf_provider "";
+    if ($uri ~* "^[/\\\\]*api[/\\\\]+external-providers[/\\\\]+(?!types/?$).") { set $sf_provider "E"; }
+    if ($request_uri ~* "^[/\\\\]*api[/\\\\]+external-providers[/\\\\]+(?!types/?(\?|$))[^?]") { set $sf_provider "E"; }
     set $sf_path "";
-    if ($uri ~* "^[/\\\\]*api[/\\\\]+(admin([/\\\\]|$)|external-providers[/\\\\]+user[/\\\\])") { set $sf_path "P"; }
-    if ($request_uri ~* "^[/\\\\]*api[/\\\\]+(admin([/\\\\?]|$)|external-providers[/\\\\]+user[/\\\\])") { set $sf_path "P"; }
+    if ($uri ~* "^[/\\\\]*api[/\\\\]+admin([/\\\\]|$)") { set $sf_path "P"; }
+    if ($request_uri ~* "^[/\\\\]*api[/\\\\]+admin([/\\\\?]|$)") { set $sf_path "P"; }
+    set $sf_leak "$sf_key$sf_read$sf_provider";
+    if ($sf_leak = "KRE") { return 403; }
     set $sf_both "$sf_key$sf_path";
     if ($sf_both = "KP") { return 403; }

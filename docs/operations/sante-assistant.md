@@ -77,7 +77,7 @@ Le même garde refuse, pour les clés créées par les personnes :
 | Chemin | Ce qu'il rend | Refus |
 |---|---|---|
 | `/api/auth/list-sessions` | jetons de session | toujours (aucune interface ne l'appelle) |
-| `/api/external-providers/user/<id>` | clés des fournisseurs, déchiffrées | avec une clé API |
+| `/api/external-providers/<id>` et `/user/<id>` | clés des fournisseurs, déchiffrées | en lecture avec une clé API (tout sauf la liste et `types`) |
 | `/api/admin/*` | administration, sauvegarde de toute la base | avec une clé API |
 
 Restent lisibles avec une clé « read » personnelle : les données de santé, les identifiants `app_id` des fournisseurs
@@ -86,7 +86,12 @@ d'une preuve d'exhaustivité : le refaire à chaque changement de version.
 
 ## Couper et faire tourner
 
-- Une personne : elle retire « Ma santé » de son assistant, ou retirer l'application SparkyFitness (effet en 5 min).
+- Une personne : elle retire « Ma santé » de son assistant. L'assistant n'utilise plus son jeton, mais Authentik garde
+  le consentement (4 semaines : une nouvelle liaison passe sans la page) et le jeton de renouvellement (30 jours,
+  valable chez qui le détient). Pour les révoquer, dans l'administration d'Authentik, « Directory », « Users », la
+  personne : supprimer le consentement « Ma santé » et les jetons de renouvellement OAuth de `mcp-sante` (libellés
+  NOT_TESTED). Les jetons d'accès émis expirent en 5 minutes. Retirer l'application SparkyFitness ferme aussi l'accès
+  en 5 minutes.
 
 **Coupure d'urgence de tous les accès** (identité admin, effet en quelques secondes ; la tâche ne réactive jamais une
 ligne désactivée) :
