@@ -189,6 +189,61 @@ class Collecte(unittest.TestCase):
         self.assertEqual(settings["GCP_SUBJECT_TOKEN"], "jeton")
         self.assertNotIn("HOME", settings)
 
+    def releve(self, oracle_eur, amounts=AMOUNTS, private=None):
+        """Seul Oracle répond ; les autres plateformes restent inconnues."""
+        def fetch(method, url, headers, body=None):
+            if "usageapi." in url:
+                return ok({"items": [{"service": "Compute", "computedAmount": oracle_eur, "currency": "EUR"}]})
+            if url.endswith("sts.googleapis.com/v1/token") or "cloudflare" in url or "github" in url:
+                return 403, {}, b""
+            raise AssertionError("hôte inattendu : " + url)
+
+        settings = secrets() | ({"FINOPS_MONTANTS_FIXES_JSON": json.dumps(private)} if private else {})
+        alerts = []
+        return finops.report(settings, amounts, TODAY, fetch, alerts=alerts), alerts
+
+    def test_alerte_sonne_a_15_01_et_se_tait_a_15(self):
+        lines, alerts = self.releve(15)
+        self.assertIn('finops_platforms_total_eur{complet="non",month="2026-12"} 15', lines)
+        self.assertEqual(alerts, [])
+        lines, alerts = self.releve(15.01)
+        self.assertEqual([a["labels"]["alertname"] for a in alerts], ["FinopsPlatformCostHigh"])
+        self.assertIn("15.01 EUR (partiel)", alerts[0]["annotations"]["summary"])
+        for name in ("cloudflare", "gcp", "github"):
+            self.assertIn(name, alerts[0]["annotations"]["description"])
+            # Inconnu n'est pas zéro : aucune ligne de coût pour cette plateforme.
+            self.assertFalse([x for x in lines if x.startswith(f'finops_platform_month_eur{{platform="{name}"')])
+        self.assertIn('finops_platform_month_eur{platform="oci",complet="oui",month="2026-12"} 15.01', lines)
+        for name, budget in (("cloudflare", 10), ("gcp", 2), ("github", 0), ("oci", 0)):
+            self.assertIn(f'finops_platform_budget_eur{{platform="{name}",month="2026-12"}} {budget}', lines)
+
+    def test_abonnements_de_modeles_hors_du_total(self):
+        private = {"montants": [{"fournisseur": "claude", "service": "abonnement", "montant_mensuel": 500}]}
+        self.assertEqual(self.releve(1, private=private)[1], [])
+
+    def test_alerte_complete_et_envoi(self):
+        amounts = AMOUNTS | {"budgets_plateformes_eur": {"oci": 0}}
+        alerts = self.releve(16, amounts=amounts)[1]
+        self.assertNotIn("PARTIEL", alerts[0]["annotations"]["description"])
+        sent = []
+
+        def fetch(method, url, headers, body=None):
+            sent.append((method, url, json.loads(body)))
+            return 200, {}, b""
+
+        finops.send_alert(alerts[0], dt.datetime(2026, 12, 27, 4, 10, tzinfo=dt.timezone.utc), fetch)
+        self.assertEqual(sent[0][:2], ("POST", finops.ALERTMANAGER_URL))
+        self.assertEqual(sent[0][2][0]["endsAt"], "2026-12-28T10:10:00Z")
+        with self.assertRaises(SystemExit):
+            finops.send_alert(alerts[0], dt.datetime.now(dt.timezone.utc), lambda *_: (500, {}, b""))
+
+    def test_alerte_routee_et_sortie_ouverte(self):
+        values = (ROOT / "k8s/infrastructure/monitoring/prometheus-stack/values.yaml").read_text()
+        self.assertIn("matchers: ['alertname = FinopsPlatformCostHigh']", values)
+        policy = (SOURCE / "networkpolicy.yaml").read_text()
+        self.assertIn("k8s:app.kubernetes.io/name: alertmanager", policy)
+        self.assertIn('port: "9093"', policy)
+
     def test_signature_oracle(self):
         headers = finops.oci_headers(secrets(), "POST", "https://usageapi.eu-paris-1.oci.oraclecloud.com/20200107/usage",
                                      b"{}", dt.datetime(2026, 12, 27, tzinfo=dt.timezone.utc))

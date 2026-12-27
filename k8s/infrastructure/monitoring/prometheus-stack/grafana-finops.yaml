@@ -40,7 +40,7 @@ data:
       "panels": [
         {
           "id": 1,
-          "title": "Mois en cours, montants connus (EUR)",
+          "title": "Total du mois des quatre plateformes (EUR)",
           "type": "stat",
           "datasource": {
             "type": "loki",
@@ -49,6 +49,105 @@ data:
           "gridPos": {
             "x": 0,
             "y": 0,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{complet}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_platforms_total_eur\\\\{\" | regexp `complet=\"(?P<complet>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (complet)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "currencyEUR",
+              "noValue": "inconnu"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none"
+          },
+          "description": "Hors abonnements de modèles. « non » : total partiel. Alerte au-dessus de 15 EUR."
+        },
+        {
+          "id": 2,
+          "title": "Coût du mois par plateforme et budget (EUR)",
+          "type": "table",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 0,
+            "w": 16,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "queryType": "instant",
+              "legendFormat": "{{platform}} {{complet}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_platform_month_eur\\\\{\" | regexp `platform=\"(?P<platform>[^\"]*)\"` | regexp `complet=\"(?P<complet>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (platform,complet)"
+            },
+            {
+              "refId": "B",
+              "queryType": "instant",
+              "legendFormat": "{{platform}}",
+              "expr": "last_over_time({namespace=\"monitoring\", container=\"finops\"} |~ \"^finops_platform_budget_eur\\\\{\" | regexp `platform=\"(?P<platform>[^\"]*)\"` | regexp ` (?P<value>[0-9.e+-]+)\\s*$` | unwrap value [26h]) by (platform)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {},
+          "description": "Sans coût : plateforme inconnue, pas à zéro.",
+          "transformations": [
+            {
+              "id": "labelsToFields",
+              "options": {}
+            },
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value #A": "Coût (EUR)",
+                  "Value #B": "Budget (EUR)"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Mois en cours, montants connus (EUR)",
+          "type": "stat",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 8,
             "w": 8,
             "h": 5
           },
@@ -81,7 +180,7 @@ data:
           "description": "Total des seules sources connues : lire avec le nombre de sources inconnues. USD converti au taux fixe de montants.json."
         },
         {
-          "id": 2,
+          "id": 4,
           "title": "Budget mensuel (EUR)",
           "type": "stat",
           "datasource": {
@@ -90,7 +189,7 @@ data:
           },
           "gridPos": {
             "x": 8,
-            "y": 0,
+            "y": 8,
             "w": 8,
             "h": 5
           },
@@ -122,7 +221,7 @@ data:
           }
         },
         {
-          "id": 3,
+          "id": 5,
           "title": "Sources inconnues",
           "type": "stat",
           "datasource": {
@@ -131,7 +230,7 @@ data:
           },
           "gridPos": {
             "x": 16,
-            "y": 0,
+            "y": 8,
             "w": 8,
             "h": 5
           },
@@ -163,7 +262,7 @@ data:
           "description": "Une source inconnue n'est pas à zéro."
         },
         {
-          "id": 4,
+          "id": 6,
           "title": "État des sources",
           "type": "table",
           "datasource": {
@@ -172,7 +271,7 @@ data:
           },
           "gridPos": {
             "x": 0,
-            "y": 5,
+            "y": 13,
             "w": 24,
             "h": 9
           },
@@ -213,7 +312,7 @@ data:
           ]
         },
         {
-          "id": 5,
+          "id": 7,
           "title": "Coût par fournisseur et service, 3 mois (devise d'origine)",
           "type": "table",
           "datasource": {
@@ -222,7 +321,7 @@ data:
           },
           "gridPos": {
             "x": 0,
-            "y": 14,
+            "y": 22,
             "w": 24,
             "h": 10
           },
@@ -263,7 +362,7 @@ data:
           ]
         },
         {
-          "id": 6,
+          "id": 8,
           "title": "R2 : opérations par bucket et classe",
           "type": "table",
           "datasource": {
@@ -272,7 +371,7 @@ data:
           },
           "gridPos": {
             "x": 0,
-            "y": 24,
+            "y": 32,
             "w": 12,
             "h": 9
           },
@@ -314,7 +413,7 @@ data:
           ]
         },
         {
-          "id": 7,
+          "id": 9,
           "title": "R2 : Go-mois par bucket",
           "type": "table",
           "datasource": {
@@ -323,7 +422,7 @@ data:
           },
           "gridPos": {
             "x": 12,
-            "y": 24,
+            "y": 32,
             "w": 12,
             "h": 9
           },
@@ -365,7 +464,7 @@ data:
           ]
         },
         {
-          "id": 8,
+          "id": 10,
           "title": "Usage relevé",
           "type": "table",
           "datasource": {
@@ -374,7 +473,7 @@ data:
           },
           "gridPos": {
             "x": 0,
-            "y": 33,
+            "y": 41,
             "w": 18,
             "h": 9
           },
@@ -415,7 +514,7 @@ data:
           ]
         },
         {
-          "id": 9,
+          "id": 11,
           "title": "Âge des montants saisis (jours)",
           "type": "table",
           "datasource": {
@@ -424,7 +523,7 @@ data:
           },
           "gridPos": {
             "x": 18,
-            "y": 33,
+            "y": 41,
             "w": 6,
             "h": 9
           },
