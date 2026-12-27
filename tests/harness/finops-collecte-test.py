@@ -163,6 +163,18 @@ class Collecte(unittest.TestCase):
         self.assertEqual(finops.line("finops_usage", 0.0000004, unit="x"), 'finops_usage{unit="x"} 0')
         self.assertEqual(finops.line("finops_usage", 3.86, unit="x"), 'finops_usage{unit="x"} 3.86')
 
+    def test_signature_identique_a_openssl(self):
+        with tempfile.TemporaryDirectory() as work:
+            key, message = Path(work, "k.pem"), Path(work, "m")
+            key.write_text(KEY)
+            message.write_bytes(b"message")
+            pkcs1 = subprocess.run(["openssl", "rsa", "-in", str(key), "-traditional"],
+                                   capture_output=True, text=True).stdout or KEY
+            expected = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key), str(message)],
+                                      check=True, capture_output=True).stdout
+        for pem in (KEY, pkcs1, KEY + "OCI_API_KEY\n"):
+            self.assertEqual(finops.rs256(pem, b"message"), expected)
+
     def test_cronjob_et_reglages_gcp(self):
         manifest = (SOURCE / "cronjob.yaml").read_text()
         audience = re.search(r"audience: (\S+)", manifest).group(1)
