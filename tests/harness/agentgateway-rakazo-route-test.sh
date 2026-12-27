@@ -123,9 +123,9 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
     check([$keys[] | select((.allowedModels // []) | index("personal/famille")) | .metadata.name] == ["rakazo-famille"];
       "personal/famille must be admitted by the rakazo-famille key only"),
     check([$llm.models[] | select(.name == "personal/famille") | .params]
-        == [{baseUrl: "https://api.minimax.io/v1", model: "MiniMax-M4", apiKey: "$MINIMAX_API_KEY"}]
+        == [{baseUrl: "https://api.minimax.io/v1", model: "DeepSeek-Flash", apiKey: "$MINIMAX_API_KEY"}]
         and ([$llm.virtualModels[]? | select(.name == "personal/famille")] == []);
-      "personal/famille must be MiniMax only, without fallback"),
+      "personal/famille must be DeepSeek-Flash of the MiniMax subscription only, without fallback"),
     check($mcp[0] | has("mcp") | not; "MCP targets must be declared on a named route"),
     ( $mcp[0] | .. | objects | select(has("backends")) | . as $r | .name as $route
     | if ($others | index($route)) != null then
@@ -151,10 +151,10 @@ if [[ -s "$work/errors.txt" ]]; then
   exit 1
 fi
 # Le modele par defaut est celui de la cle `rakazo-famille` ; la seule connexion privee ouverte est la passerelle.
-jq -e '.data | .PI_DEFAULT_MODEL == "personal/famille" and .RAKAZO_LOCAL_MODELS == "personal/famille"
+jq -e '.data | .PI_DEFAULT_MODEL == "personal/famille" and .RAKAZO_LOCAL_MODELS == "personal/famille" and .RAKAZO_LOCAL_VISION_MODELS == "personal/famille"
     and .RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS == "agentgateway.agentgateway.svc.cluster.local"' \
   <(yq -o=json '.' k8s/applications/ai/rakazo/configmap.yaml) >/dev/null \
-  || { echo "agentgateway personal/famille default: FAIL: Rakazo default model must be personal/famille, private model host the gateway only" >&2; exit 1; }
+  || { echo "agentgateway personal/famille default: FAIL: Rakazo default model must be personal/famille with image input, private model host the gateway only" >&2; exit 1; }
 echo "agentgateway personal/rakazo contract: PASS (Claude then MiniMax, rakazo key only, quota and budget errors only)"
 
 # Les deux cles sur la vraie passerelle : configuration livree, fournisseurs factices, cles jetables.

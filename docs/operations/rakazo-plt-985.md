@@ -116,7 +116,7 @@ Préalables : liaison `family` appliquée dans Authentik (au moins 12 minutes ap
    n'est créé.
 7. Une inscription par mot de passe avec une adresse inconnue est refusée.
 8. A envoie un message à son bot : le tableau de bord Agentgateway le compte sous la clé `rakazo-famille`, modèle
-   `MiniMax-M4`, et rien ne s'ajoute à la clé `rakazo`. Un bot du propriétaire reste compté sous `rakazo`. Son
+   `DeepSeek-Flash`, et rien ne s'ajoute à la clé `rakazo`. Un bot du propriétaire reste compté sous `rakazo`. Son
    approbation automatique suit la même connexion : sans autre activité, faire exécuter par son bot une action approuvée
    automatiquement ; rien ne s'ajoute à la clé `rakazo-famille`.
 9. Supprimer les objets de test. Noter le résultat de chaque point dans PLT-1057.
@@ -203,7 +203,7 @@ lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets
 
 | Compte | Alias d'Agentgateway | Clé | Plafond par 24 h |
 |---|---|---|---|
-| Sans connexion propre (défaut de l'instance) | `personal/famille` (MiniMax) | `rakazo-famille` | 10 M de jetons, partagés |
+| Sans connexion propre (défaut de l'instance) | `personal/famille` (DeepSeek-Flash, abonnement MiniMax) | `rakazo-famille` | 10 M de jetons, partagés |
 | Propriétaire, par sa connexion personnelle | `personal/rakazo` (Claude, puis MiniMax) | `rakazo` | 10 M de jetons |
 
 Le défaut passe par le fournisseur `local` (API compatible OpenAI), réglé dans `rakazo-config`. `rakazo-api` et
@@ -235,7 +235,7 @@ forfait MiniMax est partagé avec la Factory. Ces deux variables ne règlent
 pas la connexion personnelle : y saisir 96 000 (« Limite de contexte ») et 24 000 (sortie), puis « Enregistrer ». La description des 125 outils de l'agent
 personnel prend près de 29 000 jetons (mesure avant v0.43.0, qui charge ces outils à la demande en conversation). [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
 accepte 1 M de contexte et 128 K de réponse ; [MiniMax-M4](https://platform.minimax.io/docs/guides/models-intro) 1 M de
-contexte (réponse maximale non publiée sur cette page).
+contexte (réponse maximale non publiée sur cette page) ; [DeepSeek-Flash](https://platform.minimax.io/docs/api-reference/text-openai-api), le modèle des proches, 1 M de contexte.
 
 **La réponse vaut un quart du contexte, pas moins.** Rakazo retire l'ancien de la conversation quand l'entrée dépasse
 « contexte moins réponse ». La bibliothèque `pi-ai` 1.7.0 garde alors la taille du dernier appel, mesurée avant ce
@@ -270,7 +270,12 @@ Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur sec
 | `DEJA_PRESENT` | connexion déjà là ; seuls sont complétés un rôle sans choix et la lecture des images |
 | `ECHEC <étape>` | `configuration`, `attente-api`, `connexion`, `lecture`, `creation`, `images`, `role-principal` ou `role-approbation` |
 
-**Photos jointes** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
+**Photos jointes, proches** : `RAKAZO_LOCAL_VISION_MODELS` déclare que `personal/famille` lit les images. La photo part
+chez MiniMax, comme le texte. Un proche qui relie son ordinateur Mac ou Windows envoie aussi à MiniMax les captures
+d'écran que son assistant regarde. L'approbation automatique de son compte utilise le même modèle, DeepSeek-Flash.
+Photo jointe par un proche, et texte piégé avec DeepSeek-Flash : NOT_TESTED.
+
+**Photos jointes, propriétaire** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
 alors au modèle, sans ordinateur ni sandbox. Une connexion nouvelle le porte dès sa création. Sur une connexion déjà là,
 le Job pose ce seul réglage du modèle, garde les limites en service et journalise `RAKAZO_MODELE_IMAGES=POSEES`. Git
 fait foi : une case décochée dans l'interface est recochée à la synchronisation suivante. Claude et le repli MiniMax-M4

@@ -22,6 +22,8 @@ data:
   PI_DEFAULT_MODEL: personal/famille
   PI_DEFAULT_CREDENTIALS: host
   RAKAZO_LOCAL_MODELS: personal/famille
+  # Les proches peuvent joindre une photo : le modele servi sous cet alias (DeepSeek-Flash) lit les images.
+  RAKAZO_LOCAL_VISION_MODELS: personal/famille
   RAKAZO_LOCAL_MODELS_URL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
   # Fenetre utile et longueur de reponse, sous les limites de Claude et du repli MiniMax. Cout : runbook.
   # Reponse = un quart de la fenetre : moins, et un long echange rend « output limit » (runbook).
