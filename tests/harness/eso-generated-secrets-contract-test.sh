@@ -43,7 +43,8 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-home-assistant": ("home-assistant", "ha-", r"^ha-mcp-token$"),
           "k8s-rhdh-poc": ("rhdh-poc", "rhdh-", r"^rhdh-poc-mcp-token$"),
           "k8s-paperless": ("paperless", "paperless-", r"^paperless-assistant-seed$"),
-          "k8s-miniflux": ("miniflux", "miniflux-", r"^miniflux-assistant-seed$")}
+          "k8s-miniflux": ("miniflux", "miniflux-", r"^miniflux-assistant-seed$"),
+          "k8s-wellness": ("wellness", "sparkyfitness-", r"^sparkyfitness-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -291,6 +292,11 @@ def world():
         "rb-miniflux": binding("k8s-miniflux", "miniflux"),
         "src-miniflux": source("miniflux-assistant-seed", "miniflux", "T5", "seed"),
         "copy-miniflux": copy_es("mcp-gateway-miniflux", "mcp-gateway", "k8s-miniflux", "miniflux-assistant-seed"),
+        "store-wellness": store("k8s-wellness", "wellness"),
+        "role-wellness": role("k8s-wellness", "wellness", ["sparkyfitness-assistant-seed"]),
+        "rb-wellness": binding("k8s-wellness", "wellness"),
+        "src-wellness": source("sparkyfitness-assistant-seed", "wellness", "T5", "seed"),
+        "copy-wellness": copy_es("mcp-gateway-wellness", "mcp-gateway", "k8s-wellness", "sparkyfitness-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),
@@ -331,6 +337,7 @@ add("bad-ha-other-secret", "role-name-not-allowed", lambda w: w["role-ha"]["rule
 add("bad-rhdh-other-secret", "role-name-not-allowed", lambda w: w["role-rhdh"]["rules"][0]["resourceNames"].append("rhdh-poc-session"))
 add("bad-paperless-other-secret", "role-name-not-allowed", lambda w: w["role-paperless"]["rules"][0]["resourceNames"].append("paperless-oidc"))
 add("bad-miniflux-other-secret", "role-name-not-allowed", lambda w: w["role-miniflux"]["rules"][0]["resourceNames"].append("miniflux-oidc"))
+add("bad-wellness-other-secret", "role-name-not-allowed", lambda w: w["role-wellness"]["rules"][0]["resourceNames"].append("sparkyfitness-db-app"))
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
 add("bad-generator-no-refreshpolicy", "generator-not-createdonce", lambda w: w["grafana"]["spec"].pop("refreshPolicy"))

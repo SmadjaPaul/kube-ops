@@ -41,6 +41,7 @@ application	mcp-paul-hermes
 application	mcp-photos
 application	mcp-plateforme-rakazo
 application	mcp-recettes
+application	mcp-sante
 application	mealie
 application	messages
 application	metabase
@@ -122,6 +123,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-herme
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/photos
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/plateforme-rakazo
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/recettes
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/sante
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/polyfin

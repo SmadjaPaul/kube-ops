@@ -104,6 +104,19 @@ entries:
         Lire pour toi les sites que tu suis et leurs articles ; ce que ton assistant lit est envoyé au fournisseur de son modèle
       expression: |
         return {"actualites": "lecture"}
+  # Santé par « Ma santé » (docs/operations/sante-assistant.md). Portée à part, jamais offline_access : une
+  # personne déjà reliée n'y a accès qu'après un nouveau consentement, sur ce texte.
+  - id: mcp_sante_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: health reading"}
+    attrs:
+      name: "MCP gateway: health reading"
+      scope_name: sante
+      description: >-
+        Lire tes données de santé dans SparkyFitness (repas, sport, poids, mesures), sans rien modifier. Ce que ton
+        assistant lit est envoyé au fournisseur de son modèle (MiniMax).
+      expression: |
+        return {"sante": True}
   - id: mcp_paul_claude_code_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}
@@ -272,6 +285,42 @@ entries:
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_famille_demandes_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  # « Ma santé » (/sante/mcp, docs/operations/sante-assistant.md) : connexion à part, ouverte au groupe `family`. La
+  # refuser ne retire rien d'autre.
+  - id: mcp_sante_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/sante}
+    attrs:
+      authorization_flow: !KeyOf mcp_autorisation_flow
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-sante
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      # Même sujet que le client SparkyFitness (apps-sparkyfitness.yaml) : c'est la clé du compte.
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_sante_scope
+  - id: mcp_sante_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-sante}
+    attrs:
+      name: Ma santé
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_sante_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_sante_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
   # Recettes de chacun dans Mealie, en lecture (/recettes/mcp). Ouvert au groupe `family` : le compte Mealie est celui
   # de la clé que la personne dépose elle-même dans son connecteur (docs/operations/recettes-assistant.md).

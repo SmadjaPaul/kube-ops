@@ -13,3 +13,6 @@ resources:
   - external-secret.yaml
   - networkpolicy.yaml
   - route-external.yaml
+  - assistant-seed.yaml
+  - eso-k8s-reader-rbac.yaml
+  - assistant-keys.yaml
