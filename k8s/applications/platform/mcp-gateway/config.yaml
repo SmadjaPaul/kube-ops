@@ -626,6 +626,41 @@ binds:
                       (mcp.params.name.endsWith("create_place") || mcp.params.name.endsWith("create_and_assign_place") ||
                       mcp.params.name.endsWith("update_place")) && has(mcp.params.arguments) && has(mcp.params.arguments.image_url)
                     reject: image_url is not allowed, the person adds the picture in TREK
+                  # TREK renders Markdown, and the browser of every member loads the pictures of it: a picture address
+                  # written by the agent would send data out. Looked for in all the strings, nested ones included
+                  # (toJson). A plain link stays admitted.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      ["create_trip", "update_day", "create_day_note", "create_place", "create_and_assign_place",
+                      "update_place", "assign_place_to_day", "update_assignment_time", "create_transport",
+                      "update_transport", "create_reservation", "update_reservation", "create_accommodation",
+                      "create_place_accommodation", "link_hotel_accommodation", "create_budget_item",
+                      "update_budget_item", "create_packing_item", "toggle_packing_item", "create_todo",
+                      "toggle_todo", "update_day_note", "move_assignment", "update_assignment_notes",
+                      "update_accommodation"].exists(t, mcp.params.name.endsWith(t)) && has(mcp.params.arguments) &&
+                      toJson(mcp.params.arguments).matches(r"!\[|\]:|<")
+                    reject: 'no picture, HTML or reference definition in a text (no "![", "]:" or "<"); a plain link is fine'
+                  # TREK: a change never empties a field of a shared trip.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      ["update_day", "update_place", "update_assignment_time", "update_transport",
+                      "update_reservation", "update_budget_item", "update_day_note", "update_assignment_notes",
+                      "update_accommodation"].exists(t, mcp.params.name.endsWith(t)) && !(has(mcp.params.arguments)
+                      && mcp.params.arguments.all(k, mcp.params.arguments[k] != null &&
+                      (type(mcp.params.arguments[k]) != string ||
+                      mcp.params.arguments[k].matches(r"[^\s\x{FEFF}\x{200B}]")) && (type(mcp.params.arguments[k])
+                      != list || size(mcp.params.arguments[k]) > 0) && (type(mcp.params.arguments[k]) != map ||
+                      size(mcp.params.arguments[k]) > 0)))
+                    reject: 'a change takes no empty or null value: give the new text, or the person clears the field in TREK'
+                  # TREK clears the time that this tool does not name.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("update_assignment_time") && !(has(mcp.params.arguments) &&
+                      has(mcp.params.arguments.place_time) && has(mcp.params.arguments.end_time))
+                    reject: 'give both place_time and end_time: the one left out is cleared'
                   # The file API lists the whole space: only the names under Agent/ leave the gateway.
                   # An evaluation error rejects the answer.
                   - kind: expression

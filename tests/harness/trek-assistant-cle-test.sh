@@ -79,7 +79,7 @@ others = [(2, "user", other, ISSUER, 0), (3, "admin", None, None, 0), (4, "admin
 path, base = database("ok.db", owner, *others)
 before = list(base.iterdump())
 for short in ("", "x" * 31):
-    check(run(path, short) == 0 and list(base.iterdump()) == before, "graine vide ou courte : une ecriture")
+    check(run(path, short) == "GRAINE_ABSENTE" and list(base.iterdump()) == before, "graine vide ou courte : une ecriture")
 check(run(path) == 1, "proprietaire non inscrit")
 tokens = rows(base, "select user_id, access_token_hash, audience, scopes from oauth_tokens")
 expected = hashlib.sha256(("trekoa_" + hashlib.sha256(f"{seed}:trek:{sub}".encode()).hexdigest()).encode()).hexdigest()
@@ -96,11 +96,20 @@ check(run(path, seed[::-1]) == 1, "rotation de la graine")
 check(len(rows(base, "select 1 from oauth_tokens")) == 1 and rows(base, "select access_token_hash from oauth_tokens")[0][0] != expected,
       "rotation : ancien jeton garde")
 check(rows(base, "select enabled from addons where id = 'mcp'") == [(0,)], "module reactive contre l'administrateur")
-# Session revoquee par la personne : elle reste revoquee.
+# Session revoquee par la personne : rien n'est recree, ni avec une autre graine, ni pour un autre sujet.
 base.execute("update oauth_tokens set revoked_at = current_timestamp")
 base.commit()
-check(run(path, seed[::-1]) == 0 and rows(base, "select count(*), count(revoked_at) from oauth_tokens") == [(1, 1)],
-      "session revoquee recreee")
+revoked = rows(base, "select * from oauth_tokens")
+for value in (seed[::-1], seed, "n" * 48):
+    check(run(path, value) == 0 and rows(base, "select * from oauth_tokens") == revoked, "session revoquee recreee")
+base.execute("update users set oidc_sub = ? where id = 1", ("e" * 64,))
+base.commit()
+check(run(path, "n" * 48) == 0 and rows(base, "select * from oauth_tokens") == revoked, "revocation perdue avec un autre sujet")
+# Reouverture : le geste exact de la doc, puis le passage suivant.
+subprocess.run([sys.executable, "-I", script, "--rouvrir"], check=True, env={**os.environ, "SQLITE_BASE": path},
+               capture_output=True)
+check(rows(base, "select 1 from oauth_tokens") == [] and run(path) == 1, "reouverture")
+check(rows(base, "select enabled from addons where id = 'mcp'") == [(0,)], "reouverture : module reactive")
 # Plus aucun administrateur relie : le jeton actif est retire.
 path, base = database("parti.db", owner)
 run(path)
@@ -113,11 +122,22 @@ run(path)
 base.execute("insert into users(id, role, oidc_sub, oidc_issuer) values (9, 'admin', ?, ?)", (other, ISSUER))
 base.commit()
 check(run(path) == "PLUSIEURS_ADMINISTRATEURS" and rows(base, "select 1 from oauth_tokens") == [], "deux administrateurs")
-# Schema inconnu : aucune ecriture.
-for name, change in (("colonne.db", "alter table oauth_tokens add column device text;"), ("table.db", "drop table addons;")):
-    path, base = database(name, owner, schema=SCHEMA + change)
-    before = list(base.iterdump())
-    check(run(path) == "SCHEMA_INATTENDU" and list(base.iterdump()) == before, f"schema inconnu : {name}")
+# Schema inconnu : rien n'est ajoute, et le jeton deja inscrit est retire tant que ses colonnes sont lisibles.
+for name, change in (("colonne.db", "alter table oauth_tokens add column device text"), ("table.db", "drop table addons"),
+                     ("users.db", "alter table users drop column oidc_sub")):
+    path, base = database(name, owner)
+    run(path)
+    base.execute(change)
+    base.commit()
+    check(run(path) == "SCHEMA_INATTENDU" and rows(base, "select 1 from oauth_tokens") == []
+          and len(rows(base, "select 1 from oauth_clients")) == 1, f"schema inconnu : {name}")
+path, base = database("illisible.db", owner, schema=SCHEMA + "alter table oauth_tokens drop column revoked_at;")
+before = list(base.iterdump())
+check(run(path) == "SCHEMA_INATTENDU" and list(base.iterdump()) == before, "schema illisible : une ecriture")
+# Graine disparue : le jeton actif est retire.
+path, base = database("graine.db", owner)
+run(path)
+check(run(path, "") == "GRAINE_ABSENTE" and rows(base, "select 1 from oauth_tokens") == [], "graine disparue : jeton garde")
 # Base absente : jamais creee.
 absent = os.path.join(work, "absente.db")
 try:

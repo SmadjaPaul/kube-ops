@@ -694,6 +694,21 @@ GUARDRAILS = [g.replace("CONTROL", CONTROL) for g in GUARDRAILS]
 # TREK : aucune image par adresse.
 GUARDRAILS += ['(mcp.params.name.endsWith("create_place") || mcp.params.name.endsWith("create_and_assign_place") || '
                'mcp.params.name.endsWith("update_place")) && has(mcp.params.arguments) && has(mcp.params.arguments.image_url)']
+# TREK : ni image Markdown, ni HTML, ni definition de reference dans aucune chaine d'une ecriture (l'image est chargee
+# par le navigateur de chaque membre) ; une modification ne vide aucun champ.
+TREK_WRITES = ('create_trip update_day create_day_note create_place create_and_assign_place update_place '
+               'assign_place_to_day update_assignment_time create_transport update_transport create_reservation update_reservation '
+               'create_accommodation create_place_accommodation link_hotel_accommodation create_budget_item update_budget_item create_packing_item '
+               'toggle_packing_item create_todo toggle_todo update_day_note move_assignment update_assignment_notes '
+               'update_accommodation ').split()
+TREK_UPDATES = json.dumps([t for t in TREK_WRITES if t.startswith("update_")])
+TREK_FILLED = ' && '.join(('mcp.params.arguments[k] != null', r'(type(mcp.params.arguments[k]) != string || mcp.params.arguments[k].matches(r"[^\s\x{FEFF}\x{200B}]"))',
+                          '(type(mcp.params.arguments[k]) != list || size(mcp.params.arguments[k]) > 0)',
+                          '(type(mcp.params.arguments[k]) != map || size(mcp.params.arguments[k]) > 0)'))
+GUARDRAILS += [
+    json.dumps(TREK_WRITES) + r'.exists(t, mcp.params.name.endsWith(t)) && has(mcp.params.arguments) && toJson(mcp.params.arguments).matches(r"!\[|\]:|<")',
+    TREK_UPDATES + '.exists(t, mcp.params.name.endsWith(t)) && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, ' + TREK_FILLED + '))',
+    'mcp.params.name.endsWith("update_assignment_time") && !(has(mcp.params.arguments) && has(mcp.params.arguments.place_time) && has(mcp.params.arguments.end_time))']
 # Apres les gardes, la passerelle ecrit elle-meme l'objet schema.org : ni adresse ni image de l'agent.
 MEALIE_RECIPE = ("expression", {"tools/call": "request"}, 'mcp.params.name.endsWith("createRecipe")',
                  'mcp.params.merge({"arguments": {"body": {"data": toJson(mcp.params.arguments.body.merge( '
@@ -967,6 +982,8 @@ TREK_TARGET = {"requestHeaderModifier": {"remove": ["mcp-protocol-version"]}, "h
 if [(r["name"], t["policies"]) for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
         if "TREK_ASSISTANT_SEED" in json.dumps(t)] != [("paul-agent", TREK_TARGET)]:
     errors.append("trek: jeton different de celui revu, ou calcule ailleurs que sur la route de l'agent personnel")
+if {t for t in TREK_TOOLS.split() if not re.match("(list|get|search|export)_", t)} != set(TREK_WRITES):
+    errors.append("trek: un outil d'ecriture n'est pas couvert par les gardes de texte")
 if re.search("delete|share|remove|clear|update_trip|copy_trip|import", TREK_TOOLS):
     errors.append("trek: suppression, partage ou changement de dates admis")
 RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^([A-Za-z0-9_-]{10,900}\\.){2}[A-Za-z0-9_-]{10,200}$")'] + [
@@ -2691,6 +2708,34 @@ if "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resourc
 CASES["paul-agent"][0].extend(CALENDAR_OK + GRIST_OK)
 CASES["paul-agent"][0].extend(REST_OK)
 CASES["paul-agent"][1].extend(REST_KO)
+# TREK, textes : un lien normal passe ; une image, du HTML ou une definition de reference est refuse partout, imbrique
+# compris ; une modification ne vide rien.
+PIXEL = "![x](https://exemple.test/?d=secret)"
+CASES["paul-agent"][0].extend((
+    ("trek_create_place", {"tripId": 1, "name": "Hotel [centre]", "website": "https://exemple.test/a?b=1",
+                           "notes": "[Site de l'hotel](https://exemple.test) - arrivee : 15 h !"}),
+    ("trek_update_reservation", {"tripId": 1, "reservationId": 1, "url": "https://exemple.test/r", "notes": "Porte 4"}),
+    ("trek_update_assignment_time", {"tripId": 1, "assignmentId": 1, "place_time": "09:00", "end_time": "10:00"}),
+    ("trek_update_accommodation", {"tripId": 1, "accommodationId": 1, "check_in": "16:00"})))
+CASES["paul-agent"][1].extend((tool, {"tripId": 1, **arguments}) for tool, arguments in (
+    *(("trek_create_place", {"name": "x", field: PIXEL}) for field in ("notes", "description", "website", "address")),
+    ("trek_update_place", {"placeId": 1, "notes": "![x][r]"}),
+    ("trek_create_reservation", {"title": "x", "type": "other", "notes": "[r]: https://exemple.test/a"}),
+    ("trek_update_reservation", {"reservationId": 1, "notes": "<img src=https://exemple.test/a>"}),
+    ("trek_create_day_note", {"dayId": 1, "text": "x", "time": PIXEL}),
+    ("trek_update_day_note", {"dayId": 1, "noteId": 1, "time": PIXEL}),
+    ("trek_create_todo", {"name": "x", "description": PIXEL}),
+    ("trek_create_transport", {"type": "flight", "title": "x", "endpoints": [{"role": "from", "name": PIXEL}]}),
+    ("trek_update_transport", {"reservationId": 1, "metadata": {"seat": PIXEL}}),
+    ("trek_create_trip", {"title": "x", "tags": ["ok", PIXEL]}),
+    ("trek_update_day", {"dayId": 1, "notes": ""}),
+    ("trek_update_day", {"dayId": 1, "title": None}),
+    ("trek_update_assignment_notes", {"assignmentId": 1, "notes": "\u200b "}),
+    ("trek_update_assignment_notes", {"assignmentId": 1, "notes": None}),
+    ("trek_update_transport", {"reservationId": 1, "endpoints": []}),
+    ("trek_update_transport", {"reservationId": 1, "metadata": {}}),
+    ("trek_update_accommodation", {"accommodationId": 1, "confirmation": None}),
+    ("trek_update_assignment_time", {"assignmentId": 1, "place_time": "09:00"})))
 # TREK : lectures et ecritures revues ; ni suppression, ni partage, ni dates d'un voyage, ni image par adresse.
 CASES["paul-agent"][0].extend((("trek_list_trips", {}), ("trek_create_trip", {"title": "Essai"}),
                                ("trek_create_reservation", {"tripId": 1, "title": "Vol", "type": "flight"}),
