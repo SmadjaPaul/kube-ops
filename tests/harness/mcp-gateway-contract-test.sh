@@ -322,6 +322,21 @@ if sorted(parcours["acces"]["lecture"]) != ["immich", "mealie", "opencloud"] or 
 if (mot["windows"], mot["prereglage"]) != ({"matrix": "winget install --id Element.Element --exact --source winget --scope user "
         "--accept-package-agreements --accept-source-agreements"}, {"matrix": "https://mobile.element.io/element?account_provider=smadja.dev"}):
     errors.append("accueil : commande Windows ou préréglage")
+# Consentements (27/12) : rien sur l'ordinateur ni en lecture sans avoir dit la portée et reçu un oui.
+acces = parcours["acces"]
+for texte, voulus in (
+        (mot["installer"], ("ne le propose qu'après avoir dit", "lancer des commandes, de lire et changer tes fichiers, d'ouvrir des applications et de piloter l'écran",
+                            "Ce que je lis part à MiniMax. » Attends un oui. Sinon, donne le lien.", "accepte aussi les conditions de winget et d'Element",
+                            "montre-la, attends son accord", "Si elle échoue, donne le lien, sans autre commande.", "propose d'éteindre le réglage",
+                            "« Autoriser les bots à utiliser cet ordinateur »", "Paramètres (Settings), Ordinateurs (Computers)")),
+        (acces["consigne"], ("Avant toute lecture, dis `avant`, mot pour mot, et attends un oui.",)),
+        (acces["guide"], ("si tu autorises l'accès à ton ordinateur, je peux y lire et changer des fichiers",)),
+        (acces["limites"], ("L'accès à un ordinateur est à part",)),
+        (acces["lecture"]["immich"], ("Avec une clé que tu crées", "pas les images", "Pour arrêter : supprime la clé dans Photos.")),
+        (acces["lecture"]["mealie"], ("communs à tous", "dis-le à Paul")),
+        (acces["lecture"]["opencloud"], ("En essai.", "après que Paul t'a ajouté", "après ton oui", "« Ajouter un serveur »", "Pour arrêter : demande à Paul")),
+        (parcours["changements"], ("après un oui, je transmets ta demande à Paul",))):
+    errors += [f"parcours : consentement ou limite sans « {p} »" for p in voulus if p not in texte]
 # Un guide par application (demande de Paul, 26/12) : la meme liste partout, 600 caracteres, un lien, aucun secret demande.
 sheet = json.load(open(f"{app}/accueil.json"))
 wanted = [f["id"] for f in sheet["fiches"]]
