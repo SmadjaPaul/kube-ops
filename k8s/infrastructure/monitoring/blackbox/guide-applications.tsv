@@ -1,4 +1,4 @@
-# PLT-1113 : guide des applications (Atlas, declared.yaml). "id" sondee, ou "id<TAB>raison" (exception). Voir guide-probes-test.sh.
+# PLT-1113 : guide des applications (mcp-gateway/accueil.json). "id" sondee, ou "id<TAB>raison" (exception). Voir guide-probes-test.sh.
 rakazo
 immich
 paperless
