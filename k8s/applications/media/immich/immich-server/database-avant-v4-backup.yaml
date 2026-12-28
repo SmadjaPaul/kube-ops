@@ -1,5 +1,5 @@
-# Sauvegarde de base à la demande juste avant Immich 4 (docs/operations/immich-4-montee.md) : la migration est sans
-# retour. À retirer dans les semaines qui suivent : si la rétention R2 l'efface, Argo la recrée avec des données 4.x.
+# Sauvegarde de base à la demande, prise avant la montée d'Immich 3.4.3 vers 4.x. À retirer dans les semaines qui
+# suivent : si la rétention R2 (14 jours) l'efface, Argo la recrée avec les données du moment.
 apiVersion: postgresql.cnpg.io/v1
 kind: Backup
 metadata:
