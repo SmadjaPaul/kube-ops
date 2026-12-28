@@ -92,7 +92,7 @@ class Travail:
         maintenant = time.time()
         titres, artistes = reco.profil(self.store.ecoutes(c["sub"]), self.polyfin.ecoutes(c), maintenant)
         if not artistes:
-            return {"message": "Pas encore d'écoutes : écoutez dans Polyfin ou déposez votre export Spotify."}
+            return {"message": "Pas encore d'écoutes : écoute dans Polyfin ou dépose ton export Spotify."}
         graines, voisins = reco.voisinage(artistes, self.lb)
         self._verifier(c)
         def pistes(artiste):
