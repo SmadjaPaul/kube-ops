@@ -192,6 +192,24 @@ results:
   kind: ExternalSecret
   policy: eso-k8s-store-guard
   resources:
+  - immich-gateway-seed
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - immich-seed-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - immich-other-secret
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
   - oidc-other-namespace
   result: fail
 - isValidatingPolicy: true

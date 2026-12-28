@@ -556,6 +556,60 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: immich-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: immich-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-immich
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: immich-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: immich-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-immich
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: immich-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: immich-postgresql-app
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-immich
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: oidc-other-namespace
   namespace: app
 spec:

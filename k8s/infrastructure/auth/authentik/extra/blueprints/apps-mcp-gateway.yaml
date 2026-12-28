@@ -129,6 +129,18 @@ entries:
         return {"actualites": "lecture"}
   # Santé par « Ma santé » (docs/operations/sante-assistant.md). Portée à part, jamais offline_access : une
   # personne déjà reliée n'y a accès qu'après un nouveau consentement, sur ce texte.
+  - id: mcp_photos_albums_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: albums of the person"}
+    attrs:
+      name: "MCP gateway: albums of the person"
+      scope_name: photos_albums
+      description: >-
+        Créer des albums dans Photos avec des photos que tu peux voir, y compris celles d'un partenaire ou d'un album
+        partagé, sans rien supprimer, modifier ni partager. Les noms d'albums et les identifiants des photos passent
+        par le fournisseur du modèle de ton assistant (MiniMax).
+      expression: |
+        return {"photos_albums": True}
   - id: mcp_sante_scope
     model: authentik_providers_oauth2.scopemapping
     identifiers: {name: "MCP gateway: health reading"}
@@ -140,6 +152,20 @@ entries:
         assistant lit est envoyé au fournisseur de son modèle (MiniMax).
       expression: |
         return {"sante": True}
+  # Photos par « Mes photos » (docs/operations/photos-assistant.md). Portée à part : la page de consentement nomme les
+  # photos, et une connexion faite avant ne lit plus tant que la personne n'a pas relié de nouveau et accepté.
+  - id: mcp_photos_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: photos of the person"}
+    attrs:
+      name: "MCP gateway: photos of the person"
+      scope_name: photos
+      description: >-
+        Lire dans Photos les dates, les liens, les lieux (ville, région, pays, jamais la position exacte) et les noms
+        d'albums et de personnes, y compris pour ce qu'un partenaire ou un album partagé te montre, sans voir les
+        images ni rien modifier ; ce que ton assistant lit est envoyé au fournisseur de son modèle (MiniMax)
+      expression: |
+        return {"photos": "lecture"}
   # « Mes fichiers » (docs/operations/agent-fichiers.md) : portée `fichiers`, à elle seule, pour que la page de
   # consentement nomme les fichiers et leur envoi au fournisseur du modèle. La route l'exige : une connexion faite avant
   # ne lit plus tant que la personne n'a pas relié de nouveau et accepté.
@@ -471,12 +497,15 @@ entries:
       grant_types: [authorization_code, refresh_token]
       redirect_uris:
         - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      # Même sujet que le client Immich (apps-immich.yaml) : c'est lui qui désigne le compte Photos.
       sub_mode: hashed_user_id
       access_token_validity: minutes=5
       refresh_token_validity: days=30
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_photos_scope
   - id: mcp_photos_application
     model: authentik_core.application
     identifiers: {slug: mcp-photos}
@@ -489,6 +518,40 @@ entries:
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_photos_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  # « Mes albums » (photos-assistant.md) : la seule écriture dans Photos, connexion à part que la personne ajoute ou non.
+  - id: mcp_photos_albums_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/photos-albums}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-photos-albums
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_photos_albums_scope
+  - id: mcp_photos_albums_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-photos-albums}
+    attrs:
+      name: Mes albums
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_photos_albums_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_photos_albums_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
   # PLT-746: owner group of the engineering route, Paul only (PLT-769). Declared here since
   # Hermes Engineering was retired; the name does not change, so the membership is kept.

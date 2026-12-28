@@ -193,6 +193,7 @@ REDIRECTS = {
     "mcp-fichiers": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-sante": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-modifier": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-photos-albums": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-paul-agent": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8459/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
@@ -259,7 +260,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. trek : ouverte a family, fiche a ecrire dans la source Atlas. lasuite-docs et lasuite-drive : en veille. vikunja : abandonnee, jamais proposee par l'assistant. ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e", "trek"}
+SANS_FICHE = {"cloudflare", "vikunja", "lasuite-docs", "lasuite-drive", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "ntfy", "invoice-ninja", "lasuite-docs-e2e", "lasuite-drive-e2e", "trek"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -334,7 +335,7 @@ for texte, voulus in (
         (acces["consigne"], ("Avant toute lecture, dis `avant`, mot pour mot, et attends un oui.",)),
         (acces["guide"], ("si tu autorises l'accès à ton ordinateur, je peux y lire et changer des fichiers",)),
         (acces["limites"], ("L'accès à un ordinateur est à part",)),
-        (acces["lecture"]["immich"], ("Avec une clé que tu crées", "pas les images", "Pour arrêter : supprime la clé dans Photos.")),
+        (acces["lecture"]["immich"], ("sans clé à créer", "après ton oui", "pas les images", "Pour arrêter : supprime les connexions Mes photos et Mes albums, et dans Photos les clés Assistant et Assistant albums.")),
         (acces["lecture"]["mealie"], ("communes à tous", "de chez toi", "dis-le à Paul")),
         (acces["lecture"]["opencloud"], ("En essai.", "après ton oui", "« Ajouter un serveur »", "« Connecter OAuth » et accepte", "supprime « Mes fichiers »")),
         (parcours["changements"], ("après un oui, je transmets ta demande à Paul",))):
@@ -353,12 +354,15 @@ for one, text in sheet["guides"].items():
 liaisons = json.load(open(f"{app}/accueil.json"))["liaisons"]
 guide = json.dumps(liaisons, ensure_ascii=False)
 if [(g["id"], g["liaison"]) for g in liaisons["guides"]] != [("immich", "photos")] or len(guide) > 4000 \
-        or not all(p in guide for p in ("moins de 3 minutes", "Ne demande jamais la clé", "supprime-la", "je le fais avec toi", "après son oui",
-                                        "photos d'un partenaire", "leur type", "même ceux partagés avec toi", "nom des personnes", "MiniMax, lit toutes ces informations", "« Tout sélectionner » décoché", "« Afficher dans la vue chronologique » éteint")) \
-        or set(re.findall(r"`([a-z]+[.][a-z]+)`", guide)) != {"album.read", "asset.read", "person.read"} \
-        or not set(re.findall(r"https?://[^\s\"»]+", guide)) == {"https://photos.smadja.dev/user-settings?isOpen=api-keys", "https://ai.smadja.dev/app?mcp",
-                                                                "https://mcp.smadja.dev/photos/mcp"}:
-    errors.append("guides : liaison, droits, liens ou consigne de cle differents")
+        or not all(p in guide for p in ("moins de 3 minutes", "Aucune clé à créer ni à coller", "Ne demande jamais de clé", "supprime-la", "je le fais avec toi", "après son oui",
+                                        "photos d'un partenaire", "leur type", "même ceux partagés avec toi", "nom des personnes", "MiniMax, lit toutes ces informations", "administrateur", "« Afficher dans la vue chronologique » éteint",
+                                        "supprime « Mes photos » et « Mes albums »", "« Assistant (Mes applications) », qui lit", "« Assistant albums (Mes applications) », qui crée les albums",
+                                        "Supprimer l'une laisse l'autre", "jamais la position exacte", "couvrent aussi ce qu'un partenaire ou un album partagé te montre")) \
+        or re.search(r"X-Cle|asset\.read|Nouvelle clé API|colle ta clé", guide) \
+        or not set(re.findall(r"https?://[^\s\"»]+", guide)) == {"https://photos.smadja.dev", "https://photos.smadja.dev/user-settings?isOpen=api-keys",
+                                                                "https://ai.smadja.dev/app?mcp", "https://mcp.smadja.dev/photos/mcp",
+                                                                "https://mcp.smadja.dev/photos/albums/mcp"}:
+    errors.append("guides : liaison, liens ou consigne differents")
 # Textes pour des proches qui n'habitent pas chez Paul (sa correction, 26/12) : rien sur les fonctions de sa maison, rien qui
 # ne marche que sur son reseau.
 bloc = re.search(r'"accueil": \{"consigne": .*?"\},', open(f"{app}/config.yaml").read(), re.S)
@@ -1031,28 +1035,47 @@ if re.search("delete|share|remove|clear|update_trip|copy_trip|import", TREK_TOOL
     errors.append("trek: suppression, partage ou changement de dates admis")
 RECETTES_GUARDS = ['!default(request.headers["x-recettes-key"], "").matches(r"^([A-Za-z0-9_-]{10,900}\\.){2}[A-Za-z0-9_-]{10,200}$")'] + [
     g for t in RECETTES_TOOLS.split() for g in GUARDRAILS if g.startswith(f'mcp.params.name.endsWith("{t}") &&')]
-# Photos : quatre lectures d'Immich, meme modele. Une application de plus a cle personnelle : une ligne ici, une dans CLES (plus bas).
+# Photos (photos-assistant.md) : quatre lectures d'Immich, cle calculee du sujet signe, aucune cle a coller.
 RAKAZO["photos"] = ("photos", "mcp-photos", {
-    "photos": ("searchPhotos searchPhotosByText listAlbums findPerson", "openapi https://photos.smadja.dev /config/immich-openapi.json", None)})
+    "photos": ("searchPhotos searchPhotosByText listAlbums findPerson listPlaces", "openapi https://photos.smadja.dev /config/immich-openapi.json", None)})
+# « Mes albums » : une ecriture, connexion et cle a part.
+RAKAZO["photos-albums"] = ("photos/albums", "mcp-photos-albums", {
+    "albums": ("createAlbum", "openapi https://photos.smadja.dev /config/immich-albums-openapi.json", None)})
+ALBUMS_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.apps && has(jwt.photos_albums) && jwt.photos_albums == true && '
+                'has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32')
+PHOTOS_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.apps && has(jwt.photos) && jwt.photos == "lecture" && '
+                'has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32')
+PHOTOS_TARGET = {"requestHeaderModifier": {"remove": ["authorization", "x-immich-user-token", "x-immich-session-token",
+                                                     "x-immich-share-key", "x-immich-share-slug"]}, "http": {"requestTimeout": "19s"},
+                 "backendAuth": {"key": {"expression": 'sha256.encode("${IMMICH_ASSISTANT_SEED:-absent}:immich:" + jwt.sub)',
+                                         "location": {"header": {"name": "x-api-key"}}}}}
+if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if "IMMICH_ASSISTANT_SEED" in json.dumps(t)] != [PHOTOS_TARGET, {**PHOTOS_TARGET, "backendAuth": {"key": {
+            "expression": 'sha256.encode("${IMMICH_ASSISTANT_SEED:-absent}:immich-album:" + jwt.sub)',
+            "location": {"header": {"name": "x-api-key"}}}}}]:
+    errors.append("photos: cle differente de celle revue, ou calculee ailleurs que sur cette cible")
 CLES_ENTETES = ["x-recettes-key", "x-cle-personnelle"]
 CLES_POLITIQUES = {
     "recettes": {"requestHeaderModifier": {"remove": CLES_ENTETES}, "http": {"requestTimeout": "19s"},
-                 "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}},
-    "photos": {"requestHeaderModifier": {"remove": ["authorization", *CLES_ENTETES]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}}}
+                 "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}}}
 if config["config"].get("sensitiveHeaders") != CLES_ENTETES:
     errors.append("cles personnelles: les en-tetes doivent etre masques dans les journaux")
 if {r["name"]: t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
         if any(h in json.dumps(t) for h in CLES_ENTETES)} != CLES_POLITIQUES:
     errors.append("cles personnelles: cle non convertie, non retiree avant l'amont, ou lue par une autre route")
-for r in routes:  # toute route d'une personne retire ces en-tetes ; les deux routes qui les lisent les retirent avant l'amont
+for r in routes:  # toute route d'une personne retire ces en-tetes ; la route qui en lit un les retire avant l'amont
     if r["name"] in RAKAZO and (set(CLES_ENTETES) <= set(r["policies"].get("requestHeaderModifier", {}).get("remove", []))) == (r["name"] in CLES_POLITIQUES):
         errors.append(f"{r['name']}: cle personnelle retiree au mauvais endroit")
 photos_api = json.load(open(f"{app}/immich-openapi.json"))
 if {(p, m, op["operationId"]) for p, item in photos_api["paths"].items() for m, op in item.items()} != {
         ("/search/metadata", "post", "searchPhotos"), ("/search/smart", "post", "searchPhotosByText"),
-        ("/albums", "get", "listAlbums"), ("/search/person", "get", "findPerson")} or photos_api["servers"] != [{"url": "/api"}]:
-    errors.append("photos: le fichier OpenAPI doit porter les quatre lectures revues, et rien d'autre")
+        ("/albums", "get", "listAlbums"), ("/search/person", "get", "findPerson"),
+        ("/search/suggestions", "get", "listPlaces")} or photos_api["servers"] != [{"url": "/api"}]:
+    errors.append("photos: le fichier OpenAPI doit porter les cinq lectures revues, et rien d'autre")
+albums_api = json.load(open(f"{app}/immich-albums-openapi.json"))
+if {(p, m, op["operationId"]) for p, item in albums_api["paths"].items() for m, op in item.items()} != {("/albums", "post", "createAlbum")} \
+        or set(albums_api["paths"]["/albums"]["post"]["requestBody"]["content"]["application/json"]["schema"]["properties"]) != {"albumName", "assetIds"}:
+    errors.append("photos-albums: le fichier OpenAPI doit porter la seule creation d'album, nom et photos")
 CLIENT = {name: spec[1] for name, spec in RAKAZO.items()}
 oauth_names = list(dict.fromkeys([r["name"] for r in routes if r["name"] not in STATIC_KEY_ROUTES] + IDENTITIES_FIRST))
 if {CLIENT.get(n, f"mcp-{n}") for n in oauth_names} != set(REDIRECTS):
@@ -1150,6 +1173,14 @@ for route in routes:
             if not text.endswith(guard):
                 errors.append("modifier: un lot ouvert sans application, portee signee, sujet ou graine")
             text = text.removesuffix(guard)
+        if name == "photos":
+            if not text.endswith(PHOTOS_GUARD):
+                errors.append(f"{name}: photos ouvertes sans application, accord, sujet signe ou graine")
+            text = text.removesuffix(PHOTOS_GUARD)
+        if name == "photos-albums":
+            if not text.endswith(ALBUMS_GUARD):
+                errors.append(f"{name}: albums ouverts sans application, accord, sujet signe ou graine")
+            text = text.removesuffix(ALBUMS_GUARD)
         if name == "fichiers":
             if not text.endswith(" && jwt.fichiers == true"):
                 errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers")
@@ -1199,14 +1230,17 @@ for route in routes:
         if [(g.get("methods"), bool(g.get("transform"))) for g in processors] != [({"tools/call": "response"}, True)] * 2:
             errors.append("fichiers: mise en forme des reponses absente")
         processors = []
-    if name == "photos":  # cle, trois gardes d'arguments, visibilite imposee, trois listes blanches : jouees par play_cle
+    if name in ("photos", "photos-albums"):  # gardes d'arguments, visibilite imposee, listes blanches : jouees par play_cle et play_albums
         shape = [(*g.get("methods", {}).items(), bool(g.get("reject")), bool(g.get("transform"))) for g in processors]
-        call, answer = ("tools/call", "request"), ("tools/call", "response")
-        if shape != [(call, True, False)] * 4 + [(call, False, True)] + [(answer, False, True)] * 3 \
-                or processors[0]["condition"] != '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9]{30,43}$")' \
-                or '"visibility": "timeline"' not in processors[4]["transform"] \
-                or re.search("exif|atitude|city|original|checksum|thumb|owner|mail|descr|albumUsers", str(processors[5:])):
-            errors.append("photos: garde de la cle, des arguments ou liste blanche des reponses absente ou modifiee")
+        call, answer, listing = ("tools/call", "request"), ("tools/call", "response"), ("tools/list", "response")
+        secrets = "atitude|longitude|original|checksum|thumb|owner|mail|descr|albumUsers"
+        if name == "photos" and (shape != [(call, True, False)] * 4 + [(call, False, True)] + [(answer, False, True)] * 4
+                or '"visibility": "timeline", "withExif": true' not in " ".join(processors[4]["transform"].split())
+                or re.search(secrets, str(processors[5:]))):
+            errors.append("photos: garde des arguments ou liste blanche des reponses absente ou modifiee")
+        if name == "photos-albums" and (shape != [(call, True, False), (answer, False, True), (listing, False, True)]
+                or 'k in ["albumName", "assetIds"]' not in processors[0]["condition"] or re.search(secrets, str(processors[1:]))):
+            errors.append("photos-albums: garde des arguments ou liste blanche de la reponse absente ou modifiee")
         processors = []
     if name in ("claude-cloud", "paul-agent-postmill"):
         # L'avertissement est le dernier processeur ; les gardes restent dans `processors`, comparees a expected_guards.
@@ -1289,7 +1323,7 @@ for route in routes:
                        if name == "plateforme-rakazo"
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "sante") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1419,7 +1453,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1491,6 +1525,8 @@ for route in routes:
             continue  # cle calculee pour la personne : comparee a MEALIE_TARGET
         if name == "sante" and target["name"] == "sante" and value is None:
             continue  # jeton calcule pour la personne : compare a SANTE_TARGET
+        if name in ("photos", "photos-albums") and value is None:
+            continue  # cle calculee pour la personne : comparee a PHOTOS_TARGET
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
         if target["name"] in ACCUEIL and value is None:
@@ -1566,15 +1602,15 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                 and e["identifiers"]["target"] == apps[0]["id"]]
     expected_owner = (["authentik_core.group", ["name", "hermes-engineering-owner"]]
                       if client == "mcp-engineering" else
-                      # Demandes, fichiers, photos et recettes : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
+                      # Demandes, fichiers, photos, recettes et sante : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-recettes", "mcp-sante", "mcp-modifier") else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-modifier") else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
 
 # « Mes applications » (PLT-1112) : la liste `apps` va aux deux clients qui la lisent, et a eux seuls.
-APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-modifier"}
+APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-modifier", "mcp-photos", "mcp-photos-albums"}
 default_openid = [["authentik_providers_oauth2.scopemapping", ["scope_name", "openid"]], "mcp_offline_access_scope"]
 for e in entries:
     if e["model"].endswith("oauth2provider"):
@@ -1585,6 +1621,10 @@ for e in entries:
             wanted = wanted + ["mcp_documents_scope", "mcp_modifier_documents_scope", "mcp_modifier_actualites_scope"]
         if client == "mcp-sante":  # la portee sante a cette connexion seule
             wanted = wanted + ["mcp_sante_scope"]
+        if client == "mcp-photos":  # la portee photos a cette connexion seule
+            wanted = wanted + ["mcp_photos_scope"]
+        if client == "mcp-photos-albums":
+            wanted = wanted + ["mcp_photos_albums_scope"]
         if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers" else default_openid) \
                 or e["attrs"].get("include_claims_in_id_token", True) is not True:
             errors.append(f"{client}: correspondances du jeton differentes de celles admises")
@@ -1592,6 +1632,18 @@ elsewhere = [f for f in glob.glob("k8s/infrastructure/auth/authentik/**/*.yaml",
              if not f.endswith("apps-mcp-gateway.yaml") and re.search("mcp_apps_scope|applications of the person", open(f).read())]
 if elsewhere:
     errors.append(f"correspondance « applications » reprise hors de la passerelle : {elsewhere}")
+# Photos : portée à part, dont la page de consentement nomme l'envoi au fournisseur du modèle.
+PHOTOS_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_photos_scope"]
+if len(PHOTOS_SCOPE) != 1 or PHOTOS_SCOPE[0].get("scope_name") != "photos" \
+        or not all(w in " ".join(PHOTOS_SCOPE[0].get("description", "").split()) for w in
+                   ("fournisseur de son modèle", "ville, région, pays", "jamais la position exacte", "partenaire", "album partagé")) \
+        or PHOTOS_SCOPE[0].get("expression", "").strip() != 'return {"photos": "lecture"}':
+    errors.append("photos: portee distincte avec texte explicite exigee")
+for ident, scope, claims, words in (("mcp_photos_albums_scope", "photos_albums", 'return {"photos_albums": True}', ("Créer des albums", "partager", "partenaire", "fournisseur")),):
+    found = [e["attrs"] for e in entries if e.get("id") == ident]
+    if len(found) != 1 or found[0].get("scope_name") != scope or found[0].get("expression", "").strip() != claims \
+            or not all(w in " ".join(found[0].get("description", "").split()) for w in words):
+        errors.append(f"{scope}: portee distincte avec texte explicite exigee")
 # Santé : portée à part, demandée au consentement, jamais offline_access (une liaison ancienne n'ouvre rien).
 SANTE_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_sante_scope"]
 
@@ -4314,10 +4366,12 @@ def immich(path, who):
                  "description": FUITE, "albumUsers": [{"user": {"email": FUITE, "name": FUITE}}]}, {"id": QUI[who], "albumName": "Vide", "assetCount": 0}]
     if path.startswith("/api/search/person"):
         return [{"id": QUI[who], "name": "Zoé", "birthDate": FUITE, "thumbnailPath": FUITE}]
+    if path.startswith("/api/search/suggestions"):
+        return [QUI[who], "Lisbon"]
     return {"albums": {"items": []}, "assets": {"total": 1, "nextPage": "101" if "smart" in path else "2", "nextCursor": FUITE, "items": [{
         "id": QUI[who], "localDateTime": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "ownerId": FUITE, "originalPath": FUITE,
         "originalFileName": FUITE, "checksum": FUITE, "thumbhash": FUITE, "people": [{"name": FUITE}],
-        "exifInfo": {"latitude": FUITE, "longitude": FUITE, "city": FUITE, "description": FUITE}}]}}
+        "exifInfo": {"latitude": FUITE, "longitude": FUITE, "city": "Lisbon", "state": FUITE, "country": "Portugal", "description": FUITE}}]}}
 
 
 def piege(node, field):
@@ -4329,6 +4383,7 @@ def piege(node, field):
 
 MEALIE_READS = {f"mealie_{t}" for t in "searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList".split()}
 MOIS = {"takenAfter": "2026-07-01T00:00:00Z", "takenBefore": "2026-08-01T00:00:00Z", "size": 20}
+GRAINE_PHOTOS = "GRAINEPHOTOSFACTICE0123456789abcdefghijklmnop"
 CLES = {
     "recettes": {
         "header": "X-Recettes-Key", "schema": "mealie-openapi.json", "recu": lambda key: ("authorization", f"Bearer {key}"),
@@ -4337,15 +4392,22 @@ CLES = {
         "refuses": [(t.removeprefix("mealie_"), a) for t, a in REST_OK + REST_KO if t.startswith("mealie_") and (t, a) not in [
             x for x in REST_OK if x[0] in MEALIE_READS]]},
     "photos": {
+        # « header » : l'en-tete que les anciennes connexions envoient encore. La cle vient du sujet signe et de la graine.
         "header": "X-Cle-Personnelle", "schema": "immich-openapi.json", "recu": lambda key: ("x-api-key", key),
-        "cle": lambda p: f"CLEFACTICE{p}0123456789012345678901", "refus": "Clé Immich absente", "reponse": immich,
-        "fixe": "Photos indisponibles", "champs": {"searchPhotos": "id localDateTime type nextPage", "searchPhotosByText": "id localDateTime type nextPage",
+        "graine": "IMMICH_ASSISTANT_SEED", "sujet": lambda p: hashlib.sha256(p.encode()).hexdigest(),
+        "cle": lambda p: hashlib.sha256(f"{GRAINE_PHOTOS}:immich:{hashlib.sha256(p.encode()).hexdigest()}".encode()).hexdigest(),
+        "claims": {"apps": ["immich"], "photos": "lecture"}, "reponse": immich,
+        "fixe": "Photos indisponibles", "champs": {"searchPhotos": "id localDateTime type nextPage city country", "searchPhotosByText": "id localDateTime type nextPage city country", "listPlaces": "",
                                                    "listAlbums": "id albumName assetCount startDate endDate", "findPerson": "id name"},
         "lectures": [("searchPhotos", {"body": {**MOIS, "personIds": [ID], "page": 2}}), ("searchPhotos", {"body": {"size": 1, "albumIds": [ID]}}),
-                     ("searchPhotosByText", {"body": {**MOIS, "query": "dog"}}), ("listAlbums", {}), ("findPerson", {"query": {"name": "Zoé"}})],
+                     ("searchPhotosByText", {"body": {**MOIS, "query": "dog"}}), ("listAlbums", {}), ("findPerson", {"query": {"name": "Zoé"}}),
+                     ("searchPhotos", {"body": {**MOIS, "city": "Lisbon", "state": "Lisbon", "country": "Portugal"}}),
+                     ("listPlaces", {"query": {"type": "city", "country": "Portugal"}})],
         "refuses": [("searchPhotos", {"body": {**MOIS, **more}}) for more in (
             {"size": 21}, {"size": 0}, {"page": 0}, {"page": 101}, {"takenAfter": "hier"}, {"personIds": ["x"]}, {"albumIds": [ID] * 6}, {"withExif": True},
-            {"withPeople": True}, {"visibility": "archive"}, {"withDeleted": True}, {"cursor": "x"}, {"query": "dog"}, {"city": "Lyon"})] + [
+            {"withPeople": True}, {"visibility": "archive"}, {"withDeleted": True}, {"cursor": "x"}, {"query": "dog"}, {"city": ""}, {"city": "x" * 101}, {"country": ["x"]}, {"latitude": 1}, {"model": "x"})] + [
+            ("listPlaces", {}), ("listPlaces", {"query": {"type": "camera-model"}}), ("listPlaces", {"query": {"type": "city", "includeNull": "true"}}),
+            ("createAlbum", {"body": {"albumName": "x", "assetIds": [ID]}}),
             ("searchPhotos", {}), ("searchPhotos", {"body": {}}), ("searchPhotos", {"body": [MOIS]}),
             ("searchPhotosByText", {"body": MOIS}), ("searchPhotosByText", {"body": {**MOIS, "query": "x" * 201}}),
             ("searchPhotosByText", {"body": {**MOIS, "query": "dog", "visibility": "archive"}}),
@@ -4355,11 +4417,61 @@ CLES = {
 }
 
 
+def play_sans_droit(name, work, upstream_port, seen):
+    """Cle calculee : sans application, sans portee, sujet non signe ou graine absente, rien n'est liste ni appele."""
+    jwks, sign = signer(work)
+    errors, spec = Echecs(), CLES[name]
+    route = json.loads(json.dumps(routes[name]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    route["matches"].append({"path": {"exact": "/mcp"}})
+    route["backends"][0]["mcp"]["targets"][0]["openapi"].update(
+        host=f"http://127.0.0.1:{upstream_port}", schema={"file": os.path.abspath(f"{app}/{spec['schema']}")})
+    good = {"sub": spec["sujet"]("alice"), **spec["claims"]}
+    refused = [{k: v for k, v in good.items() if k != "photos"}, {**good, "photos": True}, {**good, "photos": "ecriture"},
+               {k: v for k, v in good.items() if k != "apps"}, {**good, "apps": ["paperless"]}, {**good, "apps": "immich"},
+               {**good, "sub": "alice"}, {**good, "sub": good["sub"].upper()}]
+    for seed, cases in ((GRAINE_PHOTOS, refused), (None, [good]), ("", [good]), ("x" * 31, [good])):
+        port = free_port()
+        path = os.path.join(work, f"{name}-refus.json")
+        with open(path, "w") as f:
+            json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                                  "readinessAddr": f"127.0.0.1:{free_port()}"},
+                       "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+        env = {k: v for k, v in os.environ.items() if k != spec["graine"]}
+        if seed is not None:
+            env[spec["graine"]] = seed
+        log = open(os.path.join(work, f"{name}-refus.log"), "w+")
+        gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env=env)
+        try:
+            for _ in range(100):
+                time.sleep(0.2)
+                try:
+                    rpc(port, "tools/list", {})
+                    break
+                except OSError:
+                    pass
+            auth = routes[name]["policies"]["mcpAuthentication"]
+            for claims in cases:
+                token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, **claims})
+                head, before = {"Authorization": f"Bearer {token}"}, len(seen)
+                listed = rpc(port, "tools/list", {}, headers=head).get("result", {}).get("tools", [])
+                answer = json.dumps(rpc(port, "tools/call", {"name": f"{name}_{spec['lectures'][0][0]}",
+                                                             "arguments": spec["lectures"][0][1]}, headers=head))
+                if listed or len(seen) != before or any(mark in answer for mark in QUI.values()):
+                    errors.append(f"{name}: lecture ouverte sans droit : {sorted(claims)} graine={len(seed or '')}")
+        finally:
+            gateway.terminate()
+            gateway.wait(timeout=20)
+    return errors
+
+
 def play_cle(name, work):
     """Vraie route, amont factice, deux personnes et deux cles : chacune lit son compte, et rien d'autre ne sort ni ne part."""
     jwks, sign = signer(work)
     errors, port, seen, spec = Echecs(), free_port(), [], CLES[name]
     keys = {p: spec["cle"](p) for p in (*QUI, "inconnue", "forme", "vide", "html", "panne", "objet")}
+    computed = "graine" in spec  # la passerelle calcule la cle : l'appelant n'en envoie aucune qui compte
+    owners = {key: p for p, key in keys.items()}
     champ = [""]
     accounts = {spec["recu"](key): p for p, key in keys.items() if p != "inconnue"}
     sent = dict(keys)
@@ -4401,15 +4513,21 @@ def play_cle(name, work):
 
     def ask(person, method, params, key):
         auth = routes[name]["policies"]["mcpAuthentication"]
-        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, "sub": person})
+        claims, sent_headers = {"sub": person}, {spec["header"]: key} if key is not None else {}
+        if computed:  # « key » designe la personne dont le jeton porte le sujet ; les en-tetes d'un autre secret sont jetes
+            claims = {"sub": spec["sujet"](owners.get(key, person)), **spec["claims"]}
+            sent_headers = {spec["header"]: "CLECOLLEEAAAAAAAAAAAAAAAAAAAAAAAAA", "x-api-key": "CLEAUTREBBBBBBBBBBBBBBBBBBBBBBBBB",
+                            "x-immich-user-token": "SESSIONDUNAUTRE", "x-immich-share-key": "PARTAGEDUNAUTRE"}
+        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, **claims})
         return json.dumps(rpc(port, method, params, headers={
-            "Authorization": f"Bearer {token}", **others, **({spec["header"]: key} if key is not None else {})}), ensure_ascii=False)
+            "Authorization": f"Bearer {token}", **others, **sent_headers}), ensure_ascii=False)
 
     def call(person, tool, arguments, key):
         return ask(person, "tools/call", {"name": f"{name}_{tool}", "arguments": arguments}, key)
 
     log = open(os.path.join(work, f"{name}.log"), "w+")
-    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ))
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT,
+                               env={**os.environ, **({spec["graine"]: GRAINE_PHOTOS} if computed else {})})
     try:
         for _ in range(100):
             time.sleep(0.2)
@@ -4433,6 +4551,8 @@ def play_cle(name, work):
         if len(seen) != 2 * len(reads) or any(
                 not any(m == command and url.startswith("/api" + p) for m, p in operations) for command, url, _, _ in seen):
             errors.append(f"{name}: autre operation recue par l'application")
+        if computed and any(h.startswith("x-immich-") or "DUNAUTRE" in json.dumps(headers) for _, _, _, headers in seen for h in headers):
+            errors.append(f"{name}: session, partage ou cle de l'appelant recu par l'application")
         if any(h.lower() in headers for _, _, _, headers in seen for h in (spec["header"], *others)) \
                 or any(secret in json.dumps(headers) for _, _, _, headers in seen for secret in ("eyJ", *others.values())):
             errors.append(f"{name}: en-tete de la cle, cle d'une autre application ou jeton Authentik recu par l'application")
@@ -4441,11 +4561,12 @@ def play_cle(name, work):
         if name == "photos":  # formes exactes : la suite de page est un texte chez Immich, un nombre pour l'assistant, 100 au plus
             texts = [json.loads(json.loads(a)["result"]["content"][0]["text"]) for a in answers[::2]]
             lien, mois = "https://photos.smadja.dev", "2026-07-0{}T00:00:00.000Z"
-            photo = {"photos": [{"date": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "lien": f"{lien}/photos/{QUI['alice']}"}], "suite": 2}
+            photo = {"photos": [{"date": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "lien": f"{lien}/photos/{QUI['alice']}", "ville": "Lisbon", "pays": "Portugal"}], "suite": 2}
             album = {"id": QUI["alice"], "lien": f"{lien}/albums/{QUI['alice']}"}
             if texts != [photo, photo, {**photo, "suite": None}] + [[{**album, "nom": "Vacances", "nombre": 3, "debut": mois.format(1), "fin": mois.format(9)},
                                         {**album, "nom": "Vide", "nombre": 0, "debut": None, "fin": None}],
-                                       [{"id": QUI["alice"], "nom": "Zoé", "lien": f"{lien}/people/{QUI['alice']}"}]]:
+                                       [{"id": QUI["alice"], "nom": "Zoé", "lien": f"{lien}/people/{QUI['alice']}"}],
+                                       photo, {"lieux": [QUI["alice"], "Lisbon"]}]:
                 errors.append(f"photos: reponse differente de la forme revue : {texts}")
         before = len(seen)
         # Reponse vide, page HTML, panne, objet a la place d'un texte : une erreur, jamais le contenu recu.
@@ -4464,7 +4585,7 @@ def play_cle(name, work):
         if "fixe" in spec and any(FUITE in a for a in answers):
             errors.append(f"{name}: champ non revu dans une reponse")
         # Rien ne part vers l'application : cle absente, vide, mal collee ou d'une autre application, argument hors des gardes.
-        for key in (None, "", " ", "Bearer " + keys["alice"], *others.values()):
+        for key in () if computed else (None, "", " ", "Bearer " + keys["alice"], *others.values()):
             answers.append(call("alice", *reads[0], key))
             if spec["refus"] not in answers[-1]:
                 errors.append(f"{name}: refus peu clair sans cle valable : {answers[-1][:200]}")
@@ -4474,10 +4595,110 @@ def play_cle(name, work):
                 errors.append(f"{name}: {tool} {arguments} non refuse")
         if len(seen) != before:
             errors.append(f"{name}: {len(seen) - before} appel(s) refuse(s) mais recu(s) par l'application")
+        if computed:
+            errors += play_sans_droit(name, work, upstream.server_address[1], seen)
         log.seek(0)
         journal = log.read()
-        if any(key in text for key in (*keys.values(), *others.values()) for text in (journal, *answers)):
+        if any(key in text for key in (*keys.values(), *others.values(), *((GRAINE_PHOTOS,) if computed else ())) for text in (journal, *answers)):
             errors.append(f"{name}: cle visible dans le journal ou dans une reponse")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=20)
+        upstream.shutdown()
+    return errors
+
+
+def play_albums(work):
+    """« Mes albums » : une creation avec la cle d'album de la personne, rien d'autre ne part ni ne sort."""
+    jwks, sign = signer(work)
+    errors, port, seen, status, NOM = Echecs(), free_port(), [], [201], "photos-albums"
+    sujet = hashlib.sha256(b"alice").hexdigest()
+    key = hashlib.sha256(f"{GRAINE_PHOTOS}:immich-album:{sujet}".encode()).hexdigest()
+
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def answer(self):
+            body = self.rfile.read(int(self.headers.get("content-length") or 0)).decode()
+            seen.append((self.command, self.path, body, {k.lower(): v for k, v in self.headers.items()}))
+            data = json.dumps({"id": QUI["alice"], "albumName": "Week-end", "assetCount": 1, "ownerId": FUITE,
+                               "albumUsers": [{"user": {"email": FUITE, "name": FUITE}}]} if status[0] == 201 else {"message": FUITE}).encode()
+            self.send_response(status[0])
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes[NOM]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    route["matches"].append({"path": {"exact": "/mcp"}})
+    route["backends"][0]["mcp"]["targets"][0]["openapi"].update(
+        host=f"http://127.0.0.1:{upstream.server_address[1]}", schema={"file": os.path.abspath(f"{app}/immich-albums-openapi.json")})
+    path = os.path.join(work, f"{NOM}.json")
+    with open(path, "w") as f:
+        json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}"},
+                   "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+    good = {"sub": sujet, "apps": ["immich"], "photos_albums": True}
+    answers = []
+
+    def ask(claims, method, params):
+        auth = routes[NOM]["policies"]["mcpAuthentication"]
+        token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600, **claims})
+        answers.append(json.dumps(rpc(port, method, params, headers={"Authorization": f"Bearer {token}",
+                                                                     "x-api-key": "CLEAUTREBBBBBBBBBBBBBBBBBBBBBBBBB"}), ensure_ascii=False))
+        return json.loads(answers[-1])
+
+    def create(claims, arguments):
+        return ask(claims, "tools/call", {"name": f"{NOM}_createAlbum".replace(NOM, "albums"), "arguments": arguments})
+
+    log = open(os.path.join(work, f"{NOM}.log"), "w+")
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "IMMICH_ASSISTANT_SEED": GRAINE_PHOTOS})
+    try:
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                rpc(port, "tools/list", {})
+                break
+            except OSError:
+                pass
+        listed = ask(good, "tools/list", {}).get("result", {}).get("tools", [])
+        if [(t["name"], t.get("annotations", {}).get("readOnlyHint")) for t in listed] != [("albums_createAlbum", False)]:
+            errors.append(f"{NOM}: liste d'outils differente : {listed}")
+        body = {"albumName": "Week-end", "assetIds": [ID]}
+        made = create(good, {"body": body})
+        text = json.loads(made.get("result", {}).get("content", [{"text": "{}"}])[0]["text"])
+        if text != {"id": QUI["alice"], "nom": "Week-end", "nombre": 1, "lien": f"https://photos.smadja.dev/albums/{QUI['alice']}"} \
+                or [(c, u, json.loads(b), h.get("x-api-key")) for c, u, b, h in seen] != [("POST", "/api/albums", body, key)]:
+            errors.append(f"{NOM}: creation differente : {text} {[(c, u, b) for c, u, b, _ in seen]}")
+        before = len(seen)
+        for claims in ({k: v for k, v in good.items() if k != "photos_albums"}, {**good, "photos_albums": "true"},
+                       {"sub": sujet, "apps": ["immich"], "photos": "lecture"}, {**good, "apps": []}, {**good, "sub": "alice"}):
+            if ask(claims, "tools/list", {}).get("result", {}).get("tools") or "result" in create(claims, {"body": body}):
+                errors.append(f"{NOM}: ecriture ouverte sans droit : {sorted(claims)}")
+        for arguments in ({}, {"body": {}}, {"body": {"albumName": "x"}}, {"body": {**body, "albumUsers": [{"userId": ID, "role": "editor"}]}},
+                          {"body": {**body, "description": "x"}}, {"body": {**body, "albumName": "  "}}, {"body": {**body, "albumName": "x" * 101}},
+                          {"body": {**body, "assetIds": []}}, {"body": {**body, "assetIds": [ID] * 501}}, {"body": {**body, "assetIds": ["x"]}},
+                          {"body": body, "query": {"x": "1"}}, {"body": [body]}):
+            if "nombre" in json.dumps(create(good, arguments)):
+                errors.append(f"{NOM}: arguments acceptes : {json.dumps(arguments)[:200]}")
+        if len(seen) != before:
+            errors.append(f"{NOM}: {len(seen) - before} appel(s) refuse(s) mais recu(s) par l'application")
+        for status[0] in (400, 401, 500):
+            # Une panne (500) rend une erreur de transport sans contenu ; un refus, le texte prevu.
+            made = json.dumps(create(good, {"body": body}), ensure_ascii=False)
+            if ('"error"' if status[0] == 500 else "Album non créé") not in made:
+                errors.append(f"{NOM}: echec {status[0]} sans le texte prevu : {answers[-1][:200]}")
+        log.seek(0)
+        journal = log.read()
+        if any(FUITE in a for a in answers):
+            errors.append(f"{NOM}: champ non revu dans une reponse")
+        if any(secret in t for secret in (key, GRAINE_PHOTOS) for t in (journal, *answers)):
+            errors.append(f"{NOM}: cle visible dans le journal ou dans une reponse")
     finally:
         gateway.terminate()
         gateway.wait(timeout=20)
@@ -5573,6 +5794,7 @@ with tempfile.TemporaryDirectory() as work:
     for name in CLES:
         errors += play_cle(name, work)
     errors += play_recettes_foyer(work)
+    errors += play_albums(work)
     errors += play_documents(work)
     errors += play_actualites(work)
     errors += play_mutations(work, fake.server_address[1])

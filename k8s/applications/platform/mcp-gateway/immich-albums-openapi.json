@@ -1,0 +1,56 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Immich, album creation only",
+    "version": "3.4.3"
+  },
+  "servers": [
+    {
+      "url": "/api"
+    }
+  ],
+  "paths": {
+    "/albums": {
+      "post": {
+        "operationId": "createAlbum",
+        "summary": "Crée un album dans Photos avec les photos choisies, après accord de la personne sur le nom et le nombre. Ne supprime rien, ne partage rien. Un second appel crée un second album.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "albumName",
+                  "assetIds"
+                ],
+                "properties": {
+                  "albumName": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "Nom de l'album."
+                  },
+                  "assetIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Identifiants des photos : la fin du lien rendu par la recherche de « Mes photos »."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "ok"
+          }
+        }
+      }
+    }
+  }
+}
