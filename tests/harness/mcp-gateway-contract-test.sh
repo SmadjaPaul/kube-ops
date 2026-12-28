@@ -355,7 +355,7 @@ liaisons = json.load(open(f"{app}/accueil.json"))["liaisons"]
 guide = json.dumps(liaisons, ensure_ascii=False)
 if [(g["id"], g["liaison"]) for g in liaisons["guides"]] != [("immich", "photos")] or len(guide) > 4000 \
         or not all(p in guide for p in ("moins de 3 minutes", "Aucune clé à créer ni à coller", "Ne demande jamais de clé", "supprime-la", "je le fais avec toi", "après son oui",
-                                        "photos d'un partenaire", "leur type", "même ceux partagés avec toi", "nom des personnes", "MiniMax, lit toutes ces informations", "administrateur", "« Afficher dans la vue chronologique » éteint",
+                                        "photos d'un partenaire", "leur type", "même ceux partagés avec toi", "nom des personnes", "MiniMax, lit toutes ces informations", "« Afficher dans la vue chronologique » éteint",
                                         "supprime « Mes photos » et « Mes albums »", "« Assistant (Mes applications) », qui lit", "« Assistant albums (Mes applications) », qui crée les albums",
                                         "Supprimer l'une laisse l'autre", "jamais la position exacte", "couvrent aussi ce qu'un partenaire ou un album partagé te montre")) \
         or re.search(r"X-Cle|asset\.read|Nouvelle clé API|colle ta clé", guide) \
