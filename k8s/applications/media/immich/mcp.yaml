@@ -44,7 +44,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: immich-mcp
-          image: ghcr.io/miguelarios/immich-mcp:0.4.2@sha256:6f3c7c16fce366c85fe73fea0ca76b8251b69efc4ba37c10a09fd875ac51c829
+          image: ghcr.io/miguelarios/immich-mcp:0.5.0@sha256:fb3aa0921fd630316e5be5f30ccc63ab14d60b51cefcda8e4c8d4ea9157c1132
           env:
             - {name: IMMICH_URL, value: "http://immich-server.immich.svc.cluster.local:2283"}
             - {name: IMMICH_PUBLIC_URL, value: "https://photos.smadja.dev"}
