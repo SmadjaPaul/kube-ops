@@ -43,7 +43,20 @@ Paperless applique les droits du compte de la personne. Elle peut modifier :
 Un document partagé en lecture seule, ou celui d'un autre, est refusé par Paperless. La réponse est un texte fixe.
 
 `tags` remplace la liste des étiquettes : une étiquette omise est retirée du document. Une note ne se supprime pas par
-cette connexion. Aucun outil n'annule un changement : l'historique du document dans Paperless montre l'ancienne valeur.
+cette connexion. Aucun outil n'annule un changement. Un proche ne peut pas voir l'ancienne valeur ni annuler seul :
+l'historique Paperless demande `auditlog.view_logentry`, que le groupe n'a pas (`agent-share.yaml`). Il demande à Paul.
+
+## Avant de déployer
+
+Lister les workflows Paperless à déclencheur de modification (« Document mis à jour ») et vérifier leurs actions : une
+écriture de l'assistant les lance. Une action de partage, de droits, de courriel ou de webhook dépasserait cette connexion.
+
+## Limites
+
+Un texte caché dans un document ou un article peut pousser l'assistant à écrire. Un contenu lu (par « Mes applications »
+par exemple) peut être recopié dans un titre, une note ou un nom d'étiquette d'un document partagé, donc visible par
+d'autres. Un titre, une note ou un nom sans aucun caractère visible est refusé ; des caractères invisibles mêlés à un
+texte visible passent.
 
 ## Demande d'accord dans l'assistant
 
@@ -57,7 +70,7 @@ La passerelle annonce `readOnlyHint: false` sur chaque écriture. Vérifié dans
 | « Ne jamais demander » | exécuté sans carte |
 
 La personne peut choisir « Toujours autoriser » sur une carte. **L'annotation n'impose donc pas l'accord en mode Auto.**
-Rien, côté passerelle, ne peut l'imposer. La page de consentement le dit.
+Rien, côté passerelle, ne peut l'imposer. La page de consentement le dit, pour les documents et pour les articles.
 
 ## Mécanisme
 

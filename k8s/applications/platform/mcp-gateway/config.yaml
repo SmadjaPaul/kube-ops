@@ -2170,6 +2170,7 @@ binds:
               mcpGuardrails:
                 processors:
                   # Arguments: closed lists. No owner, sharing, content, custom field or matching rule; no null, no empty value.
+                  # A title, note or name holds one visible character (not only spaces, format or ignorable code points).
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
@@ -2195,7 +2196,7 @@ binds:
                       mcp.params.arguments.all(k, k in ["id", "title", "created", "correspondent", "document_type", "tags"]) &&
                       has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == uint && mcp.params.arguments.id >= 1u &&
                       (!has(mcp.params.arguments.title) || (type(mcp.params.arguments.title) == string &&
-                      mcp.params.arguments.title.matches(r"\S") && size(mcp.params.arguments.title) <= 128)) &&
+                      mcp.params.arguments.title.matches(r"[^\s\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\x{2800}]") && size(mcp.params.arguments.title) <= 128)) &&
                       (!has(mcp.params.arguments.created) || (type(mcp.params.arguments.created) == string &&
                       mcp.params.arguments.created.matches(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) &&
                       ["correspondent", "document_type"].all(k, !(k in mcp.params.arguments) ||
@@ -2210,7 +2211,7 @@ binds:
                       mcp.params.name.endsWith("create_document_note") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["id", "note"]) && has(mcp.params.arguments.id) &&
                       type(mcp.params.arguments.id) == uint && mcp.params.arguments.id >= 1u && has(mcp.params.arguments.note) &&
-                      type(mcp.params.arguments.note) == string && mcp.params.arguments.note.matches(r"\S") &&
+                      type(mcp.params.arguments.note) == string && mcp.params.arguments.note.matches(r"[^\s\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\x{2800}]") &&
                       size(mcp.params.arguments.note) <= 2000)
                     reject: only a document id and a note of 2000 characters at most
                   - kind: expression
@@ -2218,7 +2219,7 @@ binds:
                     condition: >-
                       ["create_tag", "create_correspondent", "create_document_type"].exists(t, mcp.params.name.endsWith(t)) &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "name") && has(mcp.params.arguments.name) &&
-                      type(mcp.params.arguments.name) == string && mcp.params.arguments.name.matches(r"\S") &&
+                      type(mcp.params.arguments.name) == string && mcp.params.arguments.name.matches(r"[^\s\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\x{2800}]") &&
                       size(mcp.params.arguments.name) <= 128)
                     reject: only a name of 128 characters at most
                   # The guard of the owner's agent, on 20 articles at most (one page of a search).

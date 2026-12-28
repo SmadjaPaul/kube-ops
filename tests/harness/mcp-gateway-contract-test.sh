@@ -1213,6 +1213,9 @@ for route in routes:
         processors, accueil = processors[:-len(ACCUEIL_STEPS)], processors[-len(ACCUEIL_STEPS):]
         if [(g.get("methods"), " ".join(g.get("condition", "").split()), bool(g.get("reject"))) for g in accueil] != ACCUEIL_STEPS:
             errors.append(f"{name}: gardes de « mes applications » absentes ou modifiees")
+    # failOpen : une application en panne ne retire pas l'autre ; les regles et les gardes s'appliquent quand meme.
+    if name == "modifier" and [be["mcp"].get("failureMode") for be in route["backends"]] != ["failOpen"]:
+        errors.append("modifier: une cible muette ne doit pas fermer l'autre (failOpen)")
     if name == "modifier":  # six gardes d'arguments, six reponses filtrees, liste reecrite : jouees par play_modifier
         if [(g.get("methods"), bool(g.get("reject")), "transform" in g) for g in processors] != [
                 ({"tools/call": "request"}, True, False)] * 6 + [({"tools/call": "response"}, False, True)] * 6 \
@@ -1544,6 +1547,9 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
     attrs = providers[0]["attrs"]
     if attrs.get("client_type") != "public" or attrs.get("access_token_validity") != "minutes=5":
         errors.append(f"{client}: client public et jeton de 5 minutes exiges")
+    # Le sujet est l'identifiant opaque du compte : la cle Miniflux en est calculee et les regles exigent ses 64 chiffres.
+    if client == "mcp-modifier" and attrs.get("sub_mode") != "hashed_user_id":
+        errors.append(f"{client}: sujet du jeton different de l'identifiant opaque du compte")
     if attrs.get("redirect_uris") != REDIRECTS.get(client):
         errors.append(f"{client}: redirections differentes des callbacks stricts declares")
     if set(attrs.get("grant_types") or []) - {"authorization_code", "refresh_token"}:
@@ -1593,8 +1599,9 @@ if len(SANTE_SCOPE) != 1 or SANTE_SCOPE[0].get("scope_name") != "sante" \
         or "fournisseur de son modèle" not in SANTE_SCOPE[0].get("description", "") or sante_claims() != {"sante": True}:
     errors.append("sante: portee distincte avec texte explicite exigee")
 # Ecritures : une portee par lot, nommee au consentement.
-for lot, words in (("documents", ("rien n'est supprimé ni partagé", "sans te redemander", "« Demander »")),
-                   ("actualites", ("lus, non lus ou favoris",))):
+WARNING = ("n'a pas d'annulation", "Un texte caché", "sans te redemander", "« Demander »")
+for lot, words in (("documents", ("rien n'est supprimé ni partagé", "Des étiquettes peuvent être retirées", *WARNING)),
+                   ("actualites", ("lus, non lus ou favoris", *WARNING))):
     scopes = [e["attrs"] for e in entries if e.get("id") == f"mcp_modifier_{lot}_scope"]
     if len(scopes) != 1 or scopes[0].get("scope_name") != f"modifier_{lot}" \
             or not all(w in scopes[0].get("description", "") for w in words) \
@@ -5280,6 +5287,7 @@ def play_modifier(work):
                     result = {"isError": True, "content": [{"type": "text", "text": FUITE}]}
             return self.reply(200, {"jsonrpc": "2.0", "id": message["id"], "result": result})
 
+    INVISIBLE = ("\u200b", "\ufeff\u200d", "\u2060 \u200e", "\u00ad", "\u3164", "\u2800", "\u034f", "\U000e0041")
     reads = (("get_document", {"id": 7}), ("list_tags", {}), ("list_correspondents", {"name__icontains": "ed"}),
              ("list_document_types", {"page": 1, "page_size": 100}))
     writes = (("update_document", {"id": 7, "title": "Facture EDF", "created": "2026-07-02", "correspondent": 1,
@@ -5425,14 +5433,20 @@ def play_modifier(work):
             bad += [("documents_update_document", {"id": 7, **a}) for a in (
                 {}, {"title": ""}, {"title": "  "}, {"title": None}, {"title": "x" * 129}, {"created": ""}, {"created": "hier"},
                 {"correspondent": None}, {"correspondent": 0}, {"document_type": None}, {"tags": []}, {"tags": None},
-                {"tags": [0]}, {"tags": list(range(1, 22))}, {"owner": 3}, {"owner": None}, {"set_permissions": {}},
+                *({"title": v} for v in INVISIBLE), {"tags": [0]}, {"tags": list(range(1, 22))}, {"owner": 3}, {"owner": None}, {"set_permissions": {}},
                 {"content": "x"}, {"custom_fields": []}, {"storage_path": 1}, {"archive_serial_number": 1},
                 {"remove_inbox_tags": True}, {"deleted_at": None})]
             bad += [("documents_update_document", a) for a in ({"title": "x"}, {"id": "7", "title": "x"}, {"id": [7], "title": "x"})]
             bad += [("documents_create_document_note", a) for a in (
-                {"id": 7}, {"id": 7, "note": ""}, {"id": 7, "note": " "}, {"id": 7, "note": "x" * 2001}, {"id": 7, "note": "x", "user": 1})]
+                *({"id": 7, "note": v} for v in INVISIBLE), {"id": 7}, {"id": 7, "note": ""}, {"id": 7, "note": " "}, {"id": 7, "note": "x" * 2001}, {"id": 7, "note": "x", "user": 1})]
             bad += [(f"documents_create_{kind}", a) for kind in ("tag", "correspondent", "document_type") for a in (
-                {}, {"name": ""}, {"name": "x", "match": "a"}, {"name": "x", "matching_algorithm": 1}, {"name": "x", "owner": 3})]
+                {}, {"name": ""}, *({"name": v} for v in INVISIBLE), {"name": "x", "match": "a"}, {"name": "x", "matching_algorithm": 1}, {"name": "x", "owner": 3})]
+            seen.clear()  # un texte qui se voit passe, accents et caracteres invisibles melanges compris
+            for value in ("\u00c9t\u00e9 2026", "a\u200bb", "\U0001F4C4"):
+                call(claims("alice"), "documents_create_tag", {"name": value})
+            if received() != 3:
+                errors.append(f"{NOM}: un nom visible est refuse : {received()} sur 3")
+            seen.clear()
             bad += [("documents_get_document", a) for a in ({}, {"id": 0}, {"id": 7, "original": True})]
             bad += [("documents_list_tags", a) for a in ({"page_size": 101}, {"ordering": "owner"}, {"name__icontains": "x" * 101})]
             bad += [("actualites_updateEntries", {"body": b}) for b in (

@@ -139,9 +139,10 @@ entries:
       name: "MCP gateway: documents writing"
       scope_name: modifier_documents
       description: >-
-        Modifier tes documents quand tu le demandes (titre, date, classement, notes), y compris ceux qu'on t'a partagés en
-        écriture et ceux sans propriétaire ; rien n'est supprimé ni partagé. Ton assistant peut le faire sans te redemander : pour valider chaque
-        changement, choisis « Demander » dans ses Paramètres, Approbations.
+        Modifier tes documents quand tu le demandes (titre, date, classement, notes), y compris ceux partagés avec toi en
+        écriture ou sans propriétaire. Des étiquettes peuvent être retirées. La connexion n'a pas d'annulation ; rien n'est
+        supprimé ni partagé. Un texte caché dans un document ou un article peut pousser ton assistant à écrire. Il peut le
+        faire sans te redemander : pour valider chaque changement, choisis « Demander » dans Paramètres, Approbations.
       expression: |
         return {"modifier_documents": True}
   - id: mcp_modifier_actualites_scope
@@ -151,7 +152,9 @@ entries:
       name: "MCP gateway: news writing"
       scope_name: modifier_actualites
       description: >-
-        Marquer tes articles comme lus, non lus ou favoris quand tu le demandes
+        Marquer tes articles comme lus, non lus ou favoris quand tu le demandes. La connexion n'a pas d'annulation. Un texte
+        caché dans un article ou un document peut pousser ton assistant à le faire sans te redemander : pour valider chaque
+        changement, choisis « Demander » dans Paramètres, Approbations.
       expression: |
         return {"modifier_actualites": True}
   - id: mcp_paul_claude_code_provider
