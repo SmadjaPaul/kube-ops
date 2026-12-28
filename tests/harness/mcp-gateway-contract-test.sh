@@ -334,7 +334,7 @@ if (mot["windows"], mot["prereglage"]) != ({"vaultwarden": winget.format("Bitwar
 # Coffre : la liste « Avant de vraies données » tient le verrou de l'import. Une ligne non cochée = import fermé à tous,
 # sauf Paul par son agent (D-2026-12-26-07).
 liste = open("docs/operations/vaultwarden.md").read().split("## Avant de vraies données")[1].split("\n## ")[0]
-verrou = re.findall(r'"import": \((true|false) \|\| jwt\.iss\.endsWith\("/mcp-paul-agent/"\)\) \? d\.coffre\.import_ouvert : d\.coffre\.import_ferme',
+verrou = re.findall(r'"import": \((true|false) \|\| jwt\.iss\.contains\("/application/o/mcp-paul-"\)\) \? d\.coffre\.import_ouvert : d\.coffre\.import_ferme',
                     open(f"{app}/config.yaml").read())
 if len(verrou) != 1 or "Accord de Paul" not in liste or (verrou == ["true"] and "- [ ]" in liste):
     errors.append(f"coffre : import ouvert avant la fin de la liste « Avant de vraies données », ou verrou absent {verrou}")

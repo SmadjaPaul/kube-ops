@@ -778,7 +778,7 @@ binds:
                       d.liaisons.guides.filter(g, g.id == t[0].id).with(l,
                       size(l) == 0 ? {} : {"consigne": d.liaisons.consigne, "liaison": l[0]})).merge(
                       t[0].id != "vaultwarden" ? {} : {"coffre": {"consigne": d.coffre.consigne, "etapes": d.coffre.etapes,
-                      "import": (false || jwt.iss.endsWith("/mcp-paul-agent/")) ? d.coffre.import_ouvert : d.coffre.import_ferme}}))}]} :
+                      "import": (false || jwt.iss.contains("/application/o/mcp-paul-")) ? d.coffre.import_ouvert : d.coffre.import_ferme}}))}]} :
                       {"isError": true, "content": [{"type": "text", "text": "Pas de guide pour cette application."}]})))
                   # Trois series calculees par Prometheus (guide-apps-rules.yaml) ; rien d'autre ne sort. Une reponse
                   # illisible ou une serie absente donne « inconnu ». L'assistant lui-meme n'y est pas : s'il repond, il marche.
