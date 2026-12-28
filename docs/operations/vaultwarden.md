@@ -45,6 +45,14 @@ Chaque ligne est notée ici avec sa date ; une seule absente = pas de vraie donn
 - [x] Limite d'essais (2026-12-26) : par la route publique, un client est refusé (429) après 10 essais faux, et un autre client
   passe encore (IPv4 et IPv6 d'un même poste). La limite suit la vraie adresse ; un en-tête ajouté ne la change pas.
 - [ ] Les lignes d'essai de la base sont retirées (schéma `essai`).
+- [ ] Accord de Paul, écrit avec sa date.
+
+### Ouvrir l'import à la famille
+
+L'assistant installe et règle Bitwarden, mais ne donne les gestes d'export et d'import qu'à Paul (son agent). Quand toute la
+liste ci-dessus est cochée : dans `k8s/applications/platform/mcp-gateway/config.yaml`, ligne `"import": (false || ...`,
+écrire `true`. Le contrôle des contrats refuse `true` tant qu'une ligne manque. Dans la même PR, retirer les phrases « en
+essai » (tuile, `accueil.json` et sa copie).
 
 ## Prouver la restauration
 

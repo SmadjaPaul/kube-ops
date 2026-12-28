@@ -285,7 +285,8 @@ if "écouter de la musique, sur la télévision, l'ordinateur ou le téléphone"
 # Applications a installer (demande de Paul, 26/12) : lien officiel seulement, connexion toujours dite, serveur s'il differe de l'adresse. Derriere
 # la page de controle (Cloudflare Access), une application native echoue : aucune n'est proposee.
 OFFICIELS = ("https://apps.apple.com/fr/app/", "https://play.google.com/store/apps/details?id=", "https://rakazo.com/download", "https://element.io/download",
-             "https://github.com/opencloud-eu/desktop/releases")
+             "https://github.com/opencloud-eu/desktop/releases",
+             "https://apps.microsoft.com/detail/9pbx43hcmldq")
 installables = set()
 for f in json.load(open(f"{app}/accueil.json"))["fiches"]:
     if "mobile" in f:
@@ -323,16 +324,33 @@ if sorted(lecture) != ["immich", "mealie", "miniflux", "opencloud", "paperless",
         or parcours["acces"]["limites"].count("Carte bancaire : pas encore disponible ; jamais ton numéro dans la conversation.") != 1 \
         or len(json.dumps(mot, ensure_ascii=False)) > 10000:
     errors.append("parcours : niveaux d'accès, fournisseur, limites, dernière phrase ou taille")
-# Commande Windows et lien de préréglage : valeurs exactes, pour la seule messagerie, hors de la liste qui reste courte.
-# La commande a été lue dans l'index winget (portée utilisateur).
-if (mot["windows"], mot["prereglage"]) != ({"matrix": "winget install --id Element.Element --exact --source winget --scope user "
-        "--accept-package-agreements --accept-source-agreements"}, {"matrix": "https://mobile.element.io/element?account_provider=smadja.dev"}):
-    errors.append("accueil : commande Windows ou préréglage")
+# Commandes Windows et lien de préréglage : valeurs exactes, hors de la liste qui reste courte. Identifiants lus le
+# 28/12 : Bitwarden.Bitwarden et Element.Element dans microsoft/winget-pkgs ; 9PBX43HCMLDQ (OpenCloud GmbH) au Microsoft Store.
+winget = "winget install --id {} --exact --source {} --accept-package-agreements --accept-source-agreements"
+if (mot["windows"], mot["prereglage"]) != ({"vaultwarden": winget.format("Bitwarden.Bitwarden", "winget --scope user"),
+        "opencloud": winget.format("9PBX43HCMLDQ", "msstore"), "matrix": winget.format("Element.Element", "winget --scope user")},
+        {"matrix": "https://mobile.element.io/element?account_provider=smadja.dev"}):
+    errors.append("accueil : commandes Windows ou préréglage")
+# Coffre : la liste « Avant de vraies données » tient le verrou de l'import. Une ligne non cochée = import fermé à tous,
+# sauf Paul par son agent (D-2026-12-26-07).
+liste = open("docs/operations/vaultwarden.md").read().split("## Avant de vraies données")[1].split("\n## ")[0]
+verrou = re.findall(r'"import": \((true|false) \|\| jwt\.iss\.endsWith\("/mcp-paul-agent/"\)\) \? d\.coffre\.import_ouvert : d\.coffre\.import_ferme',
+                    open(f"{app}/config.yaml").read())
+if len(verrou) != 1 or "Accord de Paul" not in liste or (verrou == ["true"] and "- [ ]" in liste):
+    errors.append(f"coffre : import ouvert avant la fin de la liste « Avant de vraies données », ou verrou absent {verrou}")
+coffre = json.load(open(f"{app}/accueil.json"))["coffre"]
+gestes = json.dumps([coffre["consigne"], coffre["etapes"], coffre["import_ferme"]], ensure_ascii=False)
+if list(coffre) != ["consigne", "etapes", "import_ferme", "import_ouvert"] or re.search(r"(?i)csv|Importer des données|Exporte en|corbeille", gestes) \
+        or not all(p in coffre["consigne"] for p in ("ne reçois jamais un mot de passe", "ni le fichier d'export", "aucune commande, capture ou pièce jointe")) \
+        or not all(p in coffre["import_ouvert"][0] for p in ("Avant l'export, éteins « Autoriser les bots à utiliser cet ordinateur »", "Attends sa confirmation")) \
+        or not all(p in " ".join(coffre["import_ouvert"]) for p in ("Supprime le fichier exporté, puis vide la corbeille", "Seulement après")) \
+        or "winget" in json.dumps(coffre) or "lis aussi son guide et suis `coffre`" not in mot["installer"]:
+    errors.append("coffre : consigne, gestes d'import ou ordre")
 # Consentements (27/12) : rien sur l'ordinateur ni en lecture sans avoir dit la portée et reçu un oui.
 acces = parcours["acces"]
 for texte, voulus in (
         (mot["installer"], ("ne le propose qu'après avoir dit", "lancer des commandes, de lire et changer tes fichiers, d'ouvrir des applications et de piloter l'écran",
-                            "Ce que je lis part à MiniMax. » Attends un oui. Sinon, donne le lien.", "accepte aussi les conditions de winget et d'Element",
+                            "Ce que je lis part à MiniMax. » Attends un oui. Sinon, donne le lien.", "accepte aussi les conditions de winget et de l'application",
                             "montre-la, attends son accord", "Si elle échoue, donne le lien, sans autre commande.", "propose d'éteindre le réglage",
                             "« Autoriser les bots à utiliser cet ordinateur »", "Paramètres (Settings), Ordinateurs (Computers)")),
         (acces["consigne"], ("Avant toute lecture, dis `avant`, mot pour mot, et attends un oui.",)),
@@ -3840,7 +3858,10 @@ def play_accueil(work):
             for f in everything["fiches"]:
                 got_guide = guide_of(total, {"query": {"application": f["id"]}})
                 read = {"avant": everything["mot_accueil"]["parcours"]["acces"]["avant"], "lecture": everything["lecture"].get(f["id"])}
-                check(said(got_guide) == {"application": f["nom"], "guide": everything["guides"][f["id"]], **(read if f["id"] in everything["lecture"] else {}), **(liaison if f["id"] == "immich" else {})}
+                c = everything["coffre"]
+                ouvert = name == "paul-agent" or '"import": (true ||' in open(f"{app}/config.yaml").read()
+                vault = {"coffre": {"consigne": c["consigne"], "etapes": c["etapes"], "import": c["import_ouvert" if ouvert else "import_ferme"]}}
+                check(said(got_guide) == {"application": f["nom"], "guide": everything["guides"][f["id"]], **(read if f["id"] in everything["lecture"] else {}), **(liaison if f["id"] == "immich" else {}), **(vault if f["id"] == "vaultwarden" else {})}
                       and len(json.dumps(got_guide[1], ensure_ascii=False)) <= 10000, f"{name} : guide de {f['id']} {got_guide}")
             for wrong in ({"query": {"application": "sure"}}, {"query": {"application": "matrix"}}, {"query": {"application": "inconnue"}},
                           {"query": {"application": "matrix-mas"}}, {"query": {"application": ["grist"]}}, {"query": {"application": "grist", "apps": ["sure"]}},
