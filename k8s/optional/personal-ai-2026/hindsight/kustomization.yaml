@@ -8,4 +8,3 @@ resources:
   - database-r2-initial-backup.yaml
   - scheduledbackup.yaml
   - networkpolicy.yaml
-  - http-route-mcp.yaml
