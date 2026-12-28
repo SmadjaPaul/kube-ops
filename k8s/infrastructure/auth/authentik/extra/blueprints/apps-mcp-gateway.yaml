@@ -339,6 +339,40 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_plateforme_rakazo_application, group: !KeyOf mcp_owner_paul}
     attrs: {order: 10}
+  # Platform memory for Claude Code on Paul's Mac (D-2026-12-24-07, PLT-1149). Loopback callback:
+  # `claude mcp add --client-id ... --callback-port 8461`. Its own client, apart from mcp-paul-claude-code
+  # (personal data): a token of one is refused on the other.
+  - id: mcp_plateforme_claude_code_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/plateforme-claude-code}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-plateforme-claude-code
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "http://localhost:8461/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_plateforme_claude_code_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-plateforme-claude-code}
+    attrs:
+      name: Agent plateforme (Claude Code, Paul)
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_plateforme_claude_code_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_plateforme_claude_code_application, group: !KeyOf mcp_owner_paul}
+    attrs: {order: 10}
   # Requests of the family (/famille/demandes/mcp). Open to the group `family`, not to one owner: the
   # subject of the token names the person. The route has one tool and holds no personal data.
   - id: mcp_famille_demandes_provider
