@@ -330,6 +330,9 @@ class Page(unittest.TestCase):
         cookie, csrf, _ = self.connecter("admin")
         _, h, _ = self.appel("GET", "/", cookie)
         self.assertIn("default-src 'none'", h["Content-Security-Policy"])
+        # « no-referrer » ferait envoyer « Origin: null » par les navigateurs : tous les formulaires refusés.
+        self.assertEqual(h["Referrer-Policy"], "same-origin")
+        self.assertEqual(self.poster("/activer", cookie, csrf, origine="null")[0], 403)
         gros = {"Origin": self.ORIGINE, "Content-Length": str(10**9)}
         self.assertEqual(self.appel("POST", "/export", cookie, b"", **gros)[0], 413)
 

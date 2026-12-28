@@ -56,15 +56,19 @@ spec:
                   # --checks-hours : lecture légère. Le quota GitHub (5 000 requêtes par heure) est partagé avec mcp-gateway.
                   # Un collecteur par dépôt, en parallèle : à la suite, 15 jours dépassent la vie du jeton GitHub (1 h).
                   # Une source en échec : aucune métrique (un relevé partiel donnerait un faux 0) et le Job échoue.
+                  # Grafana Cloud ne garde que les lignes de niveau warning ou plus : « ERROR » y porte la cause.
+                  # Plancher de 500 (PLT-1143) : avec 2000, il restait 3000 requêtes, moins que ce que demande un passage.
                   collected=0
                   pids=""
                   for repo in kube-ops homelab-infra agent-harness website Atlas; do
                     FACTORY_REPOS="$repo" python3 scripts/factory_collector.py --dir /work/events --since-hours 360 \
-                      --checks-hours 192 --min-remaining 2000 --sources github,arc,post-merge &
+                      --checks-hours 192 --min-remaining 500 --sources github,arc,post-merge >"/work/$repo.log" 2>&1 &
                     pids="$pids $!"
                   done
-                  python3 scripts/factory_collector.py --dir /work/events --sources argocd || collected=1
+                  python3 scripts/factory_collector.py --dir /work/events --sources argocd >/work/argocd.log 2>&1 || collected=1
                   for pid in $pids; do wait "$pid" || collected=1; done
+                  cat /work/*.log
+                  sed -n 's/^ERREUR /ERROR factory-dora: /p' /work/*.log
                   [ "$collected" -eq 0 ] || exit 1
                   python3 scripts/factory_dora.py --dir /work/events --format prometheus \
                     --prometheus http://kube-prometheus-stack-prometheus.monitoring.svc:9090

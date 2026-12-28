@@ -1,0 +1,23 @@
+# Point de retour court : une sauvegarde de base prise dès la création (`immediate`), avant une montée de version. Comme
+# les autres, elle suit la rétention R2 de 14 jours (database-r2.yaml). Ce n'est pas une archive : la conservation
+# longue est celle de restic (7 jours, 5 semaines, 12 mois, ../restic-backup/cronjob-maintenance.yaml).
+# `schedule` est obligatoire ; une date annuelle évite seulement de doubler la sauvegarde hebdomadaire. Un objet Backup
+# fixe serait effacé par la rétention, puis recréé par Argo : une sauvegarde à chaque fois.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: immich-postgresql-a-la-demande
+  namespace: immich
+  labels:
+    backup.smadja.dev/purpose: a-la-demande
+spec:
+  immediate: true
+  schedule: "0 0 3 28 12 *"
+  backupOwnerReference: self
+  cluster:
+    name: immich-postgresql
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+    parameters:
+      barmanObjectName: immich-r2-store
