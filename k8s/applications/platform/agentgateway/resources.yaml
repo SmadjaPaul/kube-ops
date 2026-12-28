@@ -135,8 +135,8 @@ data:
               metadata:
                 name: review-gate
                 owner: factory
-              # PLT-768: review/default (MiniMax-M4, same subscription) to qualify it as reviewer.
-              # The gate still requests text/strong; both aliases share this one budget.
+              # PLT-903: the gate requests review/default (DeepSeek-Flash since D-2026-12-28-07, same
+              # subscription); text/strong is the code default. Both aliases share this one budget.
               allowedModels:
                 - text/strong
                 - review/default

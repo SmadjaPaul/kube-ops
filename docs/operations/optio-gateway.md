@@ -31,7 +31,8 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
   se lance par agent-harness `factory/scripts/measure-review.sh`.
 - **PLT-903 : la porte de revue demande `review/default`** (`FACTORY_REVIEW_MODEL`, dans
   `k8s/optional/factory-review/gate-cronjob.yaml`) : le relecteur est DeepSeek-Flash. Le dispatch ne crée dans
-  kube-ops que des tâches dont le modèle diffère de celui-ci ([optio-dispatch.md](optio-dispatch.md)). Le code n'admet que les deux alias de la clé
+  kube-ops que des tâches dont l'alias auteur diffère de celui-ci ; le modèle peut être le même, le relecteur
+  étant un agent neuf (D-2026-12-28-07, [optio-dispatch.md](optio-dispatch.md)). Le code n'admet que les deux alias de la clé
   `review-gate` (`text/strong`, `review/default`) ; `text/strong` reste le défaut (un alias hors liste est
   refusé) : aucun verrou réduit. Le harnais doit admettre cet alias (enveloppe de rôle et contrôle de verdict,
   agent-harness) : sans lui la porte ne tire aucun verdict. Le code de la porte est épinglé (`GATE_COMMIT`) :

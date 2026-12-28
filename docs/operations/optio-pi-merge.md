@@ -181,7 +181,8 @@ branche par défaut et un relecteur distinct de l'auteur (jamais l'App Factory).
 Le check PR-Agent n'est pas une preuve : la 0.51.0 peut conclure `success` sans verdict du modèle.
 Sans `FACTORY_REVIEW_PUBLISH=enabled`, le script ne fait aucun appel.
 Le relecteur est DeepSeek-Flash (`review/default`, alias de la passerelle, D-2026-12-28-07). Le dispatch ne crée dans
-kube-ops que des tâches dont le modèle diffère de celui-ci ([optio-dispatch.md](optio-dispatch.md)). L'alias vient de la configuration de la porte
+kube-ops que des tâches dont l'alias auteur diffère de celui-ci ; le modèle peut être le même, le relecteur
+étant un agent neuf, sans le contexte de l'auteur (D-2026-12-28-07, [optio-dispatch.md](optio-dispatch.md)). L'alias vient de la configuration de la porte
 (`FACTORY_REVIEW_MODEL`, `k8s/optional/factory-review/gate-cronjob.yaml`) ; le code n'admet que les deux alias
 de la clé `review-gate` et `text/strong` reste son défaut, donc aucun verrou réduit. Le code de la porte est
 épinglé (`GATE_COMMIT`) : la ligne n'agit qu'après le déplacement de l'épingle, qui attend la PR du harnais

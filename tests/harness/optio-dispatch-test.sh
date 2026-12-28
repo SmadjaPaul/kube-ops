@@ -4606,7 +4606,9 @@ jq -e '.title | startswith("[PLT-901]")' <<<"$(body_of "$dir" "/api/tasks")" >/d
   fail "reason=waiting_ticket_took_the_place"
 
 # Contrôle croisé (D-2026-12-28-07) : aucun alias auteur admis n est l alias du relecteur de la porte.
-# Le modèle servi peut être le même : le relecteur est un agent neuf, sans le contexte de l auteur.
+# Le modèle servi peut être le même (journal des décisions de homelab-infra, acceptée par Paul) : le
+# relecteur est un processus neuf de la porte (factory-review-run.mjs), qui lit le diff et le contexte
+# borné au SHA, jamais la session de l auteur.
 gateway="$repo_root/k8s/applications/platform/agentgateway/resources.yaml"
 served() {
   awk -v a="$1" '$1 == "-" && $2 == "name:" { inside = ($3 == a) } inside && $1 == "model:" { print $2 }' "$gateway"
