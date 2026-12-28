@@ -67,6 +67,15 @@ entries:
     attrs:
       order: 1
 
+  # Ouvert au foyer (decision du proprietaire, 28/12) : chaque compte a ses propres favoris dans Karakeep.
+  - id: karakeep_family_binding
+    model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf karakeep-application
+      group: !Find [authentik_core.group, [name, "family"]]
+    attrs:
+      order: 2
+
   - id: karakeep-application_operator_admin_binding
     model: authentik_policies.policybinding
     identifiers:
