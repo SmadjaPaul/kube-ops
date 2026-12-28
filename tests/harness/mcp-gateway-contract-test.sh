@@ -201,6 +201,9 @@ REDIRECTS = {
     "mcp-plateforme-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8461/callback"},
     ],
+    "mcp-plateforme-pi": [
+        {"matching_mode": "strict", "url": "http://127.0.0.1:19876/callback"},
+    ],
     "mcp-plateforme-rakazo": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
@@ -403,6 +406,29 @@ if re.search(r"(?i)pseudonym|services de l'État|chiffr|mises à jour|sauvegard"
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:
     errors.append("etat : liste des applications differente des fiches")
+# PLT-943 : catalogue des appareils, copie par le depot `devices`. La passerelle ne le charge pas : sa taille couterait
+# des jetons a l'assistant. Aucune valeur secrete ; une adresse du homelab s'ecrit `{adresse}`.
+if any("appareils.json" in open(f"{app}/{n}").read() for n in ("kustomization.yaml", "config.yaml")):
+    errors.append("appareils : fichier charge par la passerelle")
+for chemin in glob.glob(f"{app}/appareils.json"):
+    brut = open(chemin).read()
+    parc = json.loads(brut)
+    ids = [b["id"] for b in parc["briques"]]
+    services = {f["id"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
+    if parc["version"] != 1 or len(ids) != len(set(ids)):
+        errors.append("appareils : version differente de 1, ou brique en double")
+    if not parc["presets"] or any(set(p) - set(ids) or len(p) != len(set(p)) for p in parc["presets"].values()):
+        errors.append("appareils : preselection absente, brique inconnue ou en double")
+    for b in parc["briques"]:
+        if "service" in b and b["service"] not in services:
+            errors.append(f"appareils : {b['id']} designe un service sans fiche")
+        if any(not str(r.get("source", "")).startswith("https://") for r in b.get("prereglages", [])):
+            errors.append(f"appareils : {b['id']} a un prereglage sans source https")
+    if re.search(r'(?i)"[^"]*(password|passwd|secret|token|api_?key|private_?key|mot_?de_?passe)[^"]*"\s*:\s*"[^"{]', brut) \
+            or re.search(r"(\bsk-|ghp_|github_pat_|glpat-|\bAKIA|\bdp\.(st|pt|sa)\.|-----BEGIN)[A-Za-z0-9_ -]{8}", brut):
+        errors.append("appareils : valeur secrete")
+    if "smadja.dev" in brut:
+        errors.append("appareils : adresse recopiee au lieu de {adresse}")
 # Applications en veille : celles des fiches que KEDA arrete (minReplicaCount 0), reconnues par leur adresse.
 adresses = {f["adresse"]: f["id"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
 dort, espaces = set(), set()
@@ -432,7 +458,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES]
+IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "plateforme-pi", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
