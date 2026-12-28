@@ -685,10 +685,11 @@ L'e-mail tient en 140 mots (contrat). Le reste est dit par l'assistant :
 | Applications par appareil | `accueil.json`, champ `installer` ; méthode par l'outil `get_mot_accueil`, `installer` |
 | Sécurité, sauvegardes et limites | `accueil.json`, `securite`, par l'outil `get_securite` |
 | Guide d'une application, 600 caractères au plus | `accueil.json`, `guides`, par l'outil `get_guide_application` : une application à la fois, parmi celles de la personne |
+| Ce que l'assistant peut lire, application par application | `accueil.json`, `lecture`, rendu par `get_guide_application` avec la phrase de consentement |
 | Relier ses photos, pas à pas | `accueil.json`, `liaisons`, rendu avec le guide de Photos ([photos-assistant.md](photos-assistant.md)) |
 | Ce que l'assistant peut faire | `config.yaml`, `ce_que_je_peux_faire`, route `famille-demandes` seule |
 
-L'assistant d'un proche lit les recettes, les menus et les listes de courses de qui a Mealie, et les applications que la personne lui a reliées, comme Photos. Il ne lit le contenu d'aucune autre : la route a quatre cibles, `demandes`, `recettes`, `accueil` et `etat`. Phrases à
+L'assistant d'un proche lit les recettes, les menus et les listes de courses de qui a Mealie, et les applications que la personne lui a reliées, comme Photos. Il ne lit le contenu d'aucune autre : la route a six cibles, `demandes`, `recettes`, `documents`, `actualites`, `accueil` et `etat` ([assistants-acces.md](assistants-acces.md)). Phrases à
 ajouter à `ce_que_je_peux_faire` le jour où la liaison est prouvée avec deux comptes :
 
 | Liaison | Phrase à activer | Ce qui manque |

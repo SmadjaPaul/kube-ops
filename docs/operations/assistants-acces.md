@@ -1,0 +1,115 @@
+# Ce que les assistants peuvent lire et changer
+
+Point d'entrée unique. Le détail reste dans la page de chaque connexion. La liste exacte des routes et des outils est
+[`config.yaml`](../../k8s/applications/platform/mcp-gateway/config.yaml) (`mcp-gateway`). Les textes montrés aux
+personnes sont [`accueil.json`](../../k8s/applications/platform/mcp-gateway/accueil.json), la source (copie identique
+dans `config.yaml`, comparée par le test de contrat).
+
+## Chaîne
+
+```text
+personne -> assistant (Rakazo) -> Authentik (consentement, jeton de 5 min) -> mcp-gateway (outils, gardes) -> application
+                                   revendications signées : sub, apps,           clé calculée ou clé tenue
+                                   adresse selon la portée acceptée              par la passerelle
+```
+
+L'assistant ne reçoit jamais la clé d'une application. Il envoie à son fournisseur de modèle (MiniMax) ce qu'il lit.
+Une route a son propre client OAuth. Un outil absent des règles est refusé.
+
+## Connexions des proches (groupe `family`)
+
+Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et `offline_access`.
+
+| Connexion (chemin) | Client Authentik | Portées en plus | Applications | Lecture ou écriture | Détail |
+|---|---|---|---|---|---|
+| « Mes applications » `/famille/demandes/mcp` | `mcp-famille-demandes` | `documents`, `actualites`, `recettes` | demandes à Paul, accueil, état, Paperless, Miniflux, Mealie | lecture ; seule écriture : créer une demande | [rakazo](rakazo-plt-985.md), [documents](documents-assistant.md), [actualités](actualites-assistant.md), [recettes](recettes-assistant.md) |
+| « Modifier mes applications » `/modifier/mcp` | `mcp-modifier` | `documents`, `modifier_documents`, `modifier_actualites` | Paperless, Miniflux | écriture bornée, éteinte par défaut | [modifier](modifier-assistant.md) |
+| « Mes photos » `/photos/mcp` | `mcp-photos` | `photos` | Immich | lecture, sans les images | [photos](photos-assistant.md) |
+| « Mes albums » `/photos/albums/mcp` | `mcp-photos-albums` | `photos_albums` | Immich | créer un album | [photos](photos-assistant.md) |
+| « Ma santé » `/sante/mcp` | `mcp-sante` | `sante` | SparkyFitness | lecture | [santé](sante-assistant.md) |
+| « Mes fichiers » `/fichiers/mcp` | `mcp-fichiers` | `fichiers` | OpenCloud, dossier `Agent` | lecture (essai) | [fichiers](agent-fichiers.md) |
+| Recettes `/recettes/mcp` | `mcp-recettes` | aucune | Mealie | lecture ; clé collée par la personne | [recettes](recettes-assistant.md) |
+
+TREK et Karakeep n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
+
+## Agents du propriétaire et de la plateforme
+
+Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/engineering`,
+`/maureen-agent`, et deux routes à clé fixe (`/optio`, `/claude-cloud`). Elles tiennent des clés du propriétaire ou de la
+plateforme. Aucun proche n'y entre : un client et un groupe par route. TREK ([voyages](voyages-assistant.md)) et
+Karakeep (quatre lectures, [rakazo](rakazo-plt-985.md)) ne servent que `paul-agent`.
+
+## Clés calculées (une par personne, rien à coller)
+
+La graine est un Secret de 48 caractères fait dans le cluster. La passerelle la lit par le store indiqué et calcule la
+clé à partir d'une valeur **signée** par Authentik.
+
+| Application | Graine (`*-assistant-seed`) | Store | Formule | Qui inscrit ou vérifie |
+|---|---|---|---|---|
+| Paperless | `paperless` | `k8s-paperless` | 40 premiers caractères de `sha256(graine:paperless:adresse)` | `agent_share` dans Paperless |
+| Miniflux | `miniflux` | `k8s-miniflux` | `sha256(graine:miniflux:sujet)` | CronJob `miniflux-assistant` (10 min) |
+| Mealie | `mealie` | `k8s-mealie` | `sha256(graine:mealie:adresse)` | rien d'inscrit : conteneur `assistant` du pod Mealie |
+| SparkyFitness | `sparkyfitness` | `k8s-wellness` | `sfassistant_` + `sha256(graine:sparkyfitness:sujet)` | CronJob `sparkyfitness-assistant-keys` |
+| Immich, lecture | `immich` | `k8s-immich` | `sha256(graine:immich:sujet)` | CronJob `immich-assistant` |
+| Immich, album | `immich` | `k8s-immich` | `sha256(graine:immich-album:sujet)` | CronJob `immich-assistant` |
+| TREK | `trek` | `k8s-trek` | `trekoa_` + `sha256(graine:trek:sujet)` | conteneur `cle-assistant` du pod TREK (60 s) |
+
+OpenCloud n'a pas de clé : Authentik échange le jeton de la personne. Les autres clés (Karakeep, Sure, Grist,
+SilverBullet, etc.) sont des clés fixes du propriétaire dans Doppler.
+
+## Qui est exclu
+
+| Application | Compte administrateur | Autre condition |
+|---|---|---|
+| Paperless | refusé (`superuser` ou `staff`), donc le propriétaire aussi | application `paperless`, adresse unique et non modifiable |
+| Miniflux | refusé | application `miniflux`, portée `actualites` |
+| SparkyFitness | refusé | pas de compte banni ni de partage familial reçu |
+| Immich | accepté, mêmes deux clés | compte relié à Authentik |
+| Mealie | accepté | portée `recettes`, compte placé dans un foyer autre que « Nouveaux » |
+| TREK | seul compte ouvert : l'unique administrateur (le propriétaire) | |
+| OpenCloud | hors de `family`, refusé | portée `fichiers` |
+
+Dans tous les cas, la personne doit s'être connectée une fois à l'application.
+
+## Guider une personne
+
+L'assistant lit, dans cet ordre : `list_mes_applications`, `get_mot_accueil` (méthode, sans le détail des lectures),
+puis `get_guide_application`, qui rend le guide d'une application et, quand un accès existe, `lecture` (comment relier et
+arrêter), `avant` (phrase de consentement) et pour Photos `liaison`. Il dit `avant` et attend un oui.
+
+## Ajouter un accès
+
+Obtenir l'accord du propriétaire. Fichiers, dans l'ordre ; les identités se fusionnent avant la route
+([mcp-ajouter.md](mcp-ajouter.md)) :
+
+1. Authentik : `blueprints/apps-mcp-gateway.yaml` (client, portée, consentement, liaison), inventaire des objets.
+2. Application : graine, tâche d'inscription, store lisible par la passerelle, entrée réseau.
+3. `mcp-gateway/` : `*-openapi.json`, `external-secrets.yaml`, `assistant-seed-slots.yaml`, `config.yaml` (cible,
+   règles, gardes), `network-policy.yaml`.
+4. `accueil.json` (`lecture`, `guides`) et sa copie dans `config.yaml`.
+5. Cette page et la page de la connexion.
+6. Tests : `tests/harness/mcp-gateway-contract-test.sh` (avec `AGENTGATEWAY_BIN`), les contrats Authentik
+   (`tests/harness/authentik-*-test.sh`), le test de la tâche, puis `mise run check`.
+
+Ajouter seulement une application connue (sans accès) : `accueil.json` (fiche, `besoins`, guide), `accueil-openapi.json`
+(liste), la liste d'état de `config.yaml`, et la copie.
+
+## Couper, tourner, fuite
+
+| Portée | Geste | Effet |
+|---|---|---|
+| Une personne, côté assistant | elle supprime la connexion dans Rakazo | l'assistant n'utilise plus son jeton |
+| Une personne, côté serveur | Authentik : supprimer consentement et jetons de renouvellement du client | 5 min au plus (jeton d'accès) |
+| Une personne, côté application | retirer l'application (groupe), ou supprimer sa clé (Photos) | à la tâche suivante ou au jeton suivant |
+| Une application, pour tous | PR qui retire la route ou la cible, et suspend la tâche | après synchronisation Argo |
+| Rotation d'une graine | dans Git, renommer l'ExternalSecret **source** en `...--r2`, garder `target.name` | nouvelles clés ; voir la page |
+| Fuite | couper d'abord, puis tourner, puis supprimer les clés dans l'application | voir la section de la page |
+
+Supprimer le Secret d'une graine ne la recrée pas (`secrets-generated-runbook.md`). Retirer une connexion ne révoque pas
+le jeton de renouvellement (30 jours).
+
+## NOT_TESTED
+
+Cette page est de niveau STATIC (lecture du dépôt). Les preuves RUNTIME datées sont dans la page de chaque connexion. Ne
+pas en déduire qu'une connexion marche pour une personne : parcours dans Rakazo, libellés de l'interface, isolement
+entre deux comptes réels et révocation se prouvent connexion par connexion.

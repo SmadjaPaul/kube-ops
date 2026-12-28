@@ -2,15 +2,16 @@
 
 Tout passe par `k8s/applications/platform/mcp-gateway/` (abrégé `mcp-gateway/`). La liste des routes et des outils
 est dans [`config.yaml`](../../k8s/applications/platform/mcp-gateway/config.yaml) ; ne pas la recopier ailleurs.
+Qui peut lire quoi : [assistants-acces.md](assistants-acces.md).
 
 ## Règles
 
 - Une clé dédiée par service, aux droits les plus faibles que le service permet. La passerelle la tient ; si
   l'adaptateur doit la lire lui-même, il la porte et seule la passerelle le joint. Aucun jeton de service chez l'agent.
-- Une exception, accord du propriétaire du 26/12/2026, pour les recettes seulement : chaque personne dépose sa propre clé
-  dans son connecteur ([recettes-assistant.md](recettes-assistant.md)). Les photos n'en demandent plus
-  ([photos-assistant.md](photos-assistant.md)). Tout autre service demande un nouvel accord. Pour les recettes, « Mes
-  applications » remplace cette clé par celle d'un compte technique ; `/recettes/mcp` reste jusqu'à la preuve.
+- Accès d'un proche à ses propres données : une clé **calculée** par personne, rien à créer ni à coller
+  ([assistants-acces.md](assistants-acces.md)). Une seule exception à clé collée : le connecteur Recettes
+  (`/recettes/mcp`, [recettes-assistant.md](recettes-assistant.md)), accord du propriétaire du 26/12/2026. Toute autre
+  clé collée demande un nouvel accord.
 - Refus par défaut : un outil absent des règles est refusé.
 - Outils nommés un par un. Élargir un droit modifie aussi le test de contrat, dans la même revue.
 - Pas de compte de service par agent : un nouvel agent réutilise les clés tenues par la passerelle.
