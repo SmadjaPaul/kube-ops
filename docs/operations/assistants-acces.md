@@ -34,10 +34,26 @@ TREK, Karakeep et « Mes recommandations » (`recos`) n'ont **aucun** accès d'a
 
 ## Agents du propriétaire et de la plateforme
 
-Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/engineering`,
+Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/plateforme/claude-code`, `/engineering`,
 `/maureen-agent`, et deux routes à clé fixe (`/optio`, `/claude-cloud`). Elles tiennent des clés du propriétaire ou de la
 plateforme. Aucun proche n'y entre : un client et un groupe par route. TREK ([voyages](voyages-assistant.md)) et
 Karakeep (quatre lectures, [rakazo](rakazo-plt-985.md)) ne servent que `paul-agent`.
+
+### Claude Code du Mac sur les outils de la plateforme
+
+`/plateforme/claude-code/mcp` sert les outils de l'agent plateforme de Rakazo (PLT-1149, D-2026-12-24-07) : mêmes
+règles, gardes et amonts, écrits une seule fois dans `config.yaml` (alias YAML). Seuls le chemin et le client OAuth
+(`mcp-plateforme-claude-code`) diffèrent : on le coupe sans toucher à Rakazo. Une seule écriture : créer un ticket
+Linear retenu pour Paul. Mémoire : `memoire_recall` seul ; l'écriture bornée permise au Mac n'est pas ouverte.
+
+Sur le Mac, en LAN ou NetBird, après fusion et synchronisation Argo CD :
+
+```bash
+claude mcp add --transport http --scope user --client-id mcp-plateforme-claude-code --callback-port 8461 \
+  plateforme https://mcp.smadja.dev/plateforme/claude-code/mcp
+```
+
+Puis `/mcp` dans Claude Code, et la connexion Authentik. `NOT_TESTED` : connexion et appels réels.
 
 ## Clés calculées (une par personne, rien à coller)
 
