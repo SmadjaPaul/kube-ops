@@ -473,11 +473,20 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if not app.un_depot.acquire(blocking=False):
             self.close_connection = True
             return self.repondre(429, "Un autre envoi est en cours. Réessayez dans une minute.", texte)
+        # La réponse part après le verrou : sinon l'envoi suivant peut le trouver encore pris (429).
+        try:
+            code, message = self.deposer(s, taille)
+        finally:
+            app.un_depot.release()
+        return self.repondre(code, message, texte)
+
+    def deposer(self, s, taille):
+        app = self.app
         try:
             ecoutes, listes = spotify.lire(self.corps(taille))
             with app.store.verrou:
                 if not app.store.compte(s["sub"]):
-                    return self.repondre(409, "Activation annulée.", texte)
+                    return 409, "Activation annulée."
                 bilan = app.store.deposer(s["sub"], ecoutes, listes)
                 app.store.demander(s["sub"])
             message = "Envoi reçu : %d écoutes ajoutées." % bilan["ecoutes"]
@@ -487,11 +496,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 message += " %d écoutes les plus anciennes non gardées, quota atteint." % bilan["ecoutes_ignorees"]
             s["message"] = (s.get("message", "") + " " + message).strip()
             app.reveil.set()
-            return self.repondre(200, "ok", texte)
+            return 200, "ok"
         except (spotify.Refus, Quota) as refus:
-            return self.repondre(400, str(refus), texte)
-        finally:
-            app.un_depot.release()
+            return 400, str(refus)
 
 
 def mesures(travail):

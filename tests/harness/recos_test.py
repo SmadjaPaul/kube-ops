@@ -561,6 +561,21 @@ class Relecture2(Page):
         _, _, texte = self.connecter("admin")
         self.assertIn("session Authentik reste ouverte", texte)
 
+    def test_verrou_de_depot_libre_avant_la_reponse(self):
+        cookie, csrf = self.lier()
+        libre, repondre = [], serveur.Gestionnaire.repondre
+
+        def observer(gestionnaire, *a, **k):
+            libre.append(self.app.un_depot.acquire(blocking=False))
+            if libre[-1]:
+                self.app.un_depot.release()
+            repondre(gestionnaire, *a, **k)
+
+        entetes = {"Origin": self.ORIGINE, "X-CSRF": csrf}
+        with mock.patch.object(self.serveur.RequestHandlerClass, "repondre", observer):
+            self.assertEqual(self.appel("POST", "/export", cookie, b"x", **entetes)[0], 400)
+        self.assertEqual(libre, [True])
+
 
 class Quotas(unittest.TestCase):
     def setUp(self):
