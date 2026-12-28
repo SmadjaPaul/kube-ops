@@ -4605,7 +4605,8 @@ expect_author "$dir" author-place text/strong
 jq -e '.title | startswith("[PLT-901]")' <<<"$(body_of "$dir" "/api/tasks")" >/dev/null ||
   fail "reason=waiting_ticket_took_the_place"
 
-# Contrôle croisé : aucun modèle servi par un alias auteur admis n est celui du relecteur de la porte.
+# Contrôle croisé (D-2026-12-28-07) : aucun alias auteur admis n est l alias du relecteur de la porte.
+# Le modèle servi peut être le même : le relecteur est un agent neuf, sans le contexte de l auteur.
 gateway="$repo_root/k8s/applications/platform/agentgateway/resources.yaml"
 served() {
   awk -v a="$1" '$1 == "-" && $2 == "name:" { inside = ($3 == a) } inside && $1 == "model:" { print $2 }' "$gateway"
@@ -4623,7 +4624,7 @@ for author in $authors; do
     *) model="$(served "$author")" ;;
   esac
   [ -n "$model" ] || fail "reason=author_model_unresolved alias=$author"
-  [[ "$model" != "$reviewer_model" && "$model" != "$reviewer_alias" ]] ||
+  [[ "$author" != "$reviewer_alias" && "$model" != "$reviewer_alias" ]] ||
     fail "reason=author_is_reviewer alias=$author model=$model"
 done
 cases=$((cases + 1))
