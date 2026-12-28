@@ -25,6 +25,9 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Polyfin | `family`, `friends`, `local-only`, `maison-musique` | `tv.smadja.dev` n'a aucun Cloudflare Access (`docs/operations/polyfin-acces-hybride.md`, `k8s/applications/media/polyfin/tv-http-route.yaml`) : Polyfin authentifie lui-même (comptes locaux, Quick Connect, OIDC). Les groupes n'agissent que sur la connexion OIDC ; un client Jellyfin ou Moonfin s'authentifie avec un compte local Polyfin, sans évaluation de ces groupes. `maison-musique` reste une autorisation applicative distincte. |
 | RomM, BookOrbit | `family`, `friends` | Coût marginal nul. |
 | Mealie, Paperless, SparkyFitness, Sure | `family` | Services end-user. Les ACL internes des applications restent applicables. |
+| Favoris (Karakeep) | `family`, `authentik-admins`, `Karakeep Users` (transition) | Ouvert à `family` le 28/12/2026 : chaque compte a ses propres favoris. Aucun accès d'assistant pour les proches. |
+| Voyages (TREK) | `family`, `authentik-admins` | Le premier compte créé est administrateur. Aucun accès d'assistant pour les proches. |
+| Connexions des assistants (`mcp-*`) | `family` pour les connexions des proches ; un groupe propriétaire par agent | Une application et un client par connexion, avec consentement explicite. Tableau : [assistants-acces.md](assistants-acces.md). |
 | Vikunja, RustiCal | `family`, `professional` | Outils partagés entre usages personnels et professionnels. |
 | Grist | `family`, `professional` | Partage personnel et usages professionnels. |
 | Fichiers (OpenCloud) | `family`, `professional`, `authentik-admins` | Populations dans la politique `opencloud-populations` ; `opencloud-pkce` exige PKCE S256 (`policy_engine_mode: all`). Pas `friends` : 150 Go par compte. |

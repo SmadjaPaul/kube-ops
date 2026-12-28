@@ -15,6 +15,7 @@ Avant toute PR : `kustomize build --enable-helm <dossier changé>` puis `mise ru
 | superviser et alerter | [supervision et alerte](golden-paths/supervision-alerte.md) | `k8s/applications/platform/orilue/alerts.yaml` | `bash tests/harness/prometheus-rule-contract-test.sh` | cible `up`, règle chargée |
 | monter une version | Renovate (`renovate.json`) ; fusion : [fusionner une PR](golden-paths/fusionner-une-pr.md) ; avec données : sauvegarde d'abord | app avec migrations : [Postmill](runbooks/postmill-upgrade.md) | `mise run check` | Post-merge verify ; un revert ne défait pas une migration |
 | ajouter un serveur MCP | [mcp-ajouter](operations/mcp-ajouter.md) | voir la notice | voir la notice | voir la notice |
+| savoir ce qu'un assistant peut lire, couper un accès | [assistants-acces](operations/assistants-acces.md) | voir la notice | voir la notice | voir la notice |
 | diagnostiquer le cluster | [cluster-investigation](../.agents/skills/cluster-investigation/SKILL.md), [cilium-hubble](../.agents/skills/cilium-hubble/SKILL.md) | — | lecture seule | — |
 
 ## Autres dépôts
