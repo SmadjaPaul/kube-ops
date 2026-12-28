@@ -42,8 +42,8 @@ spec:
             - { name: POLYFIN_PUBLIC, value: "https://tv.smadja.dev" }
             - { name: SQLITE_BASE, value: /data/recos.db }
             # Verrou de démarrage : seuls ces groupes Authentik peuvent activer (virgules).
-            # Ouvrir au foyer = ajouter `family` ici ET dans blueprints/apps-recos.yaml.
-            - { name: GROUPES_ADMIS, value: authentik-admins }
+            # Même liste que les liaisons de blueprints/apps-recos.yaml (test recos).
+            - { name: GROUPES_ADMIS, value: "authentik-admins,family" }
           ports:
             - { name: http, containerPort: 8080 }
             - { name: mesures, containerPort: 9464 }

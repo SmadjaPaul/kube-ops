@@ -1,7 +1,8 @@
 # Recommandations musicales (Polyfin)
 
 Service maison `recos` (`k8s/applications/catalog/recos`), page `https://recos.smadja.dev`
-(maison et VPN). Chaque semaine, pour chaque personne qui l'a activé :
+(partout : Cloudflare Access puis
+Authentik ; groupes `family` et `authentik-admins`). Chaque semaine, pour chaque personne qui l'a activé :
 
 - une playlist privée **Recommandations** (40 titres au plus, deux par artiste) ;
 - une playlist privée **Nouveautés** (sorties des 45 derniers jours, d'artistes proches) ;
@@ -18,8 +19,16 @@ Service maison `recos` (`k8s/applications/catalog/recos`), page `https://recos.s
 5. Facultatif : demander son export à Spotify (Compte, Confidentialité, Télécharger vos données),
    déposer le ZIP, cocher les playlists à importer.
 
-Aucune clé, aucun compte extérieur. « Se déconnecter » ferme la session de cette page seulement : la
-session Authentik reste ouverte.
+Aucune clé, aucun compte extérieur à créer.
+
+À savoir :
+
+- Hors de la maison, tout passe par Cloudflare, qui voit en clair ce qui est envoyé, dont le ZIP
+  Spotify.
+- Ne pas lier un compte Polyfin administrateur.
+- Ne jamais saisir un code Quick Connect reçu de quelqu'un d'autre.
+- « Se déconnecter » ne ferme pas les sessions Authentik et Cloudflare : sur un appareil partagé,
+  les fermer aussi.
 
 ## Liaison et droits
 
@@ -33,8 +42,8 @@ session Authentik reste ouverte.
   « Demande de <demandeur> », la page de recos fait confirmer le nom du compte lié, et l'accès est
   limité aux groupes admis. Elles n'arrêtent pas une personne qui approuve sans lire.
 - Le service garde le jeton que Polyfin lui délivre : il a **tous les droits du compte**, droits
-  d'administration compris pour un administrateur. La page le signale avant la confirmation. Lier de
-  préférence un compte d'écoute ordinaire.
+  d'administration compris pour un administrateur. La page le signale avant la confirmation. Ne pas
+  lier un compte administrateur.
 - Une liaison non confirmée est révoquée (refus, annulation, ou après dix minutes).
 - La personne peut révoquer dans Polyfin : déconnecter l'appareil « Demande de … » ou
   « Recommandations musicales », ou changer de mot de passe. La page propose alors de reconnecter.
@@ -95,12 +104,19 @@ maximum y tiennent. ZIP : 60 Mo, stocké ou deflate seulement, 20 Mo par fichier
 Un passage par personne à l'activation, à chaque dépôt ou demande, puis tous les sept jours. Un
 échec est retenté après six heures.
 
-## Ouvrir au foyer
+## Accès
 
-Une seule PR : ajouter `family` à `GROUPES_ADMIS` (`deployment.yaml`) et la liaison de groupe dans
-`blueprints/apps-recos.yaml`. `tests/harness/recos-test.sh` exige que les deux listes soient égales.
-Pour un accès hors de la maison, ajouter d'abord Cloudflare Access (homelab-infra), puis la route
-`external`.
+- **Ordre** : appliquer Access, puis le prouver, puis fusionner la route `external`. Jamais l'inverse.
+- Internet : Cloudflare Access (`access_family_apps.recos`, homelab-infra), puis Authentik. France
+  seulement, comme les autres services. Maison et VPN : Gateway `internal`, sans Access.
+- Access admet tout compte qu'Authentik admet sur l'application `cloudflare` (`friends` compris).
+  C'est la connexion à `recos` (liaisons du blueprint et `GROUPES_ADMIS`, égaux par test) qui n'admet
+  que `family` et `authentik-admins`.
+- Preuve qu'un anonyme est arrêté, hors du réseau de la maison :
+  `curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' https://recos.smadja.dev/` rend `302`
+  vers `smadja.cloudflareaccess.com`. Même résultat attendu sur `/oidc/retour` et `/export`.
+- Retour : retirer d'abord le parent `external` de la route. L'application Access reste.
+- Envoi : ZIP de 60 Mo au plus, sous la limite de 100 Mo de Cloudflare.
 
 ## Contrôles
 

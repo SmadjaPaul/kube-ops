@@ -35,8 +35,11 @@ entries:
       meta_icon: https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/1f3a7.png
       provider: !KeyOf recos_provider
       policy_engine_mode: any
-  # Démarrage : administration seulement. Ouvrir au foyer = ajouter `family` ici et dans
-  # GROUPES_ADMIS (k8s/applications/catalog/recos/deployment.yaml).
+  # Administration et famille, jamais `friends`. Même liste que GROUPES_ADMIS
+  # (k8s/applications/catalog/recos/deployment.yaml).
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf recos_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 100}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf recos_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 101}
