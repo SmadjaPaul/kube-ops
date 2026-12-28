@@ -130,6 +130,33 @@ entries:
         Lire les fichiers de ton dossier « Agent » ; ce que ton assistant lit est envoyé au fournisseur de son modèle
       expression: |
         return {"fichiers": True}
+  # « Modifier mes applications » (docs/operations/modifier-assistant.md) : une portée par lot d'écriture, à elle seule.
+  # La page de consentement les nomme ; un lot ajouté plus tard demande un nouveau consentement.
+  - id: mcp_modifier_documents_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: documents writing"}
+    attrs:
+      name: "MCP gateway: documents writing"
+      scope_name: modifier_documents
+      description: >-
+        Modifier tes documents quand tu le demandes (titre, date, classement, notes), y compris ceux partagés avec toi en
+        écriture ou sans propriétaire. Des étiquettes peuvent être retirées. La connexion n'a pas d'annulation ; rien n'est
+        supprimé ni partagé. Un texte caché dans un document ou un article peut pousser ton assistant à écrire. Il peut le
+        faire sans te redemander : pour valider chaque changement, choisis « Demander » dans Paramètres, Approbations.
+      expression: |
+        return {"modifier_documents": True}
+  - id: mcp_modifier_actualites_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: news writing"}
+    attrs:
+      name: "MCP gateway: news writing"
+      scope_name: modifier_actualites
+      description: >-
+        Marquer tes articles comme lus, non lus ou favoris quand tu le demandes. La connexion n'a pas d'annulation. Un texte
+        caché dans un article ou un document peut pousser ton assistant à le faire sans te redemander : pour valider chaque
+        changement, choisis « Demander » dans Paramètres, Approbations.
+      expression: |
+        return {"modifier_actualites": True}
   - id: mcp_paul_claude_code_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/paul-claude-code}
@@ -334,6 +361,44 @@ entries:
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_sante_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  # « Modifier mes applications » (/modifier/mcp) : écritures, connexion à part ouverte au groupe `family`, éteinte tant que
+  # la personne ne l'ajoute pas.
+  - id: mcp_modifier_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/modifier}
+    attrs:
+      authorization_flow: !KeyOf mcp_autorisation_flow
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-modifier
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      # Même sujet que le client Miniflux : c'est l'identifiant du compte.
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_documents_scope
+        - !KeyOf mcp_modifier_documents_scope
+        - !KeyOf mcp_modifier_actualites_scope
+  - id: mcp_modifier_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-modifier}
+    attrs:
+      name: Modifier mes applications
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_modifier_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_modifier_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
   # Recettes de chacun dans Mealie, en lecture (/recettes/mcp). Ouvert au groupe `family` : le compte Mealie est celui
   # de la clé que la personne dépose elle-même dans son connecteur (docs/operations/recettes-assistant.md).

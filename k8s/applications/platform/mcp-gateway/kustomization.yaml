@@ -24,6 +24,7 @@ configMapGenerator:
       - mealie-openapi.json
       - miniflux-openapi.json
       - actualites-openapi.json
+      - modifier-actualites-openapi.json
       - tavily-openapi.json
       - accueil-openapi.json
       - etat-openapi.json

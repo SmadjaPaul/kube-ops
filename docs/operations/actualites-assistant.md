@@ -1,7 +1,8 @@
 # Ses actualités Miniflux dans « Mes applications »
 
-L'assistant d'une personne liste **ses** flux et catégories, cherche et lit **ses** articles. Il ne modifie rien. La
-personne ne crée et ne colle aucune clé.
+L'assistant d'une personne liste **ses** flux et catégories, cherche et lit **ses** articles. Cette connexion ne modifie
+rien (marquer les articles est une connexion à part : [modifier-assistant.md](modifier-assistant.md)). La personne ne crée
+et ne colle aucune clé.
 
 ## Qui a accès
 
