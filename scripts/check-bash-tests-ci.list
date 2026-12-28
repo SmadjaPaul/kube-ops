@@ -302,7 +302,7 @@ tests/harness/grep-q-pipe-form-test.sh
 tests/harness/flaky-jobs-report-test.sh
 # kube-ops#3008 : les noms internes de Paperless restent admis (PAPERLESS_ALLOWED_HOSTS).
 tests/harness/paperless-allowed-hosts-test.sh
-tests/harness/paperless-owner-admin-test.sh
+tests/harness/paperless-owner-family-test.sh
 tests/harness/paperless-documents-mail-test.sh
 tests/harness/paperless-assistant-test.sh
 tests/harness/mealie-assistant-test.sh
