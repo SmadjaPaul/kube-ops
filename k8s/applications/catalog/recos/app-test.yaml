@@ -1,2 +1,2 @@
-# Recommandations musicales : OIDC natif (Authentik). Route interne seulement.
+# Recommandations musicales : OIDC natif (Authentik). Route interne et Internet (derrière Cloudflare Access).
 auth: oidc

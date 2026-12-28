@@ -30,7 +30,7 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 | « Mes fichiers » `/fichiers/mcp` | `mcp-fichiers` | `fichiers` | OpenCloud, dossier `Agent` | lecture (essai) | [fichiers](agent-fichiers.md) |
 | Recettes `/recettes/mcp` | `mcp-recettes` | aucune | Mealie | lecture ; clé collée par la personne | [recettes](recettes-assistant.md) |
 
-TREK et Karakeep n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
+TREK, Karakeep et « Mes recommandations » (`recos`) n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
 
 ## Agents du propriétaire et de la plateforme
 
