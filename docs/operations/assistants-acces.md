@@ -61,7 +61,7 @@ SilverBullet, etc.) sont des clés fixes du propriétaire dans Doppler.
 
 | Application | Compte administrateur | Autre condition |
 |---|---|---|
-| Paperless | refusé (`superuser` ou `staff`), donc le propriétaire aussi | application `paperless`, adresse unique et non modifiable |
+| Paperless | refusé (`superuser` ou `staff`) | application `paperless`, adresse unique et non modifiable ; le propriétaire n’est plus promu automatiquement, son compte se décoche une fois dans Paperless |
 | Miniflux | refusé | application `miniflux`, portée `actualites` |
 | SparkyFitness | refusé | pas de compte banni ni de partage familial reçu |
 | Immich | accepté, mêmes deux clés | compte relié à Authentik |
