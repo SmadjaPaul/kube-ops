@@ -36,7 +36,7 @@ TREK, Karakeep et « Mes recommandations » (`recos`) n'ont **aucun** accès d'a
 ## Agents du propriétaire et de la plateforme
 
 Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/plateforme/claude-code`, `/engineering`,
-`/maureen-agent`, et deux routes à clé fixe (`/optio`, `/claude-cloud`). Elles tiennent des clés du propriétaire ou de la
+`/maureen-agent`, et trois routes à clé fixe (`/optio`, `/claude-cloud`, `/claude-runner`). Elles tiennent des clés du propriétaire ou de la
 plateforme. Aucun proche n'y entre : un client et un groupe par route. TREK ([voyages](voyages-assistant.md)) et
 Karakeep (quatre lectures, [rakazo](rakazo-plt-985.md)) ne servent que `paul-agent`.
 

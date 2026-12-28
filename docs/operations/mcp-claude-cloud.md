@@ -109,3 +109,9 @@ Remettre les 64 zéros. L'effet arrive à la réconciliation Argo CD ; vérifier
 configuration (un appel avec l'ancienne clé doit répondre `401`).
 
 `NOT_TESTED` : refus réel de l'empreinte nulle.
+
+## Route du runner sans humain (`/claude-runner/mcp`), fermée
+
+PLT-943, D-2026-12-29-01 (proposée). Second portail `mcp-runner.smadja.dev`, jeton de service, runbook homelab-infra.
+La route sert les seules lectures de `claude-cloud` (Argo CD, Optio, RHDH), par alias : ni Postmill, ni atelier. Elle est
+fermée par une empreinte nulle. L'ouvrir : mettre la même empreinte `MCP_PORTAL_CLAUDE_CLOUD_KEY_SHA256`. `NOT_TESTED`.
