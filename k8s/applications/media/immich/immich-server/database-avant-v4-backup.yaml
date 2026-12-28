@@ -1,13 +1,16 @@
-# Sauvegarde de base à la demande, prise avant la montée d'Immich 3.4.3 vers 4.x. À retirer dans les semaines qui
-# suivent : si la rétention R2 (14 jours) l'efface, Argo la recrée avec les données du moment.
+# Une sauvegarde de base prise dès la création, avant la montée d'Immich 3.4.3 vers 4.x, puis une par an. Un objet
+# Backup fixe serait effacé par la rétention R2 (14 jours), puis recréé par Argo : une sauvegarde à chaque fois.
 apiVersion: postgresql.cnpg.io/v1
-kind: Backup
+kind: ScheduledBackup
 metadata:
-  name: immich-postgresql-avant-v4-20261228
+  name: immich-postgresql-avant-v4
   namespace: immich
   labels:
     backup.smadja.dev/purpose: avant-v4
 spec:
+  immediate: true
+  schedule: "0 0 3 28 12 *"
+  backupOwnerReference: self
   cluster:
     name: immich-postgresql
   method: plugin
