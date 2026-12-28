@@ -31,6 +31,15 @@ spec:
         - ports:
             - port: "8096"
               protocol: TCP
+    # Recommandations musicales : écoutes et playlists, avec le jeton de chaque personne.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: recos
+            app.kubernetes.io/name: recos
+      toPorts:
+        - ports:
+            - port: "8096"
+              protocol: TCP
     # The root-scoped Polyfin plan uses the separate ephemeral ARC execution
     # scale set; admit only that runner identity to the read-only API path.
     - fromEndpoints:

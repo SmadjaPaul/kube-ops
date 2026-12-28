@@ -348,6 +348,8 @@ tests/harness/rustical-copie-sqlite-test.sh
 tests/harness/changedetection-acces-test.sh
 tests/harness/trek-acces-test.sh
 tests/harness/trek-assistant-cle-test.sh
+# Recommandations musicales : export Spotify (vie privée, ZIP), calcul, page web et frontières.
+tests/harness/recos-test.sh
 # Composant de copie SQLite cohérente (Mealie, Trilium) : scripts et rendu.
 tests/harness/sqlite-copie-commune-test.sh
 # PLT-1133 : relevé des coûts sur réponses fictives (python3, openssl).

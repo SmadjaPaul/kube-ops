@@ -84,6 +84,7 @@ application	talos-personal-green
 application	talos-test-blue
 application	talos-test-green
 application	trek
+application	recos
 application	vikunja
 application	vikunja-pro
 application	zigbee2mqtt
@@ -108,6 +109,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/ntfy
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/paperless
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/sure
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/trek
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/recos
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/vikunja
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/engineering/hermes-engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm

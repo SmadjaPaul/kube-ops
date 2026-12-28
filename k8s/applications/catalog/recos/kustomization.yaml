@@ -1,0 +1,41 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: recos
+resources:
+  - namespace.yaml
+  - storage.yaml
+  - deployment.yaml
+  - service-route.yaml
+  - networkpolicy.yaml
+  - mesures.yaml
+  - recos-oidc-externalsecret.yaml
+configMapGenerator:
+  # Dans le backup, sinon le pod restauré ne démarre pas.
+  - name: recos-app
+    files:
+      - app/serveur.py
+      - app/travail.py
+      - app/clients.py
+      - app/reco.py
+      - app/spotify.py
+      - app/store.py
+    options:
+      labels:
+        app.kubernetes.io/name: recos
+components:
+  - ../../../components/sqlite-copie
+patches:
+  - path: sauvegarde.yaml
+    target:
+      kind: Deployment
+      name: recos
+  - target:
+      kind: ConfigMap
+      name: sqlite-copie
+    patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: sqlite-copie
+        labels:
+          app.kubernetes.io/name: recos

@@ -1,0 +1,52 @@
+# Alerte si un calcul échoue ou si la tâche ne tourne plus. Mesures sans aucune donnée personnelle.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: recos
+  namespace: recos
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: recos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: recos
+  podMetricsEndpoints:
+    - port: mesures
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: recos
+  namespace: recos
+  labels:
+    release: kube-prometheus-stack
+    app.kubernetes.io/name: recos
+spec:
+  groups:
+    - name: recos.rules
+      rules:
+        - alert: RecosCalculEnEchec
+          expr: max by (namespace) (recos_comptes_en_echec{namespace="recos"}) > 0
+          # La mesure compte les comptes à deux échecs de suite ou plus (le premier est retenté après
+          # 6 h) et ne retombe qu'après une réussite, pas pendant un nouvel essai.
+          for: 15m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            summary: "Recommandations musicales : un calcul échoue"
+            description: "Lire le journal du pod recos (types d'erreur seulement)."
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/recommandations-musicales.md#contrôles
+        - alert: RecosTacheMuette
+          expr: >-
+            absent(recos_dernier_tour_timestamp_seconds{namespace="recos"})
+            or time() - max by (namespace) (recos_dernier_tour_timestamp_seconds{namespace="recos"}) > 3600
+          for: 30m
+          labels:
+            severity: warning
+            automation: investigate
+          annotations:
+            summary: "Recommandations musicales : la tâche ne tourne plus"
+            description: "Lire le pod recos et la collecte."
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/recommandations-musicales.md#contrôles

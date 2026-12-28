@@ -26,6 +26,7 @@ resources:
   - postmill-oidc-externalsecret.yaml
   - oidc-trek.yaml
   - oidc-mcp-gateway--fichiers.yaml
+  - oidc-recos.yaml
 
 generatorOptions:
   disableNameSuffixHash: false
@@ -53,6 +54,7 @@ configMapGenerator:
       - ./blueprints/apps-romm.yaml
       - ./blueprints/apps-mealie.yaml
       - ./blueprints/apps-trek.yaml
+      - ./blueprints/apps-recos.yaml
       - ./blueprints/apps-vikunja.yaml
       - ./blueprints/apps-paperless.yaml
       - ./blueprints/apps-mcp-gateway.yaml

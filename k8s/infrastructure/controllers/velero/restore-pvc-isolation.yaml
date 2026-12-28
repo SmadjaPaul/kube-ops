@@ -26,6 +26,7 @@ data:
             - karakeep
             - mealie
             - trek
+            - recos
             - trilium
             - vikunja
             - silverbullet
@@ -54,6 +55,7 @@ data:
             - karakeep
             - mealie
             - trek
+            - recos
             - trilium
             - vikunja
             - silverbullet
