@@ -25,3 +25,4 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "9000" }
+            - { protocol: TCP, port: "8090" }

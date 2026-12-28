@@ -91,6 +91,29 @@ entries:
             return {}
         except Exception:
             return {}
+  # Recettes par « Mes applications » (docs/operations/recettes-assistant.md) : l'adresse de la personne, qui désigne son
+  # compte Mealie et donc son foyer. Revendication à part de `documents` : l'un n'ouvre pas l'autre. Mêmes gardes.
+  - id: mcp_recettes_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: recipes of the person"}
+    attrs:
+      name: "MCP gateway: recipes of the person"
+      scope_name: recettes
+      description: >-
+        Lire les recettes, et les menus et listes de courses de ton foyer ; ce que ton assistant lit est envoyé au fournisseur de son modèle
+      expression: |
+        try:
+            from authentik.admin.utils import get_system_settings
+            from authentik.core.models import USER_ATTRIBUTE_CHANGE_EMAIL, User
+
+            email = user.email
+            changeable = user.group_attributes(request.http_request).get(
+                USER_ATTRIBUTE_CHANGE_EMAIL, get_system_settings().default_user_change_email)
+            if email and email == email.strip() and not changeable and User.objects.filter(email__iexact=email).count() == 1:
+                return {"courriel_recettes": email}
+            return {}
+        except Exception:
+            return {}
   # Lecture des actualités par « Mes applications » (docs/operations/actualites-assistant.md) : portée `actualites`, à
   # elle seule, comme `documents` : la page de consentement la nomme et une connexion faite avant ne la reçoit pas. Le
   # compte Miniflux est désigné par le sujet du jeton, que la personne ne peut pas changer.
@@ -313,6 +336,7 @@ entries:
         - !KeyOf mcp_apps_scope
         - !KeyOf mcp_documents_scope
         - !KeyOf mcp_actualites_scope
+        - !KeyOf mcp_recettes_scope
   - id: mcp_famille_demandes_application
     model: authentik_core.application
     identifiers: {slug: mcp-famille-demandes}

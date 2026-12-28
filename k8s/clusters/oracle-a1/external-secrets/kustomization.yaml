@@ -117,6 +117,20 @@ patches:
       kind: ServiceAccount
       metadata:
         name: eso-k8s-wellness-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-mealie}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-mealie
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-mealie-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-mealie-reader
   - target: {version: v1, kind: ServiceAccount, name: eso-k8s-rhdh-poc-reader}
     patch: |-
       $patch: delete

@@ -1,0 +1,27 @@
+# Read access of the store k8s-mealie: `get` on the named Secret only. The sentinel MUST stay (empty = all Secrets).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eso-k8s-mealie-reader
+  namespace: mealie
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    resourceNames:
+      - eso-k8s-sentinel-none   # never remove
+      - mealie-assistant-seed
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eso-k8s-mealie-reader
+  namespace: mealie
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eso-k8s-mealie-reader
+subjects:
+  - kind: ServiceAccount
+    name: eso-k8s-mealie-reader
+    namespace: external-secrets

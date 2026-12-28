@@ -9,6 +9,16 @@ resources:
   - service-route.yaml
   - networkpolicy.yaml
   - interceptorroute.yaml
+  - assistant.yaml
+  - eso-k8s-reader-rbac.yaml
+configMapGenerator:
+  # Dans la sauvegarde : sans elle le pod restauré ne démarre pas.
+  - name: mealie-assistant
+    files:
+      - assistant-foyer.py
+    options:
+      labels:
+        app.kubernetes.io/name: mealie
 components:
   - ../../../components/sqlite-copie
 patches:

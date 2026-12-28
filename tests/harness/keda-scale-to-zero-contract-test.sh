@@ -243,7 +243,8 @@ check_names() {
     and ([rt($oroute).spec.rules[] | .backendRefs[]? | [.name, .namespace, .port]] == [$backend])
     and ($login == "" or ([rt($oroute).spec.rules[]
           | select(.matches == [{"path":{"type":$ltype,"value":$login}}]) | select(redirige)] | length) == 1)
-    and ($ir == "non" or ([.[] | select(.kind == "InterceptorRoute") | .spec.rules[].hosts[]] | sort) == ([$old, $new] | sort))
+    and ($ir == "non" or ([.[] | select(.kind == "InterceptorRoute") | .spec.rules[].hosts[]
+          | select(endswith(".svc.cluster.local") | not)] | sort) == ([$old, $new] | sort))
   ' "$json" >/dev/null 2>&1
 }
 for app in catalog/paperless catalog/mealie ai/karakeep web/pinepods; do

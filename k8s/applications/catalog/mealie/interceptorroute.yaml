@@ -22,6 +22,30 @@ spec:
     readiness: 120s
     responseHeader: 15s
 ---
+# Entrée des lectures de l'assistant (Service mealie-assistant) : mêmes réveil et délais, vers le traducteur.
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
+metadata:
+  name: mealie-assistant
+  namespace: mealie
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  target:
+    service: mealie
+    port: 8090
+  rules:
+    - hosts:
+        - mealie-assistant.mealie.svc.cluster.local
+  scalingMetric:
+    concurrency:
+      targetValue: 10
+  coldStart:
+    maxPendingRequests: 100
+  timeouts:
+    readiness: 120s
+    responseHeader: 15s
+---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
@@ -42,6 +66,10 @@ spec:
       metadata:
         scalerAddress: keda-add-ons-http-external-scaler.keda:9090
         interceptorRoute: mealie
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.keda:9090
+        interceptorRoute: mealie-assistant
     # PLT-601 : Velero (fichiers) et Longhorn (allowRecurringJobWhileVolumeDetached: false,
     # PLT-187) ne copient pas un volume sans pod. Reveil pendant la fenetre de sauvegarde ;
     # contrat : tests/harness/keda-backup-window-contract-test.sh.
