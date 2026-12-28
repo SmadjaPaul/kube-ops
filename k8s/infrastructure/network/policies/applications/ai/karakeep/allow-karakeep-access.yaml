@@ -55,6 +55,9 @@ spec:
         protocol: UDP
       - port: "53"
         protocol: TCP
+      rules:
+        dns:
+        - matchPattern: "*"
   - toEndpoints:
     - matchLabels:
         k8s:io.kubernetes.pod.namespace: auth
@@ -72,15 +75,126 @@ spec:
     - ports:
       - port: "4000"
         protocol: TCP
-  - toCIDR: ["10.0.0.0/8"]
+  # OIDC: auth.smadja.dev resolves to the VIP of the internal Gateway.
+  - toCIDRSet:
+    - cidr: 10.0.20.192/32
     toPorts:
     - ports:
       - port: "443"
         protocol: TCP
-  - toEntities: ["world"]  # Required for browsing URLs and fetching bookmarks
+  # Pages saved by the person: public addresses only, never the LAN, the cluster or a link-local address.
+  - toCIDRSet:
+    - cidr: 0.0.0.0/0
+      except:
+      - 10.0.0.0/8
+      - 100.64.0.0/10
+      - 169.254.0.0/16
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 224.0.0.0/4
     toPorts:
     - ports:
       - port: "443"
         protocol: TCP
       - port: "80"
         protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: karakeep-chrome
+  namespace: karakeep
+spec:
+  endpointSelector:
+    matchLabels:
+      app: chrome
+  description: "Headless browser of Karakeep: called by the web pod, reaches public pages only"
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: karakeep
+        app: karakeep-web
+    toPorts:
+    - ports:
+      - port: "9222"
+        protocol: TCP
+  # Kubelet probes.
+  - fromEntities:
+    - host
+    - remote-node
+    toPorts:
+    - ports:
+      - port: "9222"
+        protocol: TCP
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: "53"
+        protocol: UDP
+      - port: "53"
+        protocol: TCP
+      rules:
+        dns:
+        - matchPattern: "*"
+  # Pages saved by the person: public addresses only, never the LAN, the cluster or a link-local address.
+  - toCIDRSet:
+    - cidr: 0.0.0.0/0
+      except:
+      - 10.0.0.0/8
+      - 100.64.0.0/10
+      - 169.254.0.0/16
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 224.0.0.0/4
+    toPorts:
+    - ports:
+      - port: "443"
+        protocol: TCP
+      - port: "80"
+        protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: karakeep-meilisearch
+  namespace: karakeep
+spec:
+  endpointSelector:
+    matchLabels:
+      app: meilisearch
+  description: "Search index of Karakeep: called by the web pod, DNS only"
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: karakeep
+        app: karakeep-web
+    toPorts:
+    - ports:
+      - port: "7700"
+        protocol: TCP
+  # Kubelet probes.
+  - fromEntities:
+    - host
+    - remote-node
+    toPorts:
+    - ports:
+      - port: "7700"
+        protocol: TCP
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: "53"
+        protocol: UDP
+      - port: "53"
+        protocol: TCP
+      rules:
+        dns:
+        - matchPattern: "*"
