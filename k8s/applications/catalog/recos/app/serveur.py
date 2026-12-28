@@ -369,11 +369,11 @@ def vue(app, s, message, ton="ok"):
         blocs += [etapes(2), carte(contenu)]
         return page("Mes recommandations", "".join(blocs) + pied(s), rafraichir=True)
     if not c:
-        blocs += [etapes(1), carte(
-            "<h2>Deux playlists chaque semaine</h2><p><em>Recommandations</em> et <em>Nouveautés</em>, "
-            "privées, directement dans Polyfin.</p>" + ESSENTIEL
-            + "<details><summary>En savoir plus</summary>%s</details>" % CONSENTEMENT
-            + formulaire(s, "/activer", "J'accepte : activer mes recommandations"))]
+        contenu = ("<h2>Deux playlists chaque semaine</h2><p><em>Recommandations</em> et <em>Nouveautés</em>, "
+                   "privées, directement dans Polyfin.</p>" + ESSENTIEL
+                   + "<details><summary>En savoir plus</summary>%s</details>" % CONSENTEMENT
+                   + formulaire(s, "/activer", "J'accepte : activer mes recommandations"))
+        blocs += [etapes(1), carte(contenu)]
         return page("Mes recommandations", "".join(blocs) + pied(s))
     resume = json.loads(c["resume"])
     etats = {"en_attente": ("info", "Premier calcul prévu dans la minute."),
