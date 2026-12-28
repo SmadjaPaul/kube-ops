@@ -1,0 +1,17 @@
+# Sauvegarde de base à la demande juste avant Immich 4 (docs/operations/immich-4-montee.md) : la migration est sans
+# retour. À retirer dans les semaines qui suivent : si la rétention R2 l'efface, Argo la recrée avec des données 4.x.
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata:
+  name: immich-postgresql-avant-v4-20261228
+  namespace: immich
+  labels:
+    backup.smadja.dev/purpose: avant-v4
+spec:
+  cluster:
+    name: immich-postgresql
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+    parameters:
+      barmanObjectName: immich-r2-store

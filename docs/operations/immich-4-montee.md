@@ -1,6 +1,16 @@
 # Montée d'Immich 3.4.3 vers 4.0.1 (préparation)
 
-Statut : préparé, essai local `PASS`, rien appliqué au cluster. Niveau de preuve : `STATIC`.
+Statut au 28/12/2026 : essai local `PASS`, exécution par GitOps autorisée par le propriétaire (« oui monte Immich en
+4.0.1 »).
+
+Écarts acceptés pour cette exécution, faite sans accès en écriture au cluster :
+
+- Pas de restauration d'un échantillon de photos (préalable 3) : `NOT_TESTED`. Le propriétaire, seul vrai utilisateur,
+  garde ses photos en local.
+- Pas de dump local ni d'arrêt du serveur avant la montée (étape 3) : le retour passe par la sauvegarde CNPG prise
+  juste avant (`immich-postgresql-avant-v4-20261228`, avec ses WAL) ou par restic. Un envoi fait entre cette
+  sauvegarde et la montée n'est couvert que par les WAL.
+- La sauvegarde à la demande est un manifeste (`immich-server/database-avant-v4-backup.yaml`), pas une commande.
 
 La base et les photos sont irremplaçables. La migration de base est **sans retour** : Immich 3.4.3 refuse de démarrer
 sur une base passée par 4.x (`corrupted migrations … Downgrades are not supported`). Le seul retour est la
