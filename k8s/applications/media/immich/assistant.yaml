@@ -84,8 +84,9 @@ data:
   # connexion n'est pas retenu : `immich` ne peut pas le nommer sans CREATEROLE, et la restauration d'un export
   # d'Immich (rejoué par `immich`) échouerait sur ALTER ... OWNER. La table de suivi appartient à `immich` : la
   # sauvegarde d'Immich la lit. Aucune clé étrangère vers Immich.
-  # Une clé par compte lié à Authentik, ni administrateur ni supprimé : sha256(graine:immich:sujet), dont Immich garde
-  # le sha256 en octets (api-key.service.ts et crypto.repository.ts, 3.4.3). La table retient la clé inscrite pour
+  # Une clé par compte lié à Authentik et non supprimé : sha256(graine:immich:sujet), dont Immich garde le sha256 en
+  # octets (api-key.service.ts et crypto.repository.ts, 3.4.3). Un administrateur aussi, avec les mêmes permissions : une
+  # clé ne vaut que ses permissions (auth.service.ts), et aucune de ces lectures n'élargit selon isAdmin. La table retient la clé inscrite pour
   # chaque compte : une ligne disparue (la personne l'a supprimée) ou dont l'empreinte a changé (elle l'a renouvelée)
   # n'est plus jamais touchée. Une clé suivie est remplacée (retirée puis inscrite), jamais mise à jour : le déclencheur
   # d'Immich sur UPDATE appelle une fonction sans schéma, que le search_path figé ne trouve pas.
@@ -115,7 +116,7 @@ data:
         ('lecture', ':immich:', ARRAY['album.read', 'asset.read', 'person.read']::character varying[], 'Assistant (Mes applications)'),
         ('album', ':immich-album:', ARRAY['album.create']::character varying[], 'Assistant albums (Mes applications)')
       ) AS w(usage, contexte, droits, nom)
-      WHERE u."isAdmin" IS FALSE AND u."deletedAt" IS NULL AND u."oauthId" ~ '^[0-9a-f]{64}$'
+      WHERE u."deletedAt" IS NULL AND u."oauthId" ~ '^[0-9a-f]{64}$'
         AND NOT EXISTS (SELECT 1 FROM public."user" o
                         WHERE o."oauthId" = u."oauthId" AND o.id <> u.id AND o."deletedAt" IS NULL)
     $fn$;
@@ -138,13 +139,13 @@ data:
         RAISE EXCEPTION 'schéma de api_key changé, rien n''est écrit : relire Immich';
       END IF;
       SELECT string_agg(w.col, ', ') INTO manque FROM (VALUES ('id', 'uuid'), ('oauthId', 'character varying'),
-          ('isAdmin', 'boolean'), ('deletedAt', 'timestamp with time zone')) AS w(col, type)
+          ('deletedAt', 'timestamp with time zone')) AS w(col, type)
       WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public."user"') AND a.attname = w.col
         AND NOT a.attisdropped AND format_type(a.atttypid, a.atttypmod) = w.type);
       IF manque IS NOT NULL THEN
         RAISE EXCEPTION 'schéma de user changé, rien n''est écrit : %', manque;
       END IF;
-      -- Clés suivies encore intactes : retirées (compte délié, administrateur, supprimé), ou remplacées (graine ou lien
+      -- Clés suivies encore intactes : retirées (compte délié ou supprimé), ou remplacées (graine ou lien
       -- changé, droit ajouté). Un échec annule tout : un sujet passé à un autre compte n'ouvre jamais deux comptes.
       FOR r IN SELECT c.user_id, c.usage, c.key_id, c.key_hash, e.hash, e.droits
           FROM mes_applications.cle_assistant c

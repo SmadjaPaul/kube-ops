@@ -5,7 +5,7 @@ lieux, trouver une personne nommée. Aucune écriture, aucune image. Une seule �
 créer un album (« Mes albums », plus bas). Route `https://mcp.smadja.dev/photos/mcp`, ouverte au groupe `family`.
 La personne ne crée et ne colle aucune valeur.
 
-Deux clés dormantes existent pour **chaque** compte Photos ordinaire relié à Authentik, même sans « Mes photos » ni
+Deux clés dormantes existent pour **chaque** compte Photos relié à Authentik, administrateur compris, même sans « Mes photos » ni
 « Mes albums » : une clé de lecture et une clé d'**écriture** (créer un album). Leur valeur n'est écrite nulle part. Aucun
 assistant ne les utilise tant que la personne n'a pas accepté le consentement. Elles apparaissent dans Photos, « Clés
 d'API » : « Assistant (Mes applications) » et « Assistant albums (Mes applications) ».
@@ -71,9 +71,24 @@ partager. Les noms d'albums et les identifiants des photos passent par le fourni
 
 ## Pas d'accès, volontairement
 
-- Compte administrateur de Photos (le propriétaire utilise sa propre route).
 - Compte sans lien Authentik, lien qui n'est pas un identifiant Authentik, identifiant porté par deux comptes.
 - Compte supprimé.
+
+## Compte administrateur
+
+Il a les mêmes deux clés, avec les mêmes permissions : « Mes photos » et « Mes albums » comme les autres (demande du
+propriétaire, 28/12/2026). Lu dans Immich 3.4.3 :
+
+- Une clé ne passe qu'une route dont elle porte la permission (`auth.service.ts`). Une route qui n'en déclare pas exige
+  `all`, routes d'administration et WebSocket compris. Une route d'administration exige les deux : compte administrateur
+  **et** permission.
+- Les routes ouvertes à toute clé ne lisent ni n'écrivent les données d'autrui : clé courante, validité du jeton, liste
+  des déclencheurs, enregistrement d'une clé d'accès (qui exige en plus une session, et la refuse à une clé).
+- Les lectures de photos, d'albums et de personnes ne regardent pas `isAdmin` : un administrateur voit ce qu'un autre
+  compte verrait à sa place (les siennes, partenaires, albums partagés).
+
+Limite : s'il coche lui-même `all` sur une de ces clés dans Photos, elle vaut son compte administrateur jusqu'au passage
+suivant de la tâche (5 min), et sans fin si la tâche échoue. Relire ce point à chaque montée d'Immich.
 
 ## Ce que l'assistant reçoit
 
@@ -114,8 +129,8 @@ Le sujet est celui qu'Immich enregistre à la connexion (`user.oauthId`) : les f
 en `sub_mode: hashed_user_id`.
 
 La fonction fixe les comptes, les permissions de chaque usage et les lignes touchées (celles qu'elle suit). Son seul paramètre est
-la graine : qui détient le rôle et une autre graine connaîtrait des clés de lecture, jamais une clé `all` ni une clé
-d'administrateur. Son propriétaire est `immich` : un propriétaire sans connexion demanderait `CREATEROLE` et casserait la
+la graine : qui détient le rôle et une autre graine connaîtrait des clés de lecture et d'album, celles des
+administrateurs comprises, jamais une clé `all`. Son propriétaire est `immich` : un propriétaire sans connexion demanderait `CREATEROLE` et casserait la
 restauration d'un export d'Immich. Son `search_path` se limite à `pg_catalog`, et le droit de créer dans `public` est
 retiré à tous (`immich` le garde).
 
@@ -134,8 +149,8 @@ La table `mes_applications.cle_assistant` retient les clés inscrites pour chaqu
   (Mes applications) » laisse « Assistant albums (Mes applications) » : pour tout couper, supprimer les deux.
 - La personne renouvelle une clé ou retire un droit : la tâche ne rend rien. Elle ramène les droits ajoutés à ceux de
   l'usage (trois lectures, ou `album.create`).
-- Compte devenu administrateur, délié ou supprimé : les clés sont retirées au passage suivant (5 min). Elles reviennent si
-  le compte redevient admissible.
+- Compte délié ou supprimé : les clés sont retirées au passage suivant (5 min). Elles reviennent si
+  le compte redevient admissible. Devenir administrateur, ou cesser de l'être, ne change rien.
 
 Remettre l'accès, à sa demande (propriétaire, sur la base `immich`), puis attendre 5 minutes :
 
@@ -148,8 +163,8 @@ Si elle avait renouvelé la clé au lieu de la supprimer, supprimer aussi la cl�
 ## Pannes et rotation
 
 - Tâche en échec « schéma de … changé » : une montée d'Immich a changé les tables. Rien n'est écrit, Photos reste en
-  service. **Les retraits sont suspendus aussi** : un compte devenu administrateur, délié ou supprimé garde sa ligne tant
-  que la tâche échoue. Retirer au besoin ses clés dans Photos, puis relire Immich avant d'adapter
+  service. **Les retraits sont suspendus aussi** : un compte délié ou supprimé garde sa ligne tant que la
+  tâche échoue. Retirer au besoin ses clés dans Photos, puis relire Immich avant d'adapter
   `k8s/applications/media/immich/assistant.yaml`.
 - Tâche en échec « schéma public ouvert en écriture » ou `permission denied`, après une restauration de base :
   synchroniser l'application `immich` (le Job repose les droits).

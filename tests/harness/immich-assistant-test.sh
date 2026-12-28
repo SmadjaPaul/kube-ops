@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # assistant.yaml (Immich) : le SQL du manifeste, joué sur un PostgreSQL jetable (socket Unix, aucun port), droits posés
 # par le propriétaire (`immich`) et inscription sous le rôle borné `immich_assistant`.
-# La ligne inscrite est celle qu'Immich 3.4 attend pour la clé que la passerelle calcule, avec trois lectures ; jamais un
-# administrateur, un compte sans lien ou au lien ambigu ; une clé supprimée ou renouvelée par la personne n'est jamais
+# La ligne inscrite est celle qu'Immich 3.4 attend pour la clé que la passerelle calcule, avec trois lectures, pour un
+# administrateur comme pour un autre, jamais « all » ; jamais un compte sans lien ou au lien ambigu ; une clé supprimée ou renouvelée par la personne n'est jamais
 # recréée ni réécrite ; rien sans graine, rien au journal du serveur ; arrêt si le schéma change ; la sauvegarde de base
 # d'Immich reste possible. Échoue si la version mineure d'Immich change : relire alors photos-assistant.md.
 # Prérequis : binaires serveur PostgreSQL (PG_BINDIR, sinon pg_config, sinon /usr/lib/postgresql). Absents = FAIL.
@@ -46,6 +46,8 @@ def ecarts(docs):
                 "GRANT CONNECT ON DATABASE immich TO immich_assistant", "GRANT USAGE ON SCHEMA mes_applications TO immich_assistant",
                 "GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO immich_assistant"):
             out.append(f"droit direct : {stmt}")
+    if re.findall(r"ARRAY\[('[^\]]*)\]::character varying\[\]", sql) != ["'album.read', 'asset.read', 'person.read'", "'album.create'"]:
+        out.append("droits de cle differents")
     for stmt in re.findall(r"GRANT [^;]*(?:api_key|\"user\"|TRUNCATE)[^;]*;", sql):
         out.append(f"droit sur une table d'Immich : {stmt}")
     spec = by["CiliumNetworkPolicy", "immich-assistant"]["spec"]
@@ -79,9 +81,15 @@ def grant(line):
     return change
 
 
+def droit_all(by):
+    data = by["ConfigMap", "immich-assistant"]["data"]
+    data["grants.sql"] = data["grants.sql"].replace("ARRAY['album.create']", "ARRAY['all']")
+
+
 role = lambda by: by["Cluster", "immich-postgresql"]["spec"]["managed"]["roles"][0]
 env = lambda by: by["CronJob", "immich-assistant"]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["env"]
 for label, change in (
+        ("droit all", droit_all),
         ("superuser", lambda by: role(by).update(superuser=True)),
         ("insert api_key", grant("GRANT INSERT ON public.api_key TO immich_assistant;")),
         ("truncate api_key", grant("GRANT TRUNCATE ON public.api_key TO immich_assistant;")),
@@ -166,6 +174,10 @@ SQL
 grants() { as immich -v ON_ERROR_STOP=1 -f "$work/grants.sql"; }
 grants >/dev/null
 grants >/dev/null || fail "droits non rejouables"
+# Base existante : d'abord la fonction d'avant, qui écartait les administrateurs ; la migration est le rejeu de grants.sql.
+sed 's/WHERE u."deletedAt" IS NULL AND/WHERE u."isAdmin" IS FALSE AND u."deletedAt" IS NULL AND/' "$work/grants.sql" >"$work/avant.sql"
+if cmp -s "$work/avant.sql" "$work/grants.sql"; then fail "fonction d'avant non reconstruite"; fi
+as immich -v ON_ERROR_STOP=1 -f "$work/avant.sql" >/dev/null || fail "droits d'avant"
 job() { # <graine>
   ASSISTANT_KEY_SEED="$1" "$bindir/psql" -X -q -v VERBOSITY=terse -h "$work" -U immich_assistant -d immich -f "$work/provision.sql"
 }
@@ -198,12 +210,33 @@ for absent in "" absent "$(printf 'x%.0s' {1..31})"; do
   [ -z "$(rows)" ] || fail "cle inscrite sans graine"
 done
 job "$s1" >/dev/null || fail "inscription"
-[ "$(rows)" = "$(want "$s1" alice bob carol)" ] || fail "comptes ou empreintes inattendus : $(who)"
-[ "$(albumwho)" = "alice bob carol " ] && [ "$(albums | cut -d' ' -f3 | sort -u)" = '{album.create}' ] &&
+[ "$(rows)" = "$(want "$s1" alice bob carol)" ] && [ "$(albumwho)" = "alice bob carol " ] || fail "base d'avant : $(who)"
+ids() { sql -c "SELECT string_agg(id::text, chr(44) ORDER BY id) FROM api_key WHERE \"userId\" NOT IN (SELECT id FROM \"user\" WHERE \"isAdmin\")"; }
+avant="$(ids)"
+grants >/dev/null || fail "migration d'une base existante"
+job "$s1" >/dev/null || fail "inscription apres migration"
+[ "$(ids)" = "$avant" ] || fail "cles des autres comptes reecrites par la migration"
+[ "$(rows)" = "$(want "$s1" alice bob carol chef)" ] || fail "comptes ou empreintes inattendus : $(who)"
+[ "$(albumwho)" = "alice bob carol chef " ] && [ "$(albums | cut -d' ' -f3 | sort -u)" = '{album.create}' ] &&
   [ "$(albums | grep '^alice' | cut -d' ' -f2)" = "$(albumkey "$s1" alice)" ] || fail "cles d'album inattendues : $(albums)"
 before="$(sql -c 'SELECT string_agg(id::text, chr(44) ORDER BY id) FROM api_key')"
 job "$s1" >/dev/null
 [ "$(sql -c 'SELECT string_agg(id::text, chr(44) ORDER BY id) FROM api_key')" = "$before" ] || fail "ligne reecrite sans raison"
+
+# Administrateur : mêmes droits fixes. Élargie à « all » ou à un droit d'administration, sa clé est ramenée ; jamais « all ».
+chefkeys() { sql -c "SELECT string_agg(k.permissions::text, ' ' ORDER BY k.name COLLATE \"C\" DESC) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE u.\"isAdmin\""; }
+[ "$(chefkeys)" = "{album.create} $perms" ] || fail "droits de l'administrateur : $(chefkeys)"
+widen() { sql -c "UPDATE api_key k SET permissions = $1 FROM \"user\" u WHERE u.id = k.\"userId\" AND u.\"isAdmin\""; }
+widen "k.permissions || ARRAY['all','adminUser.read','apiKey.create']::varchar[]"
+job "$s1" >/dev/null
+[ "$(chefkeys)" = "{album.create} $perms" ] || fail "cle d'administrateur elargie conservee : $(chefkeys)"
+widen "ARRAY['all']"
+job "$s1" >/dev/null
+[ "$(chefkeys)" = '{} {}' ] || fail "cle d'administrateur « all » conservee : $(chefkeys)"
+# Sa suppression vaut révocation, comme pour les autres : plus aucune clé pour lui dans la suite.
+sql -c 'DELETE FROM api_key k USING "user" u WHERE u.id = k."userId" AND u."isAdmin"'
+job "$s1" >/dev/null
+[ -z "$(chefkeys)" ] || fail "cle revoquee par l'administrateur recreee"
 
 # Droits élargis ramenés aux trois lectures, droit retiré par la personne non rendu.
 sql -c "UPDATE api_key SET permissions = ARRAY['all','asset.read','asset.download'] FROM \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^alice' AND api_key.id <> '$own'"
@@ -235,14 +268,14 @@ sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email
 sql -c 'DELETE FROM mes_applications.cle_assistant c USING "user" u WHERE c.usage = '"'"'album'"'"' AND u.id = c.user_id AND u.email ~ '"'"'^bob'"'"
 job "$s3" >/dev/null
 [ "$(albumwho)" = "alice " ] || fail "cle d'album pour qui a coupe la lecture : $(albumwho)"
-# Devenir administrateur puis redevenir simple compte : la clé suivie part puis revient, la révocation reste.
-sql -c 'UPDATE "user" SET "isAdmin" = true WHERE email ~ '"'"'^(alice|bob|carol)'"'"
-job "$s3" >/dev/null
-[ "$(rows)" = "$carol" ] || fail "cle d'un administrateur conservee : $(who)"
-[ -z "$(albums)" ] || fail "cle d'album d'un administrateur conservee : $(albums)"
-sql -c 'UPDATE "user" SET "isAdmin" = false WHERE email ~ '"'"'^(alice|bob|carol)'"'"
-job "$s3" >/dev/null
-[ "$(rows | grep '^alice')" = "$(want "$s3" alice)" ] || fail "compte de nouveau eligible"
+# Devenir administrateur puis redevenir simple compte : les clés ne bougent pas, la révocation reste.
+etat() { sql -c 'SELECT string_agg(id::text || permissions::text, chr(44) ORDER BY id) FROM api_key'; }
+before="$(etat)"
+for admin in true false; do
+  sql -c "UPDATE \"user\" SET \"isAdmin\" = $admin WHERE email ~ '^(alice|bob|carol)'"
+  job "$s3" >/dev/null
+  [ "$(etat)" = "$before" ] || fail "cle touchee par un passage administrateur=$admin : $(who)"
+done
 [ "$(who)" = "alice carol " ] || fail "revocation oubliee apres un passage administrateur : $(who)"
 
 # Le lien passe à un autre compte : une seule ligne porte la clé de ce sujet.
@@ -264,7 +297,7 @@ job "$s3" >/dev/null || fail "suppression definitive d'un compte"
 [ "$(sql -c "SELECT id FROM api_key WHERE id = '$own' AND key = sha256('cle-de-la-personne') AND permissions = ARRAY['all']::varchar[]")" = "$own" ] ||
   fail "cle creee par la personne modifiee"
 
-# Le rôle de la tâche n'a aucun droit sur les tables : il ne crée ni clé « all » ni clé d'administrateur.
+# Le rôle de la tâche n'a aucun droit sur les tables : il ne crée aucune clé lui-même.
 chef="$(sql -c "SELECT id FROM \"user\" WHERE email ~ '^chef'")"
 for denied in "INSERT INTO public.api_key (name, key, \"userId\", permissions) VALUES ('x', sha256('x'), '$chef', ARRAY['all'])" \
   "UPDATE public.api_key SET permissions = ARRAY['all']" 'DELETE FROM public.api_key' 'TRUNCATE public.api_key' 'SELECT id FROM api_key' \
@@ -292,8 +325,8 @@ as immich_assistant -v ON_ERROR_STOP=1 -c "CREATE TEMP TABLE \"user\" (id uuid, 
 [ "$(sql -c 'SELECT count(*) FROM api_key')" = "$keys_before" ] || fail "objets temporaires pris pour les tables"
 job "x'); DELETE FROM api_key; --$(printf 'y%.0s' {1..40})" >/dev/null || fail "graine avec apostrophe"
 [ "$(sql -c 'SELECT count(*) FROM api_key')" = "$keys_before" ] || fail "graine interpretee"
-[ "$(sql -c "SELECT count(*) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE k.id <> '$own' AND (u.\"isAdmin\" OR NOT k.permissions <@ CASE WHEN k.name ~ 'albums' THEN ARRAY['album.create']::varchar[] ELSE ARRAY['album.read','asset.read','person.read']::varchar[] END)")" = 0 ] ||
-  fail "cle d'administrateur ou droit elargi"
+[ "$(sql -c "SELECT count(*) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE k.id <> '$own' AND NOT k.permissions <@ CASE WHEN k.name ~ 'albums' THEN ARRAY['album.create']::varchar[] ELSE ARRAY['album.read','asset.read','person.read']::varchar[] END")" = 0 ] ||
+  fail "droit elargi"
 job "$s3" >/dev/null
 
 # Sauvegarde de base d'Immich (pg_dump --clean --if-exists, rôle immich) puis sa restauration (schéma public recréé).
@@ -315,7 +348,7 @@ job "$s3" >/dev/null || fail "tache apres restauration"
 # Schéma inattendu : rien n'est écrit, la tâche échoue.
 sql -c 'UPDATE "user" SET "oauthId" = repeat('"'"'c'"'"', 64) WHERE email ~ '"'"'^alice'"'"
 for change in 'ALTER TABLE api_key ADD COLUMN "expiresAt" timestamptz|ALTER TABLE api_key DROP COLUMN "expiresAt"|api_key' \
-  'ALTER TABLE "user" RENAME "isAdmin" TO role|ALTER TABLE "user" RENAME role TO "isAdmin"|user'; do
+  'ALTER TABLE "user" RENAME "deletedAt" TO parti|ALTER TABLE "user" RENAME parti TO "deletedAt"|user'; do
   IFS='|' read -r break restore table <<<"$change"
   sql -c "$break"
   snapshot="$(sql -c 'SELECT count(*) FROM api_key')"
