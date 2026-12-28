@@ -49,7 +49,7 @@ def _place():
     except sqlite3.OperationalError as erreur:
         if "full" not in str(erreur):
             raise
-        raise Quota("Le service n'a plus de place. Rien n'a été ajouté ; prévenez l'administrateur.") from None
+        raise Quota("Le service n'a plus de place. Rien n'a été ajouté ; préviens l'administrateur.") from None
 
 
 class Store:
