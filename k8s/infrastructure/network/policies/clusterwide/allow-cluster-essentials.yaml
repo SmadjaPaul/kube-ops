@@ -22,6 +22,11 @@ spec:
           - romm-mcp
           # PLT-797: same for the Immich MCP adapter (k8s/applications/media/immich/mcp.yaml).
           - immich-mcp
+          # « Mes photos » : the key tasks hold the seed and database credentials. Their own policy (DNS to kube-dns and
+          # the Immich database, nothing else) is their whole egress: no DNS "*", no Kubernetes API, no 10.0.0.0/8.
+          # Guarded by tests/harness/immich-assistant-test.sh.
+          - immich-assistant
+          - immich-assistant-grants
       # PLT-390: preview namespaces get only their own minimal policy, never the
       # 10.0.0.0/8 allowance below (Cilium exposes namespace labels as selectors).
       - key: k8s:io.cilium.k8s.namespace.labels.smadja.dev/preview

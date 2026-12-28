@@ -357,3 +357,38 @@ metadata:
   name: eso-k8s-mealie-reader
   namespace: external-secrets
 automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: k8s-immich
+  annotations:
+    smadja.dev/provider: kubernetes
+    kube-ops.io/secret-store-scope: "namespace immich, read-only, get on the Secret immich-assistant-seed only (RBAC next to the source)"
+spec:
+  conditions:
+    - namespaceSelector:
+        matchExpressions:
+          - {key: kubernetes.io/metadata.name, operator: In, values: [mcp-gateway]}
+          - {key: smadja.dev/preview, operator: NotIn, values: ["true"]}
+  provider:
+    kubernetes:
+      remoteNamespace: immich
+      server:
+        url: https://kubernetes.default.svc
+        caProvider:
+          type: ConfigMap
+          name: kube-root-ca.crt
+          key: ca.crt
+          namespace: external-secrets
+      auth:
+        serviceAccount:
+          name: eso-k8s-immich-reader
+          namespace: external-secrets
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eso-k8s-immich-reader
+  namespace: external-secrets
+automountServiceAccountToken: false

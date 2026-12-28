@@ -9,5 +9,7 @@ resources:
 - immich-ml
 - restic-backup
 - mcp.yaml
+- assistant.yaml
+- eso-k8s-reader-rbac.yaml
 generatorOptions:
   disableNameSuffixHash: true

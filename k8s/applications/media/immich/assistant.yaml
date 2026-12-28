@@ -1,0 +1,367 @@
+# Clés de lecture de « Mes photos » (docs/operations/photos-assistant.md). La graine est faite dans le cluster ; la
+# passerelle MCP la lit par le store k8s-immich. La tâche inscrit en base l'empreinte seule, jamais la clé.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: immich-assistant-seed
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: immich-assistant-seed
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: immich-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: immich-assistant-seed
+---
+# Mot de passe du rôle borné immich_assistant (spec.managed.roles de database.yaml).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: immich-assistant-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: immich-assistant-db
+  annotations:
+    kube-ops.io/secret-class: T1
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: immich-assistant-db
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      type: kubernetes.io/basic-auth
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      data:
+        username: immich_assistant
+        password: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: immich-assistant-db
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: immich-assistant
+data:
+  # Joué par le propriétaire de la base (rôle `immich`). immich_assistant n'a AUCUN droit sur une table : il exécute
+  # `mes_applications.synchroniser(graine)`, qui agit avec les droits du propriétaire (SECURITY DEFINER, search_path
+  # figé) et ne prend que la graine. Comptes, permissions et lignes touchées sont fixés ici. Un propriétaire sans
+  # connexion n'est pas retenu : `immich` ne peut pas le nommer sans CREATEROLE, et la restauration d'un export
+  # d'Immich (rejoué par `immich`) échouerait sur ALTER ... OWNER. La table de suivi appartient à `immich` : la
+  # sauvegarde d'Immich la lit. Aucune clé étrangère vers Immich.
+  # Une clé par compte lié à Authentik, ni administrateur ni supprimé : sha256(graine:immich:sujet), dont Immich garde
+  # le sha256 en octets (api-key.service.ts et crypto.repository.ts, 3.4.3). La table retient la clé inscrite pour
+  # chaque compte : une ligne disparue (la personne l'a supprimée) ou dont l'empreinte a changé (elle l'a renouvelée)
+  # n'est plus jamais touchée. Une clé suivie est remplacée (retirée puis inscrite), jamais mise à jour : le déclencheur
+  # d'Immich sur UPDATE appelle une fonction sans schéma, que le search_path figé ne trouve pas.
+  # `public` : la restauration d'un export d'Immich l'ouvre en écriture à tous ; ce droit est retiré, et la fonction
+  # refuse tant qu'il est là.
+  grants.sql: |
+    \set ON_ERROR_STOP on
+    BEGIN;
+    SET LOCAL lock_timeout = '10s';
+    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    CREATE SCHEMA IF NOT EXISTS mes_applications;
+    CREATE TABLE IF NOT EXISTS mes_applications.cle_assistant (
+      user_id uuid PRIMARY KEY, key_id uuid NOT NULL, key_hash bytea NOT NULL);
+    -- Deux usages par compte : `lecture` (« Mes photos ») et `album` (« Mes albums », création d'album seule).
+    ALTER TABLE mes_applications.cle_assistant ADD COLUMN IF NOT EXISTS usage text NOT NULL DEFAULT 'lecture';
+    ALTER TABLE mes_applications.cle_assistant DROP CONSTRAINT IF EXISTS cle_assistant_pkey;
+    ALTER TABLE mes_applications.cle_assistant ADD CONSTRAINT cle_assistant_pkey PRIMARY KEY (user_id, usage);
+
+    -- Les clés attendues : par compte admissible et par usage, l'empreinte, les droits et le nom. Tout est fixé ici.
+    DROP FUNCTION IF EXISTS mes_applications.eligibles(text);
+    CREATE FUNCTION mes_applications.eligibles(seed text)
+    RETURNS TABLE (user_id uuid, usage text, hash bytea, droits character varying[], nom text)
+    LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
+      SELECT u.id, w.usage, sha256(convert_to(encode(sha256(convert_to(seed || w.contexte || u."oauthId", 'UTF8')), 'hex'), 'UTF8')),
+        w.droits, w.nom
+      FROM public."user" u CROSS JOIN (VALUES
+        ('lecture', ':immich:', ARRAY['album.read', 'asset.read', 'person.read']::character varying[], 'Assistant (Mes applications)'),
+        ('album', ':immich-album:', ARRAY['album.create']::character varying[], 'Assistant albums (Mes applications)')
+      ) AS w(usage, contexte, droits, nom)
+      WHERE u."isAdmin" IS FALSE AND u."deletedAt" IS NULL AND u."oauthId" ~ '^[0-9a-f]{64}$'
+        AND NOT EXISTS (SELECT 1 FROM public."user" o
+                        WHERE o."oauthId" = u."oauthId" AND o.id <> u.id AND o."deletedAt" IS NULL)
+    $fn$;
+
+    CREATE OR REPLACE FUNCTION mes_applications.synchroniser(seed text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '10s' AS $fn$
+    DECLARE
+      colonnes text; manque text; r record; actuelle record; neuve uuid; echecs integer := 0;
+    BEGIN
+      IF seed IS NULL OR length(seed) < 32 THEN
+        RAISE EXCEPTION 'graine absente ou trop courte, rien n''est écrit';
+      END IF;
+      IF has_schema_privilege('immich_assistant', 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'schéma public ouvert en écriture (restauration ?), rien n''est écrit : synchroniser immich';
+      END IF;
+      -- pg_attribute : api_key en entier.
+      SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ', ' ORDER BY attname COLLATE "C") INTO colonnes
+        FROM pg_attribute WHERE attrelid = to_regclass('public.api_key') AND attnum > 0 AND NOT attisdropped;
+      IF colonnes IS DISTINCT FROM 'createdAt:timestamp with time zone, id:uuid, key:bytea, name:character varying, permissions:character varying[], updateId:uuid, updatedAt:timestamp with time zone, userId:uuid' THEN
+        RAISE EXCEPTION 'schéma de api_key changé, rien n''est écrit : relire Immich';
+      END IF;
+      SELECT string_agg(w.col, ', ') INTO manque FROM (VALUES ('id', 'uuid'), ('oauthId', 'character varying'),
+          ('isAdmin', 'boolean'), ('deletedAt', 'timestamp with time zone')) AS w(col, type)
+      WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public."user"') AND a.attname = w.col
+        AND NOT a.attisdropped AND format_type(a.atttypid, a.atttypmod) = w.type);
+      IF manque IS NOT NULL THEN
+        RAISE EXCEPTION 'schéma de user changé, rien n''est écrit : %', manque;
+      END IF;
+      -- Clés suivies encore intactes : retirées (compte délié, administrateur, supprimé), ou remplacées (graine ou lien
+      -- changé, droit ajouté). Un échec annule tout : un sujet passé à un autre compte n'ouvre jamais deux comptes.
+      FOR r IN SELECT c.user_id, c.usage, c.key_id, c.key_hash, e.hash, e.droits
+          FROM mes_applications.cle_assistant c
+          JOIN public.api_key k ON k.id = c.key_id AND k."userId" = c.user_id AND k.key = c.key_hash
+          LEFT JOIN mes_applications.eligibles(seed) e ON e.user_id = c.user_id AND e.usage = c.usage
+          WHERE e.hash IS NULL OR e.hash <> c.key_hash OR NOT k.permissions <@ e.droits
+      LOOP
+        -- Supprimée ou renouvelée par la personne depuis la lecture ci-dessus : rien à supprimer, donc rien à recréer.
+        DELETE FROM public.api_key WHERE id = r.key_id AND key = r.key_hash RETURNING name, permissions INTO actuelle;
+        CONTINUE WHEN NOT FOUND;
+        IF r.hash IS NULL THEN
+          DELETE FROM mes_applications.cle_assistant WHERE user_id = r.user_id AND usage = r.usage;
+        ELSE
+          -- Jamais plus que les droits de l'usage ; un droit retiré par la personne reste retiré.
+          INSERT INTO public.api_key (name, key, "userId", permissions)
+          VALUES (actuelle.name, r.hash, r.user_id, ARRAY(SELECT p FROM unnest(actuelle.permissions) p WHERE p = ANY (r.droits)))
+          RETURNING id INTO neuve;
+          UPDATE mes_applications.cle_assistant SET key_id = neuve, key_hash = r.hash WHERE user_id = r.user_id AND usage = r.usage;
+        END IF;
+      END LOOP;
+      -- Comptes jamais inscrits, un par un, la lecture d'abord. La clé d'album n'est inscrite qu'à un compte dont la clé
+      -- de lecture est encore là : qui a coupé la lecture ne reçoit pas l'écriture.
+      FOR r IN SELECT e.user_id, e.usage, e.hash, e.droits, e.nom FROM mes_applications.eligibles(seed) e
+          WHERE NOT EXISTS (SELECT 1 FROM mes_applications.cle_assistant c WHERE c.user_id = e.user_id AND c.usage = e.usage)
+          ORDER BY e.usage DESC
+      LOOP
+        CONTINUE WHEN r.usage = 'album' AND NOT EXISTS (SELECT 1 FROM mes_applications.cle_assistant c
+          JOIN public.api_key k ON k.id = c.key_id AND k."userId" = c.user_id AND k.key = c.key_hash
+          WHERE c.user_id = r.user_id AND c.usage = 'lecture');
+        BEGIN
+          INSERT INTO public.api_key (name, key, "userId", permissions)
+          VALUES (r.nom, r.hash, r.user_id, r.droits)
+          RETURNING id INTO neuve;
+          INSERT INTO mes_applications.cle_assistant (user_id, usage, key_id, key_hash) VALUES (r.user_id, r.usage, neuve, r.hash);
+        EXCEPTION WHEN OTHERS THEN
+          echecs := echecs + 1;
+          RAISE WARNING 'un compte non inscrit (SQLSTATE %)', SQLSTATE;
+        END;
+      END LOOP;
+      RETURN echecs;
+    END
+    $fn$;
+
+    REVOKE ALL ON FUNCTION mes_applications.eligibles(text), mes_applications.synchroniser(text) FROM PUBLIC;
+    REVOKE ALL ON public."user", public.api_key, mes_applications.cle_assistant FROM immich_assistant;
+    REVOKE ALL ON SCHEMA mes_applications FROM PUBLIC;
+    GRANT CONNECT ON DATABASE immich TO immich_assistant;
+    GRANT USAGE ON SCHEMA mes_applications TO immich_assistant;
+    GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO immich_assistant;
+    COMMIT;
+  # La graine passe en paramètre (\bind), hors du texte des requêtes.
+  provision.sql: |
+    \set ON_ERROR_STOP on
+    \getenv seed ASSISTANT_KEY_SEED
+    SET statement_timeout = '60s';
+    SELECT mes_applications.synchroniser($1) > 0 AS partiel \bind :seed \gset
+    \if :partiel
+      DO $end$ BEGIN RAISE EXCEPTION 'des comptes sont en échec, les autres sont à jour'; END $end$;
+    \endif
+  provision.sh: |
+    set -eu
+    seed="${ASSISTANT_KEY_SEED:-}"
+    [ "${#seed}" -ge 32 ] || { echo "graine absente ou trop courte : rien n'est écrit" >&2; exit 1; }
+    exec psql -X -q -v VERBOSITY=terse -f /script/provision.sql
+---
+# Droits et table de suivi, sous le propriétaire de la base. Un échec laisse Immich en service et fait échouer le sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: immich-assistant-grants
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: immich-assistant-grants}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grant
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'immich_assistant' AND to_regclass('public.api_key') IS NOT NULL" 2>/dev/null)" = 1 ]; do
+                i=$((i+1)); [ "$i" -ge 60 ] && { echo "rôle ou tables d'Immich indisponibles" >&2; exit 1; }
+                sleep 10
+              done
+              exec psql -X -q -f /script/grants.sql
+          env:
+            - {name: PGHOST, value: immich-postgresql-rw.immich.svc}
+            - {name: PGDATABASE, value: immich}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+            - {name: PGCONNECT_TIMEOUT, value: "10"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: immich-postgresql-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: immich-postgresql-app, key: password}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: script, mountPath: /script, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: immich-assistant}
+        - name: ca
+          secret:
+            secretName: immich-postgresql-ca
+            items: [{key: ca.crt, path: ca.crt}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: immich-assistant
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  # KubeJobFailed attend 15 min : avec un seul Job gardé, chaque échec chasse le précédent avant l'alerte.
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: immich-assistant}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: provision
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, /script/provision.sh]
+              env:
+                - {name: PGHOST, value: immich-postgresql-rw.immich.svc}
+                - {name: PGDATABASE, value: immich}
+                - {name: PGUSER, value: immich_assistant}
+                - {name: PGSSLMODE, value: verify-full}
+                - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: immich-assistant-db, key: password}}
+                - name: ASSISTANT_KEY_SEED
+                  valueFrom: {secretKeyRef: {name: immich-assistant-seed, key: seed, optional: true}}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: script, mountPath: /script, readOnly: true}
+                - {name: ca, mountPath: /ca, readOnly: true}
+          volumes:
+            - name: script
+              configMap: {name: immich-assistant}
+            - name: ca
+              secret:
+                secretName: immich-postgresql-ca
+                items: [{key: ca.crt, path: ca.crt}]
+---
+# Les deux tâches : aucune entrée ; sortie vers kube-dns et le PostgreSQL d'Immich seulement. Les politiques Cilium
+# s'additionnent : les deux noms sont exclus de clusterwide-dns-kubeapi (allow-cluster-essentials.yaml), qui ajouterait
+# DNS « * », l'API Kubernetes et 10.0.0.0/8. Cette politique est toute leur sortie.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: immich-assistant
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [immich-assistant, immich-assistant-grants]}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: immich, cnpg.io/cluster: immich-postgresql}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
