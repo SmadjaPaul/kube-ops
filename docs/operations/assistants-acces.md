@@ -3,8 +3,7 @@
 Point d'entrée unique. Le détail reste dans la page de chaque connexion. La liste exacte des routes et des outils est
 [`config.yaml`](../../k8s/applications/platform/mcp-gateway/config.yaml) (`mcp-gateway`). Les textes montrés aux
 personnes sont [`accueil.json`](../../k8s/applications/platform/mcp-gateway/accueil.json), la source (copie identique
-dans `config.yaml`, comparée par le test de contrat). Le catalogue des appareils, `appareils.json` (voisin, mêmes `id`),
-est lu par le dépôt `devices` seul : la passerelle ne le charge pas et l'assistant ne le voit pas.
+dans `config.yaml`, comparée par le test de contrat).
 
 ## Chaîne
 

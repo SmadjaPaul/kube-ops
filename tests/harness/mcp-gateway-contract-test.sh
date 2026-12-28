@@ -406,32 +406,6 @@ if re.search(r"(?i)pseudonym|services de l'État|chiffr|mises à jour|sauvegard"
 triples = json.loads(re.search(r'toJson\(\{"applications": (\[\[.*?\]\])', open(f"{app}/config.yaml").read()).group(1))
 if triples != [[f.get("slug", f["id"]), f["id"], f["nom"]] for f in json.load(open(f"{app}/accueil.json"))["fiches"] if f["id"] != "rakazo"]:
     errors.append("etat : liste des applications differente des fiches")
-# PLT-943 : catalogue des appareils, copie par le depot `devices`. La passerelle ne le charge pas : sa taille couterait
-# des jetons a l'assistant. Aucune valeur secrete ; une adresse du homelab s'ecrit `{adresse}`.
-if any("appareils.json" in open(f"{app}/{n}").read() for n in ("kustomization.yaml", "config.yaml")):
-    errors.append("appareils : fichier charge par la passerelle")
-for chemin in glob.glob(f"{app}/appareils.json"):
-    brut = open(chemin).read()
-    parc = json.loads(brut)
-    ids = [b["id"] for b in parc["briques"]]
-    services = {f["id"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
-    if parc["version"] != 1 or len(ids) != len(set(ids)):
-        errors.append("appareils : version differente de 1, ou brique en double")
-    if not parc["presets"] or any(set(p) - set(ids) or len(p) != len(set(p)) for p in parc["presets"].values()):
-        errors.append("appareils : preselection absente, brique inconnue ou en double")
-    for b in parc["briques"]:
-        if "service" in b and b["service"] not in services:
-            errors.append(f"appareils : {b['id']} designe un service sans fiche")
-        if any(not str(r.get("source", "")).startswith("https://") for r in b.get("prereglages", [])):
-            errors.append(f"appareils : {b['id']} a un prereglage sans source https")
-        # `version` (facultative, par client) : une chaine, pour qu'une montee se relise et qu'un retour arriere soit possible.
-        if any("version" in c and not (isinstance(c["version"], str) and c["version"]) for c in b.get("clients", {}).values()):
-            errors.append(f"appareils : {b['id']} a une version vide ou qui n'est pas un texte")
-    if re.search(r'(?i)"[^"]*(password|passwd|secret|token|api_?key|private_?key|mot_?de_?passe)[^"]*"\s*:\s*"[^"{]', brut) \
-            or re.search(r"(\bsk-|ghp_|github_pat_|glpat-|\bAKIA|\bdp\.(st|pt|sa)\.|-----BEGIN)[A-Za-z0-9_ -]{8}", brut):
-        errors.append("appareils : valeur secrete")
-    if "smadja.dev" in brut:
-        errors.append("appareils : adresse recopiee au lieu de {adresse}")
 # Applications en veille : celles des fiches que KEDA arrete (minReplicaCount 0), reconnues par leur adresse.
 adresses = {f["adresse"]: f["id"] for f in json.load(open(f"{app}/accueil.json"))["fiches"]}
 dort, espaces = set(), set()
