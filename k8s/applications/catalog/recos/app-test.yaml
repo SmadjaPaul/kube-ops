@@ -1,0 +1,2 @@
+# Recommandations musicales : OIDC natif (Authentik). Route interne seulement.
+auth: oidc

@@ -1,0 +1,4 @@
+name: recos
+namespace: recos
+postMerge: notify
+preview: false

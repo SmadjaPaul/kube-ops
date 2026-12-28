@@ -1,0 +1,26 @@
+# Réglages du composant components/sqlite-copie pour recos.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recos
+spec:
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: recos
+    spec:
+      containers:
+        - name: sauvegarde
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: SQLITE_BASE
+              value: /data/recos.db
+          volumeMounts:
+            - name: data
+              mountPath: /data
