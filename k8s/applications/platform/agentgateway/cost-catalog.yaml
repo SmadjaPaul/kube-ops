@@ -83,7 +83,6 @@ catalog:
     aliases:
       - text/research
       - text/strongest
-      - review/default
       - code/strong
       - personal/rakazo-minimax
     usd_per_million_tokens:
@@ -100,6 +99,7 @@ catalog:
   - model: DeepSeek-Flash
     aliases:
       - code/standard
+      - review/default
       - personal/famille
     usd_per_million_tokens:
       input: "0.30"

@@ -3,7 +3,7 @@
 // checkVerdictRecord (agent-harness factory/harnesses/pi/review-verdict.mjs). Le verdict doit être
 // exactement ce que le harnais produit pour cette enveloppe, cette tête et cette merge-base ;
 // tests/fixtures/optio-roles-v1.json (refused_verdicts) fixe les codes des deux côtés.
-// PLT-903 : l alias de revue `review/default` (MiniMax-M4) est admis comme les deux autres ; le
+// PLT-903 : l alias de revue `review/default` est admis comme les deux autres ; le
 // port d agent-harness doit admettre la même liste de modeles.
 //
 // Usage : node review-verdict-check.mjs --record F --task-id ID --repo owner/nom --pr N

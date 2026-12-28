@@ -25,13 +25,14 @@ Ne jamais écrire, afficher ni committer une valeur de secret (clé, jeton, en-t
   preuve réelle des droits de l'abonnement (requête minimale via l'abonnement, sans réponse de repli masquée),
   puis une décision de routage. Contrat statique : `tests/harness/agentgateway-m4-route-test.sh`.
 
-- Alias `review/default` (MiniMax-M4, PLT-768) : sert à **qualifier** M4 comme relecteur contre M3. Même
+- Alias `review/default` (DeepSeek-Flash depuis D-2026-12-28-07, PLT-768 ; MiniMax-M4 avant, pour quota). Même
   abonnement (`$MINIMAX_API_KEY`, aucun PAYG), format `completions` seul, aucun repli, admis par la clé
   `review-gate` seule. Les deux alias partagent le budget de cette clé (700 000 jetons / 24 h, Block). La mesure
   se lance par agent-harness `factory/scripts/measure-review.sh`.
 - **PLT-903 : la porte de revue demande `review/default`** (`FACTORY_REVIEW_MODEL`, dans
-  `k8s/optional/factory-review/gate-cronjob.yaml`) : le relecteur est MiniMax-M4. Le dispatch ne crée dans
-  kube-ops que des tâches dont le modèle diffère de celui-ci ([optio-dispatch.md](optio-dispatch.md)). Le code n'admet que les deux alias de la clé
+  `k8s/optional/factory-review/gate-cronjob.yaml`) : le relecteur est DeepSeek-Flash. Le dispatch ne crée dans
+  kube-ops que des tâches dont l'alias auteur diffère de celui-ci ; le modèle peut être le même, le relecteur
+  étant un agent neuf (D-2026-12-28-07, [optio-dispatch.md](optio-dispatch.md)). Le code n'admet que les deux alias de la clé
   `review-gate` (`text/strong`, `review/default`) ; `text/strong` reste le défaut (un alias hors liste est
   refusé) : aucun verrou réduit. Le harnais doit admettre cet alias (enveloppe de rôle et contrôle de verdict,
   agent-harness) : sans lui la porte ne tire aucun verdict. Le code de la porte est épinglé (`GATE_COMMIT`) :

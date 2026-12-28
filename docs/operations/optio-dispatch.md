@@ -480,8 +480,8 @@ lus ni retenus. La garde ne couvre ni les tâches créées à la main ni le tria
    l'image épinglée admet) donne `text/strong`. Claude Code, la reprise d'un dépôt non natif et la
    vérification après merge gardent `text/strong`. Aucun repli automatique entre modèles.
    **Modèle auteur de kube-ops** : `factory-review` relit ce dépôt ; le dispatch n'y crée de tâche de ticket
-   qu'avec `code/standard`, `sonnet` ou `opus` (liste fermée `AUTHOR_MODELS_MAIN`, aucun servi par le modèle du
-   relecteur). Sinon (`agent:strong`, Pi non admis, `code/standard` absent de `pi.models`), aucune tâche : le
+   qu'avec `code/standard`, `sonnet` ou `opus` (liste fermée `AUTHOR_MODELS_MAIN`, aucun n'est l'alias du
+   relecteur ; le modèle peut être le même, le relecteur étant un agent neuf, D-2026-12-28-07). Sinon (`agent:strong`, Pi non admis, `code/standard` absent de `pi.models`), aucune tâche : le
    ticket attend, sans commentaire ni erreur, avec la cause `author_model_not_admitted` au compte rendu, et ne
    prend aucune place. Les autres dépôts et la vérification après merge ne changent pas. Avant de basculer
    `text/strong` vers le modèle du relecteur, vérifier qu'aucune ancienne tâche Optio kube-ops en échec ne garde

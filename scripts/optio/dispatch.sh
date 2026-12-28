@@ -2925,7 +2925,8 @@ JQ
 }
 
 # Modèles auteurs admis pour le dépôt principal, que la porte factory-review relit : liste fermée,
-# aucun n est servi par le modèle du relecteur (contrôle croisé dans optio-dispatch-test.sh).
+# aucun n est l alias du relecteur (contrôle croisé dans optio-dispatch-test.sh). D-2026-12-28-07 : le
+# modèle peut être le même, le relecteur étant un agent neuf.
 AUTHOR_MODELS_MAIN='["code/standard","sonnet","opus"]'
 
 # Les prompts sont ajoutés après le plan : les consignes ne sont téléchargées

@@ -18,7 +18,7 @@
 #     autres clients ne citent pas le nouvel alias) ;
 #   - (PLT-909) un alias worker `code/strong` hors M4, servi autrement qu en `completions`, ou
 #     admis par une autre cle qu `optio-pi` (seul usage de M4 par Pi) ;
-#   - (PLT-768) un alias de revue `review/default` absent, hors M4, servi autrement qu en
+#   - (PLT-768) un alias de revue `review/default` absent, hors DeepSeek-Flash, servi autrement qu en
 #     `completions`, avec un repli, ou admis par une autre cle que `review-gate` ; une cle
 #     `review-gate` qui admet autre chose que text/strong et review/default, ou dont le budget change ;
 #   - (PLT-903) un alias de revue cite par un client autre que la porte de revue (son code et son
@@ -43,6 +43,8 @@ review_alias="review/default"
 # PLT-909 : alias worker des tickets difficiles, admis par la seule cle optio-pi.
 code_alias="code/strong"
 model_name="MiniMax-M4"
+# D-2026-12-28-07 : la porte relit avec DeepSeek-Flash (quota), sous le meme alias.
+review_model="DeepSeek-Flash"
 # Les clients qui consomment un alias de la passerelle : aucun ne doit citer le nouvel
 # alias tant que la decision de routage n est pas prise (PLT-739).
 # PLT-903 : la porte de revue est le seul client qui cite l alias de revue (MiniMax-M4) :
@@ -83,6 +85,7 @@ jq -rn \
   --arg review_alias "$review_alias" \
   --arg code_alias "$code_alias" \
   --arg model "$model_name" \
+  --arg review_model "$review_model" \
   --slurpfile models "$work/models.json" \
   --slurpfile keys "$work/keys.json" \
   --slurpfile catalog "$work/catalog.json" '
@@ -99,8 +102,8 @@ jq -rn \
   | [ $cat[] | select(.model == $model) ] as $tariff
 
   # 1. The existing Factory alias stays; one review alias is added.
-  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $review_alias, $code_alias, "personal/rakazo-minimax", "text/research"] | sort);
-            "MiniMax-M4 must be exposed only as the Factory, review, code and research aliases, and the fallback target of personal/rakazo"),
+  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $code_alias, "personal/rakazo-minimax", "text/research"] | sort);
+            "MiniMax-M4 must be exposed only as the Factory, code and research aliases, and the fallback target of personal/rakazo"),
       check(([ $keys[] | select(((.allowedModels // []) | index($code_alias)) != null) | .metadata.name ]) != ["optio-pi"];
             "the worker alias \($code_alias) must be admitted only by the optio-pi key"),
       check(([ $routed[] | select(.name == $code_alias) | .provider.custom.formats[]? | .type ]) != ["completions"];
@@ -132,8 +135,8 @@ jq -rn \
   # PLT-768: the review alias is one exact route, without any fallback, for the review-gate key only.
   [ check([ $models[] | select(.name == $review_alias) ] != [{
             name: $review_alias, provider: {custom: {formats: [{type: "completions"}]}},
-            params: {baseUrl: "https://api.minimax.io/v1", model: $model, apiKey: "$MINIMAX_API_KEY"}}];
-          "the review alias \($review_alias) is not the single completions route to \($model), without fallback"),
+            params: {baseUrl: "https://api.minimax.io/v1", model: $review_model, apiKey: "$MINIMAX_API_KEY"}}];
+          "the review alias \($review_alias) is not the single completions route to \($review_model), without fallback"),
     check(([ $keys[] | select(((.allowedModels // []) | index($review_alias)) != null) | .metadata.name ]) != ["review-gate"];
           "the review alias is not admitted by the review-gate key only"),
     check(([ $keys[] | select(.metadata.name == "review-gate") | (.allowedModels | sort) ]) != [[$review_alias, "text/strong"]];
@@ -160,8 +163,8 @@ jq -rn \
           "the cache read rate of \($model) is not the published 0.05 USD/M"),
     check((($tariff[0].aliases // []) | index($alias)) == null;
           "the tariff of \($model) does not declare the alias \($alias)"),
-    check((($tariff[0].aliases // []) | index($review_alias)) == null;
-          "the tariff of \($model) does not declare the alias \($review_alias)"),
+    check(([ $cat[] | select(.model == $review_model) | .aliases[] ] | index($review_alias)) == null;
+          "the tariff of \($review_model) does not declare the alias \($review_alias)"),
     check((($tariff[0].source.url // "") | test("^https://")) | not;
           "the tariff of \($model) has no https source"),
     check((($tariff[0].source.retrieved // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) | not;
@@ -196,4 +199,4 @@ if [[ -s "$work/errors.txt" ]]; then
   exit 1
 fi
 
-echo "agentgateway M4 route contract: PASS ($alias_name + $review_alias -> $model_name; review alias for review-gate only; Factory defaults unchanged)"
+echo "agentgateway M4 route contract: PASS ($alias_name -> $model_name, $review_alias -> $review_model; review alias for review-gate only; Factory defaults unchanged)"
