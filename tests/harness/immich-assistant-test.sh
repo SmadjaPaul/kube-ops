@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # assistant.yaml (Immich) : le SQL du manifeste, joué sur un PostgreSQL jetable (socket Unix, aucun port), droits posés
 # par le propriétaire (`immich`) et inscription sous le rôle borné `immich_assistant`.
-# La ligne inscrite est celle qu'Immich 3.4 attend pour la clé que la passerelle calcule, avec trois lectures, pour un
+# La ligne inscrite est celle qu'Immich 4.0 attend pour la clé que la passerelle calcule, avec trois lectures, pour un
 # administrateur comme pour un autre, jamais « all » ; jamais un compte sans lien ou au lien ambigu ; une clé supprimée ou renouvelée par la personne n'est jamais
 # recréée ni réécrite ; rien sans graine, rien au journal du serveur ; arrêt si le schéma change ; la sauvegarde de base
 # d'Immich reste possible. Échoue si la version mineure d'Immich change : relire alors photos-assistant.md.
@@ -15,7 +15,7 @@ fail() {
   exit 1
 }
 
-grep -q 'image: ghcr.io/immich-app/immich-server:v3\.4\.' "$dir/immich-server/statefulset.yaml" ||
+grep -q 'image: ghcr.io/immich-app/immich-server:v4\.0\.' "$dir/immich-server/statefulset.yaml" ||
   fail "version d'Immich changee : relire api_key, le hachage de la cle, les permissions, les recherches et la sauvegarde"
 grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich:\" + jwt.sub)'" \
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different"
