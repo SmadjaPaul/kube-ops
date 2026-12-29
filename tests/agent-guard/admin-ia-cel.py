@@ -4,6 +4,9 @@ import re, sys, yaml
 try:
     import celpy
 except ImportError:
+    import os
+    if os.environ.get("ADMIN_IA_CEL_REQUIRED"):
+        print("FAIL cel (celpy absent en CI : le garde-fou n'est pas prouvé)"); sys.exit(1)
     print("SKIP cel (celpy absent)"); sys.exit(0)
 vap = next(d for d in yaml.safe_load_all(open("k8s/infrastructure/security/admin-ia/validatingadmissionpolicy.yaml")) if d["kind"] == "ValidatingAdmissionPolicy")
 vars_ = {v["name"]: " ".join(v["expression"].split()) for v in vap["spec"]["variables"]}
@@ -77,6 +80,14 @@ cases = [
  ("update garde secretKeyRef", 8, req(*D), dep(pod(c={"env": [sec]})), dep(pod(c={"env": [sec]})), True),
  ("update ajoute envFrom secretRef", 8, req(*D), dep(pod(c={"envFrom": [{"secretRef": {"name": "s"}}]})), dep(pod()), False),
  ("create clean job", 8, req("CREATE", "batch", "jobs"), {"spec": {"template": {"spec": pod()}}}, None, True),
+ # image d'un workload qui référence un Secret
+ ("update image avec secretKeyRef", 9, req(*D), dep(pod(c={"env": [sec], "image": "evil"})), dep(pod(c={"env": [sec]})), False),
+ ("update command avec secretKeyRef", 9, req(*D), dep(pod(c={"env": [sec], "command": ["sh"]})), dep(pod(c={"env": [sec]})), False),
+ ("update ajoute un conteneur avec secretKeyRef", 9, req(*D), dep({"containers": [{"name": "c", "image": "i", "env": [sec]}, {"name": "x", "image": "i"}]}), dep(pod(c={"env": [sec]})), False),
+ ("update sans changement avec secretKeyRef", 9, req(*D), dep(pod(c={"env": [sec]})), dep(pod(c={"env": [sec]})), True),
+ ("update replicas avec secret volume", 9, req(*D), dep(pod(volumes=[{"name": "v", "secret": {"secretName": "s"}}])), dep(pod(volumes=[{"name": "v", "secret": {"secretName": "s"}}])), True),
+ ("update image avec secret volume", 9, req(*D), dep(pod(c={"image": "evil"}, volumes=[{"name": "v", "secret": {"secretName": "s"}}])), dep(pod(volumes=[{"name": "v", "secret": {"secretName": "s"}}])), False),
+ ("update image sans secret", 9, req(*D), dep(pod(c={"image": "new"})), dep(pod()), True),
 ]
 fails = 0
 for name, idx, r, obj, old, want in cases:

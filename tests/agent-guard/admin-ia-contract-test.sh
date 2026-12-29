@@ -100,8 +100,19 @@ argo = open("k8s/infrastructure/controllers/argocd/values.yaml").read()
 check("Argo CD : aucun droit admin-ia (la lecture passe par kubectl)", "admin-ia" not in argo)
 check("Authentik : aucune liaison admin-ia sur l'application Argo CD",
       "admin-ia" not in open("k8s/infrastructure/auth/authentik/extra/blueprints/apps-argocd.yaml").read())
-import subprocess
-r = subprocess.run([sys.executable, "-I", "tests/agent-guard/admin-ia-cel.py"])
+import os, subprocess, tempfile
+check("renew.sh : WRITE_NS dans scope.tsv", re.search(r"^WRITE_NS=(\S+)", sh, re.M).group(1) in scope)
+check("renew.sh : droits d'écriture contrôlés dans WRITE_NS, jamais dans argocd",
+      all("-n argocd" not in l for l in sh.splitlines() if l.strip().startswith("can yes") and ("patch" in l or "create" in l or "delete" in l)))
+py = sys.executable
+if subprocess.run([py, "-I", "-c", "import celpy"], capture_output=True).returncode:
+    # Sans cel-python, les expressions du garde-fou ne seraient pas jouées : en CI, on l'installe (même version que oke-baseline).
+    if os.environ.get("CI"):
+        venv = tempfile.mkdtemp(prefix="admin-ia-cel-")
+        subprocess.run([sys.executable, "-m", "venv", venv], check=False)
+        subprocess.run([venv + "/bin/pip", "install", "--quiet", "--disable-pip-version-check", "cel-python==0.5.0", "pyyaml==6.0.4"], check=False)
+        py = venv + "/bin/python"
+r = subprocess.run([py, "-I", "tests/agent-guard/admin-ia-cel.py"], env={**os.environ, "ADMIN_IA_CEL_REQUIRED": "1" if os.environ.get("CI") else ""})
 if r.returncode: ko("expressions CEL du garde-fou")
 sys.exit(1 if fails else 0)
 PY

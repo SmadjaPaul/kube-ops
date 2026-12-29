@@ -125,6 +125,18 @@ spec:
         (!has(c.envFrom) || c.envFrom.all(f, !has(f.secretRef) ||
         variables.oldContainers.exists(o, has(o.envFrom) && o.envFrom.exists(x, x == f)))))
       message: "admin-ia : aucune nouvelle référence à un Secret"
+    # Un workload qui référence déjà un Secret garde ses conteneurs : image, command et args inchangés, aucun conteneur
+    # ajouté. Sinon un changement d'image lirait la valeur du Secret déjà monté ou injecté.
+    - expression: >-
+        !variables.hasPodSpec || request.operation != 'UPDATE' || !(
+        variables.oldContainers.exists(c,
+        (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef))) ||
+        (has(c.envFrom) && c.envFrom.exists(f, has(f.secretRef)))) ||
+        (has(variables.oldPodSpec.volumes) && variables.oldPodSpec.volumes.exists(v, has(v.secret) || has(v.projected)))) ||
+        variables.containers.all(c, variables.oldContainers.exists(o, o.name == c.name && o.image == c.image &&
+        (has(c.command) ? c.command : []) == (has(o.command) ? o.command : []) &&
+        (has(c.args) ? c.args : []) == (has(o.args) ? o.args : [])))
+      message: "admin-ia : un workload qui référence un Secret garde image, command et args"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
