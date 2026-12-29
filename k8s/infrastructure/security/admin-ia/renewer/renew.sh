@@ -11,6 +11,7 @@ set -euo pipefail
 umask 077
 
 NS=admin-ia
+WRITE_NS=mqtt   # namespace de agent-operator/scope.tsv où l'écriture est admise (vérifié par le test de contrat)
 SA=admin-ia
 HARNESSES="claude-code"   # un jeton par harness ; Doppler : KUBERNETES_ADMIN_IA_<HARNESS>_KUBECONFIG
 PROJECT=identity
@@ -74,12 +75,12 @@ for h in $HARNESSES; do
   can no create clusterroles
   can no create serviceaccounts --subresource=token -n "$NS"
   can no impersonate users
-  # Droits de travail.
+  # Droits de travail : écriture dans un namespace de scope.tsv (le test de contrat vérifie qu'il y figure), lecture partout.
   can yes get nodes
   can yes list pods --all-namespaces
-  can yes patch deployments -n argocd
-  can yes create jobs -n argocd
-  can yes delete pods -n argocd
+  can yes patch deployments -n "$WRITE_NS"
+  can yes create jobs -n "$WRITE_NS"
+  can yes delete pods -n "$WRITE_NS"
   can yes get applications.argoproj.io -n argocd
   if [ "$fails" != 0 ]; then echo "RENEW $h FAIL contrôles refusés, rien n'est écrit"; any_fail=1; continue; fi
 
