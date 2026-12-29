@@ -1,6 +1,6 @@
-# Modules des assistants : Karakeep, Grist, Vikunja, PinePods, BookOrbit, RomM
+# Modules des assistants : Karakeep, Grist, Vikunja, PinePods, BookOrbit, RomM, Mealie, Immich
 
-**Conclusion.** Six modules par personne s'ajoutent à `budget`, sur le même modèle : lectures et écritures courantes, aucune suppression. Niveau de preuve : `STATIC`. Rien n'est déployé ni essayé : `NOT_TESTED`. Modèle : [assistants-modele-acces.md](assistants-modele-acces.md) (D-2026-12-29-03). Premier cas : [budget-assistant.md](budget-assistant.md).
+**Conclusion.** Huit modules par personne s'ajoutent à `budget`, sur le même modèle : lectures et écritures courantes, aucune suppression. Niveau de preuve : `STATIC`. Rien n'est déployé ni essayé : `NOT_TESTED`. Modèle : [assistants-modele-acces.md](assistants-modele-acces.md) (D-2026-12-29-03). Premier cas : [budget-assistant.md](budget-assistant.md).
 
 ## Format commun d'un module
 
@@ -14,16 +14,18 @@ Un module est quatre choses, toutes déclarées dans Git : une route `/<nom>/mcp
 | Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | Paramètres, clés d'API | 10 | 5 |
 | Livres | `/livres/mcp` | BookOrbit 3.13.0 | Vous, Clés d'API (accès lecture et écriture) | 22 | 6 (statut, note, position, collections) |
 | Jeux | `/jeux/mcp` | RomM 5.5.2 | Jeton client `rmm_…` (portées me, roms, platforms, collections, assets, roms.user) | 19 | 4 (état de jeu, favoris, collection) |
+| Cuisine | `/cuisine/mcp` | Mealie 3.33.0 | Profil, Jetons d'API (jeton de 5 ans, droits du compte) | 5 | 7 (recettes, plan de repas, courses) |
+| Galerie | `/galerie/mcp` | Immich 4.0.1 | Réglages, Clés d'API : la personne coche `asset.read`, `album.read`, `person.read`, et pour écrire `asset.update`, `album.create`, `album.update`, `albumAsset.create` | 8 | 4 (favori, description, note, albums) |
 
 Une personne : **un geste par module** (créer la clé, la coller dans son connecteur). Aucune de ces applications n'accepte le jeton Authentik sur son API (lu à la source, tag installé), donc pas de geste unique pour ces quatre.
 
-## Écritures à ajouter aux routes existantes (clé calculée)
+## Écritures : Mealie et Immich par clé collée, SparkyFitness à part
 
-Étudié ce soir, **non fait** : chacune demande de changer la portée de la clé calculée ou un manifeste réservé, donc l'accord de po.
+Les routes existantes de Mealie et d'Immich (clé calculée) restent en lecture : leur clé n'a pas les droits d'écriture et les élargir demande un manifeste réservé. L'écriture passe par un module à clé collée (`cuisine`, `galerie`) : la personne choisit elle-même les droits de sa clé, la liste de la passerelle est le plafond. Aucun changement de manifeste.
 
-- **Mealie** : `mealie-openapi.json` porte déjà les écritures `createRecipe`, `addMealPlanEntry`, `createShoppingList`, `addShoppingItem`, `checkShoppingItem` (exposées seulement à l'agent de Paul). À ajouter : `updateRecipe`, `addRecipeToShoppingList`. Il faut étendre `assistant-foyer.py`, qui ne gère que les lectures.
-- **Immich** : les clés calculées n'ont que `album.read`, `asset.read`, `person.read` et `album.create`. Écrire demande une troisième clé (`asset.update`, `album.update`, `albumAsset.create`).
-- **SparkyFitness** : MCP natif ; écritures possibles `log_food`, `log_meal`, `log_water`, `log_exercise`, `log_workout`, `log_biometrics`. La clé « lecture » les bloque : une deuxième clé est nécessaire. Contradiction à lever avec `sante-assistant.md`.
+- **Mealie.** `updateRecipe` par PATCH remplace les listes entières (ingrédients, étapes) : un champ omis peut les effacer (`NOT_PROVEN`). Le jeton agit avec les droits du compte (foyer).
+- **Immich.** `getPhoto` et `searchPhotos` rendent l'exif complet, position GPS comprise : filtre de réponse à ajouter avant d'ouvrir à d'autres personnes (`NOT_PROVEN`). `album.update` ne permet pas de partager (`NOT_PROVEN`).
+- **SparkyFitness.** Non fait : MCP natif, sans OpenAPI. Écritures possibles (`log_food`, `log_meal`, `log_water`, `log_exercise`, `log_workout`, `log_biometrics`), mais la clé « lecture » les bloque : une deuxième clé dans `k8s/optional/sparkyfitness/assistant-keys.yaml` (manifeste réservé, accord de po) ; contradiction à lever avec `sante-assistant.md`.
 
 Étude de la clé calculée générique, pour supprimer le geste de clé : [assistants-cle-calculee.md](assistants-cle-calculee.md).
 

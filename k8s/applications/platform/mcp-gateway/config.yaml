@@ -1743,6 +1743,113 @@ binds:
                             expression: request.headers["x-cle-personnelle"]
                         http:
                           requestTimeout: 19s
+          # Ma cuisine (Mealie) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Profil, Jetons d'API) and puts it in their own connector (X-Cle-Personnelle). The
+          # rights of the key are chosen by the person in the application; the allow list is the ceiling. docs/operations/assistants-modules.md.
+          - name: cuisine
+            matches:
+              - path: {exact: /cuisine/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/cuisine/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/cuisine/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-cuisine/
+                audiences: [mcp-cuisine]
+                clientId: mcp-cuisine
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/cuisine/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "cuisine" && mcp.tool.name in ["searchRecipes", "readRecipe", "listMealPlan", "listShoppingLists", "readShoppingList"]
+                  - allow: >-
+                      mcp.tool.target == "cuisine" && mcp.tool.name in ["createRecipe", "updateRecipe", "addMealPlanEntry", "createShoppingList", "addShoppingItem", "checkShoppingItem", "addRecipeToShoppingList"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Profil, Jetons d'API)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: cuisine
+                      openapi:
+                        host: https://mealie.smadja.dev
+                        schema: {file: /config/mealie-ecriture-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
+          # Mes photos, édition (Immich) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create) and puts it in their own connector (X-Cle-Personnelle). The
+          # rights of the key are chosen by the person in the application; the allow list is the ceiling. docs/operations/assistants-modules.md.
+          - name: galerie
+            matches:
+              - path: {exact: /galerie/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/galerie/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/galerie/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-galerie/
+                audiences: [mcp-galerie]
+                clientId: mcp-galerie
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/galerie/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "galerie" && mcp.tool.name in ["searchPhotos", "searchPhotosByText", "listAlbums", "getAlbum", "listPeople", "findPerson", "listPlaces", "getPhoto"]
+                  - allow: >-
+                      mcp.tool.target == "galerie" && mcp.tool.name in ["createAlbum", "updateAlbum", "addToAlbum", "updateAsset"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_-]{20,}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: galerie
+                      openapi:
+                        host: https://photos.smadja.dev
+                        schema: {file: /config/immich-edition-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                            location: {header: {name: x-api-key}}
+                        http:
+                          requestTimeout: 19s
           # Photos of the person in Immich, four reads, with no key to create or paste. The gateway computes the key from a seed
           # made in the cluster and the signed subject of the person; only its hash is in Immich, on the account linked to that
           # subject, with three read permissions (k8s/applications/media/immich/assistant.yaml), an administrator's account included. No other
