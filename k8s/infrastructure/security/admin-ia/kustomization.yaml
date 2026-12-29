@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Identité admin IA : un ServiceAccount par harness externe (Claude Code, autres), un groupe de droits commun.
+# Modèle et geste unique de Paul : homelab-infra docs/architecture/admin-ia.md. Rien n'est actif tant que
+# la clé Doppler d'écriture du renouvellement (identity/prd_admin_ia) n'existe pas : le Job échoue sans rien écrire.
+resources:
+  - identity.yaml
+  - rbac.yaml
+  - view-per-namespace.yaml
+  - validatingadmissionpolicy.yaml
+  - renewer

@@ -1,0 +1,89 @@
+# Garde-fou d'admission de l'admin IA. Indépendant du RBAC : même si un rôle devient trop large,
+# ces refus tiennent. Ne concerne que les ServiceAccount du namespace admin-ia.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: admin-ia-guard
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"]
+        resources: ["*/*"]
+        scope: "*"
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"]
+        resources: ["*"]
+        scope: "*"
+  matchConditions:
+    - name: admin-ia-identity
+      expression: request.userInfo.username.startsWith('system:serviceaccount:admin-ia:')
+  variables:
+    - name: kind
+      expression: request.resource.resource
+    - name: hasPodSpec
+      expression: >-
+        request.operation in ['CREATE', 'UPDATE'] &&
+        (!has(request.subResource) || request.subResource == '') &&
+        request.resource.group in ['', 'apps', 'batch'] &&
+        variables.kind in ['pods', 'deployments', 'statefulsets', 'daemonsets', 'replicasets', 'jobs', 'cronjobs']
+    - name: podSpec
+      expression: >-
+        variables.kind == 'pods' ? object.spec :
+        (variables.kind == 'cronjobs' ? object.spec.jobTemplate.spec.template.spec : object.spec.template.spec)
+    - name: containers
+      expression: >-
+        variables.podSpec.containers +
+        (has(variables.podSpec.initContainers) ? variables.podSpec.initContainers : [])
+  validations:
+    # Pas de suppression de données : seuls pods, jobs et replicasets se suppriment.
+    - expression: >-
+        request.operation != 'DELETE' || variables.kind in ['pods', 'jobs', 'replicasets']
+      message: "admin-ia : suppression refusée (accord de Paul requis pour supprimer des données)"
+    # Pas de changement de ses propres droits ni du garde-fou.
+    - expression: >-
+        !(request.resource.group in ['rbac.authorization.k8s.io', 'admissionregistration.k8s.io']) &&
+        !(request.resource.group == '' && variables.kind == 'serviceaccounts' && request.operation != 'CREATE' &&
+        request.namespace == 'admin-ia') &&
+        !(variables.kind == 'namespaces' && request.operation != 'CREATE')
+      message: "admin-ia : droits, garde-fous et namespaces ne se changent pas sans accord de Paul"
+    # Pas de jeton, d'exec, d'éviction (drain) ni de port-forward.
+    - expression: >-
+        !(has(request.subResource) && request.subResource in ['token', 'exec', 'attach', 'portforward', 'eviction'])
+      message: "admin-ia : sous-ressource refusée"
+    # Seule voie Kubernetes vers l'hôte : refusée.
+    - expression: >-
+        !variables.hasPodSpec || !(
+        (has(variables.podSpec.hostNetwork) && variables.podSpec.hostNetwork) ||
+        (has(variables.podSpec.hostPID) && variables.podSpec.hostPID) ||
+        (has(variables.podSpec.hostIPC) && variables.podSpec.hostIPC) ||
+        (has(variables.podSpec.volumes) && variables.podSpec.volumes.exists(v, has(v.hostPath))) ||
+        variables.containers.exists(c, has(c.securityContext) && has(c.securityContext.privileged) && c.securityContext.privileged))
+      message: "admin-ia : pod avec accès à l'hôte refusé"
+    # Voie vers les valeurs de Secret : un nouveau workload ne référence aucun Secret. LIMITE : cette règle ne couvre
+    # pas la MODIFICATION d'un workload existant (ajouter un secretKeyRef puis lire ses journaux) ; ce cas reste
+    # couvert par l'audit et la règle de comportement, pas par un droit (admin-ia.md, section « Limites »).
+    - expression: >-
+        !variables.hasPodSpec || request.operation != 'CREATE' || !(
+        variables.containers.exists(c,
+        (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef))) ||
+        (has(c.envFrom) && c.envFrom.exists(f, has(f.secretRef)))) ||
+        (has(variables.podSpec.volumes) && variables.podSpec.volumes.exists(v, has(v.secret) || has(v.projected))))
+      message: "admin-ia : un nouveau workload ne référence aucun Secret"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: admin-ia-guard
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+spec:
+  policyName: admin-ia-guard
+  validationActions: [Deny, Audit]

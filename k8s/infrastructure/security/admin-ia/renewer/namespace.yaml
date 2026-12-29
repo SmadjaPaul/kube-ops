@@ -1,0 +1,13 @@
+# Renouvellement des jetons admin-ia. ISOLÉ : label egress-isolated=true ; l'egress suit egress-policy.yaml (liste fermée).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: admin-ia-renewer
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+  labels:
+    app.kubernetes.io/part-of: security
+    platform.smadja.dev/egress-isolated: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

@@ -66,6 +66,7 @@ tests/harness/d-recovery-contract-test.sh
 tests/harness/authentik-log-level-contract-test.sh
 tests/agent-guard/agent-operator-identity-test.sh
 tests/agent-guard/agent-operator-view-optio-test.sh
+tests/agent-guard/admin-ia-contract-test.sh
 tests/agent-guard/kubectl-rw-exec-test.sh
 tests/agent-guard/secret-helpers-test.sh
 tests/agent-guard/investigation-read-path-test.sh

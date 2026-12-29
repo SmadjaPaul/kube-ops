@@ -25,6 +25,11 @@ spec:
     # PLT-237: agent-operator ServiceAccount (k8s/infrastructure/security/agent-operator).
     - namespace: agent-operator
       server: https://kubernetes.default.svc
+    # Admin IA (29/12/2026) : k8s/infrastructure/security/admin-ia (identité et renouvellement).
+    - namespace: admin-ia
+      server: https://kubernetes.default.svc
+    - namespace: admin-ia-renewer
+      server: https://kubernetes.default.svc
     - namespace: agent-observers
       server: https://kubernetes.default.svc
     - namespace: argocd

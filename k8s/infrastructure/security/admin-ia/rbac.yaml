@@ -1,0 +1,109 @@
+# Droits Kubernetes de l'admin IA (limites acceptées par Paul le 29/12/2026, appliquées par les droits quand c'est possible).
+#
+# LECTURE : la liste explicite agent-operator-cluster-read (sans Secret) et `view` par namespace, optio exclu
+# (view-per-namespace.yaml). Aucun droit sur les Secret : lire une valeur n'est pas nécessaire pour administrer,
+# et une valeur lue par un agent entre dans son contexte.
+#
+# GitOps : argoproj.io et external-secrets.io restent en lecture seule. Créer une Application Argo ou un
+# ExternalSecret ouvrirait une voie vers les droits d'Argo CD et vers les valeurs de Doppler ; les changements
+# durables passent par une PR (l'admin IA ouvre des PR, il ne les fusionne pas).
+#
+# ÉCRITURE : créer, modifier, corriger. JAMAIS le verbe `delete` sur une ressource qui porte des données
+# (PVC, PV, namespaces, clusters CNPG, volumes Longhorn, sauvegardes Velero, ConfigMap, Secret, objets Argo CD).
+# `delete` est admis sur trois objets sans donnée propre : pods (redémarrer un workload), jobs, replicasets.
+#
+# HÔTE : aucune ressource nodes en écriture (pas de cordon, pas de drain), pas d'éviction, pas de pods/exec,
+# attach ni portforward. Le redémarrage ou la montée de Talos et de Proxmox passe par talosctl et par l'API
+# Proxmox : cette identité n'a aucun accès à l'un ni à l'autre. La policy admin-ia-guard refuse en plus tout pod
+# privilégié, hostPID, hostNetwork ou hostPath (seule voie Kubernetes vers l'hôte).
+#
+# SES PROPRES DROITS : aucun droit sur rbac.authorization.k8s.io, admissionregistration, serviceaccounts/token,
+# ni bind, escalate, impersonate. La policy admin-ia-guard le refuse aussi si ce RBAC devient trop large.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: admin-ia-write
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale, deployments/status]
+    verbs: [get, update, patch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  # Création et modification, jamais de suppression. Pas de Secret ici.
+  - apiGroups: [""]
+    resources: [configmaps, services, persistentvolumeclaims, endpoints, resourcequotas, limitranges]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch, create]
+  - apiGroups: [networking.k8s.io, autoscaling, policy]
+    resources: ["*"]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups:
+      - gateway.networking.k8s.io
+      - cilium.io
+      - postgresql.cnpg.io
+      - barmancloud.cnpg.io
+      - cert-manager.io
+      - keda.sh
+      - monitoring.coreos.com
+    resources: ["*"]
+    verbs: [get, list, watch, create, update, patch]
+  # Sauvegardes : lancer une sauvegarde, pas la supprimer.
+  - apiGroups: [velero.io]
+    resources: [backups, schedules]
+    verbs: [get, list, watch, create]
+  - apiGroups: [longhorn.io]
+    resources: [volumes, recurringjobs, settings]
+    verbs: [get, list, watch, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: admin-ia-write
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: admin-ia-cluster-read
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-operator-cluster-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:admin-ia

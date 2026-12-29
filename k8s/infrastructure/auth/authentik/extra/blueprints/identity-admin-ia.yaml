@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+---
+# Admin IA (décision de Paul, 29/12/2026) : une identité d'administration pour les harnesses externes au homelab
+# (Claude Code, autres), distincte de celle de Paul. Modèle complet : homelab-infra docs/architecture/admin-ia.md.
+#
+# - Un groupe `admin-ia` (jamais superuser) porte les droits ; un compte de service par harness
+#   (`admin-ia-<harness>`) : le journal d'événements Authentik porte le nom d'utilisateur, donc le harness.
+# - Couper un harness : désactiver son compte. Couper tous les harnesses : retirer les liaisons du groupe
+#   (apps-argocd.yaml) ou désactiver le groupe. Aucune de ces coupures ne touche le compte de Paul.
+# - Rôle RBAC Authentik : lecture des événements seulement. Aucun droit sur les utilisateurs, groupes, rôles,
+#   flux, applications ou jetons : l'admin IA ne change pas ses propres droits.
+# - Jeton `app_password` de 90 jours, valeur dans Doppler (cluster/prd, ADMIN_IA_CLAUDE_CODE_AUTHENTIK_TOKEN),
+#   jamais dans Git. Le renouvellement du jeton Authentik n'est PAS automatique (Doppler et ESO n'écrivent pas
+#   dans Authentik) : alerte et remplacement documentés dans admin-ia.md.
+version: 1
+metadata:
+  name: Identity - Admin IA
+entries:
+  - id: admin-ia-group
+    model: authentik_core.group
+    state: present
+    identifiers:
+      name: admin-ia
+    attrs:
+      name: admin-ia
+      is_superuser: false
+  - id: admin-ia-role
+    model: authentik_rbac.role
+    state: present
+    identifiers:
+      name: admin-ia-audit
+    attrs:
+      name: admin-ia-audit
+      permissions:
+        - authentik_events.view_event
+  - id: admin-ia-claude-code
+    model: authentik_core.user
+    state: present
+    identifiers:
+      username: admin-ia-claude-code
+    attrs:
+      username: admin-ia-claude-code
+      name: Admin IA - Claude Code
+      type: service_account
+      is_active: true
+      path: goauthentik.io/service-accounts
+      groups:
+        - !KeyOf admin-ia-group
+      roles:
+        - !KeyOf admin-ia-role
+  - id: admin-ia-claude-code-token
+    model: authentik_core.token
+    state: present
+    identifiers:
+      identifier: admin-ia-claude-code-api
+    attrs:
+      identifier: admin-ia-claude-code-api
+      intent: app_password
+      user: !KeyOf admin-ia-claude-code
+      expiring: true
+      expires: "2027-03-29T00:00:00Z"
+      key: !Env ADMIN_IA_CLAUDE_CODE_AUTHENTIK_TOKEN

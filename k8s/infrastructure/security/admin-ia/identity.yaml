@@ -1,0 +1,27 @@
+# Identité Kubernetes de l'admin IA. Un ServiceAccount par harness : le nom du harness apparaît dans le
+# journal d'audit de l'API (system:serviceaccount:admin-ia:admin-ia-<harness>). Tous reçoivent les mêmes droits
+# par le groupe system:serviceaccounts:admin-ia. Ajouter un harness = un ServiceAccount ici + une ligne dans
+# renewer/renew.sh (HARNESSES). Couper un harness = supprimer son ServiceAccount (ses jetons deviennent invalides).
+# Couper tous les harnesses = supprimer le ClusterRoleBinding admin-ia-write (rbac.yaml), sans toucher au compte de Paul.
+# Le jeton n'est ni monté ni stocké dans le cluster : TokenRequest de 24 h, poussé vers Doppler par le renouvellement.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: admin-ia
+  labels:
+    app.kubernetes.io/part-of: security
+    smadja.dev/agent-protected: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: admin-ia-claude-code
+  namespace: admin-ia
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+    smadja.dev/harness: claude-code
+automountServiceAccountToken: false
