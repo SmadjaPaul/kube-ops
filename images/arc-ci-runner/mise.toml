@@ -29,7 +29,7 @@ tflint = "0.66.0"
 terraform-docs = "0.25.1"
 talosctl = "1.14.8"
 uv = "0.14.0"
-kubectl = ["1.37.4"]
+kubectl = ["1.38.0"]
 # Plusieurs Node : 24 pour website (.node-version), 26 pour les autres depots.
 # Enregistres dans /opt/hostedtoolcache pour setup-node.
 node = ["24.22.3", "26.15.1"]
