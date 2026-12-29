@@ -26,7 +26,7 @@ alloy:
       protocol: TCP
     # Réception des journaux SIEM d'UniFi (homelab-infra#1317). Le Service exposé au LAN est
     # unifi-syslog-service.yaml ; ce port ouvre seulement le conteneur.
-    - name: unifi-syslog-udp
+    - name: unifi-syslog
       port: 1514
       targetPort: 1514
       protocol: UDP
