@@ -1,0 +1,38 @@
+diff --git a/src/auth/index.ts b/src/auth/index.ts
+index 3c3f3b7..7d099f5 100644
+--- a/src/auth/index.ts
++++ b/src/auth/index.ts
+@@ -80,8 +80,14 @@ export function createWebAuth(o: WebAuthOptions): WebAuth {
+   if (!o.web.auth || !o.web.public_url) throw new Error("web.auth and web.public_url must be configured to create the login gate");
+   const auth: WebAuthConfig = o.web.auth;
+   const { log } = o;
+-  const provider = o.provider ?? PROVIDERS[auth.provider];
+-  if (!provider) throw new Error(`unknown web.auth.provider "${auth.provider}"`);
++  const provider =
++    o.provider ??
++    (auth.provider === "oidc"
++      ? auth.issuer && auth.domain_claim
++        ? { issuer: auth.issuer, issuers: [auth.issuer], domainClaim: auth.domain_claim }
++        : undefined
++      : PROVIDERS[auth.provider]);
++  if (!provider) throw new Error(`unknown web.auth.provider "${auth.provider}" (provider "oidc" needs issuer and domain_claim)`);
+   const oidc = new OidcClient({
+     provider,
+     clientId: o.secrets.clientId,
+diff --git a/src/config/index.ts b/src/config/index.ts
+index 8e5abdd..d5cc6af 100644
+--- a/src/config/index.ts
++++ b/src/config/index.ts
+@@ -216,7 +216,11 @@ export const MIN_SESSION_SECRET_LENGTH = 32;
+  * Later restrictions (allowed_emails, groups) are new keys here and new rules in auth/policy.ts.
+  */
+ const webAuthSchema = object({
+-  provider: string({ default: "google", enum: ["google"] }),
++  provider: string({ default: "google", enum: ["google", "oidc"] }),
++  // provider "oidc" only: a generic OpenID Connect issuer (exact "iss" of its discovery document) and the ID token
++  // claim that carries the account's domain. Google keeps its built-in values.
++  issuer: optional(string()),
++  domain_claim: optional(string({ pattern: /^[A-Za-z0-9_.-]+$/, hint: "a claim name such as hd" })),
+   // Required, non-empty: the provider's hosted-domain claim must be one of these (the email suffix alone is not trusted).
+   allowed_domains: list(string({ pattern: DOMAIN, hint: "a lowercase domain such as example.com" })),
+   client_id_env: envName("OIDC_CLIENT_ID"),
