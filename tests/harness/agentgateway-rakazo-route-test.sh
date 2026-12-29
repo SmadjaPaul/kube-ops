@@ -34,7 +34,7 @@ yq -o=json 'explode(.)' "$mcp" >"$work/mcp.json"
 jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
   def check($ok; $msg): if $ok then empty else $msg end;
   # Routes of the other agents, each with its own identity. The only other routes are those of $mine, by exact name.
-  ["paul-claude-code", "optio", "claude-cloud", "engineering"] as $others
+  ["paul-claude-code", "optio", "claude-cloud", "claude-runner", "engineering"] as $others
   # Routes of Rakazo: OAuth client and admitted upstreams. An upstream belongs to one domain only.
   | ["ha", "http://10.0.20.60:8123/api/mcp/assist"] as $ha
   | {"paul-agent": {client: "mcp-paul-agent", targets: [$ha,
@@ -84,8 +84,6 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["documents", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"],
        ["actualites", "http://miniflux.miniflux.svc.cluster.local:80"],
        ["recettes", "http://mealie-assistant.mealie.svc.cluster.local:8080"]]}} as $mine
-  # PLT-1149: Claude Code on the Mac has the targets of the platform agent, with its own client.
-  | ($mine + {"plateforme-claude-code": ($mine["plateforme-rakazo"] + {client: "mcp-plateforme-claude-code"})}) as $mine
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo

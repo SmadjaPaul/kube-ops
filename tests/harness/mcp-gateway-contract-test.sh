@@ -203,6 +203,8 @@ REDIRECTS = {
     ],
     "mcp-plateforme-rakazo": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
+        {"matching_mode": "strict", "url": "http://localhost:8461/callback"},
+        {"matching_mode": "strict", "url": "http://localhost:8461/callback/0g8AdX-v9PzY"},
     ],
     "mcp-famille-demandes": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
@@ -421,8 +423,8 @@ if not dort or listes != [dort, dort] or set(regle.group(1).split("|")) != espac
 if len(family) < 15 or set(family) - declared - SANS_FICHE:
     errors.append(f"application sans fiche : {sorted(set(family) - declared - SANS_FICHE)} ({len(family)} liees a family)")
 # Routes without an Authentik client (static key, checked below): `optio` (PLT-961) and `claude-cloud`
-# (Cloudflare MCP portal). Route -> the only key identity admitted on it.
-STATIC_KEY_ROUTES = {"optio": "optio-agents", "claude-cloud": "claude-cloud-portal"}
+# and `claude-runner` (Cloudflare MCP portals). Route -> the only key identity admitted on it.
+STATIC_KEY_ROUTES = {"optio": "optio-agents", "claude-cloud": "claude-cloud-portal", "claude-runner": "claude-runner-portal"}
 EMPTY_LISTINGS = {"conditional": [{
     "condition": 'json(request.body).method in ["prompts/list", "resources/list", "resources/templates/list"]',
     "response": {"body": (
@@ -563,11 +565,11 @@ LINEAR_READ_GUARDS = [" ".join(g.split()) for g in (
       (type(mcp.params.arguments.selectByType[t][f]) == bool || (type(mcp.params.arguments.selectByType[t][f]) == map
       && mcp.params.arguments.selectByType[t][f].all(k, k in ["offset", "limit", "grep"])))))))""",
 )]
-# D-2026-12-24-07 : memoire de la plateforme. Rappel seul, banque fixee par l'adresse, deux routes nommees.
+# D-2026-12-24-07 : memoire de la plateforme. Rappel seul, banque fixee par l'adresse, routes nommees.
 MEMOIRE = ("http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/", {"file": "/secrets/memoire/api-key"})
-MEMOIRE_ROUTES = {"optio", "plateforme-rakazo", "plateforme-claude-code"}
-# PLT-1149 : Claude Code du Mac a les outils de l'agent plateforme, definis une seule fois.
-PLATEFORME = ("plateforme-rakazo", "plateforme-claude-code")
+MEMOIRE_ROUTES = {"optio", "plateforme-rakazo"}
+# D-2026-12-29-01 : une seule route pour les agents techniques, Rakazo et ceux du Mac.
+PLATEFORME = ("plateforme-rakazo",)
 PLATFORM = {
     "linear": (LINEAR_READ, "https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
     "linearwrite": ("CreateIssue", "https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -813,7 +815,6 @@ RAKAZO = {
         "miniflux": (MINIFLUX_TOOLS, MINIFLUX_URL, MINIFLUX_ENV),
         "web": ("webSearch startResearch getResearch", WEB_URL, WEB_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
-    "plateforme-claude-code": ("plateforme/claude-code", "mcp-plateforme-claude-code", PLATFORM),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
         "postmill": (" ".join(sorted(POSTMILL)), "http://postmill.postmill.svc.cluster.local/api/mcp",
@@ -1145,11 +1146,6 @@ if occurrences(config, "transformations") != sum("transformations" in r["policie
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
 argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
-# Parite : hors identite, la route de Claude Code est celle de l'agent plateforme.
-parite = [({k: v for k, v in r["policies"].items() if k != "mcpAuthentication"}, r["backends"])
-          for r in routes if r["name"] in PLATEFORME]
-if len(parite) != 2 or parite[0] != parite[1]:
-    errors.append("plateforme-claude-code: outils, gardes ou amonts differents de plateforme-rakazo")
 if "paul-agent" not in [r["name"] for r in routes]:
     errors.append("paul-agent: route de l'agent personnel absente")
 for route in routes:
@@ -1241,13 +1237,15 @@ for route in routes:
                        "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"},
                        "rhdh": RHDH_TOOLS, "postmill": POSTMILL, "video": ATELIER}
                       if name == "claude-cloud" else
+                      {"argo": CLOUD_ARGO, "optio": {"optio_list_work", "optio_get_work", "optio_list_runs"}, "rhdh": RHDH_TOOLS}
+                      if name == "claude-runner" else
                       {t: set(spec[0].split()) for t, spec in RAKAZO[name][2].items()}
                       if name in RAKAZO else {t: READ[t] | WRITE[t] for t in READ})
     if allowed != expected_tools:
         errors.append(f"{name}: liste d'outils differente de la liste revue")
     # Reecritures admises : les listes prompts/resources que les amonts n'ont pas (portail MCP Cloudflare), et la
     # reponse de la route famille.
-    if pol.get("transformations") != {"claude-cloud": EMPTY_LISTINGS, "famille-demandes": FAMILLE_REWRITE,
+    if pol.get("transformations") != {"claude-cloud": EMPTY_LISTINGS, "claude-runner": EMPTY_LISTINGS, "famille-demandes": FAMILLE_REWRITE,
                                       "paul-agent": ACCUEIL_REWRITE, "sante": SANTE_REWRITE, "modifier": MODIFIER_REWRITE}.get(name):
         errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
@@ -1355,12 +1353,13 @@ for route in routes:
                        if name in PLATEFORME
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
+                       else [applications_guard, ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-runner"
                        else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
         errors.append(f"{name}: garde sur les arguments absente ou modifiee")
-    if name in ("engineering", "claude-cloud"):
+    if name in ("engineering", "claude-cloud", "claude-runner"):
         # Miroir statique : longueur et motif viennent de la configuration, le CEL n'est pas evalue ici.
         # yaml.safe_load resout l'ancre : la garde est lue entiere sur chaque route, son absence est une erreur nommee.
         limits = [m for g in processors for m in re.findall(
@@ -1536,7 +1535,12 @@ for route in routes:
                              "postmill": ("http://postmill.postmill.svc.cluster.local/api/mcp", {"file": "/secrets/postmill/api-key"}),
                              "video": ("http://atelier-video.atelier-video.svc.cluster.local:8000/mcp", {"file": "/secrets/atelier/jeton"})}:
             errors.append("claude-cloud: seuls Argo CD, Optio et RHDH en lecture, Postmill et atelier en brouillon, avec leurs credentials dedies")
-    elif name != "paul-agent-postmill" and any(t["name"] == "postmill" or "postmill" in upstream_of(t) for t in targets):
+    if name == "claude-runner" and {t["name"]: (upstream_of(t), t["policies"]["backendAuth"]["key"]["value"]) for t in targets} != {
+            "argo": ("http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp", {"file": "/secrets/engineering-argo/token"}),
+            "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", {"file": "/secrets/engineering-optio/token"}),
+            "rhdh": RHDH_TARGET}:
+        errors.append("claude-runner: seuls Argo CD, Optio et RHDH en lecture")
+    if name not in ("claude-cloud", "paul-agent-postmill") and any(t["name"] == "postmill" or "postmill" in upstream_of(t) for t in targets):
         errors.append(f"{name}: Postmill reserve aux routes claude-cloud et paul-agent-postmill")
     if name != "claude-cloud" and any(t["name"] == "video" or "atelier-video" in upstream_of(t) for t in targets):
         errors.append(f"{name}: atelier video reserve a la route claude-cloud")
@@ -2178,8 +2182,8 @@ if {"name": "calendar", "secret": {"secretName": "calendar-mcp-bearer", "default
 if [(d["kind"], (d["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave"))
         for d in cal_docs if d["metadata"]["name"] == "calendar-mcp-bearer"] != [("Password", "-1"), ("ExternalSecret", "-1")]:
     errors.append("calendar-mcp: jeton interne genere avant la passerelle (sync-wave -1)")
-if sorted(argo_names_routes) != ["claude-cloud", "engineering"]:
-    errors.append(f"garde des noms Argo CD attendue sur claude-cloud et engineering, lue sur {argo_names_routes}")
+if sorted(argo_names_routes) != ["claude-cloud", "claude-runner", "engineering"]:
+    errors.append(f"garde des noms Argo CD attendue sur claude-cloud, claude-runner et engineering, lue sur {argo_names_routes}")
 # D-2026-12-23-05 : adaptateur RomM. Image par digest, lecture seule, jeton par ExternalSecret, reseau ferme.
 ROMM_READ = set(ROMM_TOOLS.split())
 for route in routes:
@@ -2247,7 +2251,7 @@ if "immich-mcp" not in essentials:
 for route in routes:
     for backend in route["backends"]:
         mcp = backend.get("mcp") or {}
-        if mcp.get("failureMode") != "failOpen" or route["name"] == "claude-cloud":  # delai long voulu pour Postmill
+        if mcp.get("failureMode") != "failOpen" or route["name"] in ("claude-cloud", "claude-runner"):  # delais longs de claude-cloud
             continue
         limit = int(route["policies"]["timeout"]["requestTimeout"].removesuffix("s"))
         for target in mcp["targets"]:
@@ -2914,7 +2918,6 @@ for name in PERSONS:
     # Autre personne : lire, lister et creer dans l'espace personnel de Paul, avec des arguments valides, sont refuses.
     if {"notesperso_createNote", "notesperso_readNote", "notesperso_listNotes"} - {c[0] for c in CASES[name][1]}:
         errors.append(f"{name}: un outil de l'espace personnel de Paul n'est pas joue comme refuse")
-CASES["plateforme-claude-code"] = CASES["plateforme-rakazo"]  # memes outils, memes gardes
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
@@ -3306,7 +3309,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
             if "SECRET" in json.dumps(answer) or [json.loads(x) for x in texts] != [expected]:
                 errors.append(f"{name}: reponse de {tool} non filtree : {str(answer)[:400]}")
-        for tool, given, expected in RESPONSES if name in ("plateforme-rakazo", "plateforme-claude-code") else []:
+        for tool, given, expected in RESPONSES if name == "plateforme-rakazo" else []:
             ANSWER[0] = given if isinstance(given, str) else json.dumps(given, separators=(",", ":"), ensure_ascii=False)
             answer = rpc(port, "tools/call", {"name": tool, "arguments": {}})
             texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
