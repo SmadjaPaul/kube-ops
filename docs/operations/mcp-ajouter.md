@@ -91,6 +91,10 @@ d’agentgateway change aussi `scripts/ci-install-agentgateway.sh`.
    nouveaux outils n'apparaissent pas, recharger le serveur MCP dans le client (dans Rakazo : NOT_TESTED).
 4. Un service arrêté ne doit pas fermer les autres (`failureMode: failOpen`).
 
+## Ordre et démarrage (PLT-1160)
+
+agentgateway charge au démarrage les JWKS de toutes les routes et s'arrête si un seul échoue : une route sans client Authentik fait tomber la passerelle entière. Règle : créer le client Authentik (blueprint appliqué) avant de fusionner la route. Un initContainer `attendre-authentik` attend Authentik jusqu'à 10 minutes, ce qui couvre le redémarrage de l'hôte ; il ne remplace pas la règle. Preuve de fin : redémarrer la passerelle avec Authentik arrêté, `RUNTIME`, `NOT_TESTED`. Les journaux du conteneur agentgateway ne sont pas dans Loki (suite à faire).
+
 ## Retour arrière
 
 1. PR qui annule le commit (`git revert`). Pour un agent : la route d'abord, l'identité ensuite.
