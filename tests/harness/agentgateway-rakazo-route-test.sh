@@ -78,6 +78,10 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["unifi", "https://10.0.20.1"]]},
      "recettes": {client: "mcp-recettes", targets: [["recettes", "https://mealie.smadja.dev"]]},
      "budget": {client: "mcp-budget", targets: [["budget", "https://sure.smadja.dev"]]},
+     "favoris": {client: "mcp-favoris", targets: [["favoris", "http://web.karakeep.svc.cluster.local:3000"]]},
+     "tableaux": {client: "mcp-tableaux", targets: [["tableaux", "https://grist.smadja.dev"]]},
+     "taches": {client: "mcp-taches", targets: [["taches", "https://tasks.smadja.dev"]]},
+     "podcasts": {client: "mcp-podcasts", targets: [["podcasts", "https://podcasts.smadja.dev"]]},
      "photos": {client: "mcp-photos", targets: [["photos", "https://photos.smadja.dev"]]},
      "photos-albums": {client: "mcp-photos-albums", targets: [["albums", "https://photos.smadja.dev"]]},
      # PLT-1075 (D-2026-12-22-09): Postmill drafts for the personal agent, its own client.

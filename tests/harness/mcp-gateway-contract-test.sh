@@ -190,6 +190,10 @@ PROCHES = ["maureen"]
 REDIRECTS = {
     "mcp-recettes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-budget": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-favoris": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-tableaux": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-taches": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-podcasts": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-photos": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-fichiers": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-sante": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
@@ -270,7 +274,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. vikunja : abandonnee, jamais proposee par l'assistant. ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "ntfy", "invoice-ninja"}
+SANS_FICHE = {"cloudflare", "vikunja", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "ntfy", "invoice-ninja"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -1124,10 +1128,36 @@ RAKAZO["budget"] = ("budget", "mcp-budget", {"budget": (BUDGET_READS + " " + BUD
 BUDGET_GUARDS = ['!default(request.headers["x-cle-personnelle"], "").matches(r"^[0-9a-f]{64}$")']
 if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade", BUDGET_READS + " " + BUDGET_WRITES, re.I):
     errors.append("budget: suppression, remise a zero, import ou compte admis")
+
+# Modules par personne (assistants-modules.md) : meme modele que `budget`, cle collee dans X-Cle-Personnelle, lectures et ecritures courantes, aucune suppression.
+MODULES = {}
+MODULES['favoris'] = ('karakeep-perso-openapi.json', '/api/v1', ['listBookmarks', 'searchBookmarks', 'getBookmark', 'readBookmarkContent', 'getBookmarkLists', 'listLists', 'getList', 'listBookmarksOfList', 'listTags', 'getTag', 'listBookmarksOfTag'], ['createBookmark', 'updateBookmark', 'addTagsToBookmark', 'createList', 'updateList', 'addBookmarkToList'], '^ak2_[A-Za-z0-9]+_[A-Za-z0-9]+$', None)
+RAKAZO['favoris'] = ('favoris', 'mcp-favoris', {'favoris': (' '.join(MODULES['favoris'][2] + MODULES['favoris'][3]), 'openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-perso-openapi.json', None)})
+MODULES['tableaux'] = ('grist-perso-openapi.json', '/api', ['listOrgs', 'listWorkspaces', 'describeDoc', 'listTables', 'listColumns', 'listRecords', 'runSql'], ['addRecords', 'modifyRecords'], '^[0-9a-fA-F]{20,64}$', None)
+RAKAZO['tableaux'] = ('tableaux', 'mcp-tableaux', {'tableaux': (' '.join(MODULES['tableaux'][2] + MODULES['tableaux'][3]), 'openapi https://grist.smadja.dev /config/grist-perso-openapi.json', None)})
+MODULES['taches'] = ('vikunja-perso-openapi.json', '/api/v1', ['listProjects', 'getProject', 'listTasks', 'getTask', 'listLabels', 'listTaskLabels', 'listTaskComments'], ['createProject', 'updateTask', 'createTask', 'createLabel', 'addLabelToTask', 'createTaskComment'], '^tk_[0-9a-f]{20,}$', None)
+RAKAZO['taches'] = ('taches', 'mcp-taches', {'taches': (' '.join(MODULES['taches'][2] + MODULES['taches'][3]), 'openapi https://tasks.smadja.dev /config/vikunja-perso-openapi.json', None)})
+MODULES['podcasts'] = ('pinepods-perso-openapi.json', '/api/data', ['getMyUserId', 'listPodcasts', 'listRecentEpisodes', 'listPodcastEpisodes', 'listHistory', 'listQueue', 'listSaved', 'homeOverview', 'searchSubscribed', 'searchNewPodcasts'], ['subscribePodcast', 'queueEpisode', 'saveEpisode', 'markEpisodeCompleted', 'markEpisodeUncompleted'], '^[A-Za-z0-9]{16,128}$', 'Api-Key')
+RAKAZO['podcasts'] = ('podcasts', 'mcp-podcasts', {'podcasts': (' '.join(MODULES['podcasts'][2] + MODULES['podcasts'][3]), 'openapi https://podcasts.smadja.dev /config/pinepods-perso-openapi.json', None)})
+for _n, (_f, _srv, _r, _w, _rx, _loc) in MODULES.items():
+    if re.search("delete|reset|remove|import|export|signup|login|admin|webhook|token|teams?|share", " ".join(_r + _w), re.I):
+        errors.append(f"{_n}: suppression, administration, jeton ou utilisateur admis")
+    _api = json.load(open(f"{app}/{_f}"))
+    if {op["operationId"] for item in _api["paths"].values() for op in item.values() if isinstance(op, dict) and "operationId" in op} != set(_r + _w) \
+            or {m for item in _api["paths"].values() for m in item} & {"delete", "head", "options"} or _api["servers"] != [{"url": _srv}]:
+        errors.append(f"{_n}: le fichier OpenAPI doit porter les operations revues, sans suppression, et rien d'autre")
 CLES_ENTETES = ["x-recettes-key", "x-cle-personnelle"]
 CLES_POLITIQUES = {
     "budget": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}},
+    "favoris": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
+    "tableaux": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
+    "taches": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
+    "podcasts": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "Api-Key"}}}}},
     "recettes": {"requestHeaderModifier": {"remove": CLES_ENTETES}, "http": {"requestTimeout": "19s"},
                  "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}}}
 if config["config"].get("sensitiveHeaders") != CLES_ENTETES:
@@ -1409,6 +1439,7 @@ for route in routes:
                        + (ADMIN_IA_GUARDS if name == "plateforme-admin-ia" else [])
                        if name in PLATEFORME
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else BUDGET_GUARDS if name == "budget"
+                       else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] if name in MODULES
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
                        else [applications_guard, ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-runner"
                        else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante") else GUARDRAILS)
@@ -1697,7 +1728,7 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       if client == "mcp-engineering" else
                       # Demandes, fichiers, photos, recettes et sante : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-modifier", "mcp-budget") else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts") else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
