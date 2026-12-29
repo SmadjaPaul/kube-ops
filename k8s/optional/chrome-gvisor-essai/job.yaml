@@ -1,0 +1,51 @@
+# Essai jetable : Chrome sous gVisor (PLT-1114). Une fois, après les travaux du 30/12,
+# avec l'accord de po. Aucun volume, aucune sortie réseau, aucun secret.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: chrome-gvisor-essai
+  namespace: chrome-gvisor-essai
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      runtimeClassName: gvisor
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: chrome
+          # À épingler au digest avant le lancement (tag Playwright de l'image du nœud).
+          image: mcr.microsoft.com/playwright:v1.55.0-noble
+          command: ["sh", "/essai/essai.sh"]
+          env:
+            - {name: HOME, value: /tmp}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {cpu: "2", memory: 3Gi}
+          volumeMounts:
+            - {name: essai, mountPath: /essai, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: essai
+          configMap: {name: chrome-gvisor-essai}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 512Mi}

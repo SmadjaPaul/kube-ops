@@ -56,6 +56,23 @@ Recommandé, après la fin des travaux du 30/12, avec l'accord de po :
 
 Chemins écartés : fournisseurs distants (E2B, Daytona, etc.) car les connexions passeraient par un tiers et un coût hors budget ; Docker car il demande un socket ; Chrome sans gVisor car D-2026-12-25-07 l'interdit.
 
+## Essai Chrome sous gVisor (brouillon, à lancer après le 30/12)
+
+Fichiers : `k8s/optional/chrome-gvisor-essai/` (hors Argo CD). Un Job unique, `runtimeClassName: gvisor`, page fictive en `data:`, faux identifiant, aucun secret, aucun volume, aucune sortie réseau (CiliumNetworkPolicy deny-all), 300 s maximum, pod conforme aux règles de `k8s/CLAUDE.md`. Résultat attendu dans les logs : `CHROME_GVISOR=PASS` ou `FAIL`.
+
+Ce que l'essai demande sur le nœud :
+
+- **Aucune installation ni modification de Talos.** Le `RuntimeClass` `gvisor` et l'extension (20260810.0) sont déjà là. Si le Job échoue parce que `runsc` manque, c'est une `FAIL` à rapporter, et toute modification de Talos revient à po.
+- Un namespace, un Job et une ConfigMap créés puis supprimés (`kubectl delete namespace chrome-gvisor-essai`), sans toucher à Argo ni à Rakazo.
+- Environ 250m de CPU et 1 Gi de mémoire demandés (limite 2 CPU, 3 Gi) pendant quelques minutes.
+- Le tag de l'image Playwright est à épingler au digest avant le lancement. `NOT_TESTED` : le manifeste a été rendu par kustomize, jamais exécuté.
+- Lancement par po ou un agent admin mandaté, après la fin des travaux du 30/12.
+
+Réglages Rakazo à faire à la main dans l'interface (ils ne sont pas dans Git) :
+
+1. Settings → Organization → Policies : désactiver « Allow Never ask mode » et « Allow permanent approvals ».
+2. Settings → Approvals → Spending limit : **0**. Aucun paiement n'est possible tant que po ne fixe pas un plafond. Ne pas enregistrer de carte avant son accord.
+
 ## Décisions pour po
 
 1. Accord pour l'essai Chrome sous gVisor après le 30/12 (point 1 ci-dessus).
