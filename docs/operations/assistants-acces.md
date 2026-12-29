@@ -5,6 +5,8 @@ Point d'entrée unique. Le détail reste dans la page de chaque connexion. La li
 personnes sont [`accueil.json`](../../k8s/applications/platform/mcp-gateway/accueil.json), la source (copie identique
 dans `config.yaml`, comparée par le test de contrat).
 
+Modèle cible et écarts à combler (Sure, TREK, Karakeep, écriture par défaut) : [assistants-modele-acces.md](assistants-modele-acces.md).
+
 ## Chaîne
 
 ```text
