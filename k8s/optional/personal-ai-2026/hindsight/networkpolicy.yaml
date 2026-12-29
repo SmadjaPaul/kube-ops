@@ -19,8 +19,9 @@ spec:
             app.kubernetes.io/name: cloudnative-pg
       toPorts:
         - ports: [{port: "8000", protocol: TCP}]
-    # PLT-301 : la Gateway Cilium (entite ingress) joint l'API pour la HTTPRoute MCP.
-    - fromEntities: [host, remote-node, ingress]
+    # PLT-1158 : la HTTPRoute publique est retiree (kube-ops#3371), donc plus d'entite `ingress`. `host` et
+    # `remote-node` restent pour les sondes du kubelet.
+    - fromEntities: [host, remote-node]
       toPorts:
         - ports: [{port: "8888", protocol: TCP}]
     # Platform memory (D-2026-12-24-07): the MCP gateway pods, on the API port only.
