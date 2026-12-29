@@ -201,6 +201,10 @@ REDIRECTS = {
     "mcp-plateforme-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8461/callback"},
     ],
+    "mcp-plateforme-admin-ia": [
+        {"matching_mode": "strict", "url": "http://localhost:8461/callback"},
+        {"matching_mode": "strict", "url": "http://localhost:8461/callback/CtcFLvu8YbYz"},
+    ],
     "mcp-plateforme-rakazo": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
         {"matching_mode": "strict", "url": "http://localhost:8461/callback"},
@@ -567,9 +571,9 @@ LINEAR_READ_GUARDS = [" ".join(g.split()) for g in (
 )]
 # D-2026-12-24-07 : memoire de la plateforme. Rappel seul, banque fixee par l'adresse, routes nommees.
 MEMOIRE = ("http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/", {"file": "/secrets/memoire/api-key"})
-MEMOIRE_ROUTES = {"optio", "plateforme-rakazo"}
+MEMOIRE_ROUTES = {"optio", "plateforme-rakazo", "plateforme-admin-ia"}
 # D-2026-12-29-01 : une seule route pour les agents techniques, Rakazo et ceux du Mac.
-PLATEFORME = ("plateforme-rakazo",)
+PLATEFORME = ("plateforme-rakazo", "plateforme-admin-ia")
 PLATFORM = {
     "linear": (LINEAR_READ, "https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
     "linearwrite": ("CreateIssue", "https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -596,6 +600,22 @@ PLATFORM = {
              "get_annotation_tags generate_deeplink",
              "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp", "/secrets/grafana/token"),
 }
+# D-2026-12-29-02 : admin IA des harnesses externes, mêmes lectures et gardes que Rakazo, plus trois écritures Optio bornées
+# (noms lus dans optio v0.30.0, apps/api/src/services/controller-mcp.ts : le préfixe optio_ s'ajoute à chaque outil).
+OPTIO_WRITES = "optio_set_work_enabled optio_run_work optio_control_run"
+UNIFI_ENV = "${UNIFI_MCP_API_KEY:-absent}"  # variable facultative, jamais un fichier : sinon la passerelle ne demarre pas
+UNIFI_URL = "openapi https://10.0.20.1 /config/unifi-openapi.json"
+UNIFI_TOOLS = "getInfo listSites listDevices listClients listNetworks listWifiBroadcasts"
+# Champs que les reponses UniFi laissent sortir (liste blanche) ; aucun mot de passe, cle ni jeton.
+UNIFI_FIELDS = {"listSites": "id name", "listDevices": "id name model state ipAddress macAddress firmwareVersion",
+                "listClients": "id name type ipAddress macAddress connectedAt", "listNetworks": "id name enabled vlanId management",
+                "listWifiBroadcasts": "id name enabled type security", "getInfo": "applicationVersion"}
+PLATFORM_ADMIN_IA = {**PLATFORM, "optio": (PLATFORM["optio"][0] + " " + OPTIO_WRITES, *PLATFORM["optio"][1:]),
+                     "unifi": (UNIFI_TOOLS, UNIFI_URL, UNIFI_ENV)}
+ADMIN_IA_GUARDS = [" ".join(g.split()) for g in (
+    """mcp.params.name.endsWith("optio_set_work_enabled") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["id", "enabled"]) && has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string && has(mcp.params.arguments.enabled) && type(mcp.params.arguments.enabled) == bool)""",
+    """mcp.params.name.endsWith("optio_run_work") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "id") && has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string)""",
+    """mcp.params.name.endsWith("optio_control_run") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["id", "action"]) && has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string && has(mcp.params.arguments.action) && mcp.params.arguments.action == "retry")""")]
 # Les journaux d'une application peuvent porter des donnees de ses utilisateurs : espaces de la plateforme seulement.
 LOG_NAMESPACES = ("agent-observers agentgateway arc-systems argocd cert-manager cnpg-system csi-proxmox external-dns-private "
                   "external-secrets falco keda kube-system kyverno longhorn-system mcp-gateway metrics-server monitoring "
@@ -780,7 +800,7 @@ FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; v
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
             ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV, ("paul-agent", "notesperso"): NOTES_ENV,
             ("paul-agent", "mealie"): MEALIE_ENV, ("paul-agent", "miniflux"): MINIFLUX_ENV,
-            ("paul-agent", "web"): WEB_ENV,
+            ("paul-agent", "web"): WEB_ENV, ("plateforme-admin-ia", "unifi"): UNIFI_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
 # Recettes (recettes-assistant.md) : cle calculee par la passerelle pour la personne ; Mealie, l'adresse et la graine ouvrent la lecture.
 FAMILLE_MEALIE_PANNE = (
@@ -824,6 +844,7 @@ RAKAZO = {
         "miniflux": (MINIFLUX_TOOLS, MINIFLUX_URL, MINIFLUX_ENV),
         "web": ("webSearch startResearch getResearch", WEB_URL, WEB_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
+    "plateforme-admin-ia": ("plateforme/admin-ia", "mcp-plateforme-admin-ia", PLATFORM_ADMIN_IA),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
         "postmill": (" ".join(sorted(POSTMILL)), "http://postmill.postmill.svc.cluster.local/api/mcp",
@@ -1258,6 +1279,14 @@ for route in routes:
                                       "paul-agent": ACCUEIL_REWRITE, "sante": SANTE_REWRITE, "modifier": MODIFIER_REWRITE}.get(name):
         errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
+    unifi_answers = [g for g in processors if 'mcp.tool.target == "unifi"' in g.get("condition", "")]
+    processors = [g for g in processors if g not in unifi_answers]
+    if [(g.get("methods"), re.search(r'mcp\.tool\.name == "(\w+)"', g["condition"]).group(1),
+         sorted(set(re.findall(r'"(\w+)": ', g.get("transform", "").replace('"type": "text"', "")))
+                - {"isError", "content", "text", "total", "items"})) for g in unifi_answers] != (
+            [({"tools/call": "response"}, tool, sorted(fields.split())) for tool, fields in UNIFI_FIELDS.items()]
+            if name == "plateforme-admin-ia" else []):
+        errors.append(f"{name}: filtre des reponses d'UniFi absent, ou champ hors liste blanche")
     if name in PLATEFORME:
         responses, processors = processors[-2:], processors[:-2]
         if [(g.get("kind"), g.get("methods"), " ".join(g.get("condition", "").split()),
@@ -1359,6 +1388,7 @@ for route in routes:
     applications_guard = "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)"
     expected_guards = (ENGINEERING_WRITE_GUARDS + [applications_guard] + LINEAR_READ_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
                        else [x for g in PLATFORM_GUARDS for x in {"LIST_APPLICATIONS": [applications_guard], "LINEAR_READS": LINEAR_READ_GUARDS}.get(g, [g])]
+                       + (ADMIN_IA_GUARDS if name == "plateforme-admin-ia" else [])
                        if name in PLATEFORME
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
@@ -2927,6 +2957,22 @@ CASES["paul-agent"][1].extend([(f"trek_{tool}", {"tripId": 1}) for tool in (
     "create_share_link", "delete_share_link", "add_trip_member", "copy_trip", "import_places_from_url")]
     + [(f"trek_{tool}", {"tripId": 1, "name": "x", "image_url": "https://exemple.test/a.png"})
        for tool in ("create_place", "create_and_assign_place", "update_place")])
+# Admin IA des harnesses externes : tout ce que Rakazo fait et refuse, plus trois ecritures Optio bornees.
+# Rakazo, lui, refuse ces trois outils (cas ajoutes a sa liste de refus).
+OPTIO_WRITE_OK = [("optio_optio_set_work_enabled", {"id": "w", "enabled": False}), ("optio_optio_set_work_enabled", {"id": "w", "enabled": True}),
+                  ("optio_optio_run_work", {"id": "w"}), ("optio_optio_control_run", {"id": "r", "action": "retry"})]
+OPTIO_WRITE_KO = [("optio_optio_set_work_enabled", a) for a in ({}, {"id": "w"}, {"enabled": True}, {"id": "w", "enabled": "false"},
+                                                                {"id": 1, "enabled": True}, {"id": "w", "enabled": True, "x": 1})] + \
+                 [("optio_optio_run_work", a) for a in ({}, {"id": 1}, {"id": "w", "params": {"prompt": "x"}}, {"id": "w", "params": {}})] + \
+                 [("optio_optio_control_run", a) for a in ({}, {"id": "r"}, {"id": "r", "action": "cancel"}, {"id": "r", "action": "redo"},
+                                                           {"id": "r", "action": "restart"}, {"id": "r", "action": "run-now"},
+                                                           {"id": "r", "action": "resume"}, {"id": "r", "action": "retry", "prompt": "x"},
+                                                           {"id": "r", "action": ["retry"]})] + \
+                 [(t, {}) for t in ("optio_optio_create_work", "optio_optio_update_work", "optio_optio_delete_work", "optio_optio_control_agent",
+                                    "optio_optio_send_message", "optio_optio_set_schedule", "optio_optio_create_trigger", "optio_optio_merge_pr")]
+CASES["plateforme-admin-ia"] = ([*CASES["plateforme-rakazo"][0], *OPTIO_WRITE_OK],
+                                [*CASES["plateforme-rakazo"][1], *OPTIO_WRITE_KO])
+CASES["plateforme-rakazo"][1].extend(c for c in OPTIO_WRITE_OK)
 # Espace personnel : memes appels admis et memes refus que l'espace commun.
 for cases in CASES["paul-agent"]:
     cases.extend([(tool.replace("notes_", "notesperso_", 1), arguments) for tool, arguments in cases if tool.startswith("notes_")])
@@ -3245,6 +3291,8 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
         target[kind]["host"] = f"http://{'localhost' if target['name'] == named else '127.0.0.1'}:{upstream}/{target['name']}"
         if kind == "openapi":
             target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
+            tls = target.get("policies", {}).get("backendTLS")  # CA du controleur UniFi : fichier du depot, pas /config
+            if tls and "root" in tls: tls["root"] = os.path.abspath(f"{app}/{os.path.basename(tls['root'])}")
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
         if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
@@ -3330,7 +3378,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
             if "SECRET" in json.dumps(answer) or [json.loads(x) for x in texts] != [expected]:
                 errors.append(f"{name}: reponse de {tool} non filtree : {str(answer)[:400]}")
-        for tool, given, expected in RESPONSES if name == "plateforme-rakazo" else []:
+        for tool, given, expected in RESPONSES if name in ("plateforme-rakazo", "plateforme-admin-ia") else []:
             ANSWER[0] = given if isinstance(given, str) else json.dumps(given, separators=(",", ":"), ensure_ascii=False)
             answer = rpc(port, "tools/call", {"name": tool, "arguments": {}})
             texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
@@ -3474,6 +3522,8 @@ def play_isolation(work, upstream):
             target[kind]["host"] = f"http://127.0.0.1:{counted.server_address[1]}/{target['name']}"
             if kind == "openapi":
                 target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
+                tls = target.get("policies", {}).get("backendTLS")  # CA du controleur UniFi : fichier du depot, pas /config
+                if tls and "root" in tls: tls["root"] = os.path.abspath(f"{app}/{os.path.basename(tls['root'])}")
             if target["name"] == "trek":  # jeton calcule : joue par play_trek
                 target["policies"]["backendAuth"] = {"key": {"value": {"file": key}}}
             target.get("policies", {}).get("backendAuth", {}).pop("oauthTokenExchange", None)  # joue par play_fichiers
@@ -5842,7 +5892,7 @@ fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=fake.serve_forever, daemon=True).start()
 with tempfile.TemporaryDirectory() as work:
     errors = [e for name in CASES for e in play(name, work, fake.server_address[1])]
-    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("optio", "memoire"),
+    for name, target in (("paul-agent", "pl"), ("plateforme-rakazo", "argo"), ("plateforme-rakazo", "memoire"), ("plateforme-admin-ia", "argo"), ("plateforme-admin-ia", "memoire"), ("optio", "memoire"),
                          ("paul-agent", "karakeep")):
         errors += play(name, work, fake.server_address[1], mute=target)
     errors += play("paul-agent", work, fake.server_address[1], sure_token="")
