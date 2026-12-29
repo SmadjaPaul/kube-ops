@@ -26,6 +26,8 @@ spec:
     - namespace: '!agent-observers'
       server: '*'
     - namespace: '!agent-operator'
+    - namespace: '!admin-ia'
+    - namespace: '!admin-ia-renewer'
       server: '*'
     - namespace: '!agent-sandbox-system'
       server: '*'
