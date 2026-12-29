@@ -3259,7 +3259,8 @@ binds:
                     - *argo_target
                     - *github_target
                     # Same GitHub App token, official read-only Actions toolset: runs, jobs and their logs.
-                    - name: ghactions
+                    - &pf_ghactions
+                      name: ghactions
                       mcp:
                         host: https://api.githubcopilot.com/mcp/x/actions/readonly
                       policies:
@@ -3272,7 +3273,8 @@ binds:
                     - *rhdh_target
                     - *memoire_target
                     # Read-only Grafana server; its log filter and its flags are in grafana-mcp/deployment.yaml.
-                    - name: graf
+                    - &pf_graf
+                      name: graf
                       mcp:
                         host: http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp
                       policies:
@@ -3321,6 +3323,9 @@ binds:
                   # one run of an existing definition, retry a run. Names read in optio v0.30.0 apps/api/src/services/controller-mcp.ts.
                   - allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in ["optio_set_work_enabled", "optio_run_work", "optio_control_run"]
+                  # UniFi, reads only (PLT-705). The answers are cut to an allow list below: no passphrase, key or token.
+                  - allow: >-
+                      mcp.tool.target == "unifi" && mcp.tool.name in ["getInfo", "listSites", "listDevices", "listClients", "listNetworks", "listWifiBroadcasts"]
               mcpGuardrails:
                 processors:
                   - *pfg0
@@ -3363,12 +3368,90 @@ binds:
                         has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string &&
                         has(mcp.params.arguments.action) && mcp.params.arguments.action == "retry")
                     reject: 'optio_control_run takes only id and action retry'
+                  # UniFi: allow list of the answers (PLT-705). Each field is converted to a plain value: an object where a text
+                  # is expected, or any error, rejects the answer. Passphrase, key, token and every other field never leave.
+                  # An empty or refused answer becomes a fixed text, so the controller's own message is not shown.
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listSites"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
+                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name)})})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listDevices"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
+                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name), "model": default(x.model, null) == null ? null : string(x.model), "state": default(x.state, null) == null ? null : string(x.state), "ipAddress": default(x.ipAddress, null) == null ? null : string(x.ipAddress), "macAddress": default(x.macAddress, null) == null ? null : string(x.macAddress), "firmwareVersion": default(x.firmwareVersion, null) == null ? null : string(x.firmwareVersion)})})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listClients"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
+                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name), "type": default(x.type, null) == null ? null : string(x.type), "ipAddress": default(x.ipAddress, null) == null ? null : string(x.ipAddress), "macAddress": default(x.macAddress, null) == null ? null : string(x.macAddress), "connectedAt": default(x.connectedAt, null) == null ? null : string(x.connectedAt)})})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listNetworks"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
+                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name), "enabled": default(x.enabled, null) == null ? null : x.enabled == true, "vlanId": default(x.vlanId, null) == null ? null : int(x.vlanId), "management": default(x.management, null) == null ? null : string(x.management)})})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listWifiBroadcasts"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
+                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name), "enabled": default(x.enabled, null) == null ? null : x.enabled == true, "type": default(x.type, null) == null ? null : string(x.type), "security": default(x.securityConfiguration.type, null) == null ? null : string(x.securityConfiguration.type)})})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "getInfo"'
+                    transform: >-
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"applicationVersion": string(json(mcp.result.content[0].text).applicationVersion)})}]}
                   - *pfg15
                   - *pfg16
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
-            backends: *pf_backends
+            # Same targets as Rakazo (anchors), plus `unifi`: no other route can reach it.
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets:
+                    - *linear_target
+                    - *linearwrite_target
+                    - *argo_target
+                    - *github_target
+                    - *pf_ghactions
+                    - *optio_target
+                    - *rhdh_target
+                    - *memoire_target
+                    - *pf_graf
+                    # UniFi Network (PLT-705, read only): six GET operations, key of a read-only local user. TLS is verified
+                    # with the controller CA in /config/unifi-ca.crt (placeholder until the real CA is confirmed: the call fails closed).
+                    - name: unifi
+                      openapi:
+                        host: https://10.0.20.1
+                        schema: {file: /config/unifi-openapi.json}
+                      policies:
+                        backendAuth:
+                          key:
+                            value: "${UNIFI_MCP_API_KEY:-absent}"
+                            location: {header: {name: x-api-key}}
+                        backendTLS:
+                          root: /config/unifi-ca.crt
+                        http:
+                          requestTimeout: 15s
   # Copie de accueil.json (le test compare) : boucle locale pour la cible `accueil`, port absent du Service
   # et de la NetworkPolicy.
   - port: 3001

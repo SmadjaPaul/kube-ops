@@ -603,7 +603,15 @@ PLATFORM = {
 # D-2026-12-29-02 : admin IA des harnesses externes, mêmes lectures et gardes que Rakazo, plus trois écritures Optio bornées
 # (noms lus dans optio v0.30.0, apps/api/src/services/controller-mcp.ts : le préfixe optio_ s'ajoute à chaque outil).
 OPTIO_WRITES = "optio_set_work_enabled optio_run_work optio_control_run"
-PLATFORM_ADMIN_IA = {**PLATFORM, "optio": (PLATFORM["optio"][0] + " " + OPTIO_WRITES, *PLATFORM["optio"][1:])}
+UNIFI_ENV = "${UNIFI_MCP_API_KEY:-absent}"  # variable facultative, jamais un fichier : sinon la passerelle ne demarre pas
+UNIFI_URL = "openapi https://10.0.20.1 /config/unifi-openapi.json"
+UNIFI_TOOLS = "getInfo listSites listDevices listClients listNetworks listWifiBroadcasts"
+# Champs que les reponses UniFi laissent sortir (liste blanche) ; aucun mot de passe, cle ni jeton.
+UNIFI_FIELDS = {"listSites": "id name", "listDevices": "id name model state ipAddress macAddress firmwareVersion",
+                "listClients": "id name type ipAddress macAddress connectedAt", "listNetworks": "id name enabled vlanId management",
+                "listWifiBroadcasts": "id name enabled type security", "getInfo": "applicationVersion"}
+PLATFORM_ADMIN_IA = {**PLATFORM, "optio": (PLATFORM["optio"][0] + " " + OPTIO_WRITES, *PLATFORM["optio"][1:]),
+                     "unifi": (UNIFI_TOOLS, UNIFI_URL, UNIFI_ENV)}
 ADMIN_IA_GUARDS = [" ".join(g.split()) for g in (
     """mcp.params.name.endsWith("optio_set_work_enabled") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["id", "enabled"]) && has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string && has(mcp.params.arguments.enabled) && type(mcp.params.arguments.enabled) == bool)""",
     """mcp.params.name.endsWith("optio_run_work") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "id") && has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string)""",
@@ -792,7 +800,7 @@ FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; v
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
             ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV, ("paul-agent", "notesperso"): NOTES_ENV,
             ("paul-agent", "mealie"): MEALIE_ENV, ("paul-agent", "miniflux"): MINIFLUX_ENV,
-            ("paul-agent", "web"): WEB_ENV,
+            ("paul-agent", "web"): WEB_ENV, ("plateforme-admin-ia", "unifi"): UNIFI_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
 # Recettes (recettes-assistant.md) : cle calculee par la passerelle pour la personne ; Mealie, l'adresse et la graine ouvrent la lecture.
 FAMILLE_MEALIE_PANNE = (
@@ -1271,6 +1279,14 @@ for route in routes:
                                       "paul-agent": ACCUEIL_REWRITE, "sante": SANTE_REWRITE, "modifier": MODIFIER_REWRITE}.get(name):
         errors.append(f"{name}: transformation de reponse absente ou differente de la reecriture revue")
     processors = (pol.get("mcpGuardrails") or {}).get("processors") or []
+    unifi_answers = [g for g in processors if 'mcp.tool.target == "unifi"' in g.get("condition", "")]
+    processors = [g for g in processors if g not in unifi_answers]
+    if [(g.get("methods"), re.search(r'mcp\.tool\.name == "(\w+)"', g["condition"]).group(1),
+         sorted(set(re.findall(r'"(\w+)": ', g.get("transform", "").replace('"type": "text"', "")))
+                - {"isError", "content", "text", "total", "items"})) for g in unifi_answers] != (
+            [({"tools/call": "response"}, tool, sorted(fields.split())) for tool, fields in UNIFI_FIELDS.items()]
+            if name == "plateforme-admin-ia" else []):
+        errors.append(f"{name}: filtre des reponses d'UniFi absent, ou champ hors liste blanche")
     if name in PLATEFORME:
         responses, processors = processors[-2:], processors[:-2]
         if [(g.get("kind"), g.get("methods"), " ".join(g.get("condition", "").split()),

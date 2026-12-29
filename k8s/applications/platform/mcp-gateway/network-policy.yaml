@@ -85,6 +85,11 @@ spec:
             app.kubernetes.io/name: silverbullet
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
+    # UniFi Network API (UCG Fiber, 10.0.20.1:443), read-only target `unifi` of the admin IA route (PLT-705).
+    - toCIDR:
+        - 10.0.20.1/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
     # Miniflux API, personal agent. Mealie goes through the internal Gateway and the interceptor above.
     - toEndpoints:
         - matchLabels:
