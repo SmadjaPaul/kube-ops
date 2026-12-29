@@ -269,6 +269,8 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-M3.1-Flash
             apiKey: "$MINIMAX_API_KEY"
+        # PLT-1101: MiniMax-M3 leaves the subscription (27/01/2027). The alias moves to MiniMax-M4,
+        # same credential, same formats; consumers keep calling text/strong.
         - name: text/strong
           provider:
             custom:
@@ -281,7 +283,7 @@ data:
                   path: /anthropic/v1/messages
           params:
             baseUrl: https://api.minimax.io/v1
-            model: MiniMax-M3
+            model: MiniMax-M4
             apiKey: "$MINIMAX_API_KEY"
           # PLT-1084: Postmill publishes the text as is, and the model put its <think> block in `content`. For the
           # postmill key only, ask MiniMax to return the reasoning outside `content`. Thinking stays on, so the rule
@@ -292,7 +294,7 @@ data:
         # PLT-739: MiniMax-M4 (sorti le 03/12), route explicite ajoutee a l abonnement
         # MiniMax existant (M Plan / Token Plan) : meme credential ($MINIMAX_API_KEY),
         # aucune nouvelle cle, aucun achat, aucune activation PAYG. Complement de
-        # text/strong (MiniMax-M3) et de text/fast (MiniMax-M3.1-Flash) : aucun defaut
+        # text/strong (MiniMax-M4 depuis PLT-1101) et de text/fast (MiniMax-M3.1-Flash) : aucun defaut
         # ne change, aucun alias existant ne bouge, et le choix du modele reste une
         # decision de routage (le dispatch d Optio et Pi ne citent pas cet alias).
         # Les deux formats sont servis comme text/strong : completions (OpenAI) pour Pi,
