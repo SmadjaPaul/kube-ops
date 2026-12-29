@@ -609,7 +609,7 @@ PLATFORM_GUARDS = [" ".join(g.split()) for g in (
       size(mcp.params.arguments.context) <= 500)) &&
       (!has(mcp.params.arguments.tags) || (type(mcp.params.arguments.tags) == list &&
       size(mcp.params.arguments.tags) <= 10 &&
-      mcp.params.arguments.tags.all(t, type(t) == string && size(t) <= 64 && !t.startsWith("experience-")))))""",
+      mcp.params.arguments.tags.all(t, type(t) == string && size(t) <= 64 && !t.matches(r"(?i)^\s*experience-")))))""",
     r"""mcp.params.name.endsWith("CreateIssue") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in
       ["team", "title", "description", "priority", "labels"]) && has(mcp.params.arguments.team) &&
       type(mcp.params.arguments.team) == map && mcp.params.arguments.team.all(k, k == "key") &&
@@ -2464,7 +2464,8 @@ RETAIN_KO = [("memoire_retain", a) for a in (
     {"content": "x", "context": 1}, {"content": "x", "document_id": "d"}, {"content": "x", "metadata": {}},
     {"content": "x", "timestamp": "2026-12-29T00:00:00Z"}, {"content": "x", "tags": "t"}, {"content": "x", "tags": [1]},
     {"content": "x", "tags": ["t"] * 11}, {"content": "x", "tags": ["t" * 65]}, {"content": "x", "tags": ["experience-a"]},
-    {"content": "x", "tags": ["ok", "experience-"]})]
+    {"content": "x", "tags": ["ok", "experience-"]}, {"content": "x", "tags": ["Experience-a"]},
+    {"content": "x", "tags": ["EXPERIENCE-a"]}, {"content": "x", "tags": [" experience-a"]}, {"content": "x", "tags": ["\texperience-a"]})]
 MEMOIRE_KO_PLAT = [c for c in MEMOIRE_KO if c[0] != "memoire_retain"]
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
 DATED = "2026-12-24-a"

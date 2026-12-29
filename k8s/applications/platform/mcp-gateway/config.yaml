@@ -3108,7 +3108,7 @@ binds:
               mcpGuardrails:
                 processors:
                   # One memory is added, never replaced: no document_id (it would overwrite a document), no metadata,
-                  # no timestamp. Tags stay free except experience-*, which only a PR to agent-harness writes
+                  # no timestamp. Tags stay free except experience-* (any case, leading blanks included), which only a PR to agent-harness writes
                   # (D-2026-12-24-10). Text only, 4000 characters at most.
                   - kind: expression
                     methods: {"tools/call": request}
@@ -3122,7 +3122,7 @@ binds:
                           size(mcp.params.arguments.context) <= 500)) &&
                         (!has(mcp.params.arguments.tags) || (type(mcp.params.arguments.tags) == list &&
                           size(mcp.params.arguments.tags) <= 10 &&
-                          mcp.params.arguments.tags.all(t, type(t) == string && size(t) <= 64 && !t.startsWith("experience-")))))
+                          mcp.params.arguments.tags.all(t, type(t) == string && size(t) <= 64 && !t.matches(r"(?i)^\s*experience-")))))
                     reject: 'retain only, with content (4000 characters at most), optional context and tags (no experience- tag); no document, metadata or timestamp'
                   # A ticket is created, never changed. The two labels hold it for Paul: the triage and the
                   # dispatcher take no such ticket.
