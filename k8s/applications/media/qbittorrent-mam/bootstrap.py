@@ -88,6 +88,11 @@ def write_config() -> None:
         ("BitTorrent", r"Session\GlobalMaxSeedingMinutes", "-1"),
         # A queued torrent does not seed, which would break MAM's 72 h seeding rule.
         ("BitTorrent", r"Session\QueueingSystemEnabled", "false"),
+        # Private tracker only: DHT, PeX and local discovery add nothing for private torrents
+        # and the UniFi IPS flags the outgoing DHT pings as "ET P2P BitTorrent DHT ping request".
+        ("BitTorrent", r"Session\DHTEnabled", "false"),
+        ("BitTorrent", r"Session\PeXEnabled", "false"),
+        ("BitTorrent", r"Session\LSDEnabled", "false"),
         ("Preferences", r"WebUI\Username", "admin"),
         ("Preferences", r"WebUI\Password_PBKDF2", encoded),
         ("Preferences", r"WebUI\Port", "8080"),
