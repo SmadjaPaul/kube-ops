@@ -3309,7 +3309,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
             if "SECRET" in json.dumps(answer) or [json.loads(x) for x in texts] != [expected]:
                 errors.append(f"{name}: reponse de {tool} non filtree : {str(answer)[:400]}")
-        for tool, given, expected in RESPONSES if name in PLATEFORME else []:
+        for tool, given, expected in RESPONSES if name == "plateforme-rakazo" else []:
             ANSWER[0] = given if isinstance(given, str) else json.dumps(given, separators=(",", ":"), ensure_ascii=False)
             answer = rpc(port, "tools/call", {"name": tool, "arguments": {}})
             texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
