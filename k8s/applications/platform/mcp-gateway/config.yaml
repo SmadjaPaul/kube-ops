@@ -1361,6 +1361,68 @@ binds:
                             expression: request.headers["x-recettes-key"]
                         http:
                           requestTimeout: 19s
+          # Budget of the person in Sure (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Sure knows no Authentik
+          # token on its API, so each person puts their own Sure key (Settings, API key, read_write, once) in their own
+          # connector (X-Cle-Personnelle): the key names the account and Sure filters everything by that person's household.
+          # Same model as `recettes`, the generic key header. Allow list only: delete, account, reset, import, export, bank
+          # and chat operations are absent from sure-openapi.json and from the rules. docs/operations/budget-assistant.md.
+          - name: budget
+            matches:
+              - path: {exact: /budget/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/budget/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/budget/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-budget/
+                audiences: [mcp-budget]
+                clientId: mcp-budget
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/budget/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "budget" && mcp.tool.name in ["listAccounts", "getAccount", "listTransactions",
+                      "getTransaction", "listCategories", "getCategory", "listTags", "getTag", "listMerchants", "getMerchant",
+                      "listRecurringTransactions", "getRecurringTransaction", "listHoldings", "getBalanceSheet", "getCashFlow",
+                      "listBudgets", "listTransfers", "listValuations"]
+                  - allow: >-
+                      mcp.tool.target == "budget" && mcp.tool.name in ["createTransaction", "updateTransaction", "createCategory",
+                      "createTag", "updateTag", "createRecurringTransaction", "updateRecurringTransaction", "createValuation",
+                      "updateValuation"]
+              mcpGuardrails:
+                processors:
+                  # A Sure key is 64 hexadecimal characters: the key of another application stops here.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[0-9a-f]{64}$")'
+                    reject: "Clé Sure absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Sure, Réglages, Clé d'API)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: budget
+                      openapi:
+                        host: https://sure.smadja.dev
+                        schema: {file: /config/sure-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                            location: {header: {name: x-api-key}}
+                        http:
+                          requestTimeout: 19s
           # Photos of the person in Immich, four reads, with no key to create or paste. The gateway computes the key from a seed
           # made in the cluster and the signed subject of the person; only its hash is in Immich, on the account linked to that
           # subject, with three read permissions (k8s/applications/media/immich/assistant.yaml), an administrator's account included. No other

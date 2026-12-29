@@ -46,6 +46,7 @@ application	mcp-plateforme-claude-code
 application	mcp-plateforme-rakazo
 application	mcp-recettes
 application	mcp-sante
+application	mcp-budget
 application	mealie
 application	messages
 application	metabase
@@ -117,6 +118,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/engineering/he
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/infra-observability/grafana
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/budget
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/famille-demandes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/maureen-agent
