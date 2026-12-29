@@ -15,7 +15,7 @@ entries:
       name: "Highwater: domain claim"
       scope_name: profile
       description: Domaine du compte, exigé par Highwater
-      expression: return {"hd": "smadja.dev"}
+      expression: 'return {"hd": "smadja.dev"}'
   - id: highwater_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers:
