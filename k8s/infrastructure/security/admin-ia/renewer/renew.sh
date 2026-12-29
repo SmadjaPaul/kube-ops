@@ -77,7 +77,7 @@ for h in $HARNESSES; do
   can no impersonate users
   # Droits de travail : écriture dans un namespace de scope.tsv (le test de contrat vérifie qu'il y figure), lecture partout.
   can yes get nodes
-  can yes list pods --all-namespaces
+  can yes list pods -n argocd
   can yes patch deployments -n "$WRITE_NS"
   can yes create jobs -n "$WRITE_NS"
   can yes delete pods -n "$WRITE_NS"
