@@ -30,7 +30,7 @@
 | OpenCloud | lecture, écriture bornée | lecture des textes du dossier `Agent` (essai) | échange du jeton Authentik | écriture |
 | TREK | lecture, écriture | aucun | clé calculée (administrateur seul) | clés des proches, route `family` |
 | Karakeep | 4 lectures | aucun | clé fixe de Paul | une clé par personne |
-| Sure | lecture | aucun | jeton global + e-mail de Paul | clé par personne, écriture |
+| Sure | lecture | aucun | jeton global + e-mail de Paul | clé par personne (API `/api/v1`), écriture |
 | Home Assistant | lecture, écriture | route par personne (Maureen) | compte commun `agent-maison` | à garder tel quel |
 | Grist, agenda, courriel, SilverBullet, recos | Paul | aucun | clés de Paul | hors périmètre : aucune demande d'usage |
 
@@ -45,28 +45,28 @@
 
 ## Sure, premier cas
 
-**Pourquoi un seul utilisateur aujourd'hui.** Le MCP de Sure 0.7.5-hotfix.3 s'authentifie avec `MCP_API_TOKEN` et `MCP_USER_EMAIL` : un jeton, un compte (`NOT_PROVEN` pour cette version exacte ; la branche `main` de Sure accepte aussi des jetons OAuth par utilisateur).
+**Pourquoi un seul utilisateur aujourd'hui.** Le MCP intégré de Sure s'authentifie par `MCP_API_TOKEN` et `MCP_USER_EMAIL` : un jeton, un compte. Lu dans le code de Sure à la version installée (0.7.5-hotfix.3) le 29/12/2026, `STATIC`. Ce n'est pas une limite de l'application : son API REST `/api/v1` accepte une clé **par utilisateur** (`X-Api-Key`, portée `read` ou `read_write`) et filtre tout par le foyer de cette personne (`current_resource_owner.family`). La même version accepte aussi des jetons OAuth par utilisateur sur `/mcp`. Aucune montée de version n'est nécessaire pour la clé par personne.
 
 **Solution la plus simple, par ordre.**
 
-1. Monter Sure en 0.7.6 ou plus. C'est déjà nécessaire : le correctif 4043 (clé Enable Banking lisible par les membres d'un foyer) y est. Tant que ce n'est pas fait, personne ne partage un foyer.
-2. Sure a une clé d'API **par utilisateur** (`ApiKey`, portée `read` ou `read_write`, valeur chiffrée). Une tâche planifiée comme `immich-assistant` inscrit, pour chaque compte `family`, la clé `sha256(graine:sure:sujet)` avec la portée `read_write`. Elle ignore les administrateurs. Une graine `sure` s'ajoute aux graines existantes (`assistant-seed-slots.yaml`).
-3. La passerelle appelle l'API REST de Sure (`/api/v1`) avec cette clé, par une cible OpenAPI réduite, comme Mealie. Le MCP intégré reste pour `paul-agent` jusqu'à ce que sa cible bascule à son tour.
-4. Les deux connexions ci-dessus s'étendent à Sure.
+1. Une tâche planifiée comme `immich-assistant` inscrit, pour chaque compte `family`, la clé `sha256(graine:sure:sujet)` avec la portée `read_write` (modèle `ApiKey`, valeur chiffrée par Rails : la tâche passe par `rails runner` dans l'image de Sure). Elle ignore les administrateurs. Une graine `sure` s'ajoute aux graines existantes (`assistant-seed-slots.yaml`).
+2. La passerelle appelle `/api/v1` avec cette clé, par une cible OpenAPI réduite aux opérations autorisées, comme Mealie. Une clé `read_write` permet aussi de supprimer : seule la liste réduite de la passerelle l'interdit.
+3. Les deux connexions ci-dessus s'étendent à Sure. Le MCP intégré reste pour `paul-agent` jusqu'à ce que sa cible bascule à son tour.
+4. La montée de version (0.7.6, stable) reste nécessaire avant de **partager** un foyer entre deux personnes (correctif 4043). Elle ne l'est pas pour des foyers séparés. Préalable : sauvegarde récente de la base `sure` (CNPG, R2) et lecture des notes de version.
 
-**Droits à valider par po.**
+**Droits à valider par po** (opérations de `/api/v1` à la version installée).
 
-| | Outils |
+| | Opérations |
 |---|---|
-| Lecture | comptes, soldes, transactions, récurrentes, catégories, étiquettes, commerçants, bilan, revenus et dépenses |
-| Écriture courante | créer et modifier : transactions, catégories, étiquettes, commerçants ; créer un compte manuel |
-| Absent | supprimer (compte, transaction, foyer), inviter ou retirer un membre, réglages Enable Banking et clés, import de fichier (à rediscuter), données d'un autre foyer |
+| Lecture | `accounts`, `balances`, `holdings`, `transactions`, `recurring_transactions`, `categories`, `tags`, `merchants`, `budgets`, `balance_sheet`, `cash_flow`, `transfers`, `valuations` |
+| Écriture courante | créer et modifier : `transactions`, `tags`, `recurring_transactions`, `valuations` ; créer : `categories`, `merchants` |
+| Absent | toute suppression ; créer un compte (l'API n'offre que la lecture) ; `imports`, `import_sessions`, `family_exports`, `provider_connections`, `chats`, réglages de la banque, `push_subscriptions` |
 
-**Limites.** L'API de Sure n'a pas été lue dans la version installée : `NOT_PROVEN`. Aucun essai à deux comptes : `NOT_TESTED`. Ce que l'assistant lit part chez le fournisseur du modèle : l'accord de la personne reste demandé avant de relier ses données (D-2026-12-25-02).
+**Limites.** Isolement entre deux foyers : lu dans le code, jamais essayé : `NOT_TESTED` (essai à deux comptes avant activation). Une personne invitée dans le foyer d'une autre voit ses comptes. Ce que l'assistant lit part chez le fournisseur du modèle : l'accord de la personne reste demandé avant de relier ses données (D-2026-12-25-02).
 
 ## Ordre proposé (sans développement inutile)
 
-1. Sure : montée de version (kube-ops), puis tâche d'inscription, cible, règles, accueil, test de contrat. Une PR.
+1. Sure : tâche d'inscription, cible OpenAPI réduite, règles, accueil, test de contrat. Une PR. Montée de version à part, seulement pour partager un foyer.
 2. Écriture par défaut dans le guide d'accueil (`accueil.json`). Une PR.
 3. TREK pour les proches, puis Karakeep (une clé par personne), seulement quand une personne les utilise.
 4. Mealie, SparkyFitness, OpenCloud : écriture, application par application, à la demande.
