@@ -29,7 +29,7 @@ Suppression, retrait d'une liste, administration, utilisateurs, équipes, partag
 
 ## Avant activation
 
-- **Règle réseau, tâches et podcasts.** `network-policy.yaml` n'a aucune sortie vers les pods Vikunja (port 3456) et PinePods : la Gateway fait juger aussi la sortie vers le backend (cilium#47617). Ces deux modules ne marchent pas tant qu'une règle n'est pas ajoutée. Chemin réservé : demande à po avec le numéro de PR. Favoris et tableaux n'ont pas ce besoin.
+- **Règle réseau, tâches et podcasts.** `network-policy.yaml` n'a aucune sortie vers les pods Vikunja (port 3456) et PinePods : la Gateway fait juger aussi la sortie vers le backend (cilium#47617). La règle est dans une PR à part (`network-policy.yaml`, deux sorties limitées à la passerelle vers ces deux services). Chemin réservé : sa fusion attend l'accord direct de po avec le numéro de PR. Favoris et tableaux n'ont pas ce besoin.
 - **Grist.** Reprendre la garde de la cible `grist` pour `runSql` et l'écriture (tables `_grist_`, cellules vides).
 
 Essai à deux comptes de test par module (jamais des données de la famille), puis accord de po après les travaux du 30/12. Rien sur le nœud entre 9 h 30 et la fin des travaux.
