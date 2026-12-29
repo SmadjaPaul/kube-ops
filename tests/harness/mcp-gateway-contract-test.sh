@@ -201,11 +201,10 @@ REDIRECTS = {
     "mcp-plateforme-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8461/callback"},
     ],
-    "mcp-plateforme-pi": [
-        {"matching_mode": "strict", "url": "http://127.0.0.1:19876/callback"},
-    ],
     "mcp-plateforme-rakazo": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
+        {"matching_mode": "strict", "url": "http://localhost:8461/callback"},
+        {"matching_mode": "strict", "url": "http://localhost:8461/callback/0g8AdX-v9PzY"},
     ],
     "mcp-famille-demandes": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
@@ -435,7 +434,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "plateforme-pi", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES]
+IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -566,11 +565,11 @@ LINEAR_READ_GUARDS = [" ".join(g.split()) for g in (
       (type(mcp.params.arguments.selectByType[t][f]) == bool || (type(mcp.params.arguments.selectByType[t][f]) == map
       && mcp.params.arguments.selectByType[t][f].all(k, k in ["offset", "limit", "grep"])))))))""",
 )]
-# D-2026-12-24-07 : memoire de la plateforme. Rappel seul, banque fixee par l'adresse, deux routes nommees.
+# D-2026-12-24-07 : memoire de la plateforme. Rappel seul, banque fixee par l'adresse, routes nommees.
 MEMOIRE = ("http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/", {"file": "/secrets/memoire/api-key"})
-MEMOIRE_ROUTES = {"optio", "plateforme-rakazo", "plateforme-claude-code"}
-# PLT-1149 : Claude Code du Mac a les outils de l'agent plateforme, definis une seule fois.
-PLATEFORME = ("plateforme-rakazo", "plateforme-claude-code")
+MEMOIRE_ROUTES = {"optio", "plateforme-rakazo"}
+# D-2026-12-29-01 : une seule route pour les agents techniques, Rakazo et ceux du Mac.
+PLATEFORME = ("plateforme-rakazo",)
 PLATFORM = {
     "linear": (LINEAR_READ, "https://mcp.linear.app/mcp/readonly", "/secrets/engineering-linear/api-key"),
     "linearwrite": ("CreateIssue", "https://mcp.linear.app/mcp", "/secrets/engineering-linear-write/api-key"),
@@ -816,7 +815,6 @@ RAKAZO = {
         "miniflux": (MINIFLUX_TOOLS, MINIFLUX_URL, MINIFLUX_ENV),
         "web": ("webSearch startResearch getResearch", WEB_URL, WEB_ENV)}),
     "plateforme-rakazo": ("plateforme/rakazo", "mcp-plateforme-rakazo", PLATFORM),
-    "plateforme-claude-code": ("plateforme/claude-code", "mcp-plateforme-claude-code", PLATFORM),
     # PLT-1075 : Postmill en brouillon pour l'agent personnel, sur sa propre route et avec son propre client.
     "paul-agent-postmill": ("paul-agent-postmill", "mcp-paul-agent-postmill", {
         "postmill": (" ".join(sorted(POSTMILL)), "http://postmill.postmill.svc.cluster.local/api/mcp",
@@ -1148,11 +1146,6 @@ if occurrences(config, "transformations") != sum("transformations" in r["policie
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
 argo_names_routes = []  # routes ou la garde des noms Argo CD a ete lue et verifiee
-# Parite : hors identite, la route de Claude Code est celle de l'agent plateforme.
-parite = [({k: v for k, v in r["policies"].items() if k != "mcpAuthentication"}, r["backends"])
-          for r in routes if r["name"] in PLATEFORME]
-if len(parite) != 2 or parite[0] != parite[1]:
-    errors.append("plateforme-claude-code: outils, gardes ou amonts differents de plateforme-rakazo")
 if "paul-agent" not in [r["name"] for r in routes]:
     errors.append("paul-agent: route de l'agent personnel absente")
 for route in routes:
@@ -2925,7 +2918,6 @@ for name in PERSONS:
     # Autre personne : lire, lister et creer dans l'espace personnel de Paul, avec des arguments valides, sont refuses.
     if {"notesperso_createNote", "notesperso_readNote", "notesperso_listNotes"} - {c[0] for c in CASES[name][1]}:
         errors.append(f"{name}: un outil de l'espace personnel de Paul n'est pas joue comme refuse")
-CASES["plateforme-claude-code"] = CASES["plateforme-rakazo"]  # memes outils, memes gardes
 FORBIDDEN = {tool.split("_", 1)[1] for _, refused in CASES.values() for tool, _ in refused}
 TOOLS = sorted(FORBIDDEN | {tool.split("_", 1)[1] for name in CASES for tool in allowed(name)})
 RECEIVED = []  # (cible, outil, arguments) recus par les amonts factices
@@ -3317,7 +3309,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             texts = [c["text"] for c in answer.get("result", {}).get("content", [])]
             if "SECRET" in json.dumps(answer) or [json.loads(x) for x in texts] != [expected]:
                 errors.append(f"{name}: reponse de {tool} non filtree : {str(answer)[:400]}")
-        for tool, given, expected in RESPONSES if name in ("plateforme-rakazo", "plateforme-claude-code") else []:
+        for tool, given, expected in RESPONSES if name in PLATEFORME else []:
             ANSWER[0] = given if isinstance(given, str) else json.dumps(given, separators=(",", ":"), ensure_ascii=False)
             answer = rpc(port, "tools/call", {"name": tool, "arguments": {}})
             texts = [c["text"] for c in answer.get("result", {}).get("content", [])]

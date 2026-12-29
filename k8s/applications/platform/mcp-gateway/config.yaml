@@ -3042,7 +3042,7 @@ binds:
                             value: {file: /secrets/rhdh/token}
                         http:
                           requestTimeout: 15s
-          # D-2026-12-23-05: platform agent of Rakazo. It observes the whole platform and
+          # D-2026-12-23-05, D-2026-12-29-01: the technical agents, Rakazo and Paul's Mac. It observes the whole platform and
           # creates tickets held for Paul. No personal service: neither a rule nor an upstream. Its OAuth
           # client is its own, so a token of the personal agent is refused here, and the reverse.
           - name: plateforme-rakazo
@@ -3063,7 +3063,7 @@ binds:
                   resource: https://mcp.smadja.dev/plateforme/rakazo/mcp
                   scopesSupported: [openid, offline_access]
                   bearerMethodsSupported: [header]
-              mcpAuthorization: &plateforme_authorization
+              mcpAuthorization:
                 rules:
                   - *linear_read
                   # Creation only: see the guard below.
@@ -3102,7 +3102,7 @@ binds:
                       "search_dashboards", "search_folders", "get_dashboard_by_uid", "get_dashboard_summary",
                       "get_dashboard_property", "get_dashboard_panel_queries", "list_dashboard_versions",
                       "get_annotations", "get_annotation_tags", "generate_deeplink"]
-              mcpGuardrails: &plateforme_guardrails
+              mcpGuardrails:
                 processors:
                   # A ticket is created, never changed. The two labels hold it for Paul: the triage and the
                   # dispatcher take no such ticket.
@@ -3212,7 +3212,7 @@ binds:
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
-            backends: &plateforme_backends
+            backends:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
@@ -3245,33 +3245,6 @@ binds:
                             value: {file: /secrets/grafana/token}
                         http:
                           requestTimeout: 15s
-          # PLT-1149 (D-2026-12-24-07): Claude Code on Paul's Mac, the same tools as the platform agent of
-          # Rakazo. Rules, guards and upstreams are the aliases of that route: change them there only.
-          # Its own OAuth client, so it is revoked alone and a token of one is refused on the other.
-          - name: plateforme-claude-code
-            matches:
-              - path: {exact: /plateforme/claude-code/mcp}
-              - path: {exact: /.well-known/oauth-protected-resource/plateforme/claude-code/mcp}
-              - path: {pathPrefix: /.well-known/oauth-authorization-server/plateforme/claude-code/mcp}
-            policies:
-              mcpAuthentication:
-                mode: strict
-                provider: {authentik: {}}
-                issuer: https://auth.smadja.dev/application/o/mcp-plateforme-claude-code/
-                audiences: [mcp-plateforme-claude-code]
-                clientId: mcp-plateforme-claude-code
-                jwtValidationOptions:
-                  requiredClaims: [exp, sub, aud, iss]
-                resourceMetadata:
-                  resource: https://mcp.smadja.dev/plateforme/claude-code/mcp
-                  scopesSupported: [openid, offline_access]
-                  bearerMethodsSupported: [header]
-              mcpAuthorization: *plateforme_authorization
-              mcpGuardrails: *plateforme_guardrails
-              localRateLimit: *limits
-              requestHeaderModifier: *headers
-              timeout: *timeouts
-            backends: *plateforme_backends
   # Copie de accueil.json (le test compare) : boucle locale pour la cible `accueil`, port absent du Service
   # et de la NetworkPolicy.
   - port: 3001

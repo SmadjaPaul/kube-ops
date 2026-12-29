@@ -34,26 +34,21 @@ TREK, Karakeep et « Mes recommandations » (`recos`) n'ont **aucun** accès d'a
 
 ## Agents du propriétaire et de la plateforme
 
-Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/plateforme/claude-code`, `/engineering`,
+Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/engineering`,
 `/maureen-agent`, et trois routes à clé fixe (`/optio`, `/claude-cloud`, `/claude-runner`). Elles tiennent des clés du propriétaire ou de la
 plateforme. Aucun proche n'y entre : un client et un groupe par route. TREK ([voyages](voyages-assistant.md)) et
 Karakeep (quatre lectures, [rakazo](rakazo-plt-985.md)) ne servent que `paul-agent`.
 
-### Claude Code du Mac sur les outils de la plateforme
+### Un seul MCP pour les agents techniques
 
-`/plateforme/claude-code/mcp` sert les outils de l'agent plateforme de Rakazo (PLT-1149, D-2026-12-24-07) : mêmes
-règles, gardes et amonts, écrits une seule fois dans `config.yaml` (alias YAML). Seuls le chemin et le client OAuth
-(`mcp-plateforme-claude-code`) diffèrent : on le coupe sans toucher à Rakazo. Une seule écriture : créer un ticket
-Linear retenu pour Paul. Mémoire : `memoire_recall` seul ; l'écriture bornée permise au Mac n'est pas ouverte.
+`/plateforme/rakazo/mcp` sert Rakazo et les agents du Mac de Paul : Claude Code, Codex et Pi (D-2026-12-29-01). Mêmes
+outils et mêmes gardes. Une seule écriture : créer un ticket Linear retenu pour Paul. Mémoire : `memoire_recall` seul.
+Le client OAuth `mcp-plateforme-rakazo` est partagé : le couper coupe Rakazo et le Mac, et les journaux ne distinguent
+pas l'agent. Les agents sans humain (Optio, sessions et runners cloud) gardent une route à clé.
 
-Sur le Mac, en LAN ou NetBird, après fusion et synchronisation Argo CD :
-
-```bash
-claude mcp add --transport http --scope user --client-id mcp-plateforme-claude-code --callback-port 8461 \
-  plateforme https://mcp.smadja.dev/plateforme/claude-code/mcp
-```
-
-Puis `/mcp` dans Claude Code, et la connexion Authentik. `NOT_TESTED` : connexion et appels réels.
+Retour OAuth sur le Mac : `http://localhost:8461/callback`. Codex y ajoute un suffixe calculé sur l'adresse du MCP :
+changer cette adresse change le suffixe à autoriser dans Authentik. Les trois agents reçoivent leur configuration de
+`scripts/harness_install.py` (agent-harness). En LAN ou NetBird seulement. `NOT_TESTED` : connexion et appels réels.
 
 ## Clés calculées (une par personne, rien à coller)
 

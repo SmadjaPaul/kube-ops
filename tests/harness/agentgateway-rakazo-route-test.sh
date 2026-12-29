@@ -84,8 +84,6 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["documents", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"],
        ["actualites", "http://miniflux.miniflux.svc.cluster.local:80"],
        ["recettes", "http://mealie-assistant.mealie.svc.cluster.local:8080"]]}} as $mine
-  # PLT-1149: Claude Code on the Mac has the targets of the platform agent, with its own client.
-  | ($mine + {"plateforme-claude-code": ($mine["plateforme-rakazo"] + {client: "mcp-plateforme-claude-code"})}) as $mine
   | $config[0] as $c | $c.llm as $llm
   | $llm.policies.apiKey.keys as $keys
   | [$keys[] | select(.metadata.name == "rakazo")] as $rakazo
