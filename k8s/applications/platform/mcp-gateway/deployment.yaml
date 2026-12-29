@@ -40,7 +40,8 @@ spec:
               valueFrom: {secretKeyRef: {name: mcp-gateway-karakeep, key: token, optional: true}}
             - name: SILVERBULLET_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-silverbullet, key: token, optional: true}}
-            # UniFi read-only API key of the admin IA (optional: without it every unifi call is refused by the controller).
+            # UniFi read-only API key of the admin IA (optional). Its ExternalSecret comes back with the key in Doppler (PLT-705):
+            # an ExternalSecret whose key is missing turns the application Degraded.
             - name: UNIFI_MCP_API_KEY
               valueFrom: {secretKeyRef: {name: mcp-gateway-unifi, key: api-key, optional: true}}
             - name: MEALIE_MCP_TOKEN
