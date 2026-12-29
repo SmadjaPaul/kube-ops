@@ -29,7 +29,7 @@ Ce que Rakazo applique lui-même (source : `docs/approvals.md` et `docs/bot-secr
 
 Le point faible est le mode **Never ask** : il saisit la carte sans demander (`bot-secrets`). Il faut donc couper cette porte à la source : désactiver « Allow Never ask mode » et « Allow permanent approvals » dans Settings → Organization → Policies, et garder le mode Ask pour l'agent (D-2026-12-25-07 l'interdit déjà). Alors seul un clic de la personne sur la carte d'approbation débloque le paiement. C'est une barrière du produit, pas une consigne au modèle.
 
-Limite connue : une carte enregistrée paie ce que le site facture ; le plafond repose sur le total affiché par la page. Les cartes à usage unique d'un portefeuille Rakazo tiennent le montant, mais ne sont pas prévues ici.
+Limite connue : une carte enregistrée paie ce que le site facture ; le plafond de Rakazo repose sur le total affiché par la page. Le portefeuille Rakazo à carte à usage unique (Link) est limité aux États-Unis et au Canada : inutilisable ici. Voir « Plafond et carte virtuelle ».
 
 ## Ce qui reste à la personne
 
@@ -56,6 +56,31 @@ Recommandé, après la fin des travaux du 30/12, avec l'accord de po :
 
 Chemins écartés : fournisseurs distants (E2B, Daytona, etc.) car les connexions passeraient par un tiers et un coût hors budget ; Docker car il demande un socket ; Chrome sans gVisor car D-2026-12-25-07 l'interdit.
 
+## Plafond et carte virtuelle (Rakazo v0.43.0, en service)
+
+Source : `docs/approvals.md`, `docs/bot-secrets.md`, `docs/self-host-integrations.md`, `docs/content-encryption.md` au tag v0.43.0. `STATIC` : rien n'est essayé.
+
+**1. Le plafond.**
+- Il est **par personne** : « covers every bot and space on your account, and only you can change it ». La personne le règle elle-même (Settings → Approvals).
+- Il n'existe **pas de valeur par défaut d'organisation**. Les politiques d'organisation ne portent que « Allow Never ask mode » et « Allow permanent approvals ». Les 100 EUR proposés se règlent donc par un geste à l'accueil de chaque personne.
+- La période est le jour, la semaine, le mois ou « jamais ». Il n'y a **pas de plafond par achat**. Le montant est en USD, EUR, GBP ou ILS.
+- Au-delà : l'achat est **refusé avant toute demande d'accord**, et l'agent le dit. Il n'y a pas de dépassement par accord. Total illisible ou autre devise : refusé.
+- Limite : sans plafond réglé, rien ne borne l'agent à part l'accord de la personne. Chaque personne doit donc le régler avant de pouvoir payer ; tant qu'il n'y a pas de carte, rien ne peut être payé.
+
+**2. Carte virtuelle dans le coffre natif.**
+- Une carte virtuelle émise par la banque ou un service se saisit comme une carte ordinaire (numéro, expiration, code, nom). Rakazo ne sait pas qu'elle est virtuelle et n'a pas besoin d'adaptation. Une carte à usage unique ou limitée à un marchand fonctionne tant que le site accepte la carte ; une carte à usage unique doit être remplacée après chaque achat.
+- Pour le modèle : `list_secrets` montre marque, quatre derniers chiffres, expiration, nom. Jamais le numéro ni le code. Le numéro est masqué dans toutes les sorties d'outil. **Le code de sécurité n'est pas masqué** dans les sorties (trois ou quatre chiffres, décision amont) ; seul un site qui l'afficherait le ferait apparaître.
+- Chaque saisie de carte demande l'accord de la personne (site nommé), et le clic de paiement redemande avec le total.
+- Pour l'administrateur : le coffre est chiffré avec une clé par espace, elle-même protégée par la clé maîtresse du déploiement (`CONTENT_ENCRYPTION: on`, `SECRET_STORE: encrypted` ici). Il n'y a pas de bouton d'administration pour lire la carte d'une autre personne, mais ce n'est pas du chiffrement de bout en bout : celui qui détient la base **et** la clé maîtresse (po, via Doppler) peut techniquement la déchiffrer. `NOT_PROVEN` : aucun test, lecture de la documentation seule.
+- Wallet Link (carte à usage unique à l'approbation, montant exact) : États-Unis et Canada seulement, donc écarté.
+
+**3. Solution la moins chère à maintenir : le plafond porté par la carte.**
+1. Plafond de la carte virtuelle chez l'émetteur (par personne, par marchand ou à usage unique), qui tient même si le site facture plus que le total affiché. C'est la seule limite que l'agent ne peut pas contourner. Zéro code, zéro maintenance côté plateforme.
+2. Plafond Rakazo réglé par la personne à son premier usage, en deuxième filet (refus avant demande). Un geste d'accueil dans la check-list d'`assistants-acces.md`, à rédiger après accord.
+3. Contribution amont ou fork pour un défaut d'organisation : **non recommandé**. Le gain est un geste en moins par personne, le coût est un correctif à rebaser à chaque version de Rakazo. À reconsidérer seulement si le nombre de personnes dépasse une poignée.
+
+L'accord avant chaque paiement reste en place dans tous les cas.
+
 ## Essai Chrome sous gVisor (brouillon, à lancer après le 30/12)
 
 Fichiers : `k8s/optional/chrome-gvisor-essai/` (hors Argo CD). Un Job unique, `runtimeClassName: gvisor`, page fictive en `data:`, faux identifiant, aucun secret, aucun volume, aucune sortie réseau (CiliumNetworkPolicy deny-all), 300 s maximum, pod conforme aux règles de `k8s/CLAUDE.md`. Résultat attendu dans les logs : `CHROME_GVISOR=PASS` ou `FAIL`.
@@ -77,7 +102,7 @@ Réglages Rakazo à faire à la main dans l'interface (ils ne sont pas dans Git)
 
 1. Accord pour l'essai Chrome sous gVisor après le 30/12 (point 1 ci-dessus).
 2. Désactiver le mode « Never ask » et les approbations permanentes au niveau organisation.
-3. Plafond de dépense initial et carte réservée à l'agent.
+3. Plafond : réglage par personne et carte virtuelle plafonnée (section « Plafond et carte virtuelle »). Valeur proposée : 100 EUR par mois par personne.
 4. Quelles personnes ouvrent la collection `Agent/<personne>` aux comptes de courses et de transport.
 
 ## Preuves
