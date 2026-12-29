@@ -94,7 +94,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -273,7 +273,7 @@
       }
      },
      "400": {
-      "description": "Bad request \u2014 invalid input data.",
+      "description": "Bad request — invalid input data.",
       "content": {
        "application/json": {
         "schema": {
@@ -283,7 +283,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -387,7 +387,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -433,7 +433,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -641,7 +641,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -723,7 +723,7 @@
       }
      },
      "400": {
-      "description": "Bad request \u2014 the cursor is malformed, mismatched, or outside the content.",
+      "description": "Bad request — the cursor is malformed, mismatched, or outside the content.",
       "content": {
        "application/json": {
         "schema": {
@@ -733,7 +733,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -836,7 +836,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -892,7 +892,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -943,7 +943,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -1016,7 +1016,7 @@
       }
      },
      "400": {
-      "description": "Bad request \u2014 invalid input data (e.g., smart list missing query, or manual list with a query).",
+      "description": "Bad request — invalid input data (e.g., smart list missing query, or manual list with a query).",
       "content": {
        "application/json": {
         "schema": {
@@ -1026,7 +1026,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -1061,7 +1061,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -1141,7 +1141,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -1231,7 +1231,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -1257,7 +1257,7 @@
   "/lists/{listId}/bookmarks/{bookmarkId}": {
    "put": {
     "operationId": "addBookmarkToList",
-    "description": "Add a bookmark to a manual list. This operation is idempotent \u2014 adding an already-present bookmark has no effect.",
+    "description": "Add a bookmark to a manual list. This operation is idempotent — adding an already-present bookmark has no effect.",
     "summary": "Add a bookmark to a list",
     "parameters": [
      {
@@ -1269,10 +1269,10 @@
     ],
     "responses": {
      "204": {
-      "description": "No content \u2014 the bookmark was added to the list successfully."
+      "description": "No content — the bookmark was added to the list successfully."
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -1383,7 +1383,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -1418,7 +1418,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -1508,7 +1508,7 @@
       }
      },
      "401": {
-      "description": "Unauthorized \u2014 the Bearer token is missing, invalid, or expired.",
+      "description": "Unauthorized — the Bearer token is missing, invalid, or expired.",
       "content": {
        "text/plain": {
         "schema": {
@@ -2114,6 +2114,32 @@
     "type": "string",
     "description": "The unique identifier of the tag.",
     "example": "ieidlxygmwj87oxz5hxttoc8"
+   }
+  },
+  "parameters": {
+   "BookmarkId": {
+    "name": "bookmarkId",
+    "in": "path",
+    "required": true,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "ListId": {
+    "name": "listId",
+    "in": "path",
+    "required": true,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "TagId": {
+    "name": "tagId",
+    "in": "path",
+    "required": true,
+    "schema": {
+     "type": "string"
+    }
    }
   }
  }
