@@ -1,0 +1,4 @@
+name: highwater
+namespace: highwater
+postMerge: notify
+preview: false

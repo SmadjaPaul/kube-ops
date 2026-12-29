@@ -16,6 +16,7 @@ resources:
   - optio-database.yaml
   - miniflux-database.yaml
   - postmill-database.yaml
+  - highwater-database.yaml
   - postmillinngest-database.yaml
   - orilue-database.yaml
   - metrics-connect.yaml
