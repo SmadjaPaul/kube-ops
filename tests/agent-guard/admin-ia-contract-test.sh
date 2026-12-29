@@ -63,22 +63,24 @@ for c in ("can no delete persistentvolumeclaims", "can no delete namespaces", "c
     check("renew.sh : " + c, c in sh)
 check("écriture Doppler après les contrôles", sh.index("contrôles refusés") < sh.index("--data @-"))
 check("jeton jamais affiché", not re.search(r'echo[^|\n]*(\$token|kubeconfig")', sh))
-check("harnesses du script = ServiceAccount déclarés",
-      set(re.search(r'HARNESSES="([^"]+)"', sh).group(1).split()) ==
-      {d["metadata"]["labels"]["smadja.dev/harness"] for d in docs if d["kind"] == "ServiceAccount"})
+check("un seul ServiceAccount admin-ia", [d["metadata"]["name"] for d in docs if d["kind"] == "ServiceAccount"] == ["admin-ia"])
+check("jti de chaque jeton journalisé", "jti=" in sh and 'echo "HARNESS $h' in sh)
 rr = yaml.safe_load_all(open(D + "/renewer/rbac.yaml"))
 rl = next(d for d in rr if d["kind"] == "Role")
 check("TokenRequest limité aux ServiceAccount des harnesses",
-      rl["rules"][0]["resourceNames"] == ["admin-ia-claude-code"] and rl["rules"][0]["verbs"] == ["create"])
+      rl["rules"][0]["resourceNames"] == ["admin-ia"] and rl["rules"][0]["verbs"] == ["create"])
 
 # 6. Authentik : compte de service, jamais superuser, jamais de jeton en clair.
 bp = open("k8s/infrastructure/auth/authentik/extra/blueprints/identity-admin-ia.yaml").read()
 check("blueprint : service_account", "type: service_account" in bp)
 check("blueprint : groupe non superuser", re.search(r"name: admin-ia\n\s+is_superuser: false", bp) is not None)
 check("blueprint : jeton par !Env", "key: !Env ADMIN_IA_CLAUDE_CODE_AUTHENTIK_TOKEN" in bp)
-check("blueprint : jeton expirant", "expiring: true" in bp)
+check("blueprint : un jeton nommé par harness", "identifier: admin-ia-claude-code" in bp and "username: admin-ia\n" in bp)
 check("blueprint : aucun droit d'écriture Authentik", not re.search(r"permissions:(?:\n\s+- [\w.]+)*\n\s+- authentik_\w+\.(add|change|delete)_", bp))
 argo = open("k8s/infrastructure/controllers/argocd/values.yaml").read()
 check("Argo CD : admin-ia sans sync ni delete", "role:admin-ia, applications, sync" not in argo and "role:admin-ia, applications, delete" not in argo and "g, admin-ia, role:admin-ia" in argo)
+import subprocess
+r = subprocess.run([sys.executable, "-I", "tests/agent-guard/admin-ia-cel.py"])
+if r.returncode: ko("expressions CEL du garde-fou")
 sys.exit(1 if fails else 0)
 PY

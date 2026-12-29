@@ -1,18 +1,20 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # yamllint disable-file
 ---
-# Admin IA (décision de Paul, 29/12/2026) : une identité d'administration pour les harnesses externes au homelab
-# (Claude Code, autres), distincte de celle de Paul. Modèle complet : homelab-infra docs/architecture/admin-ia.md.
+# Admin IA (décision de Paul, 29/12/2026) : UNE identité d'administration partagée par les harnesses externes au
+# homelab (Claude Code, autres), distincte de celle de Paul. Modèle : homelab-infra docs/architecture/admin-ia.md.
 #
-# - Un groupe `admin-ia` (jamais superuser) porte les droits ; un compte de service par harness
-#   (`admin-ia-<harness>`) : le journal d'événements Authentik porte le nom d'utilisateur, donc le harness.
-# - Couper un harness : désactiver son compte. Couper tous les harnesses : retirer les liaisons du groupe
-#   (apps-argocd.yaml) ou désactiver le groupe. Aucune de ces coupures ne touche le compte de Paul.
-# - Rôle RBAC Authentik : lecture des événements seulement. Aucun droit sur les utilisateurs, groupes, rôles,
-#   flux, applications ou jetons : l'admin IA ne change pas ses propres droits.
-# - Jeton `app_password` de 90 jours, valeur dans Doppler (cluster/prd, ADMIN_IA_CLAUDE_CODE_AUTHENTIK_TOKEN),
-#   jamais dans Git. Le renouvellement du jeton Authentik n'est PAS automatique (Doppler et ESO n'écrivent pas
-#   dans Authentik) : alerte et remplacement documentés dans admin-ia.md.
+# - Un groupe `admin-ia` (jamais superuser) et un compte de service `admin-ia`.
+# - Un jeton nommé par harness (`admin-ia-<harness>`) : l'objet jeton porte le nom du harness. Que l'événement
+#   d'API Authentik garde l'identifiant du jeton est NOT_PROVEN ; sinon la limite est que le journal nomme le
+#   compte et pas le harness (Doppler, lui, journalise par nom de jeton).
+# - Couper un harness : supprimer son jeton. Couper tous les harnesses : désactiver le compte. Aucune de ces
+#   coupures ne touche le compte de Paul.
+# - Rôle RBAC : lecture des événements seulement. Aucun droit sur utilisateurs, groupes, rôles, flux, applications
+#   ou jetons : l'admin IA ne change pas ses propres droits.
+# - Jetons sans expiration : un renouvellement automatique exigerait un compte qui lit ou fixe la valeur de
+#   n'importe quel jeton (permissions view_token_key, change_token), donc y compris ceux de Paul : refusé. Valeur
+#   dans Doppler (cluster/prd), jamais dans Git ; révocable à tout moment ; remplacée seulement sur soupçon.
 version: 1
 metadata:
   name: Identity - Admin IA
@@ -34,14 +36,14 @@ entries:
       name: admin-ia-audit
       permissions:
         - authentik_events.view_event
-  - id: admin-ia-claude-code
+  - id: admin-ia
     model: authentik_core.user
     state: present
     identifiers:
-      username: admin-ia-claude-code
+      username: admin-ia
     attrs:
-      username: admin-ia-claude-code
-      name: Admin IA - Claude Code
+      username: admin-ia
+      name: Admin IA
       type: service_account
       is_active: true
       path: goauthentik.io/service-accounts
@@ -53,11 +55,10 @@ entries:
     model: authentik_core.token
     state: present
     identifiers:
-      identifier: admin-ia-claude-code-api
+      identifier: admin-ia-claude-code
     attrs:
-      identifier: admin-ia-claude-code-api
+      identifier: admin-ia-claude-code
       intent: app_password
-      user: !KeyOf admin-ia-claude-code
-      expiring: true
-      expires: "2027-03-29T00:00:00Z"
+      user: !KeyOf admin-ia
+      expiring: false
       key: !Env ADMIN_IA_CLAUDE_CODE_AUTHENTIK_TOKEN

@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Renouvelle les kubeconfig de l'admin IA du homelab, un par harness. Sortie : statuts seulement, jamais le jeton.
-# 1. TokenRequest 24 h pour admin-ia/admin-ia-<harness> (droit unique du ServiceAccount du Job).
+# Renouvelle les kubeconfig de l'admin IA du homelab : un ServiceAccount, un jeton par harness. Sortie : statuts seulement, jamais le jeton.
+# 1. TokenRequest 24 h pour admin-ia/admin-ia (droit unique du ServiceAccount du Job), un jeton par harness.
 # 2. kubeconfig : serveur KUBE_API_SERVER (Doppler identity/prd_admin_ia, adresse privée), CA du pod.
 # 3. Contrôles `can-i` + whoami avec ce jeton contre ce serveur : un échec n'écrit RIEN pour ce harness.
 #    Les contrôles « no » sont les trois limites de Paul (suppression de données, hôte, ses propres droits).
 # 4. Écriture dans Doppler identity/prd_admin_ia : KUBERNETES_ADMIN_IA_<HARNESS>_KUBECONFIG.
-# Le jeton d'un harness ne sert que ce harness : le journal d'audit de l'API porte son nom.
+# Le journal du Job associe l'identifiant du jeton (jti, non secret) au harness : l'audit de l'API porte cet
+# identifiant (credential-id), ce qui nomme le harness. Que Talos le garde dans l'audit est NOT_PROVEN.
 set -euo pipefail
 umask 077
 
 NS=admin-ia
-HARNESSES="claude-code"   # un ServiceAccount admin-ia-<harness> par entrée (identity.yaml) et son resourceName (rbac.yaml)
+SA=admin-ia
+HARNESSES="claude-code"   # un jeton par harness ; Doppler : KUBERNETES_ADMIN_IA_<HARNESS>_KUBECONFIG
 PROJECT=identity
 CONFIG=prd_admin_ia
 API=https://api.doppler.com/v3/configs/config
@@ -28,16 +30,17 @@ echo "$server" | grep -Eq '^https://10\.0\.[0-9]{1,3}\.[0-9]{1,3}(:[0-9]{1,5})?/
 
 any_fail=0
 for h in $HARNESSES; do
-  SA="admin-ia-$h"
   SECRET="KUBERNETES_ADMIN_IA_$(echo "$h" | tr 'a-z-' 'A-Z_')_KUBECONFIG"
   kubectl create token "$SA" -n "$NS" --duration=24h >"$W/token" 2>/dev/null || { echo "RENEW $h FAIL TokenRequest refusé"; any_fail=1; continue; }
   [ -s "$W/token" ] || { echo "RENEW $h FAIL jeton vide"; any_fail=1; continue; }
+  jti=$(cut -d. -f2 <"$W/token" | tr '_-' '/+' | { cat; echo ====; } | head -c "$(( ($(cut -d. -f2 <"$W/token" | wc -c) + 3) / 4 * 4 ))" | base64 -d 2>/dev/null | jq -r '.jti // empty' 2>/dev/null || true)
+  echo "HARNESS $h jti=${jti:-inconnu}"
   jq -n --arg server "$server" --arg h "$h" --rawfile token "$W/token" \
     --arg ca "$(base64 </var/run/secrets/kubernetes.io/serviceaccount/ca.crt | tr -d '\n')" '{
     apiVersion: "v1", kind: "Config",
     clusters: [{name: "homelab", cluster: {server: $server, "certificate-authority-data": $ca}}],
-    users: [{name: ("admin-ia-" + $h), user: {token: ($token | rtrimstr("\n"))}}],
-    contexts: [{name: "admin-ia", context: {cluster: "homelab", user: ("admin-ia-" + $h)}}],
+    users: [{name: "admin-ia", user: {token: ($token | rtrimstr("\n"))}}],
+    contexts: [{name: "admin-ia", context: {cluster: "homelab", user: "admin-ia"}}],
     "current-context": "admin-ia"}' >"$W/kubeconfig"
   rm -f "$W/token"
   export KUBECONFIG="$W/kubeconfig"

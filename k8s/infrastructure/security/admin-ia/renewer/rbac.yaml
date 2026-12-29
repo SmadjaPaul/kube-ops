@@ -1,4 +1,4 @@
-# Seul droit du renouvellement : TokenRequest pour les ServiceAccount des harnesses (resourceNames). Aucun Secret,
+# Seul droit du renouvellement : TokenRequest pour les ServiceAccount admin-ia (resourceNames). Aucun Secret,
 # aucun verbe d'écriture. Le jeton produit n'est jamais stocké dans le cluster : il part dans un kubeconfig vers Doppler.
 apiVersion: v1
 kind: ServiceAccount
@@ -21,7 +21,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [serviceaccounts/token]
-    resourceNames: [admin-ia-claude-code]
+    resourceNames: [admin-ia]
     verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
