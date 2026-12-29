@@ -60,7 +60,7 @@
 |---|---|
 | Lecture | `accounts`, `balances`, `holdings`, `transactions`, `recurring_transactions`, `categories`, `tags`, `merchants`, `budgets`, `balance_sheet`, `cash_flow`, `transfers`, `valuations` |
 | Écriture courante | créer et modifier : `transactions`, `tags`, `recurring_transactions`, `valuations` ; créer : `categories`, `merchants` |
-| Absent | toute suppression ; créer un compte (l'API n'offre que la lecture) ; `imports`, `import_sessions`, `family_exports`, `provider_connections`, `chats`, réglages de la banque, `push_subscriptions` |
+| Absent | tout ce qui n'est pas listé ci-dessus (liste d'autorisation, refus par défaut). Dont : toute suppression, y compris `users/reset` (remise à zéro des données du foyer) et `users/me` (suppression du compte), que `read_write` permet ; `trades` ; créer un compte (l'API n'offre que la lecture) ; `imports`, `import_sessions`, `family_exports`, `provider_connections`, `chats`, `auth/*`, `sync`, `financekit`, `push_subscriptions`, réglages de la banque |
 
 **Limites.** Isolement entre deux foyers : lu dans le code, jamais essayé : `NOT_TESTED` (essai à deux comptes avant activation). Une personne invitée dans le foyer d'une autre voit ses comptes. Ce que l'assistant lit part chez le fournisseur du modèle : l'accord de la personne reste demandé avant de relier ses données (D-2026-12-25-02).
 
