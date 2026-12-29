@@ -55,7 +55,7 @@ spec:
                         requests: {storage: 5Gi}
             containers:
               # Le runner Actions écrit hors de _work et /tmp (outils, _diag) ; pod éphémère, sans jeton
-              # Kubernetes, sorties limitées à GitHub et PyPI (PLT-943).
+              # Kubernetes, sorties limitées à GitHub, PyPI et mise.jdx.dev (PLT-943).
               # nosemgrep
               - name: runner
                 image: ghcr.io/smadjapaul/arc-ci-runner:tools1-b929a0c@sha256:c33583e43bdcb9e49049efbf4ab675a11a8a56aae96e9ce04f1853515f461878
