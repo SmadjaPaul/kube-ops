@@ -194,6 +194,7 @@ readonly RESERVED_PATHS=(
   '.optio/'
   'k8s/infrastructure/security/optio-agents/'
   'k8s/infrastructure/security/agent-operator/'
+  'k8s/infrastructure/security/admin-ia/'
   'k8s/infrastructure/security/rhdh-readonly/'
   'k8s/clusters/*/agent-operator/'
   'k8s/clusters/*/agent-token-renewer/'

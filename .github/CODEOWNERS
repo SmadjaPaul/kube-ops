@@ -140,6 +140,7 @@
 /.optio/ @SmadjaPaul
 /k8s/infrastructure/security/optio-agents/ @SmadjaPaul
 /k8s/infrastructure/security/agent-operator/ @SmadjaPaul
+/k8s/infrastructure/security/admin-ia/ @SmadjaPaul
 /k8s/infrastructure/security/rhdh-readonly/ @SmadjaPaul
 /k8s/clusters/*/agent-token-renewer/ @SmadjaPaul
 /k8s/applications/platform/optio/networkpolicy.yaml @SmadjaPaul
