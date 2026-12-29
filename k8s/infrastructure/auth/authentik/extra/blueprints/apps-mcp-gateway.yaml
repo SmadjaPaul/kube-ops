@@ -377,6 +377,40 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_plateforme_claude_code_application, group: !KeyOf mcp_owner_paul}
     attrs: {order: 10}
+  # Admin IA (D-2026-12-29-02, PLT-705): the external harnesses of Paul's Mac (Claude Code, Codex, Pi) share this client and
+  # the route /plateforme/admin-ia/mcp. Its own client, apart from Rakazo's: the gateway log tells them by `aud`, and Rakazo
+  # never receives the Optio writes of this route. Loopback callback as for the other Mac clients.
+  - id: mcp_plateforme_admin_ia_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/plateforme-admin-ia}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-plateforme-admin-ia
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "http://localhost:8461/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_plateforme_admin_ia_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-plateforme-admin-ia}
+    attrs:
+      name: Agent plateforme (admin IA, harnesses externes)
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_plateforme_admin_ia_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_plateforme_admin_ia_application, group: !KeyOf mcp_owner_paul}
+    attrs: {order: 10}
   # Requests of the family (/famille/demandes/mcp). Open to the group `family`, not to one owner: the
   # subject of the token names the person. The route has one tool and holds no personal data.
   - id: mcp_famille_demandes_provider
