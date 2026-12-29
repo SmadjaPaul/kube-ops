@@ -3090,6 +3090,9 @@ binds:
                       "optio_get_pr_status", "optio_list_repos", "optio_list_triggers", "optio_get_models"]
                   - *rhdh_read
                   - *memoire_read
+                  # Bounded write (D-2026-12-24-07): retain only, see the guard below. No deletion, no update.
+                  - allow: >-
+                      mcp.tool.target == "memoire" && mcp.tool.name in ["retain"]
                   # Grafana Cloud, read-only server: metrics, logs of the platform, alerts and dashboards.
                   - allow: >-
                       mcp.tool.target == "graf" && mcp.tool.name in [
@@ -3104,6 +3107,23 @@ binds:
                       "get_annotations", "get_annotation_tags", "generate_deeplink"]
               mcpGuardrails:
                 processors:
+                  # One memory is added, never replaced: no document_id (it would overwrite a document), no metadata,
+                  # no timestamp. Tags stay free except experience-*, which only a PR to agent-harness writes
+                  # (D-2026-12-24-10). Text only, 4000 characters at most.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("retain") &&
+                      !(has(mcp.params.arguments) &&
+                        mcp.params.arguments.all(k, k in ["content", "context", "tags"]) &&
+                        has(mcp.params.arguments.content) && type(mcp.params.arguments.content) == string &&
+                        size(mcp.params.arguments.content) <= 4000 && mcp.params.arguments.content.matches(r"\S") &&
+                        (!has(mcp.params.arguments.context) || (type(mcp.params.arguments.context) == string &&
+                          size(mcp.params.arguments.context) <= 500)) &&
+                        (!has(mcp.params.arguments.tags) || (type(mcp.params.arguments.tags) == list &&
+                          size(mcp.params.arguments.tags) <= 10 &&
+                          mcp.params.arguments.tags.all(t, type(t) == string && size(t) <= 64 && !t.startsWith("experience-")))))
+                    reject: 'retain only, with content (4000 characters at most), optional context and tags (no experience- tag); no document, metadata or timestamp'
                   # A ticket is created, never changed. The two labels hold it for Paul: the triage and the
                   # dispatcher take no such ticket.
                   - kind: expression

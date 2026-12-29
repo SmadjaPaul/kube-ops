@@ -586,7 +586,7 @@ PLATFORM = {
               "optio_get_task_activity optio_get_pr_status optio_list_repos optio_list_triggers optio_get_models",
               "http://optio-api.optio.svc.cluster.local:4000/api/mcp", "/secrets/engineering-optio/token"),
     "rhdh": (" ".join(sorted(RHDH_TOOLS)), RHDH_TARGET[0], RHDH_TARGET[1]["file"]),
-    "memoire": ("recall", MEMOIRE[0], MEMOIRE[1]["file"]),
+    "memoire": ("recall retain", MEMOIRE[0], MEMOIRE[1]["file"]),
     "graf": ("list_datasources get_datasource check_datasources_health query_prometheus query_prometheus_histogram "
              "list_prometheus_metric_names list_prometheus_metric_metadata list_prometheus_label_names "
              "list_prometheus_label_values query_loki_logs query_loki_stats query_loki_patterns list_loki_label_names "
@@ -601,6 +601,15 @@ LOG_NAMESPACES = ("agent-observers agentgateway arc-systems argocd cert-manager 
                   "external-secrets falco keda kube-system kyverno longhorn-system mcp-gateway metrics-server monitoring "
                   "optio reloader rhdh-poc trivy-system velero vertical-pod-autoscaler")
 PLATFORM_GUARDS = [" ".join(g.split()) for g in (
+    r"""mcp.params.name.endsWith("retain") && !(has(mcp.params.arguments) &&
+      mcp.params.arguments.all(k, k in ["content", "context", "tags"]) &&
+      has(mcp.params.arguments.content) && type(mcp.params.arguments.content) == string &&
+      size(mcp.params.arguments.content) <= 4000 && mcp.params.arguments.content.matches(r"\S") &&
+      (!has(mcp.params.arguments.context) || (type(mcp.params.arguments.context) == string &&
+      size(mcp.params.arguments.context) <= 500)) &&
+      (!has(mcp.params.arguments.tags) || (type(mcp.params.arguments.tags) == list &&
+      size(mcp.params.arguments.tags) <= 10 &&
+      mcp.params.arguments.tags.all(t, type(t) == string && size(t) <= 64 && !t.startsWith("experience-")))))""",
     r"""mcp.params.name.endsWith("CreateIssue") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in
       ["team", "title", "description", "priority", "labels"]) && has(mcp.params.arguments.team) &&
       type(mcp.params.arguments.team) == map && mcp.params.arguments.team.all(k, k == "key") &&
@@ -2446,6 +2455,17 @@ MEMOIRE_KO = [(f"memoire_{tool}", {}) for tool in (
     "list_memories get_memory update_memory invalidate_memory list_documents get_document delete_document "
     "list_operations get_operation cancel_operation list_tags get_bank update_bank delete_bank clear_memories "
     "get_page_tree search_pages get_page create_page_folder create_page update_page_node delete_page_node").split()]
+# plateforme-rakazo : ecriture bornee (retain seul, D-2026-12-24-07) ; le reste reste refuse.
+RETAIN = ("memoire_retain", {"content": "x"})
+RETAIN_OK = [RETAIN, ("memoire_retain", {"content": "x" * 4000, "context": "c" * 500, "tags": ["t"] * 10}),
+             ("memoire_retain", {"content": "x", "tags": ["experiences", "t" * 64]})]
+RETAIN_KO = [("memoire_retain", a) for a in (
+    {}, {"content": ""}, {"content": " \n"}, {"content": 1}, {"content": "x" * 4001}, {"content": "x", "context": "c" * 501},
+    {"content": "x", "context": 1}, {"content": "x", "document_id": "d"}, {"content": "x", "metadata": {}},
+    {"content": "x", "timestamp": "2026-12-29T00:00:00Z"}, {"content": "x", "tags": "t"}, {"content": "x", "tags": [1]},
+    {"content": "x", "tags": ["t"] * 11}, {"content": "x", "tags": ["t" * 65]}, {"content": "x", "tags": ["experience-a"]},
+    {"content": "x", "tags": ["ok", "experience-"]})]
+MEMOIRE_KO_PLAT = [c for c in MEMOIRE_KO if c[0] != "memoire_retain"]
 # route -> (appels transmis a l'amont, appels refuses avant l'amont)
 DATED = "2026-12-24-a"
 light, food = {"domain": ["light"], "area": "Salon"}, "sf_sparky_manage_food"
@@ -2723,7 +2743,7 @@ CASES = {
     ]),
     "plateforme-rakazo": ([
         (save, ticket), (save, {**ticket, "team": {"key": "PRD"}, "priority": 2}),
-        *LINEAR_OK, RECALL, ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
+        *LINEAR_OK, RECALL, *RETAIN_OK, ("github_get_commit", {}), ("ghactions_get_job_logs", {}),
         ("optio_optio_get_run_logs", {}), ("rhdh_search.query", {}),
         *[(save, {**ticket, "priority": n}) for n in (0, 4)],
         (save, {**ticket, "title": "t" * 255, "description": "d" * 10000}),
@@ -2757,7 +2777,7 @@ CASES = {
         (save, {**ticket, "labels": [{**HELD[0], "id": UID}, HELD[1]]}),
         *[(save, {**ticket, "team": team}) for team in ("Platform", {"id": UID}, {"key": "OPS"}, {"key": "PLT", "id": UID})],
         *[(save, {**ticket, field: {"id": UID}}) for field in ("assignee", "parent", "template", "project")],
-        *LINEAR_KO, *MEMOIRE_KO, (change, {**one, "priority": 1}),
+        *LINEAR_KO, *MEMOIRE_KO_PLAT, *RETAIN_KO, (change, {**one, "priority": 1}),
         (save, {**ticket, "id": "PLT-1"}),
         (save, {"id": "PLT-1", "state": {"name": "Done"}}),
         # Champs du ticket : texte non vide et borne, priorite entiere de 0 a 4.
