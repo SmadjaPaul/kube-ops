@@ -36,8 +36,8 @@ def run(*cmd):
 run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "ca.key",
     "-subj", "/CN=essai-ca", "-days", "2", "-addext", "basicConstraints=critical,CA:TRUE", "-out", "ca.crt")
 run("openssl", "req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "srv.key",
-    "-subj", "/CN=localhost", "-out", "srv.csr")
-open(f"{work}/ext", "w").write("subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\n")
+    "-subj", "/CN=unifi.local", "-out", "srv.csr")
+open(f"{work}/ext", "w").write("subjectAltName=DNS:unifi.local,DNS:localhost\nbasicConstraints=CA:FALSE\n")
 run("openssl", "x509", "-req", "-in", "srv.csr", "-CA", "ca.crt", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2",
     "-extfile", "ext", "-out", "srv.crt")
 run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "autre.key",
@@ -81,15 +81,16 @@ ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(f"{work}/srv.
 server.socket = ctx.wrap_socket(server.socket, server_side=True)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 # 3. La vraie route admin IA, sans authentification ni limite de debit (verifiees ailleurs), sur le seul faux UniFi.
-def gateway(root):
+def gateway(root, sans=None):
     route = copy.deepcopy(routes["plateforme-admin-ia"])
     del route["matches"]
     for k in ("mcpAuthentication", "localRateLimit"):
         route["policies"].pop(k, None)
     unifi = next(t for b in route["backends"] for t in b["mcp"]["targets"] if t["name"] == "unifi")
-    unifi["openapi"]["host"] = f"https://localhost:{upstream}"
+    unifi["openapi"]["host"] = f"https://127.0.0.1:{upstream}"  # une IP, comme 10.0.20.1
     unifi["openapi"]["schema"] = {"file": os.path.abspath(f"{app}/unifi-openapi.json")}
     unifi["policies"]["backendTLS"]["root"] = root
+    if sans: unifi["policies"]["backendTLS"]["subjectAltNames"] = sans
     route["backends"] = [{"mcp": {**route["backends"][0]["mcp"], "targets": [unifi]}}]
     port = free_port()
     path = f"{work}/gw-{port}.json"
@@ -176,6 +177,16 @@ try:
 except Exception:
     for l in LOGS: print(open(l).read()[-1500:], file=sys.stderr)
     raise
+    # Le nom attendu est verifie : une autre identite que unifi.local est refusee, meme avec la bonne autorite.
+    wrong, wrong_port = gateway(f"{work}/ca.crt", ["autre.local"]); procs.append(wrong)
+    for _ in range(100):
+        time.sleep(0.2)
+        try: rpc(wrong_port, "tools/list"); break
+        except OSError: pass
+    before = len(seen)
+    raw = json.dumps(rpc(wrong_port, "tools/call", {"name": "unifi_listSites", "arguments": {}}))
+    if len(seen) != before or any(s in raw for s in SECRETS):
+        errors.append("TLS: un nom de serveur different de celui attendu a ete accepte")
 finally:
     for p in procs: p.terminate()
     server.shutdown(); shutil.rmtree(work, ignore_errors=True)

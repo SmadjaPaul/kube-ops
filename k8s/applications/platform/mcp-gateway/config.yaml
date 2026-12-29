@@ -3448,8 +3448,10 @@ binds:
                           key:
                             value: "${UNIFI_MCP_API_KEY:-absent}"
                             location: {header: {name: x-api-key}}
+                        # The controller certificate is self-signed for `unifi.local` and trusted as its own authority; the host is an IP.
                         backendTLS:
                           root: /config/unifi-ca-certificate.txt
+                          subjectAltNames: [unifi.local]
                         http:
                           requestTimeout: 15s
   # Copie de accueil.json (le test compare) : boucle locale pour la cible `accueil`, port absent du Service
