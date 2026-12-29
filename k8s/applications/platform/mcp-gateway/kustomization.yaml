@@ -32,4 +32,4 @@ configMapGenerator:
       - immich-openapi.json
       - immich-albums-openapi.json
       - unifi-openapi.json
-      - unifi-ca.crt
+      - unifi-ca-certificate.txt
