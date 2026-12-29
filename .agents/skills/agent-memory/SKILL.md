@@ -1,9 +1,9 @@
 ---
 name: agent-memory
-description: Recall the shared platform memory with memoire_recall on the platform MCP gateway (read only). Git stays the source; check the cited source before you act.
+description: Recall the shared platform memory with memoire_recall on the platform MCP gateway; bounded write with memoire_retain on the plateforme route. Git stays the source; check the cited source before you act.
 ---
 
-# Platform memory (recall only)
+# Platform memory (recall, bounded write)
 
 Decision: D-2026-12-24-07 (homelab-infra `docs/decisions.md`). Git is the source of truth.
 The memory is a recall index: it helps to find, the cited source helps to check.
@@ -18,7 +18,7 @@ Memory never blocks a ticket and never replaces `docs/decisions.md`.
 | Optio | configured, `NOT_TESTED` |
 | Claude Code, Codex, Pi on the Mac | same route as Rakazo Platform, configured, `NOT_TESTED` |
 | Write refusal (explicit test), latency | `NOT_TESTED` |
-| Write | not open through the gateway yet |
+| Write | `memoire_retain` on the `plateforme/rakazo` route only (Rakazo Platform and the Mac): content ≤ 4000 characters, optional context and tags, no `experience-` tag, no `document_id`, metadata or timestamp; guard in `mcp-gateway/config.yaml`; `NOT_TESTED` at runtime |
 | Deletion | never by an agent |
 
 If `memoire_recall` is absent or fails, continue the ticket without memory.
