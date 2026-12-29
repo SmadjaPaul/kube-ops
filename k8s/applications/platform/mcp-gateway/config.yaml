@@ -1555,7 +1555,7 @@ binds:
                   - allow: >-
                       mcp.tool.target == "taches" && mcp.tool.name in ["listProjects", "getProject", "listTasks", "getTask", "listLabels", "listTaskLabels", "listTaskComments"]
                   - allow: >-
-                      mcp.tool.target == "taches" && mcp.tool.name in ["createProject", "updateTask", "createTask", "createLabel", "addLabelToTask", "createTaskComment"]
+                      mcp.tool.target == "taches" && mcp.tool.name in ["createProject", "createTask", "createLabel", "addLabelToTask", "createTaskComment"]
               mcpGuardrails:
                 processors:
                   - kind: expression

@@ -1,534 +1,466 @@
 {
-  "openapi": "3.0.3",
-  "info": {
-    "title": "Vikunja, tâches pour l'assistant personnel",
-    "version": "2.8.0"
-  },
-  "servers": [
-    {
-      "url": "/api/v1"
-    }
-  ],
-  "paths": {
-    "/projects": {
-      "get": {
-        "operationId": "listProjects",
-        "summary": "List the projects the person can access (id, title, parent).",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "name": "per_page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            }
-          },
-          {
-            "name": "s",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "Search words."
-          },
-          {
-            "name": "is_archived",
-            "in": "query",
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ]
-      },
-      "put": {
-        "operationId": "createProject",
-        "summary": "Create a project.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string"
-                  },
-                  "description": {
-                    "type": "string"
-                  },
-                  "parent_project_id": {
-                    "type": "integer"
-                  },
-                  "hex_color": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "title"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/projects/{id}": {
-      "get": {
-        "operationId": "getProject",
-        "summary": "Get one project.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Project id."
-          }
-        ]
-      }
-    },
-    "/tasks": {
-      "get": {
-        "operationId": "listTasks",
-        "summary": "List or search tasks across all projects. filter example: done = false && due_date < now+7d, or project = 12.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "name": "per_page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            }
-          },
-          {
-            "name": "s",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "Search words."
-          },
-          {
-            "name": "sort_by",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "order_by",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ]
-            }
-          },
-          {
-            "name": "filter",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
-    "/tasks/{id}": {
-      "get": {
-        "operationId": "getTask",
-        "summary": "Get one task with labels, assignees and relations.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Task id."
-          }
-        ]
-      },
-      "post": {
-        "operationId": "updateTask",
-        "summary": "Update a task. Vikunja replaces the whole task: send the current values of every field to keep (read it with getTask first), a missing field is reset to empty. Mark done with done=true.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Task id."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string"
-                  },
-                  "description": {
-                    "type": "string",
-                    "description": "HTML or plain text."
-                  },
-                  "done": {
-                    "type": "boolean"
-                  },
-                  "due_date": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "start_date": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "end_date": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "priority": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 5
-                  },
-                  "percent_done": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  },
-                  "hex_color": {
-                    "type": "string"
-                  }
-                },
-                "required": []
-              }
-            }
-          }
-        }
-      }
-    },
-    "/projects/{id}/tasks": {
-      "put": {
-        "operationId": "createTask",
-        "summary": "Create a task in a project.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Project id."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string"
-                  },
-                  "description": {
-                    "type": "string",
-                    "description": "HTML or plain text."
-                  },
-                  "done": {
-                    "type": "boolean"
-                  },
-                  "due_date": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "start_date": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "end_date": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "priority": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 5
-                  },
-                  "percent_done": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  },
-                  "hex_color": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "title"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/labels": {
-      "get": {
-        "operationId": "listLabels",
-        "summary": "List the labels the person can access.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          {
-            "name": "per_page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            }
-          },
-          {
-            "name": "s",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "Search words."
-          }
-        ]
-      },
-      "put": {
-        "operationId": "createLabel",
-        "summary": "Create a label.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string"
-                  },
-                  "description": {
-                    "type": "string"
-                  },
-                  "hex_color": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "title"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/tasks/{task}/labels": {
-      "get": {
-        "operationId": "listTaskLabels",
-        "summary": "List the labels of a task.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "task",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Task id."
-          }
-        ]
-      },
-      "put": {
-        "operationId": "addLabelToTask",
-        "summary": "Add an existing label to a task.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "task",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Task id."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "label_id": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "label_id"
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/tasks/{taskID}/comments": {
-      "get": {
-        "operationId": "listTaskComments",
-        "summary": "List the comments of a task.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "taskID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Task id."
-          }
-        ]
-      },
-      "put": {
-        "operationId": "createTaskComment",
-        "summary": "Add a comment to a task.",
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "parameters": [
-          {
-            "name": "taskID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            },
-            "description": "Task id."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "comment": {
-                    "type": "string",
-                    "description": "Plain text or HTML."
-                  }
-                },
-                "required": [
-                  "comment"
-                ]
-              }
-            }
-          }
-        }
-      }
-    }
+ "openapi": "3.0.3",
+ "info": {
+  "title": "Vikunja, tâches pour l'assistant personnel",
+  "version": "2.8.0"
+ },
+ "servers": [
+  {
+   "url": "/api/v1"
   }
+ ],
+ "paths": {
+  "/projects": {
+   "get": {
+    "operationId": "listProjects",
+    "summary": "List the projects the person can access (id, title, parent).",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 50
+      }
+     },
+     {
+      "name": "s",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Search words."
+     },
+     {
+      "name": "is_archived",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ]
+   },
+   "put": {
+    "operationId": "createProject",
+    "summary": "Create a project.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "description": {
+          "type": "string"
+         },
+         "parent_project_id": {
+          "type": "integer"
+         },
+         "hex_color": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "title"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/projects/{id}": {
+   "get": {
+    "operationId": "getProject",
+    "summary": "Get one project.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      },
+      "description": "Project id."
+     }
+    ]
+   }
+  },
+  "/tasks": {
+   "get": {
+    "operationId": "listTasks",
+    "summary": "List or search tasks across all projects. filter example: done = false && due_date < now+7d, or project = 12.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 50
+      }
+     },
+     {
+      "name": "s",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Search words."
+     },
+     {
+      "name": "sort_by",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "order_by",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "asc",
+        "desc"
+       ]
+      }
+     },
+     {
+      "name": "filter",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/tasks/{id}": {
+   "get": {
+    "operationId": "getTask",
+    "summary": "Get one task with labels, assignees and relations.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      },
+      "description": "Task id."
+     }
+    ]
+   }
+  },
+  "/projects/{id}/tasks": {
+   "put": {
+    "operationId": "createTask",
+    "summary": "Create a task in a project.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      },
+      "description": "Project id."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "description": {
+          "type": "string",
+          "description": "HTML or plain text."
+         },
+         "done": {
+          "type": "boolean"
+         },
+         "due_date": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "start_date": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "end_date": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+         },
+         "percent_done": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+         },
+         "hex_color": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "title"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/labels": {
+   "get": {
+    "operationId": "listLabels",
+    "summary": "List the labels the person can access.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 50
+      }
+     },
+     {
+      "name": "s",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Search words."
+     }
+    ]
+   },
+   "put": {
+    "operationId": "createLabel",
+    "summary": "Create a label.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "description": {
+          "type": "string"
+         },
+         "hex_color": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "title"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tasks/{task}/labels": {
+   "get": {
+    "operationId": "listTaskLabels",
+    "summary": "List the labels of a task.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "task",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      },
+      "description": "Task id."
+     }
+    ]
+   },
+   "put": {
+    "operationId": "addLabelToTask",
+    "summary": "Add an existing label to a task.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "task",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      },
+      "description": "Task id."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "label_id": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "label_id"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tasks/{taskID}/comments": {
+   "get": {
+    "operationId": "listTaskComments",
+    "summary": "List the comments of a task.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "taskID",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      },
+      "description": "Task id."
+     }
+    ]
+   },
+   "put": {
+    "operationId": "createTaskComment",
+    "summary": "Add a comment to a task.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "taskID",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      },
+      "description": "Task id."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "comment": {
+          "type": "string",
+          "description": "Plain text or HTML."
+         }
+        },
+        "required": [
+         "comment"
+        ]
+       }
+      }
+     }
+    }
+   }
+  }
+ }
 }

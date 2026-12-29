@@ -273,7 +273,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
         for b in config["binds"] if b["port"] == 3001 for l in b["listeners"] for r in l["routes"]] != [json.load(open(f"{app}/accueil.json"))]:
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
-# figure ici. vikunja : abandonnee, jamais proposee par l'assistant. ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
+# figure ici. vikunja : Access abandonne, application proposee a l'assistant par le module `taches` (assistants-modules.md). ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
 SANS_FICHE = {"cloudflare", "vikunja", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "ntfy", "invoice-ninja"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
@@ -1135,7 +1135,7 @@ MODULES['favoris'] = ('karakeep-perso-openapi.json', '/api/v1', ['listBookmarks'
 RAKAZO['favoris'] = ('favoris', 'mcp-favoris', {'favoris': (' '.join(MODULES['favoris'][2] + MODULES['favoris'][3]), 'openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-perso-openapi.json', None)})
 MODULES['tableaux'] = ('grist-perso-openapi.json', '/api', ['listOrgs', 'listWorkspaces', 'describeDoc', 'listTables', 'listColumns', 'listRecords', 'runSql'], ['addRecords', 'modifyRecords'], '^[0-9a-fA-F]{20,64}$', None)
 RAKAZO['tableaux'] = ('tableaux', 'mcp-tableaux', {'tableaux': (' '.join(MODULES['tableaux'][2] + MODULES['tableaux'][3]), 'openapi https://grist.smadja.dev /config/grist-perso-openapi.json', None)})
-MODULES['taches'] = ('vikunja-perso-openapi.json', '/api/v1', ['listProjects', 'getProject', 'listTasks', 'getTask', 'listLabels', 'listTaskLabels', 'listTaskComments'], ['createProject', 'updateTask', 'createTask', 'createLabel', 'addLabelToTask', 'createTaskComment'], '^tk_[0-9a-f]{20,}$', None)
+MODULES['taches'] = ('vikunja-perso-openapi.json', '/api/v1', ['listProjects', 'getProject', 'listTasks', 'getTask', 'listLabels', 'listTaskLabels', 'listTaskComments'], ['createProject', 'createTask', 'createLabel', 'addLabelToTask', 'createTaskComment'], '^tk_[0-9a-f]{20,}$', None)
 RAKAZO['taches'] = ('taches', 'mcp-taches', {'taches': (' '.join(MODULES['taches'][2] + MODULES['taches'][3]), 'openapi https://tasks.smadja.dev /config/vikunja-perso-openapi.json', None)})
 MODULES['podcasts'] = ('pinepods-perso-openapi.json', '/api/data', ['getMyUserId', 'listPodcasts', 'listRecentEpisodes', 'listPodcastEpisodes', 'listHistory', 'listQueue', 'listSaved', 'homeOverview', 'searchSubscribed', 'searchNewPodcasts'], ['subscribePodcast', 'queueEpisode', 'saveEpisode', 'markEpisodeCompleted', 'markEpisodeUncompleted'], '^[A-Za-z0-9]{16,128}$', 'Api-Key')
 RAKAZO['podcasts'] = ('podcasts', 'mcp-podcasts', {'podcasts': (' '.join(MODULES['podcasts'][2] + MODULES['podcasts'][3]), 'openapi https://podcasts.smadja.dev /config/pinepods-perso-openapi.json', None)})
