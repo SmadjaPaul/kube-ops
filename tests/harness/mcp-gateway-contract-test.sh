@@ -3291,6 +3291,8 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
         target[kind]["host"] = f"http://{'localhost' if target['name'] == named else '127.0.0.1'}:{upstream}/{target['name']}"
         if kind == "openapi":
             target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
+            tls = target.get("policies", {}).get("backendTLS")  # CA du controleur UniFi : fichier du depot, pas /config
+            if tls and "root" in tls: tls["root"] = os.path.abspath(f"{app}/{os.path.basename(tls['root'])}")
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
         if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
@@ -3520,6 +3522,8 @@ def play_isolation(work, upstream):
             target[kind]["host"] = f"http://127.0.0.1:{counted.server_address[1]}/{target['name']}"
             if kind == "openapi":
                 target[kind]["schema"] = {"file": os.path.abspath(f"{app}/{os.path.basename(target[kind]['schema']['file'])}")}
+                tls = target.get("policies", {}).get("backendTLS")  # CA du controleur UniFi : fichier du depot, pas /config
+                if tls and "root" in tls: tls["root"] = os.path.abspath(f"{app}/{os.path.basename(tls['root'])}")
             if target["name"] == "trek":  # jeton calcule : joue par play_trek
                 target["policies"]["backendAuth"] = {"key": {"value": {"file": key}}}
             target.get("policies", {}).get("backendAuth", {}).pop("oauthTokenExchange", None)  # joue par play_fichiers
