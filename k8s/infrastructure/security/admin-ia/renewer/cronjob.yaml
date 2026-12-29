@@ -1,0 +1,68 @@
+# Renouvellement des jetons admin-ia toutes les 6 h. Jeton de 24 h : trois échecs tolérables.
+# Le script est renew.sh (ConfigMap) ; il n'écrit dans Doppler qu'après les contrôles can-i.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: admin-ia-token-renewer
+  namespace: admin-ia-renewer
+  labels:
+    app.kubernetes.io/name: admin-ia-renewer
+    app.kubernetes.io/part-of: security
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: admin-ia-renewer
+        spec:
+          restartPolicy: Never
+          serviceAccountName: admin-ia-renewer
+          automountServiceAccountToken: true
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: renew
+              # Index multi-arch (linux/arm64 inclus), epingle par digest. kubectl 1.37 comme le Mac des agents :
+              # l'empreinte du kubeconfig depend du JSON de `kubectl config view` (voir README).
+              image: docker.io/alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0 # renovate: docker=alpine/k8s
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "/scripts/renew.sh"]
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - {name: script, mountPath: /scripts, readOnly: true}
+                - {name: doppler, mountPath: /etc/doppler, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: script
+              configMap:
+                name: admin-ia-renewer-script
+                defaultMode: 0555
+            - name: doppler
+              secret:
+                secretName: admin-ia-doppler
+                defaultMode: 0440
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 8Mi

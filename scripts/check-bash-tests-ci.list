@@ -241,6 +241,7 @@ tests/harness/ci-tf-plugin-cache-test.sh
 tests/harness/arc-runners-network-contract-test.sh
 # Audit des tests : contrats joués seulement en local jusque-là. Les deux plus longs sont en tête de liste.
 tests/agent-guard/agent-operator-view-optio-test.sh
+tests/agent-guard/admin-ia-contract-test.sh
 tests/harness/aiostreams-egress-global-exclusion-contract-test.sh
 tests/harness/aiostreams-oidc-dormant-contract-test.sh
 tests/harness/aiostreams-sqlite-restore-test.sh

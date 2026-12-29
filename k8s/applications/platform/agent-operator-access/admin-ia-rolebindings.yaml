@@ -1,0 +1,188 @@
+# Généré depuis k8s/infrastructure/security/agent-operator/scope.tsv (écriture de l'admin IA, même liste que agent-operator) ;
+# toute divergence fait échouer tests/agent-guard/admin-ia-contract-test.sh.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: agentgateway
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: gpt-researcher
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: it-tools
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: media
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: mqtt
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: ntfy
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: open-connector
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: opencode
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: pinepods
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: searxng
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-write
+  namespace: stirling-pdf
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-write
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia

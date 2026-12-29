@@ -140,6 +140,7 @@
 /.optio/ @SmadjaPaul
 /k8s/infrastructure/security/optio-agents/ @SmadjaPaul
 /k8s/infrastructure/security/agent-operator/ @SmadjaPaul
+/k8s/infrastructure/security/admin-ia/ @SmadjaPaul
 /k8s/infrastructure/security/rhdh-readonly/ @SmadjaPaul
 /k8s/clusters/*/agent-token-renewer/ @SmadjaPaul
 /k8s/applications/platform/optio/networkpolicy.yaml @SmadjaPaul
@@ -149,6 +150,7 @@
 /k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml @SmadjaPaul
 /k8s/applications/media/immich/immich-server/serviceaccount.yaml @SmadjaPaul
 /k8s/applications/platform/agent-operator-access/cronjob-run.yaml @SmadjaPaul
+/k8s/applications/platform/agent-operator-access/admin-ia-rolebindings.yaml @SmadjaPaul
 /k8s/applications/platform/rhdh-poc/smoke.yaml @SmadjaPaul
 /tests/harness/factory-review* @SmadjaPaul
 /tests/harness/factory-merge* @SmadjaPaul

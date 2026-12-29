@@ -1,0 +1,42 @@
+# Seul droit du renouvellement : TokenRequest pour les ServiceAccount admin-ia (resourceNames). Aucun Secret,
+# aucun verbe d'écriture. Le jeton produit n'est jamais stocké dans le cluster : il part dans un kubeconfig vers Doppler.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: admin-ia-renewer
+  namespace: admin-ia-renewer
+  labels:
+    app.kubernetes.io/name: admin-ia-renewer
+    app.kubernetes.io/part-of: security
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: admin-ia-renewer
+  namespace: admin-ia
+  labels:
+    app.kubernetes.io/name: admin-ia-renewer
+    app.kubernetes.io/part-of: security
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [admin-ia]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-renewer
+  namespace: admin-ia
+  labels:
+    app.kubernetes.io/name: admin-ia-renewer
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: admin-ia-renewer
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia-renewer
+    namespace: admin-ia-renewer

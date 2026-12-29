@@ -1,0 +1,65 @@
+# Droits Kubernetes de l'admin IA (limites acceptées par Paul le 29/12/2026, appliquées par les droits quand c'est possible).
+#
+# LECTURE : la liste explicite agent-operator-cluster-read (sans Secret) et `view` par namespace, optio exclu
+# (view-per-namespace.yaml). Aucun droit sur les Secret.
+#
+# ÉCRITURE : seulement dans les namespaces reconstructibles de agent-operator/scope.tsv (source unique), par un
+# RoleBinding par namespace (k8s/applications/platform/agent-operator-access/admin-ia-rolebindings.yaml).
+# Aucun ClusterRoleBinding d'écriture : un namespace d'infrastructure, de données ou d'identité n'est jamais
+# modifiable par cette identité. Élargir = une PR de Paul qui ajoute le namespace à scope.tsv.
+# Rôle minimal : charges de travail, ConfigMap, Service. Ni PVC, ni quotas, ni réseau, ni CRD, ni Argo CD.
+# JAMAIS le verbe `delete` sur une ressource qui porte des données ; `delete` est admis sur pods, jobs, replicasets.
+#
+# HÔTE : aucune ressource nodes, pas d'éviction, pas de pods/exec, attach, portforward, ephemeralcontainers.
+# Talos et Proxmox : aucun accès. La policy admin-ia-guard refuse pod privilégié, host*, hostPath, capabilities.
+#
+# SES PROPRES DROITS : aucun droit sur rbac.authorization.k8s.io, admissionregistration, serviceaccounts,
+# serviceaccounts/token, ni bind, escalate, impersonate.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: admin-ia-write
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale]
+    verbs: [get, update, patch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [configmaps, services]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: admin-ia-cluster-read
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-operator-cluster-read
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
