@@ -201,8 +201,6 @@ jobs:
           echo "AGENTGATEWAY_BIN=$RUNNER_TEMP/agentgateway" >> "$GITHUB_ENV"
       - name: Play the MCP gateway contract
         run: bash tests/harness/mcp-gateway-contract-test.sh
-      - name: Play the UniFi read-only target (secret filter, verified TLS, GET only)
-        run: bash tests/harness/unifi-mcp-filter-test.sh
       - name: Prove that a broken contract turns this job red
         run: bash tests/harness/mcp-gateway-contract-rouge-test.sh
 

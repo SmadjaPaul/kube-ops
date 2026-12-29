@@ -46,14 +46,6 @@ outils et mêmes gardes. Une seule écriture : créer un ticket Linear retenu po
 Le client OAuth `mcp-plateforme-rakazo` est partagé : le couper coupe Rakazo et le Mac, et les journaux ne distinguent
 pas l'agent. Les agents sans humain (Optio, sessions et runners cloud) gardent une route à clé.
 
-**Admin IA (D-2026-12-29-02, PLT-705).** Les harnesses externes de l'admin IA (Claude Code, Codex, Pi) se connectent à
-`/plateforme/admin-ia/mcp`, avec le client Authentik `mcp-plateforme-admin-ia` : le journal de la passerelle les distingue de
-Rakazo par `aud`. Même lecture et mêmes gardes que Rakazo, plus trois écritures Optio : `optio_set_work_enabled` (pause ou
-reprise d'une définition), `optio_run_work` (un lancement, sans paramètre de gabarit), `optio_control_run` (action `retry`
-seule, sans `prompt`). Rakazo refuse ces trois outils. Noms et paramètres lus dans optio v0.30.0
-(`apps/api/src/services/controller-mcp.ts`) : le préfixe `optio_` s'ajoute à chaque outil. `NOT_TESTED` : appel réel.
-Les trois outils agissent sur toute définition ou tout run du workspace Optio : la passerelle ne peut pas borner la cible. L'écriture exige que la clé Optio ait le niveau `manage`, ce que ce dépôt ne peut pas vérifier.
-
 Retour OAuth sur le Mac : `http://localhost:8461/callback`. Codex y ajoute un suffixe calculé sur l'adresse du MCP :
 changer cette adresse change le suffixe à autoriser dans Authentik. Les trois agents reçoivent leur configuration de
 `scripts/harness_install.py` (agent-harness). En LAN ou NetBird seulement. `NOT_TESTED` : connexion et appels réels.

@@ -3067,41 +3067,34 @@ binds:
                 rules:
                   - *linear_read
                   # Creation only: see the guard below.
-                  - &pfr1
-                    allow: >-
+                  - allow: >-
                       mcp.tool.target == "linearwrite" && mcp.tool.name in ["CreateIssue"]
                   # Argo CD, read-only server (MCP_READ_ONLY) and read-only account: state, events, manifests, logs.
                   - *argo_read
-                  - &pfr3
-                    allow: >-
+                  - allow: >-
                       mcp.tool.target == "argo" && mcp.tool.name in [
                       "get_application_resource_tree", "get_application_managed_resources",
                       "get_application_events", "get_application_workload_logs", "get_resource_events",
                       "get_resources", "get_appproject", "list_clusters"]
                   - *github_read
-                  - &pfr5
-                    allow: >-
+                  - allow: >-
                       mcp.tool.target == "github" && mcp.tool.name in [
                       "search_code", "search_issues", "search_pull_requests", "get_commit", "list_tags",
                       "get_tag", "list_releases", "get_latest_release", "get_release_by_tag"]
-                  - &pfr6
-                    allow: >-
+                  - allow: >-
                       mcp.tool.target == "ghactions" && mcp.tool.name in ["actions_list", "actions_get", "get_job_logs"]
                   - *optio_read
-                  - &pfr8
-                    allow: >-
+                  - allow: >-
                       mcp.tool.target == "optio" && mcp.tool.name in [
                       "optio_context", "optio_list_agents", "optio_get_run_logs", "optio_get_task_activity",
                       "optio_get_pr_status", "optio_list_repos", "optio_list_triggers", "optio_get_models"]
                   - *rhdh_read
                   - *memoire_read
                   # Bounded write (D-2026-12-24-07): retain only, see the guard below. No deletion, no update.
-                  - &pfr11
-                    allow: >-
+                  - allow: >-
                       mcp.tool.target == "memoire" && mcp.tool.name in ["retain"]
                   # Grafana Cloud, read-only server: metrics, logs of the platform, alerts and dashboards.
-                  - &pfr12
-                    allow: >-
+                  - allow: >-
                       mcp.tool.target == "graf" && mcp.tool.name in [
                       "list_datasources", "get_datasource", "check_datasources_health",
                       "query_prometheus", "query_prometheus_histogram", "list_prometheus_metric_names",
@@ -3117,8 +3110,7 @@ binds:
                   # One memory is added, never replaced: no document_id (it would overwrite a document), no metadata,
                   # no timestamp. Tags stay free except experience-* (any case, leading blanks included), which only a PR to agent-harness writes
                   # (D-2026-12-24-10). Text only, 4000 characters at most.
-                  - &pfg0
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("retain") &&
@@ -3134,8 +3126,7 @@ binds:
                     reject: 'retain only, with content (4000 characters at most), optional context and tags (no experience- tag); no document, metadata or timestamp'
                   # A ticket is created, never changed. The two labels hold it for Paul: the triage and the
                   # dispatcher take no such ticket.
-                  - &pfg1
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("CreateIssue") &&
@@ -3164,8 +3155,7 @@ binds:
                   - *argo_names_guard
                   - *argo_base_url_guard
                   # Manifests: name the resources (no full dump) and never a Secret.
-                  - &pfg10
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("get_resources") &&
@@ -3175,8 +3165,7 @@ binds:
                         mcp.params.arguments.resourceRefs.all(r, has(r.kind) && type(r.kind) == string &&
                           string(r.kind).matches("^[A-Za-z][A-Za-z0-9]{0,62}$") && !string(r.kind).matches("(?i)^secret$")))
                     reject: get_resources needs 1 to 10 resourceRefs, each with a valid kind other than Secret
-                  - &pfg11
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("get_application_managed_resources") &&
@@ -3186,8 +3175,7 @@ binds:
                     reject: get_application_managed_resources needs a valid kind, other than Secret
                   # Container logs: platform namespaces only. The logs of an application can hold the data of
                   # its users; a namespace that is not listed is refused.
-                  - &pfg12
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("get_application_workload_logs") &&
@@ -3201,8 +3189,7 @@ binds:
                         "vertical-pod-autoscaler"])
                     reject: container logs are admitted for platform namespaces only
                   # Dashboards: one argument "uid" (the server ignores its case), and one dashboard is closed.
-                  - &pfg13
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       (mcp.params.name.endsWith("get_dashboard_by_uid") ||
@@ -3216,8 +3203,7 @@ binds:
                         !string(mcp.params.arguments.uid).matches("(?i)^homelab-mam$"))
                     reject: a dashboard needs its uid, and this dashboard must be a platform one
                   # Contact points: names and types only. The full settings can hold an address or a key.
-                  - &pfg14
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("alerting_manage_routing") &&
@@ -3228,8 +3214,7 @@ binds:
                     reject: the settings of a contact point are closed, use get_contact_points
                   # Answers of Grafana. Rows of the closed media domain (rules, dashboards, annotations,
                   # silences, series) are removed from the lists. The next guard refuses what is left.
-                  - &pfg15
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": response}
                     condition: >-
                       mcp.tool.target == "graf" && toJson(mcp.result).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)") &&
@@ -3239,8 +3224,7 @@ binds:
                       type(v) == list ? v.filter(i, !toJson(i).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")) :
                       v.mapValues(f, type(f) == list ? f.filter(i, !toJson(i).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")) : f)
                       ))}))}))
-                  - &pfg16
-                    kind: expression
+                  - kind: expression
                     methods: {"tools/call": response}
                     condition: >-
                       mcp.tool.target == "graf" && toJson(mcp.result).matches(r"(?i)(homelab-mam|myanonamouse|\bmam\s?:|\[mam\.|rule_?group\W+mam\b)")
@@ -3248,7 +3232,7 @@ binds:
               localRateLimit: *limits
               requestHeaderModifier: *headers
               timeout: *timeouts
-            backends: &pf_backends
+            backends:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
@@ -3259,8 +3243,7 @@ binds:
                     - *argo_target
                     - *github_target
                     # Same GitHub App token, official read-only Actions toolset: runs, jobs and their logs.
-                    - &pf_ghactions
-                      name: ghactions
+                    - name: ghactions
                       mcp:
                         host: https://api.githubcopilot.com/mcp/x/actions/readonly
                       policies:
@@ -3273,183 +3256,13 @@ binds:
                     - *rhdh_target
                     - *memoire_target
                     # Read-only Grafana server; its log filter and its flags are in grafana-mcp/deployment.yaml.
-                    - &pf_graf
-                      name: graf
+                    - name: graf
                       mcp:
                         host: http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp
                       policies:
                         backendAuth:
                           key:
                             value: {file: /secrets/grafana/token}
-                        http:
-                          requestTimeout: 15s
-          # Admin IA (D-2026-12-29-02, PLT-705): the external harnesses of Paul's Mac (Claude Code, Codex, Pi) share this
-          # route and its own Authentik client, so the gateway log (`agent: jwt.aud`) tells them from Rakazo, which keeps
-          # /plateforme/rakazo/mcp unchanged. Same reads and guards as Rakazo (anchors pfr*/pfg*), plus bounded Optio writes.
-          - name: plateforme-admin-ia
-            matches:
-              - path: {exact: /plateforme/admin-ia/mcp}
-              - path: {exact: /.well-known/oauth-protected-resource/plateforme/admin-ia/mcp}
-              - path: {pathPrefix: /.well-known/oauth-authorization-server/plateforme/admin-ia/mcp}
-            policies:
-              mcpAuthentication:
-                mode: strict
-                provider: {authentik: {}}
-                issuer: https://auth.smadja.dev/application/o/mcp-plateforme-admin-ia/
-                audiences: [mcp-plateforme-admin-ia]
-                clientId: mcp-plateforme-admin-ia
-                jwtValidationOptions:
-                  requiredClaims: [exp, sub, aud, iss]
-                resourceMetadata:
-                  resource: https://mcp.smadja.dev/plateforme/admin-ia/mcp
-                  scopesSupported: [openid, offline_access]
-                  bearerMethodsSupported: [header]
-              mcpAuthorization:
-                rules:
-                  - *linear_read
-                  - *pfr1
-                  - *argo_read
-                  - *pfr3
-                  - *github_read
-                  - *pfr5
-                  - *pfr6
-                  - *optio_read
-                  - *pfr8
-                  - *rhdh_read
-                  - *memoire_read
-                  - *pfr11
-                  - *pfr12
-                  # Optio, bounded writes for external harnesses only (never Rakazo): pause or resume a definition, start
-                  # one run of an existing definition, retry a run. Names read in optio v0.30.0 apps/api/src/services/controller-mcp.ts.
-                  - allow: >-
-                      mcp.tool.target == "optio" && mcp.tool.name in ["optio_set_work_enabled", "optio_run_work", "optio_control_run"]
-                  # UniFi, reads only (PLT-705). The answers are cut to an allow list below: no passphrase, key or token.
-                  - allow: >-
-                      mcp.tool.target == "unifi" && mcp.tool.name in ["getInfo", "listSites", "listDevices", "listClients", "listNetworks", "listWifiBroadcasts"]
-              mcpGuardrails:
-                processors:
-                  - *pfg0
-                  - *pfg1
-                  - *list_applications_guard
-                  - *linear_entities_guard
-                  - *linear_search_guard
-                  - *linear_describe_guard
-                  - *linear_list_select_guard
-                  - *linear_entity_select_guard
-                  - *argo_names_guard
-                  - *argo_base_url_guard
-                  - *pfg10
-                  - *pfg11
-                  - *pfg12
-                  - *pfg13
-                  - *pfg14
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("optio_set_work_enabled") &&
-                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["id", "enabled"]) &&
-                        has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string &&
-                        has(mcp.params.arguments.enabled) && type(mcp.params.arguments.enabled) == bool)
-                    reject: 'optio_set_work_enabled takes only id and enabled'
-                  # No template parameters: they reach the prompt of the run (injection).
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("optio_run_work") &&
-                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "id") &&
-                        has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string)
-                    reject: 'optio_run_work takes only id, without template parameters'
-                  # retry only: no cancel, redo, restart or run-now, and no prompt (free text added to the run).
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: >-
-                      mcp.params.name.endsWith("optio_control_run") &&
-                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["id", "action"]) &&
-                        has(mcp.params.arguments.id) && type(mcp.params.arguments.id) == string &&
-                        has(mcp.params.arguments.action) && mcp.params.arguments.action == "retry")
-                    reject: 'optio_control_run takes only id and action retry'
-                  # UniFi: allow list of the answers (PLT-705). Each field is converted to a plain value: an object where a text
-                  # is expected, or any error, rejects the answer. Passphrase, key, token and every other field never leave.
-                  # An empty or refused answer becomes a fixed text, so the controller's own message is not shown.
-                  - kind: expression
-                    methods: {"tools/call": response}
-                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listSites"'
-                    transform: >-
-                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
-                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
-                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name)})})}]} :
-                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
-                  - kind: expression
-                    methods: {"tools/call": response}
-                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listDevices"'
-                    transform: >-
-                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
-                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
-                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name), "model": default(x.model, null) == null ? null : string(x.model), "state": default(x.state, null) == null ? null : string(x.state), "ipAddress": default(x.ipAddress, null) == null ? null : string(x.ipAddress), "macAddress": default(x.macAddress, null) == null ? null : string(x.macAddress), "firmwareVersion": default(x.firmwareVersion, null) == null ? null : string(x.firmwareVersion)})})}]} :
-                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
-                  - kind: expression
-                    methods: {"tools/call": response}
-                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listClients"'
-                    transform: >-
-                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
-                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
-                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name), "type": default(x.type, null) == null ? null : string(x.type), "ipAddress": default(x.ipAddress, null) == null ? null : string(x.ipAddress), "macAddress": default(x.macAddress, null) == null ? null : string(x.macAddress), "connectedAt": default(x.connectedAt, null) == null ? null : string(x.connectedAt)})})}]} :
-                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
-                  - kind: expression
-                    methods: {"tools/call": response}
-                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listNetworks"'
-                    transform: >-
-                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
-                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
-                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name), "enabled": default(x.enabled, null) == null ? null : x.enabled == true, "vlanId": default(x.vlanId, null) == null ? null : int(x.vlanId), "management": default(x.management, null) == null ? null : string(x.management)})})}]} :
-                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
-                  - kind: expression
-                    methods: {"tools/call": response}
-                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "listWifiBroadcasts"'
-                    transform: >-
-                      default(json(mcp.result.content[0].text).data.all(x, type(x) == map), false) ?
-                      {"isError": false, "content": [{"type": "text", "text": toJson({"total": int(json(mcp.result.content[0].text).totalCount),
-                      "items": json(mcp.result.content[0].text).data.map(x, {"id": default(x.id, null) == null ? null : string(x.id), "name": default(x.name, null) == null ? null : string(x.name), "enabled": default(x.enabled, null) == null ? null : x.enabled == true, "type": default(x.type, null) == null ? null : string(x.type), "security": default(x.securityConfiguration.type, null) == null ? null : string(x.securityConfiguration.type)})})}]} :
-                      {"isError": true, "content": [{"type": "text", "text": "UniFi unavailable or answer refused: nothing shown."}]}
-                  - kind: expression
-                    methods: {"tools/call": response}
-                    condition: 'mcp.tool.target == "unifi" && mcp.tool.name == "getInfo"'
-                    transform: >-
-                      {"isError": false, "content": [{"type": "text", "text": toJson({"applicationVersion": string(json(mcp.result.content[0].text).applicationVersion)})}]}
-                  - *pfg15
-                  - *pfg16
-              localRateLimit: *limits
-              requestHeaderModifier: *headers
-              timeout: *timeouts
-            # Same targets as Rakazo (anchors), plus `unifi`: no other route can reach it.
-            backends:
-              - mcp:
-                  statefulMode: stateless
-                  prefixMode: always
-                  failureMode: failOpen
-                  targets:
-                    - *linear_target
-                    - *linearwrite_target
-                    - *argo_target
-                    - *github_target
-                    - *pf_ghactions
-                    - *optio_target
-                    - *rhdh_target
-                    - *memoire_target
-                    - *pf_graf
-                    # UniFi Network (PLT-705, read only): six GET operations, key of a read-only local user. TLS is verified
-                    # with the controller CA in /config/unifi-ca-certificate.txt (placeholder until the real CA is confirmed: the call fails closed).
-                    - name: unifi
-                      openapi:
-                        host: https://10.0.20.1
-                        schema: {file: /config/unifi-openapi.json}
-                      policies:
-                        backendAuth:
-                          key:
-                            value: "${UNIFI_MCP_API_KEY:-absent}"
-                            location: {header: {name: x-api-key}}
-                        backendTLS:
-                          root: /config/unifi-ca-certificate.txt
                         http:
                           requestTimeout: 15s
   # Copie de accueil.json (le test compare) : boucle locale pour la cible `accueil`, port absent du Service

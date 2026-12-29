@@ -31,5 +31,3 @@ configMapGenerator:
       - opencloud-openapi.json
       - immich-openapi.json
       - immich-albums-openapi.json
-      - unifi-openapi.json
-      - unifi-ca-certificate.txt

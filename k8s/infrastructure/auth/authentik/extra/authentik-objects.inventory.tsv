@@ -41,7 +41,6 @@ application	mcp-paul-claude-code
 application	mcp-paul-hermes
 application	mcp-photos
 application	mcp-photos-albums
-application	mcp-plateforme-admin-ia
 application	mcp-plateforme-claude-code
 application	mcp-plateforme-rakazo
 application	mcp-recettes
@@ -128,7 +127,6 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claud
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/photos
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/photos-albums
-provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/plateforme-admin-ia
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/plateforme-claude-code
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/plateforme-rakazo
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/recettes
