@@ -32,6 +32,8 @@ configMapGenerator:
       - immich-openapi.json
       - immich-albums-openapi.json
       - sure-openapi.json
+      - bookorbit-perso-openapi.json
+      - romm-perso-openapi.json
       - karakeep-perso-openapi.json
       - grist-perso-openapi.json
       - vikunja-perso-openapi.json

@@ -78,6 +78,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["unifi", "https://10.0.20.1"]]},
      "recettes": {client: "mcp-recettes", targets: [["recettes", "https://mealie.smadja.dev"]]},
      "budget": {client: "mcp-budget", targets: [["budget", "https://sure.smadja.dev"]]},
+     "livres": {client: "mcp-livres", targets: [["livres", "https://livres.smadja.dev"]]},
+     "jeux": {client: "mcp-jeux", targets: [["jeux", "https://jeux.smadja.dev"]]},
      "favoris": {client: "mcp-favoris", targets: [["favoris", "http://web.karakeep.svc.cluster.local:3000"]]},
      "tableaux": {client: "mcp-tableaux", targets: [["tableaux", "https://grist.smadja.dev"]]},
      "taches": {client: "mcp-taches", targets: [["taches", "https://tasks.smadja.dev"]]},

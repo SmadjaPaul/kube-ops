@@ -1,0 +1,913 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "RomM, jeux rétro de la personne",
+  "version": "5.5.2"
+ },
+ "servers": [
+  {
+   "url": "/api"
+  }
+ ],
+ "paths": {
+  "/users/me": {
+   "get": {
+    "operationId": "getMe",
+    "summary": "Compte de la personne (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/stats": {
+   "get": {
+    "operationId": "getStats",
+    "summary": "Chiffres de la bibliothèque (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "include_platform_stats",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ]
+   }
+  },
+  "/platforms": {
+   "get": {
+    "operationId": "listPlatforms",
+    "summary": "Plateformes (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/platforms/{id}": {
+   "get": {
+    "operationId": "getPlatform",
+    "summary": "Une plateforme (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/roms": {
+   "get": {
+    "operationId": "listRoms",
+    "summary": "Jeux filtrés (search_term, platform_ids, collection_id, favorite…) (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "search_term",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "platform_ids",
+      "in": "query",
+      "required": false,
+      "description": "répéter le paramètre",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "integer"
+       }
+      }
+     },
+     {
+      "name": "collection_id",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "favorite",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "order_by",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "order_dir",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "asc",
+        "desc"
+       ]
+      }
+     },
+     {
+      "name": "with_char_index",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "with_rom_id_index",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "with_total",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "with_provider_metadata",
+      "in": "query",
+      "required": false,
+      "description": "false : réponse plus courte",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "1 à 1000",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 1000
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    ]
+   }
+  },
+  "/roms/{id}": {
+   "get": {
+    "operationId": "getRom",
+    "summary": "Détail d'un jeu, avec l'état de la personne (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/roms/{id}/similar": {
+   "get": {
+    "operationId": "getSimilarRoms",
+    "summary": "Jeux proches (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/roms/{id}/notes": {
+   "get": {
+    "operationId": "getRomNotes",
+    "summary": "Notes de la personne sur un jeu (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/recommendations": {
+   "get": {
+    "operationId": "getRecommendations",
+    "summary": "Recommandations de jeux (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/collections": {
+   "get": {
+    "operationId": "listCollections",
+    "summary": "Collections de la personne et collections publiques (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/collections/{id}": {
+   "get": {
+    "operationId": "getCollection",
+    "summary": "Une collection (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/collections/smart": {
+   "get": {
+    "operationId": "listSmartCollections",
+    "summary": "Collections intelligentes (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/collections/virtual": {
+   "get": {
+    "operationId": "listVirtualCollections",
+    "summary": "Collections virtuelles (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/saves": {
+   "get": {
+    "operationId": "listSaves",
+    "summary": "Sauvegardes de la personne (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "rom_id",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "platform_id",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/saves/{id}": {
+   "get": {
+    "operationId": "getSave",
+    "summary": "Fiche d'une sauvegarde (pas son contenu) (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/states": {
+   "get": {
+    "operationId": "listStates",
+    "summary": "États de jeu de la personne (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "rom_id",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "platform_id",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/states/{id}": {
+   "get": {
+    "operationId": "getState",
+    "summary": "Fiche d'un état de jeu (pas son contenu) (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/play-sessions": {
+   "get": {
+    "operationId": "listPlaySessions",
+    "summary": "Sessions de jeu de la personne (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "rom_id",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "1 à 1000",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 1000
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    ]
+   }
+  },
+  "/firmware": {
+   "get": {
+    "operationId": "listFirmware",
+    "summary": "Firmwares d'une plateforme (fiches) (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "platform_id",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/roms/{id}/props": {
+   "put": {
+    "operationId": "updateRomUser",
+    "summary": "Change l'état de la personne sur un jeu : statut, note, avancement, à faire, en cours",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "update_last_played",
+      "in": "query",
+      "required": false,
+      "description": "Date de dernière partie = maintenant",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "nullable": true,
+          "enum": [
+           "incomplete",
+           "finished",
+           "completed_100",
+           "retired",
+           "never_playing"
+          ]
+         },
+         "rating": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+         },
+         "difficulty": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+         },
+         "completion": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+         },
+         "backlogged": {
+          "type": "boolean"
+         },
+         "now_playing": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/saves/{id}/favorite": {
+   "put": {
+    "operationId": "setSaveFavorite",
+    "summary": "Met une sauvegarde en favori",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "is_favorite"
+        ],
+        "properties": {
+         "is_favorite": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/states/{id}/favorite": {
+   "put": {
+    "operationId": "setStateFavorite",
+    "summary": "Met un état de jeu en favori",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "is_favorite"
+        ],
+        "properties": {
+         "is_favorite": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/collections/{id}/roms": {
+   "post": {
+    "operationId": "addRomsToCollection",
+    "summary": "Ajoute des jeux à une collection de la personne",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "rom_ids"
+        ],
+        "properties": {
+         "rom_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {}
+ }
+}

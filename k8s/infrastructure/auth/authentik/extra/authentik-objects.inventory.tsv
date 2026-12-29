@@ -47,6 +47,8 @@ application	mcp-plateforme-rakazo
 application	mcp-recettes
 application	mcp-sante
 application	mcp-budget
+application	mcp-livres
+application	mcp-jeux
 application	mcp-favoris
 application	mcp-tableaux
 application	mcp-taches
@@ -123,6 +125,8 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/infra-observability/grafana
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/budget
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/livres
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/jeux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/favoris
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/tableaux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/taches

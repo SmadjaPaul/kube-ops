@@ -1636,6 +1636,113 @@ binds:
                             location: {header: {name: Api-Key}}
                         http:
                           requestTimeout: 19s
+          # Mes livres (BookOrbit) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Vous, Clés d'API, accès lecture et écriture) and puts it in their own connector (X-Cle-Personnelle).
+          # Allow list only; delete and administration are absent from bookorbit-perso-openapi.json. docs/operations/assistants-modules.md.
+          - name: livres
+            matches:
+              - path: {exact: /livres/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/livres/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/livres/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-livres/
+                audiences: [mcp-livres]
+                clientId: mcp-livres
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/livres/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "livres" && mcp.tool.name in ["getMe", "listLibraries", "getLibrary", "searchBooks", "searchAll", "queryBooks", "getBook", "getBookProgress", "getBookRecommendations", "getReadingAttempts", "getBookAnnotations", "listReadingProgress", "listReadingHistory", "getReadingHistorySummary", "listCollections", "getCollection", "listCollectionBooks", "listSeries", "getSeriesBooks", "listAuthors", "getAuthor", "getAuthorBooks"]
+                  - allow: >-
+                      mcp.tool.target == "livres" && mcp.tool.name in ["setReadStatus", "setRating", "saveFileProgress", "createCollection", "updateCollection", "addBooksToCollection"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^bok_[A-Za-z0-9_-]{20,}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Vous, Clés d'API, accès lecture et écriture)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: livres
+                      openapi:
+                        host: https://livres.smadja.dev
+                        schema: {file: /config/bookorbit-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                            location: {header: {name: X-Api-Key}}
+                        http:
+                          requestTimeout: 19s
+          # Mes jeux (RomM) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (jeton client avec portées me, roms, platforms, collections, assets, roms.user) and puts it in their own connector (X-Cle-Personnelle).
+          # Allow list only; delete and administration are absent from romm-perso-openapi.json. docs/operations/assistants-modules.md.
+          - name: jeux
+            matches:
+              - path: {exact: /jeux/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/jeux/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/jeux/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-jeux/
+                audiences: [mcp-jeux]
+                clientId: mcp-jeux
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/jeux/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "jeux" && mcp.tool.name in ["getMe", "getStats", "listPlatforms", "getPlatform", "listRoms", "getRom", "getSimilarRoms", "getRomNotes", "getRecommendations", "listCollections", "getCollection", "listSmartCollections", "listVirtualCollections", "listSaves", "getSave", "listStates", "getState", "listPlaySessions", "listFirmware"]
+                  - allow: >-
+                      mcp.tool.target == "jeux" && mcp.tool.name in ["updateRomUser", "setSaveFavorite", "setStateFavorite", "addRomsToCollection"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^rmm_[A-Za-z0-9_-]+$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (jeton client avec portées me, roms, platforms, collections, assets, roms.user)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: jeux
+                      openapi:
+                        host: https://jeux.smadja.dev
+                        schema: {file: /config/romm-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
           # Photos of the person in Immich, four reads, with no key to create or paste. The gateway computes the key from a seed
           # made in the cluster and the signed subject of the person; only its hash is in Immich, on the account linked to that
           # subject, with three read permissions (k8s/applications/media/immich/assistant.yaml), an administrator's account included. No other
