@@ -18,39 +18,70 @@ def run(expr, act):
 def req(op="CREATE", group="", res="pods", sub="", ns="x", user="system:serviceaccount:admin-ia:admin-ia"):
     return {"operation": op, "resource": {"group": group, "resource": res}, "subResource": sub, "namespace": ns, "userInfo": {"username": user}}
 pod = lambda **k: {"containers": [{"name": "c", "image": "i", **k.pop("c", {})}], **k}
+dep = lambda sp, **k: {"spec": {"template": {"spec": sp}}, **k}
+sec = {"name": "a", "valueFrom": {"secretKeyRef": {"name": "s", "key": "k"}}}
+D = ("UPDATE", "apps", "deployments")
+# (nom, index de validation, requête, objet, ancien objet, autorisé ?)
 cases = [
- ("conditions", 0, req(), {}, True),
- # (validation index, request, object, attendu=autorisé)
- ("delete pvc", 0, req("DELETE", "", "persistentvolumeclaims"), None, False),
- ("delete pod", 0, req("DELETE", "", "pods"), None, True),
- ("delete job", 0, req("DELETE", "batch", "jobs"), None, True),
- ("delete cnpg", 0, req("DELETE", "postgresql.cnpg.io", "clusters"), None, False),
- ("create rolebinding", 1, req("CREATE", "rbac.authorization.k8s.io", "rolebindings"), None, False),
- ("update admission policy", 1, req("UPDATE", "admissionregistration.k8s.io", "validatingadmissionpolicies"), None, False),
- ("update own sa", 1, req("UPDATE", "", "serviceaccounts", ns="admin-ia"), None, False),
- ("delete namespace", 1, req("DELETE", "", "namespaces"), None, False),
- ("create namespace", 1, req("CREATE", "", "namespaces"), None, True),
- ("patch deployment", 1, req("UPDATE", "apps", "deployments"), None, True),
- ("exec", 2, req("CREATE", "", "pods", "exec"), None, False),
- ("eviction", 2, req("CREATE", "", "pods", "eviction"), None, False),
- ("token", 2, req("CREATE", "", "serviceaccounts", "token"), None, False),
- ("log", 2, req("CONNECT", "", "pods", "log"), None, True),
- ("clean pod", 3, req(), {"spec": pod()}, True),
- ("hostPath pod", 3, req(), {"spec": pod(volumes=[{"name": "v", "hostPath": {"path": "/"}}])}, False),
- ("hostPID deploy", 3, req("CREATE", "apps", "deployments"), {"spec": {"template": {"spec": pod(hostPID=True)}}}, False),
- ("privileged cronjob", 3, req("CREATE", "batch", "cronjobs"), {"spec": {"jobTemplate": {"spec": {"template": {"spec": pod(c={"securityContext": {"privileged": True}})}}}}}, False),
- ("clean deploy", 3, req("CREATE", "apps", "deployments"), {"spec": {"template": {"spec": pod()}}}, True),
- ("delete (no podspec)", 3, req("DELETE", "", "pods"), None, True),
- ("create job secretKeyRef", 4, req("CREATE", "batch", "jobs"), {"spec": {"template": {"spec": pod(c={"env": [{"name": "a", "valueFrom": {"secretKeyRef": {"name": "s", "key": "k"}}}]})}}}, False),
- ("create pod secret volume", 4, req(), {"spec": pod(volumes=[{"name": "v", "secret": {"secretName": "s"}}])}, False),
- ("update deploy keeps secretKeyRef (limite connue)", 4, req("UPDATE", "apps", "deployments"), {"spec": {"template": {"spec": pod(c={"envFrom": [{"secretRef": {"name": "s"}}]})}}}, True),
- ("create clean job", 4, req("CREATE", "batch", "jobs"), {"spec": {"template": {"spec": pod()}}}, True),
+ ("delete pvc", 0, req("DELETE", "", "persistentvolumeclaims"), None, None, False),
+ ("delete pod", 0, req("DELETE", "", "pods"), None, None, True),
+ ("delete job", 0, req("DELETE", "batch", "jobs"), None, None, True),
+ ("delete cnpg", 0, req("DELETE", "postgresql.cnpg.io", "clusters"), None, None, False),
+ ("create rolebinding", 1, req("CREATE", "rbac.authorization.k8s.io", "rolebindings"), None, None, False),
+ ("update admission policy", 1, req("UPDATE", "admissionregistration.k8s.io", "validatingadmissionpolicies"), None, None, False),
+ ("update own sa", 1, req("UPDATE", "", "serviceaccounts", ns="admin-ia"), None, None, False),
+ ("delete namespace", 1, req("DELETE", "", "namespaces"), None, None, False),
+ ("patch deployment", 1, req(*D), None, None, True),
+ ("exec", 2, req("CREATE", "", "pods", "exec"), None, None, False),
+ ("eviction", 2, req("CREATE", "", "pods", "eviction"), None, None, False),
+ ("ephemeralcontainers", 2, req("UPDATE", "", "pods", "ephemeralcontainers"), None, None, False),
+ ("token", 2, req("CREATE", "", "serviceaccounts", "token"), None, None, False),
+ ("log", 2, req("CONNECT", "", "pods", "log"), None, None, True),
+ # ownerReferences / finalizers
+ ("create avec ownerReferences", 3, req(), {"metadata": {"ownerReferences": [{"name": "x"}]}}, None, False),
+ ("create sans ownerReferences", 3, req(), {"metadata": {}}, None, True),
+ ("update ajoute finalizer", 3, req("UPDATE", "apps", "deployments"), {"metadata": {"finalizers": ["f"]}}, {"metadata": {}}, False),
+ ("update ajoute ownerReferences", 3, req(*D), {"metadata": {"ownerReferences": [{"name": "x"}]}}, {"metadata": {}}, False),
+ ("update sans changement", 3, req(*D), {"metadata": {"labels": {"a": "b"}}}, {"metadata": {}}, True),
+ # rétention des PVC
+ ("sts whenDeleted Delete", 4, req("UPDATE", "apps", "statefulsets"), {"spec": {"persistentVolumeClaimRetentionPolicy": {"whenDeleted": "Delete"}}}, None, False),
+ ("sts whenScaled Delete", 4, req("UPDATE", "apps", "statefulsets"), {"spec": {"persistentVolumeClaimRetentionPolicy": {"whenScaled": "Delete"}}}, None, False),
+ ("sts Retain", 4, req("UPDATE", "apps", "statefulsets"), {"spec": {"persistentVolumeClaimRetentionPolicy": {"whenScaled": "Retain"}}}, None, True),
+ # ServiceAccount
+ ("create job SA puissant", 5, req("CREATE", "batch", "jobs"), {"spec": {"template": {"spec": pod(serviceAccountName="argocd-application-controller")}}}, None, False),
+ ("create job SA default", 5, req("CREATE", "batch", "jobs"), {"spec": {"template": {"spec": pod()}}}, None, True),
+ ("update deploy change SA", 5, req(*D), dep(pod(serviceAccountName="big")), dep(pod(serviceAccountName="app")), False),
+ ("update deploy garde SA", 5, req(*D), dep(pod(serviceAccountName="app")), dep(pod(serviceAccountName="app")), True),
+ # volumes
+ ("create PVC volume", 6, req("CREATE", "apps", "deployments"), dep(pod(volumes=[{"name": "v", "persistentVolumeClaim": {"claimName": "data"}}])), None, False),
+ ("update ajoute nfs", 6, req(*D), dep(pod(volumes=[{"name": "v", "nfs": {"server": "s", "path": "/"}}])), dep(pod()), False),
+ ("update garde PVC existant", 6, req(*D), dep(pod(volumes=[{"name": "v", "persistentVolumeClaim": {"claimName": "data"}}])), dep(pod(volumes=[{"name": "v", "persistentVolumeClaim": {"claimName": "data"}}])), True),
+ ("update autre PVC", 6, req(*D), dep(pod(volumes=[{"name": "v", "persistentVolumeClaim": {"claimName": "other"}}])), dep(pod(volumes=[{"name": "v", "persistentVolumeClaim": {"claimName": "data"}}])), False),
+ ("create secret volume", 6, req(), {"spec": pod(volumes=[{"name": "v", "secret": {"secretName": "s"}}])}, None, False),
+ ("create configMap volume", 6, req(), {"spec": pod(volumes=[{"name": "v", "configMap": {"name": "c"}}])}, None, True),
+ # hôte
+ ("clean pod", 7, req(), {"spec": pod()}, None, True),
+ ("hostPath pod", 7, req(), {"spec": pod(volumes=[{"name": "v", "hostPath": {"path": "/"}}])}, None, False),
+ ("hostPID deploy", 7, req("CREATE", "apps", "deployments"), dep(pod(hostPID=True)), None, False),
+ ("privileged cronjob", 7, req("CREATE", "batch", "cronjobs"), {"spec": {"jobTemplate": {"spec": {"template": {"spec": pod(c={"securityContext": {"privileged": True}})}}}}}, None, False),
+ ("capabilities add", 7, req("CREATE", "apps", "deployments"), dep(pod(c={"securityContext": {"capabilities": {"add": ["SYS_ADMIN"]}}})), None, False),
+ ("capabilities drop", 7, req("CREATE", "apps", "deployments"), dep(pod(c={"securityContext": {"capabilities": {"drop": ["ALL"]}}})), None, True),
+ ("hostPort", 7, req("CREATE", "apps", "deployments"), dep(pod(c={"ports": [{"containerPort": 80, "hostPort": 80}]})), None, False),
+ ("nodeName", 7, req("CREATE", "apps", "deployments"), dep(pod(nodeName="n1")), None, False),
+ ("allowPrivilegeEscalation", 7, req("CREATE", "apps", "deployments"), dep(pod(c={"securityContext": {"allowPrivilegeEscalation": True}})), None, False),
+ ("clean deploy", 7, req("CREATE", "apps", "deployments"), dep(pod()), None, True),
+ ("delete (no podspec)", 7, req("DELETE", "", "pods"), None, None, True),
+ # Secrets
+ ("create job secretKeyRef", 8, req("CREATE", "batch", "jobs"), {"spec": {"template": {"spec": pod(c={"env": [sec]})}}}, None, False),
+ ("update ajoute secretKeyRef", 8, req(*D), dep(pod(c={"env": [sec]})), dep(pod()), False),
+ ("update garde secretKeyRef", 8, req(*D), dep(pod(c={"env": [sec]})), dep(pod(c={"env": [sec]})), True),
+ ("update ajoute envFrom secretRef", 8, req(*D), dep(pod(c={"envFrom": [{"secretRef": {"name": "s"}}]})), dep(pod()), False),
+ ("create clean job", 8, req("CREATE", "batch", "jobs"), {"spec": {"template": {"spec": pod()}}}, None, True),
 ]
 fails = 0
-for name, idx, r, obj, want in cases:
-    if name == "conditions": continue
+for name, idx, r, obj, old, want in cases:
     expr = vap["spec"]["validations"][idx]["expression"]
-    act = {"request": r, "object": obj}
+    act = {"request": r, "object": obj, "oldObject": old}
     try: got = run(expr, act)
     except Exception as e: print("ERR ", name, repr(e)[:200]); fails += 1; continue
     ok = got == want

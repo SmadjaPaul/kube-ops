@@ -48,7 +48,7 @@ spec:
               "name": "view"
             }),
             "subjects": dyn([
-              {"kind": "Group", "apiGroup": "rbac.authorization.k8s.io", "name": "system:serviceaccounts:admin-ia"}
+              {"kind": "ServiceAccount", "name": "admin-ia", "namespace": "admin-ia"}
             ])
           }
         ]

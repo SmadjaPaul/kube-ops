@@ -37,6 +37,16 @@ spec:
       expression: >-
         variables.kind == 'pods' ? object.spec :
         (variables.kind == 'cronjobs' ? object.spec.jobTemplate.spec.template.spec : object.spec.template.spec)
+    - name: oldPodSpec
+      expression: >-
+        !variables.hasPodSpec || request.operation != 'UPDATE' ? {} :
+        (variables.kind == 'pods' ? oldObject.spec :
+        (variables.kind == 'cronjobs' ? oldObject.spec.jobTemplate.spec.template.spec : oldObject.spec.template.spec))
+    - name: oldContainers
+      expression: >-
+        !variables.hasPodSpec || request.operation != 'UPDATE' ? [] :
+        variables.oldPodSpec.containers +
+        (has(variables.oldPodSpec.initContainers) ? variables.oldPodSpec.initContainers : [])
     - name: containers
       expression: >-
         variables.podSpec.containers +
@@ -49,33 +59,72 @@ spec:
     # Pas de changement de ses propres droits ni du garde-fou.
     - expression: >-
         !(request.resource.group in ['rbac.authorization.k8s.io', 'admissionregistration.k8s.io']) &&
-        !(request.resource.group == '' && variables.kind == 'serviceaccounts' && request.operation != 'CREATE' &&
-        request.namespace == 'admin-ia') &&
+        !(request.resource.group == '' && variables.kind == 'serviceaccounts' && request.namespace == 'admin-ia' &&
+        request.operation != 'CREATE') &&
         !(variables.kind == 'namespaces' && request.operation != 'CREATE')
       message: "admin-ia : droits, garde-fous et namespaces ne se changent pas sans accord de Paul"
-    # Pas de jeton, d'exec, d'éviction (drain) ni de port-forward.
+    # Pas de jeton, d'exec, d'éviction (drain), de port-forward ni de conteneur éphémère.
     - expression: >-
-        !(has(request.subResource) && request.subResource in ['token', 'exec', 'attach', 'portforward', 'eviction'])
+        !(has(request.subResource) && request.subResource in ['token', 'exec', 'attach', 'portforward', 'eviction', 'ephemeralcontainers'])
       message: "admin-ia : sous-ressource refusée"
-    # Seule voie Kubernetes vers l'hôte : refusée.
+    # Pas de suppression par ramasse-miettes ni par finaliseur : ownerReferences et finalizers ne changent pas.
+    - expression: >-
+        !(request.operation in ['CREATE', 'UPDATE']) || (
+        (request.operation == 'CREATE' ? !has(object.metadata.ownerReferences) || size(object.metadata.ownerReferences) == 0 :
+        (has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []) ==
+        (has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : [])) &&
+        (request.operation == 'CREATE' ? !has(object.metadata.finalizers) || size(object.metadata.finalizers) == 0 :
+        (has(object.metadata.finalizers) ? object.metadata.finalizers : []) ==
+        (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : [])))
+      message: "admin-ia : ownerReferences et finalizers ne se changent pas (suppression indirecte)"
+    # Pas de suppression des volumes d'un StatefulSet par réglage.
+    - expression: >-
+        !(request.operation in ['CREATE', 'UPDATE'] && request.resource.group == 'apps' && variables.kind == 'statefulsets') ||
+        !has(object.spec.persistentVolumeClaimRetentionPolicy) ||
+        !((has(object.spec.persistentVolumeClaimRetentionPolicy.whenDeleted) && object.spec.persistentVolumeClaimRetentionPolicy.whenDeleted == 'Delete') ||
+        (has(object.spec.persistentVolumeClaimRetentionPolicy.whenScaled) && object.spec.persistentVolumeClaimRetentionPolicy.whenScaled == 'Delete'))
+      message: "admin-ia : persistentVolumeClaimRetentionPolicy Delete refusé"
+    # Pas de ServiceAccount plus puissant : un workload garde le sien ou prend `default`.
+    - expression: >-
+        !variables.hasPodSpec || (
+        (has(variables.podSpec.serviceAccountName) ? variables.podSpec.serviceAccountName : '') in ['', 'default'] ||
+        (request.operation == 'UPDATE' &&
+        (has(variables.podSpec.serviceAccountName) ? variables.podSpec.serviceAccountName : '') ==
+        (has(variables.oldPodSpec.serviceAccountName) ? variables.oldPodSpec.serviceAccountName : '')))
+      message: "admin-ia : un workload ne change pas de ServiceAccount"
+    # Volumes : seuls configMap, emptyDir, downwardAPI sont nouveaux ; tout autre volume (PVC, réseau, Secret,
+    # projeté, hostPath) doit déjà exister à l'identique dans l'objet en place.
+    - expression: >-
+        !variables.hasPodSpec || !has(variables.podSpec.volumes) || variables.podSpec.volumes.all(v,
+        has(v.configMap) || has(v.emptyDir) || has(v.downwardAPI) ||
+        (request.operation == 'UPDATE' && has(variables.oldPodSpec.volumes) && variables.oldPodSpec.volumes.exists(o, o == v)))
+      message: "admin-ia : un volume nouveau est limité à configMap, emptyDir, downwardAPI"
+    # Pas de hôte : réseau, PID, IPC, hostPath, nodeName, hostPort, privilèges.
     - expression: >-
         !variables.hasPodSpec || !(
         (has(variables.podSpec.hostNetwork) && variables.podSpec.hostNetwork) ||
         (has(variables.podSpec.hostPID) && variables.podSpec.hostPID) ||
         (has(variables.podSpec.hostIPC) && variables.podSpec.hostIPC) ||
+        (has(variables.podSpec.nodeName) && variables.podSpec.nodeName != '') ||
         (has(variables.podSpec.volumes) && variables.podSpec.volumes.exists(v, has(v.hostPath))) ||
-        variables.containers.exists(c, has(c.securityContext) && has(c.securityContext.privileged) && c.securityContext.privileged))
-      message: "admin-ia : pod avec accès à l'hôte refusé"
-    # Voie vers les valeurs de Secret : un nouveau workload ne référence aucun Secret. LIMITE : cette règle ne couvre
-    # pas la MODIFICATION d'un workload existant (ajouter un secretKeyRef puis lire ses journaux) ; ce cas reste
-    # couvert par l'audit et la règle de comportement, pas par un droit (admin-ia.md, section « Limites »).
-    - expression: >-
-        !variables.hasPodSpec || request.operation != 'CREATE' || !(
         variables.containers.exists(c,
-        (has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef))) ||
-        (has(c.envFrom) && c.envFrom.exists(f, has(f.secretRef)))) ||
-        (has(variables.podSpec.volumes) && variables.podSpec.volumes.exists(v, has(v.secret) || has(v.projected))))
-      message: "admin-ia : un nouveau workload ne référence aucun Secret"
+        (has(c.ports) && c.ports.exists(p, has(p.hostPort) && p.hostPort != 0)) ||
+        (has(c.securityContext) && (
+        (has(c.securityContext.privileged) && c.securityContext.privileged) ||
+        (has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation) ||
+        (has(c.securityContext.procMount) && c.securityContext.procMount == 'Unmasked') ||
+        (has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) &&
+        size(c.securityContext.capabilities.add) > 0)))))
+      message: "admin-ia : pod avec accès à l'hôte ou privilèges refusé"
+    # Voie vers les valeurs de Secret : création ET modification. Une référence à un Secret doit déjà exister à
+    # l'identique dans l'objet en place (aucune nouvelle). Les volumes Secret sont couverts par la règle des volumes.
+    - expression: >-
+        !variables.hasPodSpec || variables.containers.all(c,
+        (!has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef) ||
+        variables.oldContainers.exists(o, has(o.env) && o.env.exists(x, x == e)))) &&
+        (!has(c.envFrom) || c.envFrom.all(f, !has(f.secretRef) ||
+        variables.oldContainers.exists(o, has(o.envFrom) && o.envFrom.exists(x, x == f)))))
+      message: "admin-ia : aucune nouvelle référence à un Secret"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

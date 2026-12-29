@@ -207,6 +207,7 @@ readonly RESERVED_PATHS=(
   'k8s/applications/automation/hassio/ha-mcp-token-rotate.yaml'
   'k8s/applications/media/immich/immich-server/serviceaccount.yaml'
   'k8s/applications/platform/agent-operator-access/cronjob-run.yaml'
+  'k8s/applications/platform/agent-operator-access/admin-ia-rolebindings.yaml'
   'k8s/applications/platform/rhdh-poc/smoke.yaml'
   # Garde-fous de l’improver (PLT-982) : les tests qui gardent juges, mergeur et garde-fous
   # d’agents sont réservés au merge humain, comme les garde-fous eux-mêmes.

@@ -33,7 +33,12 @@ groups = {g for r in role["rules"] for g in r["apiGroups"]}
 verbs = {v for r in role["rules"] for v in r["verbs"]}
 check("aucun Secret", "secrets" not in res)
 check("aucun argoproj.io ni external-secrets.io en écriture", not ({"argoproj.io", "external-secrets.io"} & groups))
-check("resources * limité aux groupes nommés (jamais le groupe core)", all("" not in r["apiGroups"] for r in role["rules"] if "*" in r["resources"]))
+check("aucun resources * (rôle minimal)", all("*" not in r["resources"] for r in role["rules"]))
+check("aucun PVC, quota, réseau, CRD, namespaces dans le rôle d'écriture",
+      not ({"persistentvolumeclaims", "persistentvolumes", "namespaces", "resourcequotas", "limitranges", "serviceaccounts", "daemonsets"} & res)
+      and groups <= {"", "apps", "batch"})
+check("aucun verbe d'écriture sur le groupe core hors configmaps, services, pods",
+      all(set(r["resources"]) <= {"configmaps", "services", "pods", "pods/log"} for r in role["rules"] if r["apiGroups"] == [""]))
 check("aucun groupe RBAC ni admission", not ({"rbac.authorization.k8s.io", "admissionregistration.k8s.io"} & groups))
 check("aucun nodes", not any(x.startswith("nodes") for x in res))
 check("aucun exec, attach, portforward, eviction, token", not any(re.search(r"exec|attach|portforward|eviction|token", x) for x in res))
@@ -42,16 +47,29 @@ check("aucun bind, escalate, impersonate, *", not ({"bind", "escalate", "imperso
 star = [r for r in role["rules"] if "*" in r["resources"]]
 check("resources * sans delete", all("delete" not in r["verbs"] for r in star))
 
-# 3. Liaison par le groupe des ServiceAccount du namespace admin-ia seulement.
+# 3. Aucun ClusterRoleBinding d'écriture ; lecture liée au ServiceAccount (pas au groupe) ; écriture = scope.tsv.
 crbs = [d for d in docs if d["kind"] == "ClusterRoleBinding"]
-check("liaisons sur system:serviceaccounts:admin-ia seulement",
-      crbs and all(s["kind"] == "Group" and s["name"] == "system:serviceaccounts:admin-ia" for b in crbs for s in b["subjects"]))
+check("aucun ClusterRoleBinding vers admin-ia-write", all(b["roleRef"]["name"] != "admin-ia-write" for b in crbs))
+check("ClusterRoleBinding : lecture seule, ServiceAccount admin-ia exact",
+      crbs and all(b["roleRef"]["name"] == "agent-operator-cluster-read" and len(b["subjects"]) == 1 and
+                   b["subjects"][0] == {"kind": "ServiceAccount", "name": "admin-ia", "namespace": "admin-ia"} for b in crbs))
 check("pas de rôle cluster-admin ni admin", all(b["roleRef"]["name"] not in ("cluster-admin", "admin", "edit") for b in crbs))
+scope = sorted(l.split("\t")[0] for l in open("k8s/infrastructure/security/agent-operator/scope.tsv") if l.strip() and not l.startswith("#"))
+rbs = [d for d in yaml.safe_load_all(open("k8s/applications/platform/agent-operator-access/admin-ia-rolebindings.yaml")) if d]
+check("RoleBindings d'écriture = scope.tsv", sorted(d["metadata"]["namespace"] for d in rbs) == scope)
+check("RoleBindings : rôle et sujet exacts", all(
+    d["roleRef"]["name"] == "admin-ia-write" and d["roleRef"]["kind"] == "ClusterRole" and
+    d["subjects"] == [{"kind": "ServiceAccount", "name": "admin-ia", "namespace": "admin-ia"}] for d in rbs))
+check("admin-ia et admin-ia-renewer hors scope.tsv", not ({"admin-ia", "admin-ia-renewer", "argocd", "kube-system", "auth", "optio"} & set(scope)))
+vp = open(D + "/view-per-namespace.yaml").read()
+check("lecture view liée au ServiceAccount", '"kind": "ServiceAccount", "name": "admin-ia"' in vp and "Group" not in vp.split("subjects")[1])
 
 # 4. Garde-fou d'admission.
 vap = next(d for d in docs if d["kind"] == "ValidatingAdmissionPolicy")
 txt = yaml.dump(vap)
-for needle in ("admin-ia", "DELETE", "rbac.authorization.k8s.io", "eviction", "hostPath", "privileged", "hostPID"):
+for needle in ("admin-ia", "DELETE", "rbac.authorization.k8s.io", "eviction", "hostPath", "privileged", "hostPID",
+               "ownerReferences", "finalizers", "persistentVolumeClaimRetentionPolicy", "serviceAccountName",
+               "secretKeyRef", "capabilities", "hostPort", "nodeName", "ephemeralcontainers"):
     check("policy mentionne " + needle, needle in txt)
 check("policy failurePolicy Fail", vap["spec"]["failurePolicy"] == "Fail")
 
@@ -62,6 +80,7 @@ for c in ("can no delete persistentvolumeclaims", "can no delete namespaces", "c
           "can no create serviceaccounts --subresource=token", "can no impersonate users", "can yes get nodes"):
     check("renew.sh : " + c, c in sh)
 check("écriture Doppler après les contrôles", sh.index("contrôles refusés") < sh.index("--data @-"))
+check("KUBECONFIG remis à zéro à chaque harness", "unset KUBECONFIG" in sh)
 check("jeton jamais affiché", not re.search(r'echo[^|\n]*(\$token|kubeconfig")', sh))
 check("un seul ServiceAccount admin-ia", [d["metadata"]["name"] for d in docs if d["kind"] == "ServiceAccount"] == ["admin-ia"])
 check("jti de chaque jeton journalisé", "jti=" in sh and 'echo "HARNESS $h' in sh)
@@ -78,7 +97,9 @@ check("blueprint : jeton par !Env", "key: !Env ADMIN_IA_CLAUDE_CODE_AUTHENTIK_TO
 check("blueprint : un jeton nommé par harness", "identifier: admin-ia-claude-code" in bp and "username: admin-ia\n" in bp)
 check("blueprint : aucun droit d'écriture Authentik", not re.search(r"permissions:(?:\n\s+- [\w.]+)*\n\s+- authentik_\w+\.(add|change|delete)_", bp))
 argo = open("k8s/infrastructure/controllers/argocd/values.yaml").read()
-check("Argo CD : admin-ia sans sync ni delete", "role:admin-ia, applications, sync" not in argo and "role:admin-ia, applications, delete" not in argo and "g, admin-ia, role:admin-ia" in argo)
+check("Argo CD : aucun droit admin-ia (la lecture passe par kubectl)", "admin-ia" not in argo)
+check("Authentik : aucune liaison admin-ia sur l'application Argo CD",
+      "admin-ia" not in open("k8s/infrastructure/auth/authentik/extra/blueprints/apps-argocd.yaml").read())
 import subprocess
 r = subprocess.run([sys.executable, "-I", "tests/agent-guard/admin-ia-cel.py"])
 if r.returncode: ko("expressions CEL du garde-fou")

@@ -192,13 +192,6 @@ configs:
       g, authentik-admins, role:admin
       g, dev, role:readonly
       g, argocd-mcp, role:readonly
-      # Admin IA (29/12/2026) : lecture et journaux ; les changements passent par Git, jamais par Argo (pas de
-      # sync, donc pas de prune ; pas de delete). Le groupe vient de la claim `groups` d'Authentik.
-      p, role:admin-ia, applications, get, */*, allow
-      p, role:admin-ia, applicationsets, get, */*, allow
-      p, role:admin-ia, projects, get, *, allow
-      p, role:admin-ia, logs, get, */*, allow
-      g, admin-ia, role:admin-ia
 
 crds:
   install: true

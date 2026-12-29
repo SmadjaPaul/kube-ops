@@ -43,6 +43,7 @@ for h in $HARNESSES; do
     contexts: [{name: "admin-ia", context: {cluster: "homelab", user: "admin-ia"}}],
     "current-context": "admin-ia"}' >"$W/kubeconfig"
   rm -f "$W/token"
+  unset KUBECONFIG
   export KUBECONFIG="$W/kubeconfig"
 
   fails=0

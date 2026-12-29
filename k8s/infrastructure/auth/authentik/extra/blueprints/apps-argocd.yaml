@@ -63,11 +63,3 @@ entries:
       target: !KeyOf argocd_application
       group: !Find [authentik_core.group, [name, "dev"]]
     attrs: {order: 3}
-
-  # Admin IA (D. de Paul 29/12/2026) : lecture seule dans Argo CD (rôle admin-ia, controllers/argocd/values.yaml).
-  - id: argocd_admin_ia_binding
-    model: authentik_policies.policybinding
-    identifiers:
-      target: !KeyOf argocd_application
-      group: !Find [authentik_core.group, [name, "admin-ia"]]
-    attrs: {order: 4}
