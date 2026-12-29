@@ -131,10 +131,12 @@ and rebind `.github/polyfin/private-pilot-admission.json` before any merge.
   database, and Polyfin has no backup (PLT-1099): accounts, watch state and
   settings can be lost. Risk accepted in chat on 2026-12-29
   (« J'accepte la mise à jour »).
-- After the upgrade, turn on **Settings > Playback > Allow redirects for
-  Android TV and Moonfin** (0.158.0). Without it, those apps' byte-range
-  requests go through the pod (since 0.127.0). It is a server setting that
-  `terraform-provider-polyfin` does not manage.
+- After the upgrade, **Settings > Playback > Allow redirects for
+  Android TV and Moonfin** (0.158.0) must be on. Without it, those apps' byte-range
+  requests go through the pod (since 0.127.0). `homelab-infra`
+  `terraform/polyfin` sets it (`redirect_android_ranges`, provider 0.1.12),
+  applied through ARC after this upgrade. It only acts together with
+  **Send apps to the source** = Everyone, already set there.
 
 ### Upgrade 0.117.2 to 0.126.0 (proposed 2026-12-26)
 
