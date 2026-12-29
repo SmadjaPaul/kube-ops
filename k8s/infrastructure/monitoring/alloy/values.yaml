@@ -506,6 +506,36 @@ alloy:
           action              = "drop"
           drop_counter_reason = "unifi_not_in_allowlist"
         }
+        // Aucun nom de domaine, d'hôte ni d'appareil ne doit atteindre Loki. La ligne est
+        // reconstruite à partir de champs extraits un à un (nom d'événement, adresses, ports,
+        // protocole) : tout autre champ, domaine compris, est abandonné. Une clé CEF qui ne
+        // correspond pas laisse un champ vide, visible au contrôle des premiers paquets
+        // (NOT_TESTED, kube-ops#3392). Les delimiteurs Go sont échappés pour Helm.
+        stage.regex {
+          expression = `^(?:[^|]*\|){5}(?P<cef_name>[^|]*)\|`
+        }
+        stage.regex {
+          expression = `\b(?:src|UNIFIsrcIp|UNIFIsrcIP)=(?P<src>[0-9a-fA-F.:]+)`
+        }
+        stage.regex {
+          expression = `\b(?:dst|UNIFIdstIp|UNIFIdstIP)=(?P<dst>[0-9a-fA-F.:]+)`
+        }
+        stage.regex {
+          expression = `\b(?:spt|UNIFIsrcPort)=(?P<spt>[0-9]+)`
+        }
+        stage.regex {
+          expression = `\b(?:dpt|UNIFIdstPort)=(?P<dpt>[0-9]+)`
+        }
+        stage.regex {
+          expression = `\b(?:proto|UNIFIprotocol)=(?P<proto>[A-Za-z0-9]+)`
+        }
+        stage.template {
+          source   = "unifi_line"
+          template = `{{ "{{" }} .cef_name {{ "}}" }} src={{ "{{" }} .src {{ "}}" }} dst={{ "{{" }} .dst {{ "}}" }} spt={{ "{{" }} .spt {{ "}}" }} dpt={{ "{{" }} .dpt {{ "}}" }} proto={{ "{{" }} .proto {{ "}}" }}`
+        }
+        stage.output {
+          source = "unifi_line"
+        }
         stage.limit {
           rate  = 20
           burst = 200
