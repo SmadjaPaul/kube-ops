@@ -58,11 +58,8 @@ catalog:
   # internationale (api.minimax.io), sans palier de contexte publie.
   - model: MiniMax-M4
     aliases:
-      - text/research
-      - text/strong
       - text/strongest
       - code/strong
-      - personal/rakazo-minimax
     usd_per_million_tokens:
       input: "0.80"
       output: "3.10"
@@ -79,6 +76,9 @@ catalog:
       - code/standard
       - review/default
       - personal/famille
+      - text/strong
+      - text/research
+      - personal/rakazo-minimax
     usd_per_million_tokens:
       input: "0.30"
       output: "1.20"
