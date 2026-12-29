@@ -3438,7 +3438,7 @@ binds:
                     - *memoire_target
                     - *pf_graf
                     # UniFi Network (PLT-705, read only): six GET operations, key of a read-only local user. TLS is verified
-                    # with the controller CA in /config/unifi-ca-certificate.txt (placeholder until the real CA is confirmed: the call fails closed).
+                    # with the controller certificate in /config/unifi-ca-certificate.txt (self-signed, unifi.local, SHA-256 321f7878bb4f4e29fa90436b6aa57ca2f33a7c61224c826585aeabeae180b4a3, read on the LAN by the Mac, 29/12/2026).
                     - name: unifi
                       openapi:
                         host: https://10.0.20.1
@@ -3448,8 +3448,10 @@ binds:
                           key:
                             value: "${UNIFI_MCP_API_KEY:-absent}"
                             location: {header: {name: x-api-key}}
+                        # The controller certificate is self-signed for `unifi.local` and trusted as its own authority; the host is an IP.
                         backendTLS:
                           root: /config/unifi-ca-certificate.txt
+                          subjectAltNames: [unifi.local]
                         http:
                           requestTimeout: 15s
   # Copie de accueil.json (le test compare) : boucle locale pour la cible `accueil`, port absent du Service
