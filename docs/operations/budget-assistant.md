@@ -35,7 +35,7 @@ Pour arrêter : retirer le connecteur, et supprimer la clé dans Sure (effet imm
 - Une clé `read_write` permet de supprimer dans Sure ; seule la passerelle l'interdit. Ne jamais coller cette clé ailleurs que dans ce connecteur.
 - Le contenu lu part chez le fournisseur du modèle : l'accord de la personne est demandé avant (D-2026-12-25-02).
 - La personne se connecte elle-même à sa banque ; aucun outil ne reçoit d'identifiant bancaire.
-- Les arguments des écritures ne sont pas bornés champ par champ (schéma OpenAPI seulement). À durcir si une personne l'utilise : `NOT_PROVEN`.
+- Champs acceptés par les écritures (relus le 29/12/2026 dans `sure-openapi.json` et dans le code de Sure 0.7.5-hotfix.3) : aucun ne désigne un foyer, un utilisateur, un rôle ou un droit. Les comptes (`account_id`) sont cherchés dans le foyer de la personne, la catégorie parente aussi, le commerçant d'une récurrente aussi. Un seul point n'est pas prouvé : `category_id`, `merchant_id` et `tag_ids` d'une transaction ne montrent pas de contrôle de foyer dans le contrôleur. Viser un autre foyer demande l'identifiant d'un objet de ce foyer, un UUID aléatoire que la lecture n'expose jamais : risque faible, `NOT_PROVEN`. À fermer par l'essai à deux comptes (un identifiant du foyer B refusé depuis le foyer A) avant d'ouvrir à une deuxième personne. Pas de gardes champ par champ de plus : le schéma OpenAPI limite déjà les champs connus.
 
 ## Ajouter ou couper
 
