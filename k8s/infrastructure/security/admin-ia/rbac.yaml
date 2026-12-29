@@ -63,3 +63,19 @@ subjects:
   - kind: ServiceAccount
     name: admin-ia
     namespace: admin-ia
+---
+# Redémarrer un service hors de scope.tsv : supprimer ses pods (restart.tsv, un RoleBinding par namespace).
+# Un pod supprimé est recréé par son contrôleur à partir de SON modèle : l'agent ne change ni image, ni commande,
+# ni volume, ni droit. Il ne passe ni par `patch` d'un Deployment (qui ouvrirait tout le modèle de pod), ni par
+# l'éviction. Le volume de données (PVC) survit ; seuls les emptyDir sont perdus.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: admin-ia-restart
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, delete]

@@ -1,0 +1,17 @@
+# Namespaces où l'admin IA peut redémarrer un pod (supprimer un pod = le contrôleur le recrée) sans y écrire autre chose.
+# Source unique de admin-ia-restart-rolebindings.yaml ; chaque namespace est une destination du projet Argo applications.
+# Exclus : tout namespace d'infrastructure, d'identité, de réseau ou de stockage ; scope.tsv (déjà en écriture).
+hindsight-personal
+home-assistant
+immich
+invoice-ninja
+karakeep
+matrix
+mealie
+paperless
+romm
+rustical-pilot
+sure
+trilium
+vikunja
+wellness

@@ -5,4 +5,5 @@ kind: Kustomization
 resources:
   - rolebindings.yaml
   - admin-ia-rolebindings.yaml
+  - admin-ia-restart-rolebindings.yaml
   - cronjob-run.yaml

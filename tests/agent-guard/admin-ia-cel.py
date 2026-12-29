@@ -24,6 +24,7 @@ pod = lambda **k: {"containers": [{"name": "c", "image": "i", **k.pop("c", {})}]
 dep = lambda sp, **k: {"spec": {"template": {"spec": sp}}, **k}
 sec = {"name": "a", "valueFrom": {"secretKeyRef": {"name": "s", "key": "k"}}}
 D = ("UPDATE", "apps", "deployments")
+app = lambda ann, spec=None, operation=None: {"metadata": {"annotations": ann, "labels": {"l": "1"}}, "spec": spec or {"source": {"repoURL": "ok"}}, **({"operation": operation} if operation else {})}
 # (nom, index de validation, requête, objet, ancien objet, autorisé ?)
 cases = [
  ("delete pvc", 0, req("DELETE", "", "persistentvolumeclaims"), None, None, False),
@@ -88,6 +89,17 @@ cases = [
  ("update replicas avec secret volume", 9, req(*D), dep(pod(volumes=[{"name": "v", "secret": {"secretName": "s"}}])), dep(pod(volumes=[{"name": "v", "secret": {"secretName": "s"}}])), True),
  ("update image avec secret volume", 9, req(*D), dep(pod(c={"image": "evil"}, volumes=[{"name": "v", "secret": {"secretName": "s"}}])), dep(pod(volumes=[{"name": "v", "secret": {"secretName": "s"}}])), False),
  ("update image sans secret", 9, req(*D), dep(pod(c={"image": "new"})), dep(pod()), True),
+ # Argo CD : seule l'annotation refresh
+ ("argo refresh hard", 10, req("UPDATE", "argoproj.io", "applications", ns="argocd"), app({"argocd.argoproj.io/refresh": "hard"}), app({}), True),
+ ("argo refresh normal", 10, req("UPDATE", "argoproj.io", "applications", ns="argocd"), app({"argocd.argoproj.io/refresh": "normal"}), app({}), True),
+ ("argo refresh valeur libre", 10, req("UPDATE", "argoproj.io", "applications", ns="argocd"), app({"argocd.argoproj.io/refresh": "x"}), app({}), False),
+ ("argo autre annotation", 10, req("UPDATE", "argoproj.io", "applications", ns="argocd"), app({"a": "b"}), app({}), False),
+ ("argo spec change", 10, req("UPDATE", "argoproj.io", "applications", ns="argocd"), app({}, spec={"source": {"repoURL": "evil"}}), app({}), False),
+ ("argo operation sync prune", 10, req("UPDATE", "argoproj.io", "applications", ns="argocd"), app({}, operation={"sync": {"prune": True}}), app({}), False),
+ ("argo operation inchangée", 10, req("UPDATE", "argoproj.io", "applications", ns="argocd"), app({"argocd.argoproj.io/refresh": "hard"}, operation={"sync": {}}), app({}, operation={"sync": {}}), True),
+ ("argo create application", 10, req("CREATE", "argoproj.io", "applications", ns="argocd"), app({}), None, False),
+ ("argo appproject", 10, req("UPDATE", "argoproj.io", "appprojects", ns="argocd"), app({}), app({}), False),
+ ("argo supprime annotation existante", 10, req("UPDATE", "argoproj.io", "applications", ns="argocd"), app({}), app({"keep": "1"}), False),
 ]
 fails = 0
 for name, idx, r, obj, old, want in cases:

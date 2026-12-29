@@ -64,12 +64,35 @@ check("admin-ia et admin-ia-renewer hors scope.tsv", not ({"admin-ia", "admin-ia
 vp = open(D + "/view-per-namespace.yaml").read()
 check("lecture view liée au ServiceAccount", '"kind": "ServiceAccount", "name": "admin-ia"' in vp and "Group" not in vp.split("subjects")[1])
 
+# 3b. Redémarrage hors scope.tsv : supprimer des pods seulement, dans les namespaces de restart.tsv ; refresh Argo sans prune.
+rr = next(d for d in docs if d["kind"] == "ClusterRole" and d["metadata"]["name"] == "admin-ia-restart")
+check("admin-ia-restart : pods seulement (get, list, watch, delete)",
+      len(rr["rules"]) == 1 and rr["rules"][0]["resources"] == ["pods"] and set(rr["rules"][0]["verbs"]) == {"get", "list", "watch", "delete"})
+restart = sorted(l.strip() for l in open(D + "/restart.tsv") if l.strip() and not l.startswith("#"))
+rrb = [d for d in yaml.safe_load_all(open("k8s/applications/platform/agent-operator-access/admin-ia-restart-rolebindings.yaml")) if d]
+check("RoleBindings de redémarrage = restart.tsv", sorted(d["metadata"]["namespace"] for d in rrb) == restart)
+check("RoleBindings de redémarrage : rôle et sujet exacts", all(
+    d["roleRef"]["name"] == "admin-ia-restart" and d["roleRef"]["kind"] == "ClusterRole" and
+    d["subjects"] == [{"kind": "ServiceAccount", "name": "admin-ia", "namespace": "admin-ia"}] for d in rrb))
+INFRA = {"auth", "argocd", "kube-system", "kube-public", "kube-node-lease", "optio", "admin-ia", "admin-ia-renewer", "cert-manager",
+         "external-secrets", "longhorn-system", "csi-proxmox", "velero", "cnpg-system", "kyverno", "gateway", "cilium-secrets",
+         "cloudflared", "external-dns-private", "monitoring", "keda", "agent-operator", "agent-observers", "default"}
+check("restart.tsv : aucun namespace d'infrastructure ni de scope.tsv", not (INFRA & set(restart)) and not (set(scope) & set(restart)))
+apps_dest = {d["namespace"] for d in yaml.safe_load(open("k8s/bootstrap/argocd-root/applications-project.yaml"))["spec"]["destinations"] if "namespace" in d}
+check("restart.tsv : destinations du projet Argo applications", set(restart) <= apps_dest)
+ar = next(d for d in docs if d["kind"] == "Role" and d["metadata"]["name"] == "admin-ia-argo-refresh")
+check("refresh Argo : applications seulement, dans argocd, sans create ni delete",
+      ar["metadata"]["namespace"] == "argocd" and len(ar["rules"]) == 1 and ar["rules"][0]["resources"] == ["applications"]
+      and not ({"create", "delete", "deletecollection", "*"} & set(ar["rules"][0]["verbs"])))
+check("refresh Argo : aucun droit sur applications/sync ni appprojects", "sync" not in yaml.dump(ar) and "appprojects" not in yaml.dump(ar))
+
 # 4. Garde-fou d'admission.
 vap = next(d for d in docs if d["kind"] == "ValidatingAdmissionPolicy")
 txt = yaml.dump(vap)
 for needle in ("admin-ia", "DELETE", "rbac.authorization.k8s.io", "eviction", "hostPath", "privileged", "hostPID",
                "ownerReferences", "finalizers", "persistentVolumeClaimRetentionPolicy", "serviceAccountName",
-               "secretKeyRef", "capabilities", "hostPort", "nodeName", "ephemeralcontainers"):
+               "secretKeyRef", "capabilities", "hostPort", "nodeName", "ephemeralcontainers",
+               "argocd.argoproj.io/refresh", "operation"):
     check("policy mentionne " + needle, needle in txt)
 check("policy failurePolicy Fail", vap["spec"]["failurePolicy"] == "Fail")
 

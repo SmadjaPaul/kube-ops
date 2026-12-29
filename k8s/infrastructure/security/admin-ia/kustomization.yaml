@@ -6,6 +6,7 @@ kind: Kustomization
 resources:
   - identity.yaml
   - rbac.yaml
+  - argo-refresh.yaml
   - view-per-namespace.yaml
   - validatingadmissionpolicy.yaml
   - renewer
