@@ -43,6 +43,8 @@ spec:
       server: '*'
     - namespace: '!arc-runners-atlas'
       server: '*'
+    - namespace: '!arc-runners-devices'
+      server: '*'
     - namespace: '!arc-runners-agent-harness'
       server: '*'
     - namespace: '!arc-runners-ha-config'

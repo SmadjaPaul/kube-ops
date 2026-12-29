@@ -225,7 +225,7 @@ jobs:
           set -euo pipefail
           source images/arc-ci-runner/gh-api.sh
           repos="$RUNNER_TEMP/served"
-          for repo in kube-ops homelab-infra website agent-harness ha-config Atlas; do
+          for repo in kube-ops homelab-infra website agent-harness ha-config Atlas devices; do
             mkdir -p "$repos/$repo.tmp"
             if ! arc_ci_runner_read_repository "$repo" "$repos/$repo.tmp"; then
               continue
