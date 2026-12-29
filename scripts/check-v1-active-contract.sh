@@ -40,7 +40,7 @@ done
 # Security patch baseline for Cilium 1.20.x (PLT-200): the deployed chart must stay
 # on 1.20.x and never fall below the baseline. Renovate keeps the baseline in step
 # with the chart bump (same package, same PR); a downgrade still fails.
-cilium_baseline=1.20.5 # renovate: datasource=helm depName=cilium registry=https://helm.cilium.io
+cilium_baseline=1.20.6 # renovate: datasource=helm depName=cilium registry=https://helm.cilium.io
 cilium_version="$(sed -n 's/^    version: \(1\.20\.[0-9][0-9]*\)$/\1/p' k8s/infrastructure/network/cilium/kustomization.yaml)"
 [[ -n "$cilium_version" ]] && [[ "$(printf '%s\n%s\n' "$cilium_baseline" "$cilium_version" | sort -V | head -n1)" == "$cilium_baseline" ]] || {
   echo "ERROR: Cilium chart must be 1.20.x and >= ${cilium_baseline} (found: ${cilium_version:-none})" >&2
