@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PLT-985: /api/v1/plugin-submissions is an upstream public route that this instance does not need.
 # The rendered application must hold exactly two HTTPRoutes, one on Gateway internal and one on Gateway
-# external (behind Cloudflare Access). In both, the first rule has no backend and stops that path,
+# external (no Cloudflare Access, D-2026-12-25-03). In both, the first rule has no backend and stops that path,
 # non-normalized forms included. Only the Gateways and the node reach the web Pod, on its port only.
 # Read-only, no cluster access. Self-test: unsafe copies must be refused.
 set -euo pipefail
