@@ -37,6 +37,14 @@ spec:
       expression: >-
         variables.kind == 'pods' ? object.spec :
         (variables.kind == 'cronjobs' ? object.spec.jobTemplate.spec.template.spec : object.spec.template.spec)
+    - name: newAnn
+      expression: >-
+        request.resource.group == 'argoproj.io' && request.operation == 'UPDATE' && has(object.metadata.annotations) ?
+        object.metadata.annotations : {}
+    - name: oldAnn
+      expression: >-
+        request.resource.group == 'argoproj.io' && request.operation == 'UPDATE' && has(oldObject.metadata.annotations) ?
+        oldObject.metadata.annotations : {}
     - name: oldPodSpec
       expression: >-
         !variables.hasPodSpec || request.operation != 'UPDATE' ? {} :
@@ -125,6 +133,19 @@ spec:
         (!has(c.envFrom) || c.envFrom.all(f, !has(f.secretRef) ||
         variables.oldContainers.exists(o, has(o.envFrom) && o.envFrom.exists(x, x == f)))))
       message: "admin-ia : aucune nouvelle référence à un Secret"
+    # Argo CD : seule la relance d'une comparaison (annotation refresh normal|hard) sur une Application ; ni spec,
+    # ni operation (pas de sync ni de prune), ni autre annotation, ni étiquette.
+    - expression: >-
+        request.resource.group != 'argoproj.io' || (
+        variables.kind == 'applications' && request.operation == 'UPDATE' &&
+        (!has(request.subResource) || request.subResource == '') &&
+        object.spec == oldObject.spec &&
+        (has(object.operation) ? object.operation : {}) == (has(oldObject.operation) ? oldObject.operation : {}) &&
+        (has(object.metadata.labels) ? object.metadata.labels : {}) == (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}) &&
+        variables.newAnn.all(k, k == 'argocd.argoproj.io/refresh' || (k in variables.oldAnn && variables.newAnn[k] == variables.oldAnn[k])) &&
+        variables.oldAnn.all(k, k == 'argocd.argoproj.io/refresh' || k in variables.newAnn) &&
+        (!('argocd.argoproj.io/refresh' in variables.newAnn) || variables.newAnn['argocd.argoproj.io/refresh'] in ['normal', 'hard']))
+      message: "admin-ia : sur Argo CD, seule l'annotation refresh (normal ou hard) d'une Application change"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

@@ -1,0 +1,238 @@
+# Généré depuis k8s/infrastructure/security/admin-ia/restart.tsv ; divergence = échec de tests/agent-guard/admin-ia-contract-test.sh.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: hindsight-personal
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: home-assistant
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: immich
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: invoice-ninja
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: karakeep
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: matrix
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: mealie
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: paperless
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: romm
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: rustical-pilot
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: sure
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: trilium
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: vikunja
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-restart
+  namespace: wellness
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ia-restart
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia

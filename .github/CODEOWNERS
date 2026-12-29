@@ -151,6 +151,7 @@
 /k8s/applications/media/immich/immich-server/serviceaccount.yaml @SmadjaPaul
 /k8s/applications/platform/agent-operator-access/cronjob-run.yaml @SmadjaPaul
 /k8s/applications/platform/agent-operator-access/admin-ia-rolebindings.yaml @SmadjaPaul
+/k8s/applications/platform/agent-operator-access/admin-ia-restart-rolebindings.yaml @SmadjaPaul
 /k8s/applications/platform/rhdh-poc/smoke.yaml @SmadjaPaul
 /tests/harness/factory-review* @SmadjaPaul
 /tests/harness/factory-merge* @SmadjaPaul

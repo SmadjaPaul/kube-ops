@@ -1,0 +1,34 @@
+# Relancer la réconciliation d'Argo CD, sans prune ni sync manuel : l'admin IA pose seulement l'annotation
+# `argocd.argoproj.io/refresh` (normal ou hard) sur une Application. Argo compare alors Git et le cluster, puis
+# applique la politique de synchronisation DÉJÀ écrite dans Git (automated, prune comme déclaré). Il ne peut pas
+# demander un sync avec prune : le champ `operation` et `spec` ne changent pas (garde admin-ia-guard, règle 9).
+# Source officielle : https://argo-cd.readthedocs.io/en/stable/user-guide/management/ (section « Refresh »).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: admin-ia-argo-refresh
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, watch, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ia-argo-refresh
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: admin-ia
+    app.kubernetes.io/part-of: security
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: admin-ia-argo-refresh
+subjects:
+  - kind: ServiceAccount
+    name: admin-ia
+    namespace: admin-ia
