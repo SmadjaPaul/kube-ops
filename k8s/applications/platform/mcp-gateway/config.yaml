@@ -3438,7 +3438,7 @@ binds:
                     - *memoire_target
                     - *pf_graf
                     # UniFi Network (PLT-705, read only): six GET operations, key of a read-only local user. TLS is verified
-                    # with the controller CA in /config/unifi-ca-certificate.txt (placeholder until the real CA is confirmed: the call fails closed).
+                    # with the controller certificate in /config/unifi-ca-certificate.txt (self-signed, unifi.local, SHA-256 321f7878bb4f4e29fa90436b6aa57ca2f33a7c61224c826585aeabeae180b4a3, read on the LAN by the Mac, 29/12/2026).
                     - name: unifi
                       openapi:
                         host: https://10.0.20.1
