@@ -1,6 +1,6 @@
 # Polyfin — family media pilot (public via Cloudflare Tunnel, application auth)
 
-Status: **OFFICIAL 0.126.0 PILOT / PUBLIC ON `tv.smadja.dev` VIA TUNNEL**.
+Status: **OFFICIAL 0.174.0 PILOT / PUBLIC ON `tv.smadja.dev` VIA TUNNEL**.
 Owner decision (chat, 2026-12-06): « pour tv.smadja.dev ça doit être publique
 via tunnel ». `tv-http-route.yaml` (object `aiostreams-family`, owned by
 Polyfin since PLT-392, backend `polyfin:80`) attaches to the `external` and
@@ -31,7 +31,7 @@ does not remove application data or cache contents.
 The T2 admission is machine-checked by
 `.github/polyfin/private-pilot-admission.json` (perimeter mode
 `public-tunnel-app-auth`) and `scripts/polyfin-admission-check.sh`. It is bound
-to the official upstream `ghcr.io/moodiness/polyfin:0.126.0` linux/amd64 digest
+to the official upstream `ghcr.io/moodiness/polyfin:0.174.0` linux/amd64 digest
 and has **no expiry** since the owner decision of 2026-12-14 (D-2026-12-14-03,
 `perimeter.publicDecision`, `expiry: "none"`). Access in front of
 `tv.smadja.dev` was the owner's condition if it broke no TV app: the Apple TV
@@ -123,6 +123,19 @@ and rebind `.github/polyfin/private-pilot-admission.json` before any merge.
 - 0.88.0 turns the Live TV pause buffer on (disk use on `polyfin-data`).
 - Rollback: reverting the pin does not undo the migrations (see « No backup » below).
 
+### Upgrade 0.126.0 to 0.174.0 (PLT-1157, 2026-12-29)
+
+- Reason: genres completed from stored details (0.141.0) and genre, year and
+  tag filters in smart lists (0.157.0), needed for the merged libraries.
+- Database migrations run at first start. An older version refuses a migrated
+  database, and Polyfin has no backup (PLT-1099): accounts, watch state and
+  settings can be lost. Risk accepted in chat on 2026-12-29
+  (« J'accepte la mise à jour »).
+- After the upgrade, turn on **Settings > Playback > Allow redirects for
+  Android TV and Moonfin** (0.158.0). Without it, those apps' byte-range
+  requests go through the pod (since 0.127.0). It is a server setting that
+  `terraform-provider-polyfin` does not manage.
+
 ### Upgrade 0.117.2 to 0.126.0 (proposed 2026-12-26)
 
 - 12 database migrations (0330 to 0341) run at first start, each in its own
@@ -137,8 +150,8 @@ and rebind `.github/polyfin/private-pilot-admission.json` before any merge.
   `polyfin.media.svc.cluster.local` name.
 - Stop before 0.127.0: from that version, Polyfin relays the byte-range
   requests of Android TV and Moonfin for HTTPS files through the pod instead of
-  redirecting them to the CDN (D-2026-12-14-04). `renovate.json` holds the
-  bound; review that relay before raising it.
+  redirecting them to the CDN. The bound that held this was lifted by
+  PLT-1157 (see above).
 
 ### Upgrade 0.89.2 to 0.117.2 (proposed 2026-12-14, owner merge required)
 

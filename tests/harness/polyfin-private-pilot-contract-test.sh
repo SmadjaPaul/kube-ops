@@ -84,8 +84,8 @@ yq -r 'select(.metadata.name == "polyfin-db-access") | .spec.ingress[1].fromEndp
 yq -r 'select(.metadata.name == "polyfin-db-access") | .spec.ingress[1].toPorts[0].ports[0].port' "$root/networkpolicy.yaml" | grep -Fx 8000 >/dev/null || {
   echo 'POLYFIN_STATIC=FAIL CNPG status port mismatch' >&2; exit 1
 }
-eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/moodiness/polyfin:0.126.0@sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8'
-[[ "$(jq -r '.image.repository + ":" + .image.tag + "@" + .image.digest' .github/polyfin/private-pilot-admission.json)" == "ghcr.io/moodiness/polyfin:0.126.0@sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8" ]] || {
+eq '.spec.template.spec.containers[0].image' "$root/deployment.yaml" 'ghcr.io/moodiness/polyfin:0.174.0@sha256:03acaed019045e75301e116a70bd1d7d2d3e76e4d41895a04ad9d25c33b60f2d'
+[[ "$(jq -r '.image.repository + ":" + .image.tag + "@" + .image.digest' .github/polyfin/private-pilot-admission.json)" == "ghcr.io/moodiness/polyfin:0.174.0@sha256:03acaed019045e75301e116a70bd1d7d2d3e76e4d41895a04ad9d25c33b60f2d" ]] || {
   echo 'POLYFIN_STATIC=FAIL admission digest mismatch' >&2; exit 1
 }
 # No expiry since the owner decision of 2026-12-14 (D-2026-12-14-03). The scan
@@ -149,7 +149,7 @@ if grep -Eq '^[[:space:]]*toEntities:|^[[:space:]]*matchPattern:|^[[:space:]]*to
 fi
 jq -r '.acceptedFindings[] | "target\t" + .id + "\tpkg\t1\t" + (if .disposition == "fixed-required" then "1.0" else "UNFIXED" end) + "\tHIGH\t" + (if .disposition == "fixed-required" then "fixed" else "affected" end)' .github/polyfin/private-pilot-admission.json > "$tmpfindings"
 bash scripts/polyfin-admission-check.sh \
-  --image 'ghcr.io/moodiness/polyfin:0.126.0@sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8' \
+  --image 'ghcr.io/moodiness/polyfin:0.174.0@sha256:03acaed019045e75301e116a70bd1d7d2d3e76e4d41895a04ad9d25c33b60f2d' \
   --findings "$tmpfindings" \
   --policy .github/polyfin/private-pilot-admission.json >/dev/null
 bash scripts/polyfin-admission-check.sh --self-test >/dev/null || {

@@ -6,27 +6,27 @@
   },
   "approval": {
     "type": "explicit-operator-risk-acceptance",
-    "scope": "Official Polyfin 0.126.0 pilot, served publicly on tv.smadja.dev through the Cloudflare Tunnel with Polyfin application authentication only (perimeter.mode public-tunnel-app-auth); tv.smadja.dev is the only admitted name (PLT-939 retired the former internal alias)",
+    "scope": "Official Polyfin 0.174.0 pilot, served publicly on tv.smadja.dev through the Cloudflare Tunnel with Polyfin application authentication only (perimeter.mode public-tunnel-app-auth); tv.smadja.dev is the only admitted name (PLT-939 retired the former internal alias)",
     "record": "Operator accepted in chat on 2026-11-30 (Europe/Paris): « J'accepte », then « Oui, continue » after the 0.89.2 scan triage (32 CVE, 30 already tracked, 2 new HIGH, fixable ones listed), for the private LAN/VPN pilot. Recorded by an agent. Evidence: workflow run 46322899587, artifact polyfin-oci-trivy-amd64. That acceptance expired on 2026-12-05T23:59:59Z. On 2026-12-06 the owner decided in chat: « pour tv.smadja.dev ça doit être publique via tunnel » (relayed by the coordinator, recorded by an agent). The finding rationales below were written for the private perimeter and were NOT re-triaged for public exposure; the image scan was NOT replayed since 2026-11-30 (run 46322899587). This record does not renew the 2026-11-30 acceptance: the owner's merge of the change that introduces perimeter.mode public-tunnel-app-auth is the explicit acceptance of these residual findings under public exposure, bounded to 7 days. RENEWAL (PLT-742c): on 2026-12-06 the owner decided in chat: « Polyfin on renouvelle, je suis ta reco » (relayed by the coordinator, recorded by an agent). The recommendation was a SINGLE renewal of at most 7 days, by reviewed PR, with a public-reachability re-analysis of CVE-2026-137992 (docs/operations/polyfin-public-renewal-2026-12.md) and Cloudflare WAF/rate-limit left as an owner gesture (NOT_TESTED, not applied). Renewals used: 1 of 1. This renewal moves expiresAt from 2026-12-13T23:59:59Z to 2026-12-20T23:59:59Z (+7 days) and is NOT renewable: a second renewal is refused by scripts/polyfin-admission-check.sh (publicDecision.renewals > 1) and by the contract test (expiry beyond 2026-12-20). The image scan was still NOT replayed since 2026-11-30. IMAGE BUMP PROPOSAL (PLT-742, 2026-12-14, written by an agent, NOT an owner decision until the owner merges it): 0.89.2 to 0.117.2 for the upstream security advisories published on 2026-12-02 (three HIGH, fixed in 0.101.0). Scan replayed on 2026-12-14 (workflow run 49264226563). CVE-2026-136270 is new, CVE-2026-78661 is gone. This change does NOT move expiresAt and does not renew anything: a public window after 2026-12-20T23:59:59Z needs a new dated owner decision. OWNER DECISION (PLT-742, 2026-12-14): Paul ordered in chat « mets à jour polyfin » (relayed by the coordinator, recorded by an agent), answering the choice between moving to 0.117.2 with the public route kept and cutting public access. The merge of this change is the acceptance of its residual findings, CVE-2026-136270 included, until the unchanged expiresAt. Admission replayed on the PR head 0af37faf12 by workflow run 49265263596 (POLYFIN_ADMISSION=PASS for platform digest sha256:7747f5f7). NO EXPIRY (PLT-742, D-2026-12-14-03): the owner decided in chat on 2026-12-14 (perimeter.publicDecision.quote, relayed by the coordinator, recorded by an agent) to keep the implementation as it is with no end date, after the upgrade. Cloudflare Access was his condition and cannot be put in front of the native TV apps. This replaces the 2026-12-20T23:59:59Z limit and the renewal rule above. The image scan and its refusals stay. TRIAGE (2026-12-26, written by an agent, NOT an owner decision until the change is merged): the scan replayed on the same digest (workflow run 51944813961) reports six HIGH findings published or rated since 2026-12-14: CVE-2026-91094, CVE-2026-119586, CVE-2026-146838, CVE-2026-150246, CVE-2026-154739, CVE-2026-154740. Each one has a dated entry in t2ResidualFindings. The image, the perimeter and the no-expiry decision do not change. IMAGE BUMP PROPOSAL (2026-12-26, written by an agent, NOT an owner decision until the change is merged): 0.117.2 to 0.126.0. Local scan of the new amd64 digest on 2026-12-26 (Trivy 0.68.2): 82 HIGH/CRITICAL occurrences, 38 CVEs, the same packages, versions and statuses as 0.117.2. The perimeter does not change. The scan of the pull request is the authoritative one.",
     "revocation": "Revoke immediately when an upstream or Debian fix is available, the digest changes, the network perimeter changes again (any other host, route, parentRef or Service exposure), a new unapproved finding appears, or anonymous access to an authenticated Polyfin API is observed. No expiry date (D-2026-12-14-03): a new image digest still needs a replayed scan and a reviewed change."
   },
   "provenance": {
     "model": "upstream-release-and-ghcr-digest",
-    "releaseUrl": "https://github.com/moodiness/polyfin/releases/tag/v0.126.0",
-    "releaseCommit": "39ed014736e110aefb9157d41ae9e45bce16f502",
-    "manifestListDigest": "sha256:05acf20dcac59527039c10e9ddfc95b24a157429143a723f89c18065491509d1",
-    "platformDigest": "sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8",
+    "releaseUrl": "https://github.com/moodiness/polyfin/releases/tag/v0.174.0",
+    "releaseCommit": "a227c6eac6ae0cdf1cd6f3c7fbbf1c16229e4308",
+    "manifestListDigest": "sha256:8f9c23ee6dc3b34706197f1e6e41e27faaf3b118aa59c94191e9d66933527863",
+    "platformDigest": "sha256:03acaed019045e75301e116a70bd1d7d2d3e76e4d41895a04ad9d25c33b60f2d",
     "cosign": "NOT_VERIFIED_UPSTREAM_SIGNATURE_NOT_FOUND",
     "githubAttestation": "NOT_FOUND",
     "decision": "Official publisher and immutable GHCR digest are verified; no upstream Cosign or GitHub attestation is claimed. Promotion remains bounded by this T2 policy and complete Trivy evidence."
   },
   "image": {
     "repository": "ghcr.io/moodiness/polyfin",
-    "tag": "0.126.0",
-    "digest": "sha256:ebbb1930f60d76929500af5864b428b0fada265143b727b25832d7115437b7b8",
+    "tag": "0.174.0",
+    "digest": "sha256:03acaed019045e75301e116a70bd1d7d2d3e76e4d41895a04ad9d25c33b60f2d",
     "platform": "linux/amd64",
-    "upstreamTag": "v0.126.0",
-    "upstreamCommit": "39ed014736e110aefb9157d41ae9e45bce16f502"
+    "upstreamTag": "v0.174.0",
+    "upstreamCommit": "a227c6eac6ae0cdf1cd6f3c7fbbf1c16229e4308"
   },
   "perimeter": {
     "mode": "public-tunnel-app-auth",
