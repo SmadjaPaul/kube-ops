@@ -203,6 +203,7 @@ REDIRECTS = {
     ],
     "mcp-plateforme-admin-ia": [
         {"matching_mode": "strict", "url": "http://localhost:8461/callback"},
+        {"matching_mode": "strict", "url": "http://localhost:8461/callback/CtcFLvu8YbYz"},
     ],
     "mcp-plateforme-rakazo": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},

@@ -392,6 +392,7 @@ entries:
       grant_types: [authorization_code, refresh_token]
       redirect_uris:
         - {url: "http://localhost:8461/callback", matching_mode: strict}
+        - {url: "http://localhost:8461/callback/CtcFLvu8YbYz", matching_mode: strict}  # Codex : suffixe tiré de l'adresse du MCP
       sub_mode: hashed_user_id
       access_token_validity: minutes=5
       refresh_token_validity: days=30

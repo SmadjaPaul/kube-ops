@@ -51,8 +51,8 @@ pas l'agent. Les agents sans humain (Optio, sessions et runners cloud) gardent u
 Rakazo par `aud`. Même lecture et mêmes gardes que Rakazo, plus trois écritures Optio : `optio_set_work_enabled` (pause ou
 reprise d'une définition), `optio_run_work` (un lancement, sans paramètre de gabarit), `optio_control_run` (action `retry`
 seule, sans `prompt`). Rakazo refuse ces trois outils. Noms et paramètres lus dans optio v0.30.0
-(`apps/api/src/services/controller-mcp.ts`) : le préfixe `optio_` s'ajoute à chaque outil. `NOT_TESTED` : appel réel ; l'écriture
-exige que la clé Optio de la cible ait le niveau `manage`, ce que ce dépôt ne peut pas vérifier.
+(`apps/api/src/services/controller-mcp.ts`) : le préfixe `optio_` s'ajoute à chaque outil. `NOT_TESTED` : appel réel.
+Les trois outils agissent sur toute définition ou tout run du workspace Optio : la passerelle ne peut pas borner la cible. L'écriture exige que la clé Optio ait le niveau `manage`, ce que ce dépôt ne peut pas vérifier.
 
 Retour OAuth sur le Mac : `http://localhost:8461/callback`. Codex y ajoute un suffixe calculé sur l'adresse du MCP :
 changer cette adresse change le suffixe à autoriser dans Authentik. Les trois agents reçoivent leur configuration de
