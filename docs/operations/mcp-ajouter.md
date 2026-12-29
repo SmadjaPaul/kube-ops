@@ -53,7 +53,8 @@ Exemple : commit `15ad80fa6` (#3020, BookOrbit, agenda, RomM, Immich).
 ## Agent de mêmes droits
 
 Deux PR, dans cet ordre : l'identité est appliquée avant sa route, car la passerelle lit les clés de signature au
-chargement. Une route a son propre client OAuth ; une audience n'est jamais partagée.
+chargement. Une route a son propre client OAuth ; une audience n'est jamais partagée entre routes. Un agent technique
+de plus n'a pas de route : il rejoint celle de la plateforme ([assistants-acces.md](assistants-acces.md)).
 
 PR 1, exemple : commit `2b543dc30` (#2967).
 
