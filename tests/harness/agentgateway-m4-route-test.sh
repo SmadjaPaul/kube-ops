@@ -4,7 +4,7 @@
 #   bash tests/harness/agentgateway-m4-route-test.sh
 #
 # MiniMax-M4 (sorti le 03/12) est ajoute comme route explicite de la passerelle, en
-# complement de `text/strong` (MiniMax-M3) et `text/fast` (MiniMax-M3.1-Flash). Le
+# complement de `text/strong` (DeepSeek-Flash depuis PLT-1101) et `text/fast` (MiniMax-M3.1-Flash). Le
 # contrat refuse :
 #
 #   - une route M4 absente, dupliquee, ou routee sous un autre alias que celui declare ici ;
@@ -23,7 +23,7 @@
 #     `review-gate` qui admet autre chose que text/strong et review/default, ou dont le budget change ;
 #   - (PLT-903) un alias de revue cite par un client autre que la porte de revue (son code et son
 #     CronJob), ou absent de la porte : la porte doit demander l alias de revue ;
-#   - un deplacement des alias existants : `text/strong` reste MiniMax-M3, `text/fast`
+#   - un deplacement des alias existants : `text/strong` pointe DeepSeek-Flash (PLT-1101, M3 retire), `text/fast`
 #     reste MiniMax-M3.1-Flash, `code/frontier` reste claude-opus-5-5 ;
 #   - une valeur de secret litterale : la cle d un modele est une reference
 #     d environnement ;
@@ -102,8 +102,8 @@ jq -rn \
   | [ $cat[] | select(.model == $model) ] as $tariff
 
   # 1. The existing Factory alias stays; one review alias is added.
-  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $code_alias, "personal/rakazo-minimax", "text/research"] | sort);
-            "MiniMax-M4 must be exposed only as the Factory, code and research aliases, and the fallback target of personal/rakazo"),
+  | [ check(([ $routed[] | .name ] | sort) != ([$alias, $code_alias] | sort);
+            "MiniMax-M4 must be exposed only as the escalation aliases text/strongest and code/strong (default aliases moved to DeepSeek-Flash, PLT-1101)"),
       check(([ $keys[] | select(((.allowedModels // []) | index($code_alias)) != null) | .metadata.name ]) != ["optio-pi"];
             "the worker alias \($code_alias) must be admitted only by the optio-pi key"),
       check(([ $routed[] | select(.name == $code_alias) | .provider.custom.formats[]? | .type ]) != ["completions"];
@@ -146,8 +146,8 @@ jq -rn \
             window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
           "the review-gate key budget changed") ] +
   # 5. Les alias existants ne bougent pas.
-  [ check(([ $models[] | select(.name == "text/strong") | .params.model ] | sort) != ["MiniMax-M3"];
-          "the alias text/strong no longer points at MiniMax-M3"),
+  [ check(([ $models[] | select(.name == "text/strong") | .params.model ] | sort) != ["DeepSeek-Flash"];
+          "the alias text/strong no longer points at DeepSeek-Flash (PLT-1101)"),
     check(([ $models[] | select(.name == "text/fast") | .params.model ] | sort) != ["MiniMax-M3.1-Flash"];
           "the alias text/fast no longer points at MiniMax-M3.1-Flash"),
     check(([ $models[] | select(.name == "code/frontier") | .params.model ] | sort) != ["claude-opus-5-5"];

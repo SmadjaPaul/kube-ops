@@ -41,29 +41,6 @@ catalog:
       url: https://platform.claude.com/docs/en/about-claude/pricing
       retrieved: "2026-12-23"
       tier: api
-  - model: MiniMax-M3
-    aliases:
-      - text/strong
-    usd_per_million_tokens:
-      input: "0.30"
-      output: "1.20"
-      cache_read: "0.06"
-    source:
-      url: https://platform.minimax.io/docs/pricing/overview
-      retrieved: "2026-11-27"
-      tier: standard
-      condition: "<= 512k input tokens"
-      note: >-
-        Prix « Permanent 50% off » de la page (le prix barré est le tarif plein) ; l'API
-        utilisee par la passerelle est api.minimax.io (plateforme internationale).
-    # Au-dela de 512k jetons d'entree, MiniMax double les trois taux. La metrique de jetons
-    # ne porte pas la taille du contexte : l'estimation du tableau garde le palier <= 512k.
-    long_context:
-      condition: "> 512k input tokens"
-      usd_per_million_tokens:
-        input: "0.60"
-        output: "2.40"
-        cache_read: "0.12"
   - model: MiniMax-M3.1-Flash
     aliases:
       - text/fast
@@ -81,10 +58,8 @@ catalog:
   # internationale (api.minimax.io), sans palier de contexte publie.
   - model: MiniMax-M4
     aliases:
-      - text/research
       - text/strongest
       - code/strong
-      - personal/rakazo-minimax
     usd_per_million_tokens:
       input: "0.80"
       output: "3.10"
@@ -101,6 +76,9 @@ catalog:
       - code/standard
       - review/default
       - personal/famille
+      - text/strong
+      - text/research
+      - personal/rakazo-minimax
     usd_per_million_tokens:
       input: "0.30"
       output: "1.20"
