@@ -343,6 +343,9 @@ alloy:
             "api_key:agentgateway_tokens:increase1d",
             // ARC (empty until listener metrics are scraped)
             "{__name__=~\"gha_(assigned_jobs|running_jobs|registered_runners|busy_runners|idle_runners)\"}",
+            // Journaux UniFi (homelab-infra#1317) : quatre compteurs d'Alloy pour savoir, sans
+            // droit nouveau, si les paquets arrivent, s'ils sont lus et s'ils sont jetés.
+            "{__name__=~\"loki_source_syslog_(entries|parsing_errors)_total|loki_process_dropped_lines_total|loki_write_sent_entries_total\",job=\"alloy\"}",
           ],
         }
         forward_to = [prometheus.relabel.grafana_cloud.receiver]
