@@ -6,6 +6,8 @@ resources:
   - rbac.yaml
   - grafana-cloud-externalsecret.yaml
   - grafana-cloud-networkpolicy.yaml
+  - unifi-syslog-service.yaml
+  - unifi-syslog-networkpolicy.yaml
 
 helmCharts:
   - name: alloy

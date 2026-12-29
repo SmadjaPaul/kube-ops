@@ -1,0 +1,26 @@
+# Réception des journaux SIEM d'UniFi (homelab-infra#1317). Adresse fixe du pool
+# internal-gateway-pool (10.0.20.192/28) : .192 Gateway interne, .193 Gateway externe,
+# .194 dns-exact-resolver ; .195 est libre (vérifié par recherche dans k8s/, 29/12/2026).
+# L'export SIEM d'UniFi n'est PAS activé : ce Service reste sans trafic jusqu'à la décision de po.
+apiVersion: v1
+kind: Service
+metadata:
+  name: unifi-syslog
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/component: unifi-syslog
+  annotations:
+    lbipam.cilium.io/ips: "10.0.20.195"
+spec:
+  type: LoadBalancer
+  # Garde l'adresse source réelle (10.0.20.1) pour la politique réseau.
+  externalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/instance: alloy
+  ports:
+    - name: syslog-udp
+      port: 1514
+      targetPort: 1514
+      protocol: UDP

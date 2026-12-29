@@ -24,6 +24,12 @@ alloy:
       port: 4318
       targetPort: 4318
       protocol: TCP
+    # Réception des journaux SIEM d'UniFi (homelab-infra#1317). Le Service exposé au LAN est
+    # unifi-syslog-service.yaml ; ce port ouvre seulement le conteneur.
+    - name: unifi-syslog-udp
+      port: 1514
+      targetPort: 1514
+      protocol: UDP
   # PLT-306: Grafana Cloud push contract. Not optional: while the Secret is
   # absent, the new pod waits and the running pod keeps the local pipelines.
   envFrom:
@@ -457,6 +463,58 @@ alloy:
             password = sys.env("GRAFANA_CLOUD_WRITE_TOKEN")
           }
         }
+      }
+
+      // ---------------------------------------------------------------------
+      // Journaux SIEM d'UniFi (homelab-infra#1317). Seuls ces trois types sont gardés :
+      // alerte d'intrusion (ips), refus du pare-feu (firewall), nouveau client (client_new).
+      // Tout le reste est jeté ici : ni DNS, ni domaines, ni trafic ordinaire. Le contenu des
+      // lignes (adresses IP) est ce qu'utilisent les règles de terraform/grafana-cloud.
+      // NOT_TESTED : le format réel (RFC 3164, clés CEF) se vérifie sur le premier paquet.
+      // ---------------------------------------------------------------------
+      loki.source.syslog "unifi" {
+        listener {
+          address       = "0.0.0.0:1514"
+          protocol      = "udp"
+          syslog_format = "rfc3164"
+          labels        = { source = "unifi" }
+        }
+        forward_to = [loki.process.unifi.receiver]
+      }
+
+      loki.process "unifi" {
+        stage.match {
+          selector = `{source="unifi"} |~ "(?i)intrusion|threat"`
+          stage.static_labels {
+            values = { unifi_class = "ips" }
+          }
+        }
+        stage.match {
+          selector = `{source="unifi", unifi_class=""} |~ "(?i)firewall|traffic blocked"`
+          stage.static_labels {
+            values = { unifi_class = "firewall" }
+          }
+        }
+        stage.match {
+          selector = `{source="unifi", unifi_class=""} |~ "(?i)new (wifi |wired )?client"`
+          stage.static_labels {
+            values = { unifi_class = "client_new" }
+          }
+        }
+        stage.match {
+          selector            = `{source="unifi", unifi_class=""}`
+          action              = "drop"
+          drop_counter_reason = "unifi_not_in_allowlist"
+        }
+        stage.limit {
+          rate  = 20
+          burst = 200
+          drop  = true
+        }
+        stage.static_labels {
+          values = { cluster = "homelab" }
+        }
+        forward_to = [loki.write.local.receiver, loki.write.grafana_cloud.receiver]
       }
 
       // OTLP is only exposed via the private Alloy ClusterIP service.
