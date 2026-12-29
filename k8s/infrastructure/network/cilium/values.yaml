@@ -46,6 +46,15 @@ operator:
       interval: 30s
       labels:
         release: kube-prometheus-stack
+  # Leader election of the operator (flags of Cilium 1.20.6; defaults 15s, 10s,
+  # 2s). On 2026-12-29 the operator pod showed 407 restarts in 26 days, and the
+  # Longhorn CSI sidecars about 420. The cause is probably a lease renewal that
+  # misses its deadline when the API server or etcd pauses. A longer lease and
+  # renew deadline ride out such pauses. One replica: no failover to lose.
+  extraArgs:
+    - --leader-election-lease-duration=60s
+    - --leader-election-renew-deadline=40s
+    - --leader-election-retry-period=5s
   resources:
     requests:
       cpu: 50m
