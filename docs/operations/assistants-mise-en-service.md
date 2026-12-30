@@ -10,6 +10,8 @@ Le pod Vikunja est à 0 réplique : réveiller l'application avant l'essai `tach
 
 ## 2. Essai à deux comptes (par module, jamais des données de la famille)
 
+Protocole complet, toutes les routes `family` et script exécutable (`tests/e2e/essai-deux-comptes.mjs`) : [assistants-essai-deux-comptes.md](assistants-essai-deux-comptes.md).
+
 1. Créer deux comptes de test A et B dans l'application, un objet témoin dans chacun.
 2. Créer une clé pour A, une pour B ; brancher un connecteur de test pour chacune.
 3. `PASS` seulement si : A lit et écrit ses objets ; A ne trouve pas l'objet de B, ni par recherche ni par identifiant (Sure : `category_id`, `merchant_id`, `tag_ids` d'une transaction : identifiant du foyer B refusé) ; une opération absente de la liste (suppression) est refusée par la passerelle ; une clé d'un autre module est refusée par la garde de format.
