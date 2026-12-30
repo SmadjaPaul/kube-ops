@@ -229,7 +229,7 @@ spec:
           args:
             - |
               i=0
-              until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'pinepods_assistant' AND to_regclass('public."APIKeys"') IS NOT NULL" 2>/dev/null)" = 1 ]; do
+              until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'pinepods_assistant' AND to_regclass('public.\"APIKeys\"') IS NOT NULL" 2>/dev/null)" = 1 ]; do
                 i=$((i+1)); [ "$i" -ge 60 ] && { echo "rôle ou tables de pinepods indisponibles" >&2; exit 1; }
                 sleep 10
               done

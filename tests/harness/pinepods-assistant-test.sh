@@ -60,6 +60,19 @@ if out:
     sys.exit("; ".join(out))
 PY
 
+# Le script du Job des droits passe par un shell : les guillemets de "APIKeys" doivent arriver intacts à psql (sinon la boucle d'attente ne finit jamais).
+python3 - "$dir/assistant.yaml" "$(mktemp -d)" <<'PY' || fail "script du Job des droits"
+import os, subprocess, sys, yaml
+job = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "Job")
+script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+tmp = sys.argv[2]
+open(f"{tmp}/psql", "w").write('#!/bin/sh\ncase "$*" in *-f*) exit 0;; esac\nprintf "%s" "$*" > "' + tmp + '/query"\necho 1\n')
+os.chmod(f"{tmp}/psql", 0o755)
+subprocess.run(["sh", "-ec", script], check=True, timeout=30, env={"PATH": f"{tmp}:/usr/bin:/bin"})
+if 'to_regclass(\'public."APIKeys"\')' not in open(f"{tmp}/query").read():
+    sys.exit("guillemets de APIKeys perdus : " + open(f"{tmp}/query").read())
+PY
+
 bindir="${PG_BINDIR:-}"
 if [ -z "$bindir" ] && command -v pg_config >/dev/null 2>&1; then
   bindir="$(pg_config --bindir)"
