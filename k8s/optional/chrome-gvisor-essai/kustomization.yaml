@@ -12,5 +12,6 @@ configMapGenerator:
   - name: chrome-gvisor-essai
     files:
       - essai.sh
+      - essai.cjs
 generatorOptions:
   disableNameSuffixHash: true
