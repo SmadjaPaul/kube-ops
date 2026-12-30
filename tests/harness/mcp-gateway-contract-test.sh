@@ -1146,8 +1146,9 @@ CALCULEES = {
     "budget": ("SURE", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                         "backendAuth": {"key": {"expression": 'sha256.encode("${SURE_ASSISTANT_SEED:-absent}:sure:" + jwt.sub)',
                                                 "location": {"header": {"name": "x-api-key"}}}}}),
-    "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-                           "backendAuth": {"key": {"expression": '"tk_" + sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)'}}}),
+    "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                           "backendAuth": {"key": {"expression": 'sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)',
+                                                   "location": {"header": {"name": "authorization", "prefix": "Bearer tk_"}}}}}),
     "jeux": ("ROMM", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                       "backendAuth": {"key": {"expression": '"rmm_" + sha256.encode("${ROMM_ASSISTANT_SEED:-absent}:romm:" + jwt.sub)'}}}),
     # PinePods ne garde aucun sujet Authentik : la cle suit l'adresse signee (portee `podcasts`), pas le sujet.

@@ -17,7 +17,7 @@ fail() {
 
 grep -q 'image: vikunja/vikunja:2\.8\.0@' "$dir/deployment.yaml" ||
   fail "version de Vikunja changee : relire api_tokens, HashAPIToken, les groupes de droits"
-grep -qF "'\"tk_\" + sha256.encode(\"\${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:\" + jwt.sub)'" \
+grep -qF "'sha256.encode(\"\${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:\" + jwt.sub)'" \
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different"
 grep -q 'sub_mode: hashed_user_id' k8s/infrastructure/auth/authentik/extra/blueprints/apps-mcp-gateway.yaml || fail "sub_mode de la passerelle"
 sub_vikunja="$(grep -c 'sub_mode' k8s/infrastructure/auth/authentik/extra/blueprints/apps-vikunja.yaml || true)"

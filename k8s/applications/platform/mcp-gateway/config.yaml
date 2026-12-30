@@ -1661,10 +1661,13 @@ binds:
                         schema: {file: /config/vikunja-perso-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                          remove: [x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: '"tk_" + sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)'
+                            # Same computation as the provisioner: token = "tk_" + sha256hex(seed:vikunja:sub). The prefix goes in the header
+                            # location, not in the CEL expression: a failing or non-string expression sends no credential (Vikunja answers 401).
+                            expression: 'sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)'
+                            location: {header: {name: authorization, prefix: "Bearer tk_"}}
                         http:
                           requestTimeout: 19s
           # Mes podcasts (PinePods) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or
