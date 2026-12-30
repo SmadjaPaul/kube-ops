@@ -122,7 +122,9 @@ entries:
       scope_name: cuisine
       description: >-
         Lire et modifier les recettes communes à toute la famille, et le plan de repas et les listes de courses de ton
-        foyer (créer, ajouter, cocher), sans rien supprimer ; ce que ton assistant lit est envoyé au fournisseur de son modèle (MiniMax)
+        foyer (créer, ajouter, cocher), sans rien supprimer. Ce que ton
+        assistant lit est envoyé au modèle de ton assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce
+        modèle échoue, Claude (Anthropic).
       expression: |
         try:
             from authentik.admin.utils import get_system_settings
