@@ -34,8 +34,9 @@ const ROUTES = {
   cuisine:      ['/cuisine/mcp', 'mcp-cuisine', C, ['cuisine'], { tool: 'searchRecipes', args: { query: { search: 'ESSAI' } } }],
   galerie:      ['/galerie/mcp', 'mcp-galerie', K, [], { tool: 'listAlbums', args: {} }],
   recettes:     ['/recettes/mcp', 'mcp-recettes', K, ['recettes'], { tool: 'listShoppingLists', args: {} }, 'x-recettes-key'],
+  voyages:      ['/voyages/mcp', 'mcp-voyages', C, ['voyages'], { tool: 'list_trips', args: {} }],
   photos:       ['/photos/mcp', 'mcp-photos', C, ['photos'], { tool: 'listAlbums', args: {} }],
-  'photos-albums': ['/photos-albums/mcp', 'mcp-photos-albums', C, ['photos_albums'], null],
+  'photos-albums': ['/photos/albums/mcp', 'mcp-photos-albums', C, ['photos_albums'], null],
   fichiers:     ['/fichiers/mcp', 'mcp-fichiers', C, ['fichiers'], { tool: 'list_fichiers', args: {} }],
   sante:        ['/sante/mcp', 'mcp-sante', C, ['sante'], null],
   modifier:     ['/modifier/mcp', 'mcp-modifier', C, ['modifier_documents', 'modifier_actualites'], null],
@@ -52,6 +53,8 @@ const DESTRUCTIVE = new Set(['delete', 'destroy', 'reset', 'purge', 'send', 'inv
 const SENSIBLE = /(lock|alarm|camera|garage|siren|cover|play_media|webhook|shell|script__(?!maison_musique))/i;
 const destructive = (n) => n.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split('_').some((w) => DESTRUCTIVE.has(w));
 
+// Refus d'une application amont rendu comme contenu par la passerelle (isError faux) : {"detail":"refused"}, 401, 403.
+const REFUS = /"detail":\s*"(refused|unauthorized|forbidden)|clé absente|mal collée/i;
 const out = [];
 const res = (id, st, why = '') => { out.push([id, st]); console.log(`CHECK ${id} ${st}${why ? ' ' + why : ''}`); };
 const arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : (process.argv[i + 1] ?? ''); };
@@ -77,10 +80,10 @@ const redirectOf = (client) => {
 
 // --- OAuth : code d'autorisation capté par interception du rappel, PKCE S256, aucun serveur local ---
 async function login(page, { user, pass }) {
-  const id = page.locator('input[name="uid"], input[name="username"]').first();
+  const id = page.locator('input[name="uid"], input[name="username"], ak-stage-identification input:not([type="hidden"])').first();
   await id.waitFor({ timeout: 20000 });
   await id.fill(user);
-  await page.getByRole('button', { name: /continue|log in|sign in|next/i }).first().click();
+  await page.getByRole('button', { name: /continue|log in|sign in|next|se connecter|suivant|continuer/i }).first().click();
   const stage = page.locator('ak-stage-password');
   await stage.waitFor({ timeout: 20000 });
   await stage.locator('input[name="password"]').fill(pass);
@@ -125,12 +128,22 @@ async function token(browser, who, client, scopes) {
   return j.access_token ? { token: j.access_token } : { blocked: `échange refusé (${r.status})` };
 }
 
-// --- MCP en HTTP, sans session ---
+// --- MCP en HTTP (session ouverte à la demande pour les routes qui l exigent) ---
 let rid = 0;
-async function rpc(path, tok, method, params, headers = {}) {
+const sessions = new Map(); // route MCP à session (en-tête Mcp-Session-Id) : initialize une fois par chemin et jeton
+async function post(path, tok, method, params, headers) {
   const r = await fetch(MCP + path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream',
     'user-agent': UA, ...(tok ? { authorization: `Bearer ${tok}` } : {}), ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++rid, method, params }) });
-  const txt = await r.text();
+  return { r, txt: await r.text() };
+}
+async function rpc(path, tok, method, params, headers = {}) {
+  const key = `${path}|${tok ?? ''}|${JSON.stringify(headers)}`;
+  let { r, txt } = await post(path, tok, method, params, { ...headers, ...(sessions.has(key) ? { 'mcp-session-id': sessions.get(key) } : {}) });
+  if (r.status === 400 && /session/i.test(txt) && method !== 'initialize') {
+    const init = await post(path, tok, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'essai-deux-comptes', version: '1' } }, headers);
+    const sid = init.r.headers.get('mcp-session-id');
+    if (sid) { sessions.set(key, sid); ({ r, txt } = await post(path, tok, method, params, { ...headers, 'mcp-session-id': sid })); }
+  }
   let body = null;
   const data = txt.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim());
   try { body = JSON.parse(data.length ? data[data.length - 1] : txt); } catch { /* corps non JSON */ }
@@ -161,8 +174,13 @@ for (const slug of slugs) {
   res(id('jeton'), 'PASS');
   const noTok = await rpc(path, null, 'tools/list', {});
   res(id('sans-jeton'), noTok.status === 401 || noTok.status === 403 ? 'PASS' : 'FAIL', `HTTP ${noTok.status}`);
-  const names = await list(path, t.A.token, hOf('A', mode === K ? 'a'.repeat(64) : undefined));
-  if (!names) { res(id('outils'), 'BLOCKED', 'tools/list illisible : route absente ou non déployée'); continue; }
+  const lr = await rpc(path, t.A.token, 'tools/list', {}, hOf('A', mode === K ? (keyOf('A') ?? 'a'.repeat(64)) : undefined));
+  const names = lr.body?.result?.tools?.map((x) => x.name) ?? null;
+  if (!names) {
+    const why = (lr.body?.error?.message ?? lr.text ?? '').replace(/\s+/g, ' ').slice(0, 160);
+    res(id('outils'), 'BLOCKED', `tools/list illisible : HTTP ${lr.status} ${why}`);
+    continue;
+  }
   const bad = names.filter(destructive);
   res(id('outils-sans-geste-irreversible'), bad.length ? 'FAIL' : 'PASS', bad.join(','));
   if (mode === M) {
@@ -192,12 +210,12 @@ for (const slug of slugs) {
   if (mode === K && (!keyOf('A') || !keyOf('B'))) { res(id('isolation'), 'BLOCKED', `clés E2E_KEY_A_${up(slug)} / E2E_KEY_B_${up(slug)} absentes`); continue; }
   if (!probe) { res(id('isolation'), 'NOT_TESTED', `pas de sonde : fournir E2E_PROBE_${up(slug)}`); continue; }
   const tool = names.find((n) => n.endsWith(probe.tool));
-  if (!tool) { res(id('isolation'), 'BLOCKED', `outil ${probe.tool} absent de tools/list`); continue; }
+  if (!tool) { res(id('isolation'), 'BLOCKED', `outil ${probe.tool} absent de tools/list (outils : ${names.filter((n) => /list|search|get/i.test(n)).slice(0, 12).join(",")})`); continue; }
   if (mode === K) {
     const g = await call(path, t.A.token, tool, probe.args, hOf('A', 'pas-une-cle'));
-    res(id('garde-format-cle'), g.refused ? 'PASS' : 'FAIL');
+    res(id('garde-format-cle'), g.refused || REFUS.test(g.text) ? 'PASS' : 'FAIL');
     const n = await call(path, t.A.token, tool, probe.args, {});
-    res(id('sans-cle-refuse'), n.refused ? 'PASS' : 'FAIL');
+    res(id('sans-cle-refuse'), n.refused || REFUS.test(n.text) ? 'PASS' : 'FAIL');
   }
   const a = await call(path, t.A.token, tool, probe.args, hOf('A'));
   const b = await call(path, t.B.token, tool, probe.args, hOf('B'));
