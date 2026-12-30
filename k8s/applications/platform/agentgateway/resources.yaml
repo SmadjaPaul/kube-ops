@@ -401,6 +401,11 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: DeepSeek-Flash
             apiKey: "$MINIMAX_API_KEY"
+          # DeepSeek-Flash answers first: only an exhausted MiniMax quota (429, 402) sends the request to Claude.
+          health:
+            unhealthyExpression: response.code == 429 || response.code == 402
+            eviction:
+              duration: 60s
         # PLT-1057: family alias, admitted by the rakazo-famille key only. DeepSeek-Flash of the MiniMax subscription
         # (as code/standard): it reads images and weighs less than M4 on the weekly quota (minimax-quota.md). Same
         # credential as above: no Claude, no fallback, no PAYG.
@@ -450,8 +455,8 @@ data:
           routing:
             failover:
               targets:
-                - {model: personal/rakazo-claude, priority: 0}
-                - {model: personal/rakazo-minimax, priority: 1}
+                - {model: personal/rakazo-minimax, priority: 0}
+                - {model: personal/rakazo-claude, priority: 1}
     # PLT-985: replays the refused request on MiniMax. Without it, only the next request is served.
     # Status codes only: this route serves every key, and an expression that reads the response body would hold
     # back their streams. An invalid request (400) is thus sent twice to Claude, never to MiniMax, because
@@ -464,7 +469,7 @@ data:
             attempts: 1
             backoff: 100ms
             precondition: 'apiKey.name == "rakazo"'
-            codes: [429, 402, 400]
+            codes: [429, 402]
       # PLT-1084: at most 100 image requests per 24 h. The token budget does not count an answer without
       # `usage` or a response that fails. In memory, per proxy instance: a restart resets the bucket, which
       # refills 24 h after it was created, not at a fixed hour.

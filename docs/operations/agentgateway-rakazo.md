@@ -1,7 +1,11 @@
-# personal/rakazo: Claude, then MiniMax
+# personal/rakazo: DeepSeek-Flash, then Claude
 
-Part of PLT-985. The personal agent Rakazo calls one Agentgateway alias, `personal/rakazo`. Claude
-(`claude-sonnet-5-6`) answers first. MiniMax (`MiniMax-M4`) answers when the Claude quota or budget is exhausted.
+Part of PLT-985. The personal agent Rakazo calls one Agentgateway alias, `personal/rakazo`. DeepSeek-Flash
+(MiniMax subscription) answers first. Claude (`claude-sonnet-5-6`, 50 USD per month, D-2026-12-22-10) answers when the
+MiniMax quota is exhausted (429 or 402). Before the change of 30/12/2026 the order was Claude, then MiniMax; the
+reason for the change is the cost of a conversation with a long context (the token cost of Claude was ~17 times that
+of a cache read on DeepSeek-Flash). The proof procedure and the failover drill below still describe the former order
+and need a rework before they are trusted.
 
 Configuration: `k8s/applications/platform/agentgateway/resources.yaml` (key `rakazo`, models
 `personal/rakazo-claude` and `personal/rakazo-minimax`, virtual model `personal/rakazo`, policy `rakazo-retry`).

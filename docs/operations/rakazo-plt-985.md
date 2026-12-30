@@ -222,7 +222,7 @@ lui et finit par épuiser ses 3 reprises. Vérifier que ces deux ExternalSecrets
 | Compte | Alias d'Agentgateway | Clé | Plafond par 24 h |
 |---|---|---|---|
 | Sans connexion propre (défaut de l'instance) | `personal/famille` (DeepSeek-Flash, abonnement MiniMax) | `rakazo-famille` | 10 M de jetons, partagés |
-| Propriétaire, par sa connexion personnelle | `personal/rakazo` (Claude, puis MiniMax) | `rakazo` | 10 M de jetons |
+| Propriétaire, par sa connexion personnelle | `personal/rakazo` (DeepSeek-Flash, puis Claude) | `rakazo` | 10 M de jetons |
 
 Le défaut passe par le fournisseur `local` (API compatible OpenAI), réglé dans `rakazo-config`. `rakazo-api` et
 `rakazo-worker` reçoivent la seule clé `rakazo-famille` (ExternalSecret `rakazo-llm-famille`). Détail des alias :
