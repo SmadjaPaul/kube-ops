@@ -1900,8 +1900,8 @@ binds:
                     methods: {"tools/call": request}
                     condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_-]{20,}$")'
                     reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create)."
-                  # Galerie, answers by allow list: no coordinate, path, file name, checksum, thumbnail, owner or e-mail leaves the gateway
-                  # (the key of the person sees the full EXIF, GPS included). EXIF is asked for the city and country only.
+                  # Galerie, answers by allow list: no path, file name, checksum, thumbnail, owner or e-mail leaves the gateway. The position (latitude,
+                  # longitude) stays on purpose: po accepts the risk to see the photos on a map (30/12/2026).
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: 'mcp.params.name.endsWith("searchPhotos") || mcp.params.name.endsWith("searchPhotosByText")'
@@ -1916,6 +1916,8 @@ binds:
                       "photos": r.items.map(a, {"id": a.id, "date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id,
                       "favori": default(a.isFavorite, false) == true,
                       "description": default(a.exifInfo.description, null) == null ? null : string(a.exifInfo.description),
+                      "latitude": default(a.exifInfo.latitude, null) == null ? null : double(a.exifInfo.latitude),
+                      "longitude": default(a.exifInfo.longitude, null) == null ? null : double(a.exifInfo.longitude),
                       "ville": default(a.exifInfo.city, null) == null ? null : string(a.exifInfo.city),
                       "pays": default(a.exifInfo.country, null) == null ? null : string(a.exifInfo.country)}),
                       "suite": r.nextPage == null || int(r.nextPage) > 100 ? null : int(r.nextPage)})[0])}]} :
@@ -1929,6 +1931,8 @@ binds:
                       "id": a.id, "date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id,
                       "favori": default(a.isFavorite, false) == true,
                       "description": default(a.exifInfo.description, null) == null ? null : string(a.exifInfo.description),
+                      "latitude": default(a.exifInfo.latitude, null) == null ? null : double(a.exifInfo.latitude),
+                      "longitude": default(a.exifInfo.longitude, null) == null ? null : double(a.exifInfo.longitude),
                       "note": default(a.exifInfo.rating, null) == null ? null : int(a.exifInfo.rating),
                       "ville": default(a.exifInfo.city, null) == null ? null : string(a.exifInfo.city),
                       "pays": default(a.exifInfo.country, null) == null ? null : string(a.exifInfo.country)})[0])}]} :

@@ -47,7 +47,7 @@ Chaque personne range sa clé dans son gestionnaire de mots de passe. Aucun outi
 
 ## 4. Avant d'ouvrir à une deuxième personne
 
-- Immich : filtre de réponse GPS ajouté le 30/12 ; à vérifier en réel (une photo géolocalisée ne rend ni latitude ni longitude).
+- Immich : réponse par liste d'autorisation (30/12) ; la position GPS est gardée à la demande de po (carte). À vérifier en réel : ni chemin, ni nom de fichier, ni somme de contrôle.
 - Grist : gardes ajoutées le 30/12 ; à vérifier en réel (refus d'une table `_grist_`, refus d'une valeur vide).
 - Mealie : essai de `updateRecipe` (le PATCH remplace-t-il les listes ?).
 - Sure : montée en 0.7.6 seulement pour partager un foyer ; sauvegarde récente de sa base avant.

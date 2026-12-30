@@ -1143,7 +1143,7 @@ MODULE_EXTRAS = {
     ],
     "galerie": [
         ("request", ['"withExif": true']),
-        ("response", ['"searchPhotos", "searchPhotosByText"', '"ville"', 'a.exifInfo.city']),
+        ("response", ['"searchPhotos", "searchPhotosByText"', '"ville"', 'a.exifInfo.city', 'a.exifInfo.latitude']),
         ("response", ['"getPhoto"', '"ville"', 'a.exifInfo.city']),
         ("response", ['"getAlbum"', 'assets.map(a']),
     ],
