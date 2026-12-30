@@ -210,6 +210,42 @@ results:
   kind: ExternalSecret
   policy: repo-contract-eso-k8s-store-own-namespace
   resources:
+  - vikunja-gateway-seed
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - vikunja-seed-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - vikunja-other-secret
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - sure-gateway-seed
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - sure-seed-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - sure-other-secret
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
   - oidc-other-namespace
   result: fail
 - isValidatingPolicy: true

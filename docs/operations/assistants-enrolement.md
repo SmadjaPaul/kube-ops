@@ -15,10 +15,10 @@
 | Paperless, Miniflux, Mealie (lecture), Immich (lecture, albums), SparkyFitness, TREK (po), OpenCloud, Home Assistant | sans geste | n/a | rien |
 | Mealie (écriture) | sans geste (30/12, kube-ops#3441) | n/a | **aucune tâche** : la clé calculée de lecture est traduite par le pod de Mealie en jeton du compte ; le traducteur admet sept écritures (liste fermée de chemins, pas de DELETE). Route `cuisine`, portée `cuisine`. |
 | Immich (écriture : métadonnées) | clé collée | clé par personne à portées | une troisième clé dormante calculée avec la portée voulue (même tâche que les deux existantes) |
-| Sure | clé collée | table `api_keys`, stockée en clair (`NOT_PROVEN`, déploiement sans clés Rails) | tâche d'inscription (déjà décrite dans `assistants-modele-acces.md`). Autre voie : Sure émet des jetons OAuth par utilisateur sur `/mcp` (Doorkeeper), mais Sure est alors son propre serveur d'autorisation, pas Authentik. |
+| Sure | **fait (draft)** : clé calculée, tâche `sure-assistant` | table `api_keys`, stockée en clair (`NOT_PROVEN`, déploiement sans clés Rails) | tâche d'inscription (déjà décrite dans `assistants-modele-acces.md`). Autre voie : Sure émet des jetons OAuth par utilisateur sur `/mcp` (Doorkeeper), mais Sure est alors son propre serveur d'autorisation, pas Authentik. |
 | Karakeep | clé collée | clé `ak2_<id>_<secret>`, secret haché en base (`NOT_PROVEN` : algorithme à lire) | tâche d'inscription (id + empreinte) si le hachage est sans sel secret |
 | Grist | clé collée | clé du compte en base, lecture en clair (`NOT_PROVEN`) | tâche d'inscription ; plus simple |
-| Vikunja | clé collée (`tk_`) | jeton haché avec sel en base (`NOT_PROVEN`) | tâche d'inscription possible mais plus lourde (calcul de l'empreinte avec sel) |
+| Vikunja | **fait (draft)** : jeton calculé, tâche `vikunja-assistant` | `api_tokens.token_sha256` : sha256 simple du jeton entier (2.8.0, `HashAPIToken` ; les colonnes PBKDF2 ne servent qu'aux jetons d'avant), donc plus léger qu'annoncé | tâche SQL de même forme qu'Immich |
 | PinePods, BookOrbit, RomM | clé collée | `NOT_PROVEN` : code de stockage non lu | lecture du code d'abord |
 | Polyfin (module musique, kube-ops#3428) | clé collée : le mot de passe d'application de la personne (pas une clé admin globale) | jeton propre à la personne, créé dans Polyfin | clé calculée si Polyfin accepte l'inscription d'un jeton par un rôle borné ; `NOT_PROVEN` (stockage non lu) |
 
@@ -31,3 +31,10 @@
 ## Preuve attendue (lot 2)
 
 Deux comptes de test ; clé calculée jamais écrite en clair hors graine ; la personne A ne lit pas la donnée de B ; retrait de la connexion coupe l'accès.
+
+## Sure et Vikunja : fait (PR en brouillon, `STATIC` + SQL jeté)
+
+- **Vikunja** : jeton `tk_` + sha256(graine:vikunja:sujet) ; la tâche écrit `token_sha256` (sha256 du jeton entier) pour chaque compte actif lié à `https://auth.smadja.dev/application/o/vikunja/`, au sujet unique, hors robots. Droits fixés dans `droits()` : lecture et création de projets, tâches, étiquettes, commentaires ; ni mise à jour ni suppression. Écart avec l'audit : pas de sel, donc pas de calcul hors SQL.
+- **Sure** : clé = sha256(graine:sure:sujet), 64 caractères hexadécimaux ; la tâche écrit `api_keys.display_key` **en clair** (portée `read_write`, source `web`, visible et révocable dans les réglages de la personne), pour chaque compte actif à un seul lien OIDC. Elle refuse d'écrire si une valeur chiffrée apparaît. Accord de po requis sur la clé en clair avant l'activation (`budget-assistant.md`).
+- Pour les deux : graine faite dans le cluster, lue par la passerelle par un store dédié (`k8s-vikunja`, `k8s-sure`), rôle PostgreSQL sans droit de table, une fonction `SECURITY DEFINER`, politique réseau de sortie limitée à DNS et à la base. Plus aucune clé collée : la garde `X-Cle-Personnelle` est retirée des routes `budget` et `taches`.
+- Preuve : `tests/harness/vikunja-assistant-test.sh` et `sure-assistant-test.sh` (PostgreSQL 16 jetable : inscription, rotation, jeton supprimé jamais recréé, comptes exclus, rôle sans droit, schéma changé, `public` ouvert). `RUNTIME` : `NOT_TESTED` (rien n'est déployé ; essai à deux comptes à faire).
