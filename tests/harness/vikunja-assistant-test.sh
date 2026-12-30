@@ -20,10 +20,9 @@ grep -q 'image: vikunja/vikunja:2\.8\.0@' "$dir/deployment.yaml" ||
 grep -qF "'\"tk_\" + sha256.encode(\"\${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:\" + jwt.sub)'" \
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different"
 grep -q 'sub_mode: hashed_user_id' k8s/infrastructure/auth/authentik/extra/blueprints/apps-mcp-gateway.yaml || fail "sub_mode de la passerelle"
-if grep -q 'sub_mode' k8s/infrastructure/auth/authentik/extra/blueprints/apps-vikunja.yaml &&
-  ! grep -q 'sub_mode: hashed_user_id' k8s/infrastructure/auth/authentik/extra/blueprints/apps-vikunja.yaml; then
-  fail "sub_mode de Vikunja (defaut hashed_user_id attendu)"
-fi
+sub_vikunja="$(grep -c 'sub_mode' k8s/infrastructure/auth/authentik/extra/blueprints/apps-vikunja.yaml || true)"
+hash_vikunja="$(grep -c 'sub_mode: hashed_user_id' k8s/infrastructure/auth/authentik/extra/blueprints/apps-vikunja.yaml || true)"
+[ "$sub_vikunja" = "$hash_vikunja" ] || fail "sub_mode de Vikunja (defaut hashed_user_id attendu)"
 
 python3 - "$dir" k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml <<'PY' || fail "manifestes"
 import re, sys, yaml
