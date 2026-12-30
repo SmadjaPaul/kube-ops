@@ -44,7 +44,7 @@ La personne ajoute le connecteur personnalisé « Moi uniquement » à l'adresse
 | Jeux | `/jeux/mcp` | RomM, jeton client (portées me, roms, platforms, collections, assets, roms.user) |
 | Cuisine | `/cuisine/mcp` | aucune : la personne ajoute la connexion et accepte la page de consentement |
 | Galerie | `/galerie/mcp` | aucune : « Connecter OAuth » et consentement (portée `photos_edition`) ; clé « Assistant édition (Mes applications) » inscrite dans Photos par la tâche |
-| Musique | `/musique/mcp` | Polyfin, Mon compte, Applications de musique, « Créer un mot de passe », bouton Copier (16 caractères, sans espaces) ; voir [assistants-musique.md](assistants-musique.md) |
+| Musique | `/musique/mcp` | aucune : « Connecter OAuth » et consentement (portée `musique`). Polyfin : réglage du serveur « Autoriser les applications de musique » et droit de la personne ouverts (fermés par défaut) ; voir [assistants-musique.md](assistants-musique.md) |
 | Messagerie | `/messagerie/mcp` | Element : clé d'accès Matrix (voir [assistants-element-postmill.md](assistants-element-postmill.md)), lecture seule |
 | Brouillons | `/brouillons/mcp` | Postmill, Réglages, clé d'API publique : brouillons seulement |
 

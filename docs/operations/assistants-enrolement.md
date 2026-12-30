@@ -20,7 +20,7 @@
 | Grist | clé collée | clé du compte en base, lecture en clair (`NOT_PROVEN`) | tâche d'inscription ; plus simple |
 | Vikunja | **fait (draft)** : jeton calculé, tâche `vikunja-assistant` | `api_tokens.token_sha256` : sha256 simple du jeton entier (2.8.0, `HashAPIToken` ; les colonnes PBKDF2 ne servent qu'aux jetons d'avant), donc plus léger qu'annoncé | tâche SQL de même forme qu'Immich |
 | PinePods, BookOrbit, RomM | clé collée | `NOT_PROVEN` : code de stockage non lu | lecture du code d'abord |
-| Polyfin (module musique, kube-ops#3428) | clé collée : le mot de passe d'application de la personne (pas une clé admin globale) | jeton propre à la personne, créé dans Polyfin | clé calculée si Polyfin accepte l'inscription d'un jeton par un rôle borné ; `NOT_PROVEN` (stockage non lu) |
+| Polyfin (module musique, kube-ops#3428) | **fait (draft)** : mot de passe d'application calculé (16 premiers caractères hexadécimaux de sha256(graine:polyfin:sujet)), tâche `polyfin-assistant` | `app_links.secret_hash` = sha256 du mot de passe (code lu, 0.174.0, `AppLinkByToken`) ; la copie scellée n'est utile qu'à la connexion par jeton salé | tâche SQL de même forme qu'Immich, un lien `subsonic` par compte ; refusée si le réglage `subsonic_apps` du serveur ou de la personne est fermé |
 
 ## Plan
 
