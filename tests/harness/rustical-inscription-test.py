@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory() as d:
     check(complet.startswith(ident + "_") and ident == mine[0][0], "identifiant = prefixe du jeton, avant le premier _")
     _, i, l, sel, h = mine[0][2].split("$")[0:1] + mine[0][2].split("$")[1:]
     pad = lambda s: base64.b64decode(s + "=" * (-len(s) % 4))
-    check(mine[0][2].startswith("$pbkdf2-sha512$i=1000,l=64$") and hashlib.pbkdf2_hmac("sha512", complet.encode(), pad(sel), 1000, 64) == pad(h), "PHC PBKDF2-SHA512 verifiable")
+    check(mine[0][2].startswith("$pbkdf2-sha512$i=1000,l=32$") and hashlib.pbkdf2_hmac("sha512", complet.split("_", 1)[1].encode(), pad(sel), 1000, 32) == pad(h), "PHC PBKDF2-SHA512 verifiable sur le secret seul (comme RustiCal : coupe au premier _)")
+    check(hashlib.pbkdf2_hmac("sha512", complet.encode(), pad(sel), 1000, 32) != pad(h), "le jeton complet n'est pas ce qui est haché")
     check(GRAINE not in mine[0][2] and complet not in mine[0][2], "ni graine ni jeton en clair")
     avant = rows(p); m.passage(p, GRAINE, [A]); check(rows(p) == avant, "idempotent")
     check(m.passage(p, GRAINE, [A, C]) == 1 and len(rows(p)) == len(avant), "sujet sans compte : pas de jeton")
