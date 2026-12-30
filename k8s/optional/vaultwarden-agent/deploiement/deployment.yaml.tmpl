@@ -1,6 +1,6 @@
 # PRD-231, lot A (dormant) : adaptateur en lecture seule de l'inventaire du coffre (../inventaire.mjs). Aucun rôle
 # Kubernetes, aucun jeton de service, aucune écriture. L'image est à construire depuis ../image/Dockerfile : tant que son
-# condensé n'est pas posé ici, cette cible ne doit pas être importée par une racine Argo CD.
+# condensé n'est pas posé ici, ce modèle reste hors de la kustomization (ghcr.io refuse une image absente : check:supply-chain).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -79,7 +79,7 @@ spec:
               cpu: 25m
               memory: 96Mi
             limits:
-              cpu: 500m
+              cpu: "1"
               memory: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
