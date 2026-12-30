@@ -19,7 +19,7 @@ spec:
   limits:
     - type: Container
       default: {cpu: "2", memory: 3Gi, ephemeral-storage: 8Gi}
-      # nosemgrep: home.runner.work._temp.semgrep-rules.yaml.kubernetes.best-practice.no-fractional-cpu-limits
       # Une demande, pas une limite : 250m, comme D-2026-12-25-07.
+      # nosemgrep: home.runner.work._temp.semgrep-rules.yaml.kubernetes.best-practice.no-fractional-cpu-limits
       defaultRequest: {cpu: 250m, memory: 1536Mi, ephemeral-storage: 1Gi}
       max: {cpu: "2", memory: 3Gi, ephemeral-storage: 8Gi}
