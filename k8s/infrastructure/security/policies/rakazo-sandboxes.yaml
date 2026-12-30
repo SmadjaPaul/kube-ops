@@ -27,7 +27,7 @@ spec:
   variables:
     - name: botsAdmis
       expression: >-
-        []
+        ['team-5482e6fcdfe5ee3136302282f2c1d4f5']
     - name: c
       expression: >-
         object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])
