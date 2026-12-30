@@ -193,3 +193,37 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "3100"}
+---
+# PLT-1114 (bascule) : API, worker et web joignent les ordinateurs du namespace rakazo-sandboxes
+# (passerelle de bureau 6080, ecrans 6100-6199). Pendant : ingress dans rakazo-sandboxes.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-computers, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [rakazo-api, rakazo-worker, rakazo-web]}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rakazo-sandboxes
+            app.kubernetes.io/name: rakazo-computer
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "6080"}
+            - {protocol: TCP, port: "6100", endPort: 6199}
+---
+# PLT-1114 (bascule) : l'API Kubernetes pour l'API et le worker seulement, port 6443 seulement
+# (pas de regle sans port : l'API Talos partage l'identite hote). Le web n'en recoit pas.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-kube-api, namespace: rakazo, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [rakazo-api, rakazo-worker]}
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "6443"}

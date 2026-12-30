@@ -32,3 +32,21 @@ spec:
         - matchName: www.saucedemo.com
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+---
+# PLT-1114 (bascule) : entree des ordinateurs depuis l'API, le worker et le web de Rakazo seulement.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-computer-ingress, namespace: rakazo-sandboxes}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: rakazo-computer}
+  ingress:
+    - fromEndpoints:
+        - matchExpressions:
+            - {key: app, operator: In, values: [rakazo-api, rakazo-worker, rakazo-web]}
+          matchLabels:
+            k8s:io.kubernetes.pod.namespace: rakazo
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "6080"}
+            - {protocol: TCP, port: "6100", endPort: 6199}
