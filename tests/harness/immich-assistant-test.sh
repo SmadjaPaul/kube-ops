@@ -23,6 +23,12 @@ grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich-album:\" + j
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different (albums)"
 grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich-edition:\" + jwt.sub)'" \
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different (edition)"
+# Le jeton de lecture des personnes doit être de type `api` : un jeton `app_password` ne s'authentifie pas auprès de l'API (403).
+grep -qE '^ +intent: api$' k8s/infrastructure/auth/authentik/extra/blueprints/identity-accueil-lecture.yaml ||
+  fail "jeton accueil-lecture : intent api exige (app_password donne 403)"
+if grep -q 'intent: app_password' k8s/infrastructure/auth/authentik/extra/blueprints/identity-accueil-lecture.yaml; then
+  fail "jeton accueil-lecture en app_password"
+fi
 for f in apps-immich.yaml apps-mcp-gateway.yaml; do
   grep -q 'sub_mode: hashed_user_id' "k8s/infrastructure/auth/authentik/extra/blueprints/$f" || fail "sub_mode de $f"
 done

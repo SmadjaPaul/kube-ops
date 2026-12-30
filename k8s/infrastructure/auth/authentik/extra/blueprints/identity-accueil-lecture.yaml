@@ -38,7 +38,7 @@ entries:
       identifier: accueil-lecture-immich
     attrs:
       identifier: accueil-lecture-immich
-      intent: app_password
+      intent: api
       user: !KeyOf accueil-lecture
       expiring: false
       key: !Env ACCUEIL_LECTURE_IMMICH_TOKEN
