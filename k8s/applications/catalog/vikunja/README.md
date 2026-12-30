@@ -1,8 +1,8 @@
 # Vikunja 2.8.0 native MCP
 
-## En veille (PLT-1110)
+## Veille levée le 30/12/2026 (PLT-1110)
 
-Application à zéro réplique, base en hibernation CNPG, `ScheduledBackup` suspendue. Volumes, secrets, routes,
+L'application tourne de nouveau (un réplica, base sortie d'hibernation, sauvegarde hebdomadaire reprise) pour l'essai du module Tâches. Historique de la veille : application à zéro réplique, base en hibernation CNPG, `ScheduledBackup` suspendue. Volumes, secrets, routes,
 objets Authentik et sauvegardes existantes sont conservés. Aucun nouveau point de sauvegarde des données
 pendant la veille : le Schedule Velero `velero-daily-vikunja` ne sauvegarde que les objets (aucun volume monté,
 rétention 14 jours), la sauvegarde récurrente Longhorn ne traite pas un volume détaché.

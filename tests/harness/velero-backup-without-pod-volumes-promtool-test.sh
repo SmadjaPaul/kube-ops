@@ -89,8 +89,8 @@ tests:
       - eval_time: 30m
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts: []
-  # Vikunja arrete : muet. Le voisin sans PodVolumeBackup, la meme nuit, sonne.
-  - name: vikunja-arrete
+  # Vikunja relance le 30/12 (PLT-1110) : sans PodVolumeBackup, il sonne comme son voisin.
+  - name: vikunja-actif
     interval: 5m
     input_series:
       - series: 'velero_backup_success_total{namespace="velero",schedule="velero-daily-vikunja",pod="velero-0"}'
@@ -102,6 +102,7 @@ tests:
         alertname: VeleroBackupWithoutPodVolumes
         exp_alerts:
           - exp_labels: {schedule: velero-daily-karakeep, severity: warning, automation: human}
+          - exp_labels: {schedule: velero-daily-vikunja, severity: warning, automation: human}
   # Backup reussi hors de la fenetre d'une heure : aucune alerte.
   - name: backup-hors-fenetre
     interval: 5m

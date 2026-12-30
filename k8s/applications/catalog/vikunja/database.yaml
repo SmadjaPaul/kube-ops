@@ -3,7 +3,7 @@ kind: Cluster
 metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    cnpg.io/hibernation: "on" # PLT-1110 : en veille ; volume et archive R2 conservés
+    cnpg.io/hibernation: "off" # PLT-1110 : veille levée le 30/12
   name: vikunja-postgresql
   namespace: vikunja
 spec:

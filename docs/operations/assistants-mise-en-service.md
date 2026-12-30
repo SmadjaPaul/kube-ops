@@ -6,7 +6,7 @@
 
 Dans cet ordre, chaque PR avec CI verte sur sa tête : #3394 (Sure, `budget`), #3396 (Karakeep, Grist, Vikunja, PinePods), #3397 (règle réseau Vikunja, PinePods, BookOrbit : accord direct de po donné le 29/12/2026), #3398 (BookOrbit, RomM), #3399 (Mealie, Immich en écriture). Argo CD applique la configuration de la passerelle ; contrôle : `mise run investigate mcp-gateway`, puis `https://mcp.smadja.dev/<module>/mcp` répond 401 sans jeton.
 
-Le pod Vikunja est à 0 réplique : réveiller l'application avant l'essai `taches`.
+Vikunja est rallumé depuis le 30/12 (accord de po, #3435) : l'essai `taches` peut se faire.
 
 ## 2. Essai à deux comptes (par module, jamais des données de la famille)
 
