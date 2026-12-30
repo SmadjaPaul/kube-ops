@@ -1,12 +1,12 @@
-# D-2026-12-25-07 : un seul ordinateur a la fois (250m/1.5Gi demandes, 2 CPU/3Gi en limite).
+# D-2026-12-25-07 : un seul ordinateur a la fois, 2 CPU/3Gi en limite. PLT-1114 : le fournisseur kubernetes (0.43.0) pose des demandes égales aux limites (2 CPU, 3Gi) ; le plafond des demandes les égale, sans élargir les limites ni le nombre de pods.
 apiVersion: v1
 kind: ResourceQuota
 metadata: {name: rakazo-sandboxes, namespace: rakazo-sandboxes}
 spec:
   hard:
     pods: "1"
-    requests.cpu: 500m
-    requests.memory: 2Gi
+    requests.cpu: "2"
+    requests.memory: 3Gi
     limits.cpu: "2"
     limits.memory: 3Gi
     requests.ephemeral-storage: 10Gi
