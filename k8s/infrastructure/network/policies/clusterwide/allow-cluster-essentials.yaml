@@ -66,6 +66,8 @@ spec:
           - karakeep
           # PLT-1075: Postmill fetches user-supplied URLs. Its own policy is its whole egress.
           - postmill
+          # Highwater holds a Cloudflare read token. Its own policies are its whole egress.
+          - highwater
           # PRD-233: changedetection.io fetches user-supplied URLs. Its own policy is its whole egress.
           - changedetection
           # PRD-233: TREK can fetch user-supplied URLs. Its own policy is its whole egress.

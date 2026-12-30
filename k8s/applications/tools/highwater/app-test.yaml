@@ -1,0 +1,5 @@
+# Highwater : connexion Authentik OIDC ; la racine redirige vers /auth/login.
+auth: oidc
+auth_probe: /livez
+exceptions:
+  observability: "Highwater n'expose pas de /metrics ; couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"
