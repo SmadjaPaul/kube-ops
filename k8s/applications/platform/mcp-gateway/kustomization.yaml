@@ -16,9 +16,6 @@ resources:
   - fichiers-secret.yaml
 # The name hash restarts the pod on every config change.
 configMapGenerator:
-  - name: contacts-mcp-script
-    files:
-      - contacts_mcp.py=contacts-mcp/contacts_mcp.py
   - name: mcp-gateway-config
     files:
       - config.yaml
@@ -46,3 +43,6 @@ configMapGenerator:
       - pinepods-perso-openapi.json
       - unifi-openapi.json
       - unifi-ca-certificate.txt
+  - name: contacts-mcp-script
+    files:
+      - contacts_mcp.py=contacts-mcp/contacts_mcp.py
