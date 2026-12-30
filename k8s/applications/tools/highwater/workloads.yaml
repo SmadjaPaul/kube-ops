@@ -5,7 +5,7 @@ metadata:
   name: highwater-web
   namespace: highwater
   annotations:
-    secret.reloader.stakater.com/reload: "highwater-db,highwater-oidc,highwater-session,highwater-config"
+    secret.reloader.stakater.com/reload: "highwater-db,highwater-oidc,highwater-session,highwater-config,highwater-sources"
 spec:
   replicas: 1
   selector:
@@ -38,6 +38,7 @@ spec:
             - secretRef: {name: highwater-db}
             - secretRef: {name: highwater-oidc}
             - secretRef: {name: highwater-session}
+            - secretRef: {name: highwater-sources}
           ports:
             - {name: http, containerPort: 8080}
           livenessProbe: {httpGet: {path: /livez, port: http}, periodSeconds: 30}
@@ -98,6 +99,8 @@ spec:
                 - secretRef: {name: highwater-db}
                 - secretRef: {name: highwater-oidc}
                 - secretRef: {name: highwater-session}
+                - secretRef: {name: highwater-sources}
+            - secretRef: {name: highwater-sources}
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
