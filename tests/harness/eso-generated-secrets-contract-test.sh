@@ -48,6 +48,7 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-trek": ("trek", "trek-", r"^trek-assistant-seed$"),
           "k8s-mealie": ("mealie", "mealie-", r"^mealie-assistant-seed$"),
           "k8s-immich": ("immich", "immich-", r"^immich-assistant-seed$"),
+          "k8s-rustical": ("rustical-pilot", "rustical-", r"^rustical-assistant-seed$"),
           "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-assistant-seed$"),
           "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$"),
           "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$")}
@@ -323,6 +324,11 @@ def world():
         "rb-vikunja": binding("k8s-vikunja", "vikunja"),
         "src-vikunja": source("vikunja-assistant-seed", "vikunja", "T5", "seed"),
         "copy-vikunja": copy_es("mcp-gateway-vikunja", "mcp-gateway", "k8s-vikunja", "vikunja-assistant-seed"),
+        "store-rustical": store("k8s-rustical", "rustical-pilot"),
+        "role-rustical": role("k8s-rustical", "rustical-pilot", ["rustical-assistant-seed"]),
+        "rb-rustical": binding("k8s-rustical", "rustical-pilot"),
+        "src-rustical": source("rustical-assistant-seed", "rustical-pilot", "T5", "seed"),
+        "copy-rustical": copy_es("mcp-gateway-rustical", "mcp-gateway", "k8s-rustical", "rustical-assistant-seed"),
         "store-sure": store("k8s-sure", "sure"),
         "role-sure": role("k8s-sure", "sure", ["sure-assistant-seed"]),
         "rb-sure": binding("k8s-sure", "sure"),
@@ -377,6 +383,7 @@ add("bad-wellness-other-secret", "role-name-not-allowed", lambda w: w["role-well
 add("bad-trek-other-secret", "role-name-not-allowed", lambda w: w["role-trek"]["rules"][0]["resourceNames"].append("trek-oidc"))
 add("bad-mealie-other-secret", "role-name-not-allowed", lambda w: w["role-mealie"]["rules"][0]["resourceNames"].append("mealie-runtime"))
 add("bad-immich-other-secret", "role-name-not-allowed", lambda w: w["role-immich"]["rules"][0]["resourceNames"].append("immich-postgresql-app"))
+add("bad-rustical-other-secret", "role-name-not-allowed", lambda w: w["role-rustical"]["rules"][0]["resourceNames"].append("rustical-oidc"))
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
 add("bad-generator-no-refreshpolicy", "generator-not-createdonce", lambda w: w["grafana"]["spec"].pop("refreshPolicy"))

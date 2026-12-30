@@ -7,6 +7,8 @@ namespace: rustical-pilot
 resources:
   - ../../../optional/rustical
   - pvc-bulk.yaml
+  - assistant-seed.yaml
+  - eso-k8s-reader-rbac.yaml
 configMapGenerator:
   - name: rustical-sauvegarde
     files:
