@@ -504,6 +504,14 @@ alloy:
             values = { unifi_class = "client_new" }
           }
         }
+        // Connexions et déconnexions ordinaires : environ un événement par heure à la maison. Gardés
+        // pour voir de vraies lignes pendant l'observation ; aucune règle Grafana ne les utilise.
+        stage.match {
+          selector = `{source="unifi", unifi_class=""} |~ "(?i)connect|disconnect|roam"`
+          stage.static_labels {
+            values = { unifi_class = "client_event" }
+          }
+        }
         stage.match {
           selector            = `{source="unifi", unifi_class=""}`
           action              = "drop"
