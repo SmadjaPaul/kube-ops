@@ -1,7 +1,8 @@
 """Adaptateur MCP de contacts (CardDAV), lecture seule, bibliothèque standard seule.
 
 Appelé par la passerelle MCP uniquement (jeton porteur). Il parle à RustiCal avec le compte et le jeton
-d'application de la personne. Outils : list_addressbooks, search_contacts, get_contact. Aucune écriture.
+d'application de la personne. Compte par requête : en-têtes X-Carddav-User et X-Carddav-Token (posés par la passerelle),
+sinon le compte du pod. Outils : list_addressbooks, search_contacts, get_contact. Aucune écriture.
 Réponse réduite : nom, organisation, e-mails, téléphones, anniversaire. Ni photo, ni note, ni adresse postale.
 Variables : CARDDAV_BASE_URL (carnet d'adresses ou dossier de la personne), CARDDAV_USERNAME, CARDDAV_PASSWORD,
 MCP_AUTH_TOKEN, MCP_PORT (défaut 3000). Rien n'est écrit dans le journal.
@@ -180,7 +181,12 @@ def handler(dav, token):
                 msg = json.loads(self.rfile.read(size))
             except ValueError:
                 return self._send(400)
-            reply = [r for r in (rpc(dav, m) for m in msg) if r] if isinstance(msg, list) else rpc(dav, msg)
+            # Compte par personne (PLT-1155) : la passerelle pose le sujet et le jeton calculé ; sans eux, le compte du pod.
+            who, key = self.headers.get("X-Carddav-User"), self.headers.get("X-Carddav-Token")
+            use = dav if not (who or key) else CardDav(dav.base, who, key, dav.opener) if who and key else None
+            if use is None:
+                return self._send(400)
+            reply = [r for r in (rpc(use, m) for m in msg) if r] if isinstance(msg, list) else rpc(use, msg)
             self._send(202) if not reply else self._send(200, reply)
     return H
 

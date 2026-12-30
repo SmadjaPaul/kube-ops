@@ -62,5 +62,17 @@ check(one["nom"] == "BobFictif", "get_contact")
 check(tool("get_contact", href="http://evil.invalid/x", addressbookUrl=books[0]["url"])[0].get("isError"), "href hors serveur refuse")
 check(tool("create_contact")[0].get("isError"), "aucune ecriture")
 check(all(a.startswith("Basic ") for a in seen) and seen, "compte du serveur transmis")
+# Compte par requete : en-tetes poses par la passerelle ; un seul des deux est refuse.
+def post_h(extra):
+    h = {"Authorization": "Bearer bear", **extra}
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_addressbooks", "arguments": {}}}).encode()
+    try:
+        return urllib.request.urlopen(urllib.request.Request(url + "/mcp", body, {**h, "Content-Length": str(len(body))}, method="POST")).status
+    except urllib.error.HTTPError as e: return e.code
+seen.clear()
+check(post_h({"X-Carddav-User": "sujet", "X-Carddav-Token": "jeton"}) == 200, "compte par requete")
+import base64
+check(seen and seen[-1] == "Basic " + base64.b64encode(b"sujet:jeton").decode(), "le compte de la requete est celui transmis a CardDAV")
+check(post_h({"X-Carddav-User": "sujet"}) == 400, "un seul en-tete de compte refuse")
 print("CONTACTS_MCP=" + ("PASS" if not fails else "FAIL " + "; ".join(fails)))
 sys.exit(1 if fails else 0)
