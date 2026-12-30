@@ -83,16 +83,15 @@ L'accord avant chaque paiement reste en place dans tous les cas.
 
 ## Essai Chrome sous gVisor (brouillon, à lancer après le 30/12)
 
-Fichiers : `k8s/optional/chrome-gvisor-essai/` (hors Argo CD). Deux Jobs identiques, l'un sous `runtimeClassName: gvisor` (`chrome-gvisor-essai`), l'autre sans (`chrome-temoin-essai`). Page fictive en `data:`, faux identifiant, aucun secret, aucun volume, aucune sortie réseau (CiliumNetworkPolicy deny-all), 300 s maximum chacun. Le script affiche, pour trois variantes (V0 version, V1 `headless_shell --dump-dom`, V2 Chrome complet avec capture), le code de sortie, la sortie et les erreurs.
+Fichiers : `k8s/optional/chrome-gvisor-essai/` (hors Argo CD). Deux Jobs identiques, l'un sous `runtimeClassName: gvisor` (`chrome-gvisor-essai`), l'autre sans (`chrome-temoin-essai`). `essai.cjs` pilote le Chrome de l'image par le protocole DevTools (l'image n'embarque pas Playwright) sur un formulaire fictif servi en local : il remplit un champ avec un faux identifiant, soumet, relit la page et capture l'écran. Aucun secret, aucun volume, aucune sortie réseau, 300 s maximum chacun. Sortie : version de Chrome, valeur du champ, taille de la capture, `TEMOIN_RENDU=PASS` ou `FAIL` avec les erreurs de Chrome.
 
-Lecture d'un seul passage (premier essai : `FAIL (rendu absent)` en 1 s, sans détail, cause probable : `--dump-dom` n'est pas fiable avec le Chrome complet en nouveau mode headless) :
+Preuve hors cluster : le même script a rendu la page et rempli le champ dans l'image épinglée, sur un runner GitHub hébergé sans réseau (`TEMOIN_RENDU=PASS`, Chrome 140, tête `c62c039`). Les deux premiers essais ne prouvaient rien : le test était mal réglé. Lecture d'un seul passage :
 
 | Témoin | gVisor | Conclusion |
 |---|---|---|
-| V1 ou V2 PASS | même variante PASS | Chrome tourne sous gVisor : `PASS`. |
-| V1 ou V2 PASS | même variante FAIL | gVisor est en cause, le détail est dans les erreurs. |
-| tout FAIL | tout FAIL | l'essai ou l'image est en cause, rien n'est prouvé sur gVisor. |
-| V0 FAIL dans les deux | | le binaire ne démarre pas dans cette image : changer d'image.
+| PASS | PASS | Chrome rend la page sous gVisor : `PASS`. |
+| PASS | FAIL | gVisor est en cause, le détail est dans les erreurs de Chrome. |
+| FAIL | FAIL | le test ou l'image est en cause, rien n'est prouvé sur gVisor (le témoin a pourtant passé en CI : chercher une différence de nœud). |
 
 Ce que l'essai demande sur le nœud :
 
