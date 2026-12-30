@@ -1,0 +1,481 @@
+[
+  {
+    "@type": "Recipe",
+    "name": "SÉANCE BATCH 3 — Poisson, œufs & végétarien",
+    "description": "Séance de 2 h 30 environ : 4 papillotes de poisson, 3 parts de frittata, 3 portions de curry de pois chiches, du quinoa à la feta et 6 galettes de lentilles. Produit 10 repas (midi et soir sur 5 jours) à 31-42 g de protéines, rangés dans 9 bacs numérotés.",
+    "recipeYield": "10 portions",
+    "prepTime": "PT45M",
+    "cookTime": "PT1H45M",
+    "totalTime": "PT2H30M",
+    "recipeIngredient": [
+      "POISSON : 2 pavés de saumon de 150 g (300 g) ; 2 filets de cabillaud de 180 g (360 g). À acheter le jour même ou la veille, frigo 0-4 °C",
+      "ŒUFS ET LAITIERS : 12 œufs ; 400 g de feta ; 200 g de fromage blanc 0 % ; 450 g de yaourt grec nature 0 % (3 pots de 150 g, pour le service du curry)",
+      "LÉGUMES FRAIS : 3 courgettes (650 g) ; 1 poivron rouge (200 g) ; 2 oignons jaunes + 1 oignon jaune pour la frittata (3 au total, 400 g) ; 1 oignon rouge (100 g) ; 1 concombre (300 g) ; 500 g de tomates cerises ; 1 tête d'ail ; 30 g de gingembre frais ; 4 citrons",
+      "HERBES : 1 botte d'aneth ; 1 botte de persil plat ; 1 botte de coriandre",
+      "SURGELÉ : 600 g d'épinards en branches",
+      "FÉCULENTS ET LÉGUMINEUSES SECS : 300 g de pois chiches secs ; 200 g de lentilles corail ; 300 g de quinoa ; 80 g de flocons d'avoine",
+      "ÉPICERIE : 400 g de tomates concassées en boîte ; 30 g de concentré de tomate ; 200 ml de lait de coco léger ; 200 ml d'huile d'olive ; 15 g de curry en poudre (3 c. à soupe) ; cumin en poudre ; curcuma ; paprika doux ; sel ; poivre",
+      "FOURNITURES : 1 rouleau de papier cuisson ; étiquettes et feutre indélébile"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Étape 0 — Ustensiles et bacs à prévoir",
+        "text": "BACS HERMÉTIQUES (9) : Bac 1 = 1 L (2 papillotes, frigo 2 jours max). Bac 2 = 1 L adapté congélation (1 papillote + 2 galettes, congélateur 2 mois). Bac 3 = 2 L (6 carrés de frittata, frigo 4 jours). Bacs 4, 5, 6 = 1 L chacun (1 portion de curry par bac, frigo 4 jours, congélation possible 3 mois). Bac 7 = 1 L (3 portions de quinoa-feta, frigo 4 jours). Bac 8 = 750 ml (2 portions de quinoa-feta, frigo 4 jours). Bac 9 = 1 L (4 galettes de lentilles séparées par du papier cuisson, frigo 4 jours). Écrivez sur chaque bac son numéro, son contenu et le jour de consommation. FOUR : 2 plaques 30 × 40 cm avec 3 feuilles de papier cuisson (1 par plaque + 1 pour les galettes) et 4 feuilles de 40 cm pour les papillotes. PLAQUES DE CUISSON : 1 casserole de 3 L avec couvercle (quinoa). APPAREILS : Monsieur Cuisine (bol 2,2 L + spatule), Instant Pot 5,7 L avec joint propre, mixeur plongeant avec son verre. PETIT MATÉRIEL : 1 saladier de 3 L, 1 saladier de 1,5 L, 1 planche, 2 couteaux, 1 économe, 1 râpe à zeste, 1 balance, 1 fouet, 1 passoire fine, 1 cuillère de service, 2 minuteurs, 1 spatule large. Contrôle avant de commencer : les 9 bacs propres et étiquetés, le four libre, le congélateur avec de la place pour Bac 2."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:00 — Mise en route",
+        "text": "Allumer le four à 190 °C chaleur tournante. Sortir œufs, fromage blanc et feta. Laisser le poisson au frigo jusqu'à 0:20. Rincer 300 g de pois chiches secs et 300 g de quinoa (passoire fine), les mettre de côté."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:00-0:15 — Monsieur Cuisine : base du curry",
+        "text": "Mettre dans le bol 2 oignons jaunes en quartiers, 4 gousses d'ail et 30 g de gingembre : 3 secondes, vitesse 5, racler. Ajouter 30 ml d'huile d'olive : 120 °C, vitesse 1, 5 min, sans gobelet doseur. Ajouter 15 g de curry, 1 c. à café de cumin et 1 c. à café de curcuma : 120 °C, vitesse 1, 1 min. Ajouter 400 g de tomates concassées, 30 g de concentré, 200 ml de lait de coco et 1 c. à café de sel : 100 °C, vitesse 1, 5 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:15 — Instant Pot : curry en route",
+        "text": "Mettre les 300 g de pois chiches rincés dans la cuve, verser la base du bol Monsieur Cuisine et 600 ml d'eau, mélanger. Fermer le couvercle, valve en position fermée, programme Manuel haute pression 45 min. La montée en pression dure environ 10 min : la cuisson se termine vers 1:10, puis relâchement naturel 15 min (jusqu'à 1:25). Ne plus y toucher avant."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:15-0:32 — Monsieur Cuisine : lentilles pour les galettes",
+        "text": "Rincer le bol. Mettre 200 g de lentilles corail et 500 ml d'eau : 100 °C, vitesse 1, sens inverse, 12 min. Pendant ce temps, passer à l'étape suivante."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:15-0:35 — Papillotes et légumes",
+        "text": "Découper 2 courgettes en demi-lunes (400 g), 200 g de tomates cerises coupées en deux, 2 gousses d'ail émincées. Sortir le poisson. Sur 4 feuilles de papier cuisson de 40 cm, répartir les légumes, poser 1 pavé de saumon (150 g) sur 2 feuilles et 1 filet de cabillaud (180 g) sur les 2 autres, arroser de 1 c. à soupe d'huile d'olive et du jus de 1 citron, saler, poivrer, ajouter 8 g d'aneth ciselé et 2 rondelles de citron. Fermer hermétiquement en papillotes, déposer sur la plaque n° 1. Détail dans la recette « Papillotes de saumon et cabillaud »."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:30-0:35 — Frittata",
+        "text": "Préparer la frittata (recette « Frittata de légumes au four en plaque ») : 10 œufs, 200 g de fromage blanc, 120 g de feta, 1 courgette (250 g), 1 poivron rouge (200 g), 1 oignon (100 g). Verser sur la plaque n° 2 recouverte de papier cuisson."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:35 — Four et plaque",
+        "text": "Baisser le four à 185 °C chaleur tournante. Enfourner la plaque des papillotes (étage haut) et la plaque de frittata (étage bas). Minuteurs : papillotes 20 min, frittata 25 min. Sur la plaque de cuisson : casserole avec 300 g de quinoa rincé, 600 ml d'eau et ½ c. à café de sel ; porter à ébullition 5 min, couvrir, feu doux 12 min, éteindre et laisser reposer couvert 10 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:32-0:50 — Galettes (mise en forme)",
+        "text": "Égoutter les lentilles du bol Monsieur Cuisine. Dans le saladier de 1,5 L : lentilles, 80 g de flocons d'avoine, 2 œufs, 80 g de feta émiettée, 1 c. à café de cumin, 1 c. à café de paprika, 15 g de persil, sel, poivre. Donner 5 coups de mixeur plongeant (texture grossière). Former 6 galettes d'environ 110 g sur du papier cuisson, au frigo en attente du four."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 0:55-1:05 — Première sortie et déjeuner",
+        "text": "À 0:55 sortir les papillotes. À 1:00 sortir la frittata. Remonter le four à 200 °C et enfourner les galettes sur la plaque n° 1 : 12 min, retourner, 10 min. Préparer le quinoa-feta (recette « Quinoa à la feta, concombre et citron ») dans le saladier de 3 L. Déjeuner : Papillote 1 + 1 portion de quinoa-feta à 1:05."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 1:05-1:25 — Rangement du poisson et de la frittata",
+        "text": "Ranger le poisson sans attendre : Papillote 2 et 3 dans Bac 1, Papillote 4 dans Bac 2 (ouvrir la papillote, laisser tiédir 10 min). Laisser la frittata refroidir 20 min, la couper en 6 carrés, ranger dans Bac 3. Règle : tout au frigo ou congélateur en moins de 2 heures après la sortie du four."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 1:25-1:40 — Instant Pot : finition du curry",
+        "text": "À 1:25 ouvrir la valve de décompression, ouvrir le couvercle. Programme Sauter : ajouter 600 g d'épinards surgelés, 1 c. à soupe de jus de citron, sel, 5 min en remuant. Hors du feu, 20 g de coriandre ciselée. Laisser tiédir 15 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 1:25-1:40 — Sortie des galettes",
+        "text": "À 1:22 sortir les galettes. Les laisser refroidir sur la plaque. Mettre 2 galettes dans Bac 2 avec la Papillote 4, et 4 galettes dans Bac 9 avec une feuille de papier cuisson entre chaque."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Chronologie 1:40-2:00 — Rangement final",
+        "text": "Répartir le curry en 3 parts d'environ 650 ml dans Bacs 4, 5 et 6. Répartir le quinoa-feta : Bac 7 (3 portions) et Bac 8 (2 portions). Étiqueter, ranger : Bac 2 au congélateur, les autres au frigo. Le yaourt grec n'entre pas dans les bacs : 3 pots de 150 g à servir avec chaque curry."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Rangement — Tableau bac → contenu → jour → frigo ou congélateur",
+        "text": "| Bac | Contenu | À manger | Où |\n|---|---|---|---|\n| Bac 1 | Papillotes 2 et 3 (poisson) | J1 soir et J2 midi | Frigo |\n| Bac 2 | Papillote 4 + 2 galettes | J5 soir (décongeler au frigo J4 soir) | Congélateur |\n| Bac 3 | Frittata, 6 carrés (2 par repas) | J2 soir, J3 soir, J4 soir | Frigo |\n| Bac 4 | Curry de pois chiches, 1 part | J3 midi | Frigo |\n| Bac 5 | Curry de pois chiches, 1 part | J4 midi | Frigo |\n| Bac 6 | Curry de pois chiches, 1 part | J5 midi | Frigo |\n| Bac 7 | Quinoa-feta, 3 portions | J1 soir, J2 midi, J2 soir | Frigo |\n| Bac 8 | Quinoa-feta, 2 portions | J3 soir, J4 soir | Frigo |\n| Bac 9 | 4 galettes de lentilles | Collations J1 à J4 | Frigo |\nJ1 = jour de la séance. Papillote 1 et 1 portion de quinoa-feta sont mangées à la sortie du four."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Plan midi / soir sur 5 jours",
+        "text": "J1 midi : Papillote 1 + quinoa-feta (frais), environ 43 g de protéines. J1 soir : Papillote 2 (Bac 1) + quinoa-feta (Bac 7), 43 g. J2 midi : Papillote 3 (Bac 1) + quinoa-feta (Bac 7), 43 g. J2 soir : 2 carrés de frittata (Bac 3) + quinoa-feta (Bac 7), 44 g. J3 midi : curry (Bac 4) + 150 g de yaourt grec, 40 g. J3 soir : 2 carrés de frittata + quinoa-feta (Bac 8), 44 g. J4 midi : curry (Bac 5) + yaourt grec, 40 g. J4 soir : 2 carrés de frittata + quinoa-feta (Bac 8), 44 g. J5 midi : curry (Bac 6) + yaourt grec, 40 g. J5 soir : Papillote 4 + 2 galettes (Bac 2), 45 g. Poisson : 3 papillotes en moins de 2 jours, la 4e congelée puis décongelée au frigo la veille. Réchauffage : micro-ondes, papillote 1 min 30 à 600 W, couvert ; frittata 1 min 30 ; curry 2 min 30 en remuant ; galettes à la poêle ou 4 min au four à 180 °C."
+      }
+    ],
+    "keywords": [
+      "seance-batch",
+      "batch",
+      "proteines",
+      "four",
+      "instant-pot",
+      "monsieur-cuisine",
+      "plaque",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "480 kcal",
+      "proteinContent": "38 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "Instant Pot",
+        "four",
+        "plaque",
+        "mixeur plongeant",
+        "micro-ondes"
+      ],
+      "conservation": "Voir le tableau Bac 1 à Bac 9 : frigo 2 à 4 jours, Bac 2 au congélateur 2 mois",
+      "rechauffage": "Micro-ondes, couvert, en remuant à mi-temps ; voir le plan midi / soir",
+      "notes": "Poisson : à consommer dans les 2 jours ou congelé. Cycle de 2 séances par semaine, alterne avec les séances 1 et 2. Chiffres par repas, estimation, accompagnement compris."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Papillotes de saumon et cabillaud au citron et à l'aneth",
+    "description": "Quatre papillotes au four, deux de saumon et deux de cabillaud, avec courgettes et tomates cerises. Se mangent en deux jours ou se congèlent.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT20M",
+    "cookTime": "PT20M",
+    "totalTime": "PT40M",
+    "recipeIngredient": [
+      "2 pavés de saumon de 150 g",
+      "2 filets de cabillaud de 180 g",
+      "2 courgettes (400 g)",
+      "200 g de tomates cerises",
+      "2 gousses d'ail",
+      "1 citron (jus + 2 rondelles)",
+      "4 c. à soupe d'huile d'olive (60 ml)",
+      "8 g d'aneth frais",
+      "1 c. à café de sel",
+      "poivre",
+      "4 feuilles de papier cuisson de 40 cm"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préparer le four",
+        "text": "Four à 185 °C chaleur tournante. Étaler les 4 feuilles de papier cuisson."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Découper les légumes",
+        "text": "Couper les courgettes en demi-lunes de 5 mm, les tomates en deux, émincer l'ail."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Monter les papillotes",
+        "text": "Sur chaque feuille : un quart des légumes, 1 poisson (saumon sur 2 feuilles, cabillaud sur 2), 1 c. à soupe d'huile, un quart du jus de citron, sel, poivre, 2 g d'aneth, 1 rondelle de citron sur le saumon."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Fermer",
+        "text": "Relever les bords du papier, rouler et plier pour fermer hermétiquement. Poser sur la plaque."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "20 min à 185 °C chaleur tournante, plaque à l'étage haut. Le poisson doit s'effeuiller à la fourchette."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Conserver",
+        "text": "Tiédir 10 min, mettre 2 papillotes dans Bac 1 (frigo, 2 jours max) et 1 dans Bac 2 (congélation 2 mois)."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "four",
+      "proteines",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "330 kcal",
+      "proteinContent": "31 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "four"
+      ],
+      "conservation": "Frigo 2 jours (bac hermétique 1 L), congélation 2 mois",
+      "rechauffage": "Micro-ondes 1 min 30 à 600 W, couvert ; ou four 160 °C 8 min",
+      "notes": "Ne pas recuire fort : le poisson sèche. Décongeler la nuit au frigo."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Frittata de légumes au four en plaque (courgette, poivron, feta)",
+    "description": "Grande frittata cuite sur plaque, coupée en 6 carrés, riche en protéines grâce au fromage blanc et à la feta.",
+    "recipeYield": "3 portions (6 carrés)",
+    "prepTime": "PT15M",
+    "cookTime": "PT25M",
+    "totalTime": "PT40M",
+    "recipeIngredient": [
+      "10 œufs",
+      "200 g de fromage blanc 0 %",
+      "120 g de feta",
+      "1 courgette (250 g)",
+      "1 poivron rouge (200 g)",
+      "1 oignon jaune (100 g)",
+      "15 ml d'huile d'olive",
+      "1 c. à café de paprika",
+      "½ c. à café de sel",
+      "poivre",
+      "1 feuille de papier cuisson 30 × 40 cm"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préparer le four",
+        "text": "185 °C chaleur tournante. Papier cuisson sur la plaque, huilé."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Découper",
+        "text": "Couper courgette, poivron et oignon en dés de 1 cm."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mélanger",
+        "text": "Fouetter dans le saladier les œufs, le fromage blanc, le paprika, le sel et le poivre. Ajouter les légumes et la feta émiettée."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "Verser sur la plaque, 25 min à 185 °C chaleur tournante, étage bas, jusqu'à prise ferme."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Découper et conserver",
+        "text": "Refroidir 20 min, couper en 6 carrés. Ranger dans Bac 3 (frigo 4 jours, congélation possible 2 mois)."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "four",
+      "proteines",
+      "vegetarien",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "450 kcal",
+      "proteinContent": "32 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "four"
+      ],
+      "conservation": "Frigo 4 jours (bac 2 L), congélation 2 mois",
+      "rechauffage": "Micro-ondes 1 min 30 pour 2 carrés ; ou four 170 °C 8 min",
+      "notes": "1 portion = 2 carrés. Servir avec le quinoa à la feta."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Curry de pois chiches et épinards (Monsieur Cuisine et Instant Pot)",
+    "description": "Base aromatique préparée au Monsieur Cuisine, pois chiches secs cuits sans trempage à l'Instant Pot, épinards ajoutés à la fin, servi avec du yaourt grec.",
+    "recipeYield": "3 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT1H25M",
+    "totalTime": "PT1H40M",
+    "recipeIngredient": [
+      "300 g de pois chiches secs",
+      "2 oignons jaunes (300 g)",
+      "4 gousses d'ail",
+      "30 g de gingembre frais",
+      "30 ml d'huile d'olive",
+      "15 g de curry en poudre",
+      "1 c. à café de cumin",
+      "1 c. à café de curcuma",
+      "400 g de tomates concassées",
+      "30 g de concentré de tomate",
+      "200 ml de lait de coco léger",
+      "600 ml d'eau",
+      "1 c. à café de sel",
+      "600 g d'épinards surgelés",
+      "1 c. à soupe de jus de citron",
+      "20 g de coriandre",
+      "450 g de yaourt grec 0 % (150 g par portion, au service)"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Base au Monsieur Cuisine",
+        "text": "Oignons, ail, gingembre : 3 secondes, vitesse 5. Ajouter l'huile : 120 °C, vitesse 1, 5 min. Ajouter curry, cumin, curcuma : 120 °C, vitesse 1, 1 min. Ajouter tomates, concentré, lait de coco, sel : 100 °C, vitesse 1, 5 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuisson à l'Instant Pot",
+        "text": "Verser la base sur les pois chiches rincés, ajouter 600 ml d'eau. Manuel haute pression 45 min, puis relâchement naturel 15 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Finition",
+        "text": "Programme Sauter : ajouter les épinards surgelés, le citron, remuer 5 min. Hors du feu, coriandre."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Conserver",
+        "text": "Tiédir 15 min, répartir dans Bacs 4, 5 et 6 (650 ml chacun). Frigo 4 jours. Servir chaque part avec 150 g de yaourt grec."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "instant-pot",
+      "monsieur-cuisine",
+      "proteines",
+      "vegetarien",
+      "midi",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "580 kcal",
+      "proteinContent": "40 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "Instant Pot"
+      ],
+      "conservation": "Frigo 4 jours (bacs 1 L), congélation 3 mois sans yaourt",
+      "rechauffage": "Micro-ondes 2 min 30 à pleine puissance, en remuant à mi-temps",
+      "notes": "Les pois chiches secs ne nécessitent pas de trempage. Chiffre de protéines avec le yaourt grec."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Quinoa à la feta, concombre et citron",
+    "description": "Accompagnement froid ou tiède, riche en protéines végétales, pour 6 repas.",
+    "recipeYield": "6 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT12M",
+    "totalTime": "PT37M",
+    "recipeIngredient": [
+      "300 g de quinoa",
+      "600 ml d'eau",
+      "½ c. à café de sel",
+      "1 concombre (300 g)",
+      "300 g de tomates cerises",
+      "1 oignon rouge (100 g)",
+      "180 g de feta",
+      "1 citron (jus)",
+      "60 ml d'huile d'olive",
+      "10 g de persil",
+      "poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Cuire le quinoa",
+        "text": "Rincer 300 g de quinoa. Casserole de 3 L : quinoa, 600 ml d'eau, sel. Ébullition 5 min, couvrir, feu doux 12 min, repos couvert 10 min, égrener à la fourchette."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Découper",
+        "text": "Concombre en dés, tomates en quarts, oignon rouge en lamelles fines, persil ciselé."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Assembler",
+        "text": "Saladier de 3 L : quinoa tiède, légumes, feta en dés, citron, huile, poivre. Mélanger."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Conserver",
+        "text": "1 portion à manger tout de suite. Bac 7 (3 portions) et Bac 8 (2 portions), frigo 4 jours."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "plaque",
+      "vegetarien",
+      "base",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "350 kcal",
+      "proteinContent": "12 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "plaque"
+      ],
+      "conservation": "Frigo 4 jours (Bacs 7 et 8)",
+      "rechauffage": "Se mange froid ou 40 s au micro-ondes",
+      "notes": "1 portion = environ 200 g. Accompagne papillotes et frittata."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Galettes de lentilles corail à la feta",
+    "description": "Six galettes cuites au four, lentilles cuites au Monsieur Cuisine, parfaites en complément d'un poisson ou en collation.",
+    "recipeYield": "6 galettes",
+    "prepTime": "PT20M",
+    "cookTime": "PT22M",
+    "totalTime": "PT42M",
+    "recipeIngredient": [
+      "200 g de lentilles corail",
+      "500 ml d'eau",
+      "80 g de flocons d'avoine",
+      "2 œufs",
+      "80 g de feta",
+      "1 c. à café de cumin",
+      "1 c. à café de paprika",
+      "15 g de persil",
+      "½ c. à café de sel",
+      "poivre",
+      "1 c. à café d'huile pour la plaque"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Cuire les lentilles",
+        "text": "Monsieur Cuisine : lentilles et eau, 100 °C, vitesse 1, sens inverse, 12 min. Égoutter."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mélanger",
+        "text": "Saladier : lentilles, flocons, œufs, feta émiettée, épices, persil, sel, poivre. 5 coups de mixeur plongeant, texture grossière."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Former",
+        "text": "6 galettes de 110 g environ, sur une plaque couverte de papier cuisson huilé. Frigo 10 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "200 °C chaleur tournante : 12 min, retourner, 10 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Conserver",
+        "text": "2 galettes dans Bac 2 (congélateur), 4 dans Bac 9 (frigo 4 jours)."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "four",
+      "proteines",
+      "vegetarien",
+      "congelable",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "225 kcal",
+      "proteinContent": "14 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "mixeur plongeant",
+        "four"
+      ],
+      "conservation": "Frigo 4 jours, congélation 3 mois",
+      "rechauffage": "Poêle 3 min par face ou four 180 °C 4 min",
+      "notes": "1 portion = 2 galettes (28 g de protéines)."
+    }
+  }
+]
