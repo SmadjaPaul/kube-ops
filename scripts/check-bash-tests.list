@@ -359,3 +359,4 @@ tests/harness/sqlite-copie-commune-test.sh
 # PLT-1133 : relevé des coûts sur réponses fictives (python3, openssl).
 tests/harness/finops-collecte-test.sh
 tests/harness/unifi-mcp-filter-test.sh
+tests/harness/contacts-mcp-test.sh

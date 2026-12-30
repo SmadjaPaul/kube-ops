@@ -11,10 +11,14 @@ resources:
   - assistant-seed-slots.yaml
   - calendar-mcp.yaml
   - mail-mcp.yaml
+  - contacts-mcp.yaml
   - famille-demandes-secret.yaml
   - fichiers-secret.yaml
 # The name hash restarts the pod on every config change.
 configMapGenerator:
+  - name: contacts-mcp-script
+    files:
+      - contacts_mcp.py=contacts-mcp/contacts_mcp.py
   - name: mcp-gateway-config
     files:
       - config.yaml
