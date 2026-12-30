@@ -1,0 +1,10 @@
+# Deny-all entrée et sortie : le site fictif est servi en local dans le même conteneur.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: default-deny, namespace: chrome-gvisor-essai}
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - {}
