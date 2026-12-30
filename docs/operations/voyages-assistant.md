@@ -1,7 +1,15 @@
 # Voyages : l'agent personnel prépare un voyage dans TREK
 
-L'agent personnel du propriétaire (route `/paul-agent/mcp`) lit ses voyages et les remplit jour par jour. Il ne crée et
-ne colle aucune valeur. Aucun autre compte n'a de clé.
+L'assistant de chaque personne lit ses voyages et les remplit jour par jour, avec **son** compte TREK et ses seules
+données. Personne ne crée ni ne colle de valeur (D-2026-12-28-03).
+
+- Le propriétaire : route `/paul-agent/mcp`.
+- Les proches : la connexion « Mes voyages », `https://mcp.smadja.dev/voyages/mcp`, ouverte au groupe `family`, éteinte
+  tant que la personne ne l'ajoute pas (« Connecter OAuth », page de consentement qui nomme les voyages et l'envoi au
+  fournisseur du modèle). Mêmes outils, mêmes gardes, même jeton calculé. La refuser ne retire rien d'autre.
+
+Conditions pour une personne : elle est dans `family` (ou `authentik-admins`), s'est connectée une fois à
+`voyages.smadja.dev` avec Authentik (son compte TREK existe), et a ajouté la connexion. Son jeton arrive dans les 60 s.
 
 ## Comment la clé arrive
 
@@ -13,9 +21,11 @@ ne colle aucune valeur. Aucun autre compte n'a de clé.
 Le conteneur écrit dans `oauth_clients`, `oauth_tokens` et la ligne `mcp` de `addons`. Il active le module MCP **une
 seule fois**, à la première inscription : un administrateur qui le coupe ensuite reste obéi.
 
-Compte ouvert : l'unique administrateur TREK relié à Authentik (groupe `authentik-admins`). Zéro : rien n'est inscrit.
-Plusieurs, graine absente ou schéma inattendu : rien n'est inscrit et le jeton actif est retiré (sur un schéma
-inattendu, seulement si la tâche peut encore lire les colonnes de `oauth_tokens` qu'elle utilise).
+Comptes ouverts : tous les comptes TREK reliés à Authentik (sujet signé de 64 caractères et émetteur attendus), hors
+invités : un jeton par personne, jamais partagé. Un compte qui n'est plus relié perd son jeton. Graine absente ou schéma
+inattendu : rien n'est inscrit et les jetons actifs sont retirés (sur un schéma inattendu, seulement si la tâche peut
+encore lire les colonnes de `oauth_tokens` qu'elle utilise). Une session révoquée par une personne dans TREK ferme
+l'accès de cette personne seule ; `--rouvrir` efface les révocations.
 
 Sans graine dans la passerelle, les outils TREK de l'agent sont fermés ; les autres outils restent. Sans graine ou avec
 une erreur dans le conteneur, TREK fonctionne normalement.
@@ -51,6 +61,11 @@ Pour changer les dates d'un voyage, la personne le fait dans TREK.
 
 - Un texte piégé, écrit par un proche dans un voyage partagé, peut pousser l'agent à recopier des données privées dans
   ce voyage, où le proche les lit. **Garder les écritures TREK sur « Ask »** dans Rakazo.
+- **Voyages partagés.** Plusieurs assistants peuvent écrire dans un même voyage. Chacun agit avec le compte de sa personne
+  et les droits TREK de ce compte ; une personne ne voit pas un voyage auquel elle n'a pas accès. Un texte piégé dans
+  un voyage partagé peut pousser l'assistant d'un membre à recopier des données privées de ce membre dans le voyage.
+- **Preuve.** `STATIC` : test de la tâche (`tests/harness/trek-assistant-cle-test.sh`, deux comptes) et contrat de la
+  passerelle. Isolation entre deux personnes sur TREK réel : `NOT_TESTED`, à faire avec deux comptes avant l'usage.
 - Activer le module `mcp` l'ouvre à **tous les comptes TREK** : chacun sur ses propres données, avec ses propres
   jetons, et avec l'enregistrement dynamique de clients OAuth (`/oauth/register`). TREK 5.3.0 n'a aucun réglage pour
   fermer cet enregistrement sans couper tout le module (plafond amont : 500 clients anonymes). La barrière d'accès

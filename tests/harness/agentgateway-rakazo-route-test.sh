@@ -100,6 +100,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        tools: "mcp.tool.target == \"fichiers\" && mcp.tool.name in [\"list_fichiers\", \"list_sous_dossier\", \"read_fichier\"] && jwt.fichiers == true",
        method: "request.path.endsWith(\"/\") ? \"PROPFIND\" : \"GET\""},
      "sante": {client: "mcp-sante", targets: [["sante", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"]]},
+     "voyages": {client: "mcp-voyages", targets: [["trek", "https://voyages.smadja.dev/mcp"]]},
      "modifier": {client: "mcp-modifier", targets: [["documents", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"],
        ["actualites", "http://miniflux.miniflux.svc.cluster.local:80"]]},
      "famille-demandes": {client: "mcp-famille-demandes", targets: [["demandes", "https://mcp.linear.app/mcp"],

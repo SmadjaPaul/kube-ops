@@ -80,20 +80,22 @@ path, base = database("ok.db", owner, *others)
 before = list(base.iterdump())
 for short in ("", "x" * 31):
     check(run(path, short) == "GRAINE_ABSENTE" and list(base.iterdump()) == before, "graine vide ou courte : une ecriture")
-check(run(path) == 1, "proprietaire non inscrit")
+check(run(path) == 2, "comptes non inscrits (administrateur et membre)")
 tokens = rows(base, "select user_id, access_token_hash, audience, scopes from oauth_tokens")
 expected = hashlib.sha256(("trekoa_" + hashlib.sha256(f"{seed}:trek:{sub}".encode()).hexdigest()).encode()).hexdigest()
-check([t[:3] for t in tokens] == [(1, expected, "https://voyages.smadja.dev/mcp")], "jeton : autre compte, empreinte ou audience")
-check(tokens and "trips:delete" not in tokens[0][3], "portees")
+expected2 = hashlib.sha256(("trekoa_" + hashlib.sha256(f"{seed}:trek:{other}".encode()).hexdigest()).encode()).hexdigest()
+check(sorted(t[:3] for t in tokens) == [(1, expected, "https://voyages.smadja.dev/mcp"), (2, expected2, "https://voyages.smadja.dev/mcp")],
+      "jeton : compte, empreinte ou audience")
+check(tokens and all("trips:delete" not in t[3] and "trips:share" not in t[3] for t in tokens), "portees")
 check(rows(base, "select id, enabled from addons order by id") == [("autre", 0), ("mcp", 1)], "module : autre que mcp, ou non active")
 dump = "\n".join(base.iterdump())
 check(seed not in dump and "trekoa_" not in dump, "graine ou jeton en clair dans la base")
-check(run(path) == 1 and "\n".join(base.iterdump()) == dump, "second passage : la base change")
+check(run(path) == 2 and "\n".join(base.iterdump()) == dump, "second passage : la base change")
 # Module coupe par l'administrateur, puis graine changee : le jeton est remplace, le module reste coupe.
 base.execute("update addons set enabled = 0 where id = 'mcp'")
 base.commit()
-check(run(path, seed[::-1]) == 1, "rotation de la graine")
-check(len(rows(base, "select 1 from oauth_tokens")) == 1 and rows(base, "select access_token_hash from oauth_tokens")[0][0] != expected,
+check(run(path, seed[::-1]) == 2, "rotation de la graine")
+check(len(rows(base, "select 1 from oauth_tokens")) == 2 and expected not in [r[0] for r in rows(base, "select access_token_hash from oauth_tokens")],
       "rotation : ancien jeton garde")
 check(rows(base, "select enabled from addons where id = 'mcp'") == [(0,)], "module reactive contre l'administrateur")
 # Session revoquee par la personne : rien n'est recree, ni avec une autre graine, ni pour un autre sujet.
@@ -108,20 +110,24 @@ check(run(path, "n" * 48) == 0 and rows(base, "select * from oauth_tokens") == r
 # Reouverture : le geste exact de la doc, puis le passage suivant.
 subprocess.run([sys.executable, "-I", script, "--rouvrir"], check=True, env={**os.environ, "SQLITE_BASE": path},
                capture_output=True)
-check(rows(base, "select 1 from oauth_tokens") == [] and run(path) == 1, "reouverture")
+check(rows(base, "select 1 from oauth_tokens") == [] and run(path) == 2, "reouverture")
 check(rows(base, "select enabled from addons where id = 'mcp'") == [(0,)], "reouverture : module reactive")
-# Plus aucun administrateur relie : le jeton actif est retire.
-path, base = database("parti.db", owner)
+# Un compte qui n'est plus relie a Authentik perd son jeton ; l'autre garde le sien.
+path, base = database("parti.db", owner, *others[:1])
 run(path)
-base.execute("update users set role = 'user'")
+base.execute("update users set oidc_sub = null where id = 1")
 base.commit()
-check(run(path) == 0 and rows(base, "select 1 from oauth_tokens") == [], "jeton d'un ancien administrateur garde")
-# Deux administrateurs : personne n'est ouvert, et le jeton deja inscrit est retire.
-path, base = database("deux.db", owner)
+check(run(path) == 1 and [r[0] for r in rows(base, "select user_id from oauth_tokens")] == [2], "jeton d'un compte delie garde")
+# Une session revoquee ne ferme que le compte concerne.
+base.execute("update users set oidc_sub = ? where id = 1", (sub,))
+base.commit()
 run(path)
-base.execute("insert into users(id, role, oidc_sub, oidc_issuer) values (9, 'admin', ?, ?)", (other, ISSUER))
+base.execute("update oauth_tokens set revoked_at = current_timestamp where user_id = 2")
 base.commit()
-check(run(path) == "PLUSIEURS_ADMINISTRATEURS" and rows(base, "select 1 from oauth_tokens") == [], "deux administrateurs")
+check(run(path) == 1 and len(rows(base, "select 1 from oauth_tokens where revoked_at is null")) == 1, "revocation d'un compte : l'autre perd son jeton")
+# Un invite n'est jamais ouvert, ni un compte d'un autre emetteur.
+path, base = database("invite.db", (7, "user", other, ISSUER, 1), others[2])
+check(run(path) == 0 and rows(base, "select 1 from oauth_tokens") == [], "invite ou autre emetteur ouvert")
 # Schema inconnu : rien n'est ajoute, et le jeton deja inscrit est retire tant que ses colonnes sont lisibles.
 for name, change in (("colonne.db", "alter table oauth_tokens add column device text"), ("table.db", "drop table addons"),
                      ("users.db", "alter table users drop column oidc_sub")):
