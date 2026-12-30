@@ -4,8 +4,9 @@
 #
 #   AGENTGATEWAY_BIN=<agentgateway binary, version of resources.yaml> bash scripts/agentgateway-failover-drill.sh
 #
-# Expected: 429, 402 and the two budget errors are served by MiniMax in the same request; an invalid
-# request (400), a refused credential (401) and an outage (500) stay visible and never reach MiniMax.
+# Expected: DeepSeek-Flash (MiniMax subscription) answers first. 429 and 402 are served by Claude in the same
+# request; an invalid request (400), a refused credential (401) and an outage (500) stay visible and never reach
+# Claude.
 # Every other key keeps its stream: the first event arrives long before the last one.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -62,7 +63,7 @@ def handler(role):
             mode = open(f"{work}/mode").read().strip()
             with open(f"{work}/calls", "a") as calls: calls.write(role + "\n")
             stream, status = bool(body.get("stream")), 200
-            if role == "claude" and mode in ERRORS:
+            if role == "minimax" and mode in ERRORS:
                 status, kind, message = ERRORS[mode]
                 stream, data = False, json.dumps({"type": "error", "error": {"type": kind, "message": message}})
             else:
@@ -119,7 +120,7 @@ ask() { # <stream> -> "<status> <model>"
   code="$(curl -sS -m 20 -o "$work/out" -w '%{http_code}' "http://127.0.0.1:$(port llm)/v1/chat/completions" \
     -H "authorization: Bearer ${client_key}-rakazo" -H 'content-type: application/json' \
     -d "{\"model\":\"personal/rakazo\",\"stream\":$1,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}")" || true
-  echo "$code $(grep -oE 'claude-sonnet-5-6|MiniMax-M4' "$work/out" | head -1 || true)"
+  echo "$code $(grep -oE 'claude-sonnet-5-6|DeepSeek-Flash' "$work/out" | head -1 || true)"
 }
 gw=""
 start_gateway() { # <mode>
@@ -138,11 +139,11 @@ scenario() { # <mode> <stream> <expected answer> <expected upstream calls>
   else echo "FAIL $1 stream=$2: got '$got' ($calls), expected '$3' ($4)"; tail -3 "$work/gateway.log"; failures=$((failures + 1)); fi
 }
 for stream in false true; do
-  scenario ok "$stream" "200 claude-sonnet-5-6" "claude"
-  for mode in quota billing budget workspace-budget credit; do scenario "$mode" "$stream" "200 MiniMax-M4" "claude minimax"; done
-  scenario invalid "$stream" "400" "claude claude" # replayed by the status code, never sent to MiniMax
-  scenario auth "$stream" "401" "claude"
-  scenario outage "$stream" "500" "claude"
+  scenario ok "$stream" "200 DeepSeek-Flash" "minimax"
+  for mode in quota billing; do scenario "$mode" "$stream" "200 claude-sonnet-5-6" "minimax claude"; done
+  scenario invalid "$stream" "400" "minimax" # a 400 is no longer replayed: it never reaches Claude
+  scenario auth "$stream" "401" "minimax"
+  scenario outage "$stream" "500" "minimax"
 done
 # Delay between the first and the last event of a slow stream, for each key other than rakazo.
 cat >"$work/stream.py" <<'PY'
