@@ -96,5 +96,5 @@
  {"id": "trek", "nom": "Voyages (TREK)", "sert_a": "Préparer un voyage à plusieurs.", "adresse": "voyages.smadja.dev", "acces": "verification", "compte": "auto", "essai": "Crée un voyage."},
  {"id": "karakeep", "nom": "Favoris (Karakeep)", "sert_a": "Garder des liens à lire plus tard.", "adresse": "favoris.smadja.dev", "acces": "partout", "compte": "auto", "essai": "Colle une adresse."},
  {"id": "recos", "nom": "Mes recommandations", "sert_a": "Des idées de musique chaque semaine.", "adresse": "recos.smadja.dev", "acces": "verification", "compte": "auto", "essai": "Active, puis ouvre la playlist."},
- {"id": "fantomes", "nom": "Chasse aux fantômes", "sert_a": "Faire effacer tes données chez les sociétés qui les revendent.", "adresse": "fantomes.smadja.dev", "acces": "verification", "compte": "auto", "essai": "Remplis ton profil, puis choisis une société."}
+ {"id": "fantomes", "nom": "Chasse aux fantômes", "sert_a": "Faire effacer tes données revendues.", "adresse": "fantomes.smadja.dev", "acces": "verification", "compte": "auto", "essai": "Remplis ton profil."}
 ]}
