@@ -100,7 +100,7 @@ data:
     CREATE SCHEMA IF NOT EXISTS mes_applications;
     CREATE TABLE IF NOT EXISTS mes_applications.cle_assistant (
       user_id uuid PRIMARY KEY, key_id uuid NOT NULL, key_hash bytea NOT NULL);
-    -- Deux usages par compte : `lecture` (« Mes photos ») et `album` (« Mes albums », création d'album seule).
+    -- Trois usages par compte : `lecture` (« Mes photos »), `album` (« Mes albums », création d'album seule) et `edition` (« Mes photos, édition » : lire, créer et modifier des albums, modifier une photo ; jamais supprimer).
     ALTER TABLE mes_applications.cle_assistant ADD COLUMN IF NOT EXISTS usage text NOT NULL DEFAULT 'lecture';
     ALTER TABLE mes_applications.cle_assistant DROP CONSTRAINT IF EXISTS cle_assistant_pkey;
     ALTER TABLE mes_applications.cle_assistant ADD CONSTRAINT cle_assistant_pkey PRIMARY KEY (user_id, usage);
@@ -114,7 +114,8 @@ data:
         w.droits, w.nom
       FROM public."user" u CROSS JOIN (VALUES
         ('lecture', ':immich:', ARRAY['album.read', 'asset.read', 'person.read']::character varying[], 'Assistant (Mes applications)'),
-        ('album', ':immich-album:', ARRAY['album.create']::character varying[], 'Assistant albums (Mes applications)')
+        ('album', ':immich-album:', ARRAY['album.create']::character varying[], 'Assistant albums (Mes applications)'),
+        ('edition', ':immich-edition:', ARRAY['asset.read', 'album.read', 'person.read', 'asset.update', 'album.create', 'album.update', 'albumAsset.create']::character varying[], 'Assistant édition (Mes applications)')
       ) AS w(usage, contexte, droits, nom)
       WHERE u."deletedAt" IS NULL AND u."oauthId" ~ '^[0-9a-f]{64}$'
         AND NOT EXISTS (SELECT 1 FROM public."user" o
@@ -166,13 +167,13 @@ data:
           UPDATE mes_applications.cle_assistant SET key_id = neuve, key_hash = r.hash WHERE user_id = r.user_id AND usage = r.usage;
         END IF;
       END LOOP;
-      -- Comptes jamais inscrits, un par un, la lecture d'abord. La clé d'album n'est inscrite qu'à un compte dont la clé
+      -- Comptes jamais inscrits, un par un, la lecture d'abord. Les clés d'album et d'édition ne sont inscrites qu'à un compte dont la clé
       -- de lecture est encore là : qui a coupé la lecture ne reçoit pas l'écriture.
       FOR r IN SELECT e.user_id, e.usage, e.hash, e.droits, e.nom FROM mes_applications.eligibles(seed) e
           WHERE NOT EXISTS (SELECT 1 FROM mes_applications.cle_assistant c WHERE c.user_id = e.user_id AND c.usage = e.usage)
           ORDER BY e.usage DESC
       LOOP
-        CONTINUE WHEN r.usage = 'album' AND NOT EXISTS (SELECT 1 FROM mes_applications.cle_assistant c
+        CONTINUE WHEN r.usage IN ('album', 'edition') AND NOT EXISTS (SELECT 1 FROM mes_applications.cle_assistant c
           JOIN public.api_key k ON k.id = c.key_id AND k."userId" = c.user_id AND k.key = c.key_hash
           WHERE c.user_id = r.user_id AND c.usage = 'lecture');
         BEGIN

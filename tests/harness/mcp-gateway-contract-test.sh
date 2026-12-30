@@ -1124,12 +1124,16 @@ ALBUMS_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.
                 'has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32')
 PHOTOS_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.apps && has(jwt.photos) && jwt.photos == "lecture" && '
                 'has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32')
+EDITION_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.apps && has(jwt.photos_edition) && jwt.photos_edition == true && '
+                 'has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32')
 PHOTOS_TARGET = {"requestHeaderModifier": {"remove": ["authorization", "x-immich-user-token", "x-immich-session-token",
                                                      "x-immich-share-key", "x-immich-share-slug"]}, "http": {"requestTimeout": "19s"},
                  "backendAuth": {"key": {"expression": 'sha256.encode("${IMMICH_ASSISTANT_SEED:-absent}:immich:" + jwt.sub)',
                                          "location": {"header": {"name": "x-api-key"}}}}}
 if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
-        if "IMMICH_ASSISTANT_SEED" in json.dumps(t)] != [PHOTOS_TARGET, {**PHOTOS_TARGET, "backendAuth": {"key": {
+        if "IMMICH_ASSISTANT_SEED" in json.dumps(t)] != [{**PHOTOS_TARGET, "backendAuth": {"key": {
+            "expression": 'sha256.encode("${IMMICH_ASSISTANT_SEED:-absent}:immich-edition:" + jwt.sub)',
+            "location": {"header": {"name": "x-api-key"}}}}}, PHOTOS_TARGET, {**PHOTOS_TARGET, "backendAuth": {"key": {
             "expression": 'sha256.encode("${IMMICH_ASSISTANT_SEED:-absent}:immich-album:" + jwt.sub)',
             "location": {"header": {"name": "x-api-key"}}}}}]:
     errors.append("photos: cle differente de celle revue, ou calculee ailleurs que sur cette cible")
@@ -1229,8 +1233,6 @@ CLES_POLITIQUES = {
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "X-Api-Key"}}}}},
     "jeux": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
-    "galerie": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}},
     "musique": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"queryParameter": {"name": "apiKey"}}}}},
     "recettes": {"requestHeaderModifier": {"remove": CLES_ENTETES}, "http": {"requestTimeout": "19s"},
@@ -1371,6 +1373,10 @@ for route in routes:
             if not text.endswith(PHOTOS_GUARD):
                 errors.append(f"{name}: photos ouvertes sans application, accord, sujet signe ou graine")
             text = text.removesuffix(PHOTOS_GUARD)
+        if name == "galerie":
+            if not text.endswith(EDITION_GUARD):
+                errors.append(f"{name}: edition ouverte sans application, accord, sujet signe ou graine")
+            text = text.removesuffix(EDITION_GUARD)
         if name == "photos-albums":
             if not text.endswith(ALBUMS_GUARD):
                 errors.append(f"{name}: albums ouverts sans application, accord, sujet signe ou graine")
@@ -1529,8 +1535,7 @@ for route in routes:
     # Modules a cle collee avec garde ou filtre de reponse en plus de la garde de cle (D-2026-12-29-03) : la cle reste en tete,
     # les autres processeurs sont verifies sur des elements exiges (le CEL n'est pas evalue ici).
     if name in MODULE_EXTRAS:
-        extras = processors[1:]
-        processors = processors[:1]
+        extras, processors = (processors, []) if name == "galerie" else (processors[1:], processors[:1])
         wanted = MODULE_EXTRAS[name]
         if len(extras) != len(wanted) or any(
                 g.get("kind") != "expression" or not all(w in " ".join((g.get("condition", "") + " " + g.get("transform", "")).split()) for w in req)
@@ -1542,7 +1547,7 @@ for route in routes:
                        else [x for g in PLATFORM_GUARDS for x in {"LIST_APPLICATIONS": [applications_guard], "LINEAR_READS": LINEAR_READ_GUARDS}.get(g, [g])]
                        + (ADMIN_IA_GUARDS if name == "plateforme-admin-ia" else [])
                        if name in PLATEFORME
-                       else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else [] if name in CALCULEES
+                       else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else [] if name in CALCULEES or name == "galerie"
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] + MUSIQUE_ARG_GUARDS if name == "musique"
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] if name in MODULES
                        else BROUILLONS_GUARDS if name == "brouillons"
@@ -1678,7 +1683,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["photos_edition"] if name == "galerie" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1763,7 +1768,7 @@ for route in routes:
             continue  # jeton calcule pour la personne : compare a TREK_TARGET
         if name == "sante" and target["name"] == "sante" and value is None:
             continue  # jeton calcule pour la personne : compare a SANTE_TARGET
-        if name in ("photos", "photos-albums") and value is None:
+        if name in ("photos", "photos-albums", "galerie") and value is None:
             continue  # cle calculee pour la personne : comparee a PHOTOS_TARGET
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
@@ -1850,7 +1855,7 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
         errors.append(f"{client}: lie au seul groupe attendu")
 
 # « Mes applications » (PLT-1112) : la liste `apps` va aux deux clients qui la lisent, et a eux seuls.
-APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-voyages", "mcp-cuisine", "mcp-modifier", "mcp-photos", "mcp-photos-albums"}
+APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-voyages", "mcp-cuisine", "mcp-modifier", "mcp-photos", "mcp-photos-albums", "mcp-galerie"}
 default_openid = [["authentik_providers_oauth2.scopemapping", ["scope_name", "openid"]], "mcp_offline_access_scope"]
 for e in entries:
     if e["model"].endswith("oauth2provider"):
@@ -1869,6 +1874,8 @@ for e in entries:
             wanted = wanted + ["mcp_photos_scope"]
         if client == "mcp-photos-albums":
             wanted = wanted + ["mcp_photos_albums_scope"]
+        if client == "mcp-galerie":
+            wanted = wanted + ["mcp_photos_edition_scope"]
         if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers" else default_openid) \
                 or e["attrs"].get("include_claims_in_id_token", True) is not True:
             errors.append(f"{client}: correspondances du jeton differentes de celles admises")

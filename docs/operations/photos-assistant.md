@@ -69,6 +69,17 @@ partager. Les noms d'albums et les identifiants des photos passent par le fourni
 - Une clé d'album dérobée (graine) permet, sur l'API de Photos, de créer un album **partagé** avec un autre compte : ce
   compte verrait alors les images. La graine reste le secret à protéger.
 
+## Mes photos, édition : lire et modifier (`/galerie/mcp`)
+
+Connexion à part, sans clé à coller (30/12/2026, D-2026-12-28-03). Troisième clé dormante par compte,
+`sha256(graine:immich-edition:sujet)`, nommée « Assistant édition (Mes applications) », avec sept permissions :
+`asset.read`, `album.read`, `person.read`, `asset.update`, `album.create`, `album.update`, `albumAsset.create`. Jamais
+`asset.delete`, `album.delete`, `albumUser.*`. Comme la clé d'album, elle n'est inscrite qu'à un compte dont la clé de
+lecture est encore là. Page de consentement : portée Authentik `photos_edition`. Les anciennes connexions à clé collée
+perdent l'accès (portée absente) : la personne les supprime, ajoute « Mes photos, édition » avec « Connecter OAuth »,
+et supprime son ancienne clé dans Photos. Preuve : `tests/harness/immich-assistant-test.sh` (PostgreSQL jeté),
+`mcp-gateway-contract-test.sh` ; `RUNTIME` : `NOT_TESTED` (rien n'est déployé).
+
 ## Pas d'accès, volontairement
 
 - Compte sans lien Authentik, lien qui n'est pas un identifiant Authentik, identifiant porté par deux comptes.
