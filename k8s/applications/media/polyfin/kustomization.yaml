@@ -9,6 +9,8 @@ resources:
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
+  - assistant.yaml
+  - eso-k8s-reader-rbac.yaml
   - ../../../optional/polyfin-nebula
   - tv-http-route.yaml
   - kitsu-types

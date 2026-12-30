@@ -1890,9 +1890,10 @@ binds:
                             expression: 'sha256.encode("${MEALIE_ASSISTANT_SEED:-}:mealie:" + jwt.courriel_recettes)'
                         http:
                           requestTimeout: 19s
-          # Mes photos, édition (Immich) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create) and puts it in their own connector (X-Cle-Personnelle). The
-          # rights of the key are chosen by the person in the application; the allow list is the ceiling. docs/operations/assistants-modules.md.
+          # Mes photos, édition (Immich) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes, no delete. No key to
+          # create or paste: the gateway computes it from the seed made in the cluster and the signed subject of the person, as for `photos`; only its hash
+          # is in Immich (k8s/applications/media/immich/assistant.yaml, usage `edition`), with asset.read, album.read, person.read, asset.update,
+          # album.create, album.update, albumAsset.create. The allow list is the ceiling. docs/operations/photos-assistant.md.
           - name: galerie
             matches:
               - path: {exact: /galerie/mcp}
@@ -1909,20 +1910,21 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/galerie/mcp
-                  scopesSupported: [openid, offline_access]
+                  scopesSupported: [openid, offline_access, photos_edition]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
+                  # Immich among her applications, her consent (scope photos_edition), her signed Authentik subject, and the seed.
                   - allow: >-
-                      mcp.tool.target == "galerie" && mcp.tool.name in ["searchPhotos", "searchPhotosByText", "listAlbums", "getAlbum", "listPeople", "findPerson", "listPlaces", "getPhoto"]
+                      mcp.tool.target == "galerie" && mcp.tool.name in ["searchPhotos", "searchPhotosByText", "listAlbums", "getAlbum", "listPeople", "findPerson", "listPlaces", "getPhoto"] &&
+                      has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.apps &&
+                      has(jwt.photos_edition) && jwt.photos_edition == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
-                      mcp.tool.target == "galerie" && mcp.tool.name in ["createAlbum", "updateAlbum", "addToAlbum", "updateAsset"]
+                      mcp.tool.target == "galerie" && mcp.tool.name in ["createAlbum", "updateAlbum", "addToAlbum", "updateAsset"] &&
+                      has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.apps &&
+                      has(jwt.photos_edition) && jwt.photos_edition == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32
               mcpGuardrails:
                 processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_-]{20,}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create)."
                   # Galerie, answers by allow list: no path, file name, checksum, thumbnail, owner or e-mail leaves the gateway. The position (latitude,
                   # longitude) stays on purpose: po accepts the risk to see the photos on a map (30/12/2026).
                   - kind: expression
@@ -1970,7 +1972,7 @@ binds:
                       "photos": r.assets.map(a, {"id": a.id, "date": string(a.localDateTime), "type": string(a.type)})})[0])}]} :
                       {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1983,10 +1985,10 @@ binds:
                         schema: {file: /config/immich-edition-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                          remove: [authorization, x-immich-user-token, x-immich-session-token, x-immich-share-key, x-immich-share-slug]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${IMMICH_ASSISTANT_SEED:-absent}:immich-edition:" + jwt.sub)'
                             location: {header: {name: x-api-key}}
                         http:
                           requestTimeout: 19s
@@ -2105,9 +2107,10 @@ binds:
                         http:
                           requestTimeout: 50s
           # Ma musique (Polyfin) of the person: library reads and playlists (create, add songs, rename), no delete and no removal. Polyfin
-          # speaks the Subsonic API: the person makes an app password once (My account, Music apps) and puts it in their own connector
-          # (X-Cle-Personnelle). The gateway sends it as `apiKey` in the query; the model never sees it. Polyfin refuses the account
-          # password there, and the app password reaches music only. docs/operations/assistants-musique.md.
+          # speaks the Subsonic API with an app password. No key to create or paste (D-2026-12-28-03): the gateway computes it (first 16
+          # hexadecimal characters of sha256(seed:polyfin:signed subject)) and sends it as `apiKey` in the query; the model never sees it.
+          # Only its hash is in Polyfin, as an app link of the person (k8s/applications/media/polyfin/assistant.yaml). Polyfin refuses the
+          # account password there, and the app password reaches music only. docs/operations/assistants-musique.md.
           - name: musique
             matches:
               - path: {exact: /musique/mcp}
@@ -2124,20 +2127,20 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/musique/mcp
-                  scopesSupported: [openid, offline_access]
+                  scopesSupported: [openid, offline_access, musique]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "musique" && mcp.tool.name in ["getPlaylists", "getPlaylist", "search3", "getArtists", "getArtist", "getAlbum", "getSong", "getGenres", "getAlbumList2", "getSongsByGenre", "getRandomSongs", "getStarred2"]
+                      mcp.tool.target == "musique" && mcp.tool.name in ["getPlaylists", "getPlaylist", "search3", "getArtists", "getArtist", "getAlbum", "getSong", "getGenres", "getAlbumList2", "getSongsByGenre", "getRandomSongs", "getStarred2"] &&
+                      has(jwt.apps) && type(jwt.apps) == list && "polyfin" in jwt.apps &&
+                      has(jwt.musique) && jwt.musique == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${POLYFIN_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
-                      mcp.tool.target == "musique" && mcp.tool.name in ["createPlaylist", "updatePlaylist"]
+                      mcp.tool.target == "musique" && mcp.tool.name in ["createPlaylist", "updatePlaylist"] &&
+                      has(jwt.apps) && type(jwt.apps) == list && "polyfin" in jwt.apps &&
+                      has(jwt.musique) && jwt.musique == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${POLYFIN_ASSISTANT_SEED:-absent}") >= 32
               mcpGuardrails:
                 processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9]{16}$")'
-                    reject: "Mot de passe d'application absent ou mal collé : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter les 16 lettres et chiffres sans espaces (bouton Copier de Polyfin, Mon compte, Applications de musique)."
                   # Subsonic reads the whole query: a parameter outside this list would replace a playlist (createPlaylist with playlistId),
                   # remove songs (songIndexToRemove) or open it (public). Only the revised keys pass.
                   - kind: expression
@@ -2145,7 +2148,7 @@ binds:
                     condition: '(mcp.params.name.endsWith("createPlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "name", "songId"]))) || (mcp.params.name.endsWith("updatePlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "playlistId", "name", "comment", "songIdToAdd"])))'
                     reject: "Paramètre non admis pour cette écriture : seules la création, l'ajout de titres, le nom et le commentaire sont permis."
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -2158,10 +2161,10 @@ binds:
                         schema: {file: /config/polyfin-musique-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                          remove: [authorization]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${POLYFIN_ASSISTANT_SEED:-absent}:polyfin:" + jwt.sub).substring(0, 16)'
                             location: {queryParameter: {name: apiKey}}
                         http:
                           requestTimeout: 19s

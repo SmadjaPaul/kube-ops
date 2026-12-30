@@ -14,7 +14,7 @@
 |---|---|---|---|
 | Paperless, Miniflux, Mealie (lecture), Immich (lecture, albums), SparkyFitness, TREK (po), OpenCloud, Home Assistant | sans geste | n/a | rien |
 | Mealie (écriture) | sans geste (30/12, kube-ops#3441) | n/a | **aucune tâche** : la clé calculée de lecture est traduite par le pod de Mealie en jeton du compte ; le traducteur admet sept écritures (liste fermée de chemins, pas de DELETE). Route `cuisine`, portée `cuisine`. |
-| Immich (écriture : métadonnées) | clé collée | clé par personne à portées | une troisième clé dormante calculée avec la portée voulue (même tâche que les deux existantes) |
+| Immich (écriture : métadonnées) | **fait (draft)** : route `galerie`, clé calculée `immich-edition` (7 permissions, sans suppression) | table `api_key`, empreinte seule | troisième usage `edition` de la tâche Immich existante ; portée Authentik `photos_edition` |
 | Sure | **fait (draft)** : clé calculée, tâche `sure-assistant` | table `api_keys`, stockée en clair (`NOT_PROVEN`, déploiement sans clés Rails) | tâche d'inscription (déjà décrite dans `assistants-modele-acces.md`). Autre voie : Sure émet des jetons OAuth par utilisateur sur `/mcp` (Doorkeeper), mais Sure est alors son propre serveur d'autorisation, pas Authentik. |
 | Karakeep | clé collée | clé `ak2_<id>_<secret>`, secret haché en base (`NOT_PROVEN` : algorithme à lire) | tâche d'inscription (id + empreinte) si le hachage est sans sel secret |
 | Grist | clé collée | clé du compte en base, lecture en clair (`NOT_PROVEN`) | tâche d'inscription ; plus simple |
@@ -22,7 +22,7 @@
 | PinePods | **fait (draft)** : clé calculée de l'adresse signée, tâche `pinepods-assistant` | `APIKeys.apikey` en clair, comparée telle quelle (0.9.2) ; **aucun sujet Authentik** : PinePods relie un compte par l'adresse | tâche SQL ; portée Authentik `podcasts` (revendication `courriel_podcasts`) |
 | RomM | **fait (draft)** : jeton calculé du sujet signé, tâche `romm-assistant` | `client_tokens.hashed_token` : sha256 simple du jeton entier `rmm_…` (5.5.2, `hash_client_token`) ; sujet dans `users.oidc_sub` | tâche SQL de même forme que Vikunja |
 | BookOrbit | clé collée, **geste conservé** | `api_keys.token_hash` : sha256 simple, mais le jeton porte une **somme de contrôle CRC32 en base 62** vérifiée avant la base (`hasValidApiKeyChecksum`, 3.13.0) | impossible à calculer côté passerelle (le CEL n'a ni CRC32 ni base 62). Voies : un traducteur dans le pod de BookOrbit (modèle Mealie), ou un correctif amont. `NOT_PROVEN` : aucune des deux n'est écrite |
-| Polyfin (module musique, kube-ops#3428) | clé collée : le mot de passe d'application de la personne (pas une clé admin globale) | jeton propre à la personne, créé dans Polyfin | clé calculée si Polyfin accepte l'inscription d'un jeton par un rôle borné ; `NOT_PROVEN` (stockage non lu) |
+| Polyfin (module musique, kube-ops#3428) | **fait (draft)** : mot de passe d'application calculé (16 premiers caractères hexadécimaux de sha256(graine:polyfin:sujet)), tâche `polyfin-assistant` | `app_links.secret_hash` = sha256 du mot de passe (code lu, 0.174.0, `AppLinkByToken`) ; la copie scellée n'est utile qu'à la connexion par jeton salé | tâche SQL de même forme qu'Immich, un lien `subsonic` par compte ; refusée si le réglage `subsonic_apps` du serveur ou de la personne est fermé |
 
 ## Plan
 

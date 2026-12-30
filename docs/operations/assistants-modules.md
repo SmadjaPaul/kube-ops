@@ -15,7 +15,7 @@ Un module est quatre choses, toutes déclarées dans Git : une route `/<nom>/mcp
 | Livres | `/livres/mcp` | BookOrbit 3.13.0 | Vous, Clés d'API (accès lecture et écriture) | 22 | 6 (statut, note, position, collections) |
 | Jeux | `/jeux/mcp` | RomM 5.5.2 | aucune : jeton `rmm_…` calculé du sujet signé, inscrit par `romm-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 19 | 4 (état de jeu, favoris, collection) |
 | Cuisine | `/cuisine/mcp` | Mealie 3.33.0 | aucune : clé calculée, la personne accepte la portée `cuisine` | 5 | 7 (recettes, plan de repas, courses) |
-| Galerie | `/galerie/mcp` | Immich 4.0.1 | Réglages, Clés d'API : la personne coche `asset.read`, `album.read`, `person.read`, et pour écrire `asset.update`, `album.create`, `album.update`, `albumAsset.create` | 8 | 4 (favori, description, note, albums) |
+| Galerie | `/galerie/mcp` | Immich 4.0.1 | aucune : clé calculée (graine + sujet signé), inscrite par la tâche Immich, usage `edition` (30/12, D-2026-12-28-03) | 8 | 4 (favori, description, note, albums) |
 
 Une personne : **un geste par module** (sauf Tâches, et Budget dans [budget-assistant.md](budget-assistant.md), qui n'en demandent aucun) (créer la clé, la coller dans son connecteur). Aucune de ces applications n'accepte le jeton Authentik sur son API (lu à la source, tag installé), donc pas de geste unique pour ces quatre.
 

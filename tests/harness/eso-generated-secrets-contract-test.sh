@@ -52,7 +52,8 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-assistant-seed$"),
           "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$"),
           "k8s-romm": ("romm", "romm-", r"^romm-assistant-seed$"),
-          "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$")}
+          "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$"),
+          "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -345,6 +346,11 @@ def world():
         "rb-pinepods": binding("k8s-pinepods", "pinepods"),
         "src-pinepods": source("pinepods-assistant-seed", "pinepods", "T5", "seed"),
         "copy-pinepods": copy_es("mcp-gateway-pinepods", "mcp-gateway", "k8s-pinepods", "pinepods-assistant-seed"),
+        "store-polyfin": store("k8s-polyfin", "media"),
+        "role-polyfin": role("k8s-polyfin", "media", ["polyfin-assistant-seed"]),
+        "rb-polyfin": binding("k8s-polyfin", "media"),
+        "src-polyfin": source("polyfin-assistant-seed", "media", "T5", "seed"),
+        "copy-polyfin": copy_es("mcp-gateway-polyfin", "mcp-gateway", "k8s-polyfin", "polyfin-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),

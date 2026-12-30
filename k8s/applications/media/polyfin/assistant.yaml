@@ -1,0 +1,366 @@
+# Clés des assistants pour « musique » (docs/operations/assistants-musique.md). La graine est faite dans le cluster ; la passerelle MCP la lit par le
+# store k8s-polyfin. La tâche inscrit dans la base de Polyfin la clé de chaque personne reliée à Authentik : la personne ne crée ni ne
+# colle rien (D-2026-12-28-03). Même modèle qu'Immich et Polyfin.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: polyfin-assistant-seed
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: polyfin-assistant-seed
+  namespace: media
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: polyfin-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: polyfin-assistant-seed
+---
+# Mot de passe du rôle borné polyfin_assistant (spec.managed.roles de database.yaml).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: polyfin-assistant-db
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: polyfin-assistant-db
+  namespace: media
+  annotations:
+    kube-ops.io/secret-class: T1
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: polyfin-assistant-db
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      type: kubernetes.io/basic-auth
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      data:
+        username: polyfin_assistant
+        password: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: polyfin-assistant-db
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: polyfin-assistant
+  namespace: media
+data:
+  # Joué par le propriétaire de la base (rôle `polyfin`). polyfin_assistant n'a AUCUN droit sur une table : il exécute
+  # `mes_applications.synchroniser(graine)`, qui agit avec les droits du propriétaire (SECURITY DEFINER, search_path
+  # figé) et ne prend que la graine. Comptes et lignes touchées sont fixés ici. Une clé par compte lié à Authentik, actif,
+  # au sujet unique, qui peut avoir des mots de passe d'application (réglage du serveur et de la personne `subsonic_apps`,
+  # désactivés par défaut : rien n'est inscrit tant que l'administrateur ne les a pas ouverts). La clé est un « mot de
+  # passe d'application » Subsonic : les 16 premiers caractères de sha256(graine:polyfin:sujet) en hexadécimal, tous dans
+  # l'alphabet de Polyfin ; Polyfin ne garde que son sha256 (`app_links.secret_hash`, internal/accounts/applinks.go, 0.174.0).
+  # La colonne `password` (copie scellée par la clé du serveur, nécessaire seulement à la connexion Subsonic par jeton salé)
+  # reçoit un texte qui ne s'ouvre pas : cette connexion échoue pour ce lien, la clé `apiKey` suffit. Le lien est nommé
+  # « Assistant (Mes applications) », visible et révocable dans Polyfin. La table de suivi retient le lien inscrit : un lien
+  # supprimé par la personne n'est plus jamais recréé ; la ligne de suivi d'un compte qui n'est plus admissible (droit
+  # retiré : Polyfin supprime alors ses liens) est effacée, pour qu'un droit rendu réinscrive.
+  # `public` : la restauration d'une sauvegarde de base l'ouvre en écriture à tous ; ce droit est retiré, et la fonction
+  # refuse tant qu'il est là. Version relue : Polyfin 0.174.0 ; une colonne de plus ou de moins arrête toute écriture.
+  grants.sql: |
+    \set ON_ERROR_STOP on
+    BEGIN;
+    SET LOCAL lock_timeout = '10s';
+    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    CREATE SCHEMA IF NOT EXISTS mes_applications;
+    CREATE TABLE IF NOT EXISTS mes_applications.cle_assistant (
+      user_id uuid PRIMARY KEY, link_id uuid NOT NULL, key_hash bytea NOT NULL);
+
+    -- Les clés attendues : par compte admissible, l'empreinte du mot de passe d'application. Un compte au sujet partagé
+    -- n'a pas de clé.
+    DROP FUNCTION IF EXISTS mes_applications.eligibles(text);
+    CREATE FUNCTION mes_applications.eligibles(seed text)
+    RETURNS TABLE (user_id uuid, hash bytea)
+    LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
+      SELECT u.id, sha256(convert_to(substr(encode(sha256(convert_to(seed || ':polyfin:' || u.provider_subject, 'UTF8')), 'hex'), 1, 16), 'UTF8'))
+      FROM public.users u
+      WHERE u.provider_subject ~ '^[0-9a-f]{64}$' AND rtrim(u.provider_issuer, '/') = 'https://auth.smadja.dev/application/o/polyfin'
+        AND NOT u.is_disabled AND u.subsonic_apps
+        AND (SELECT s.subsonic_apps FROM public.settings s WHERE s.singleton)
+        AND NOT EXISTS (SELECT 1 FROM public.users o WHERE o.provider_subject = u.provider_subject AND o.id <> u.id)
+    $fn$;
+
+    CREATE OR REPLACE FUNCTION mes_applications.synchroniser(seed text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '10s' AS $fn$
+    DECLARE
+      manque text; r record; neuve uuid; echecs integer := 0;
+    BEGIN
+      IF seed IS NULL OR length(seed) < 32 THEN
+        RAISE EXCEPTION 'graine absente ou trop courte, rien n''est écrit';
+      END IF;
+      IF has_schema_privilege('polyfin_assistant', 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'schéma public ouvert en écriture (restauration ?), rien n''est écrit : synchroniser polyfin';
+      END IF;
+      SELECT string_agg(w.t || '.' || w.col, ', ') INTO manque FROM (VALUES
+          ('app_links', 'id', 'uuid'), ('app_links', 'user_id', 'uuid'), ('app_links', 'kind', 'text'), ('app_links', 'name', 'text'),
+          ('app_links', 'secret_hash', 'bytea'), ('app_links', 'password', 'text'),
+          ('users', 'id', 'uuid'), ('users', 'provider_issuer', 'text'), ('users', 'provider_subject', 'text'),
+          ('users', 'is_disabled', 'boolean'), ('users', 'subsonic_apps', 'boolean'),
+          ('settings', 'singleton', 'boolean'), ('settings', 'subsonic_apps', 'boolean')) AS w(t, col, type)
+        WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.' || w.t) AND a.attname = w.col
+          AND NOT a.attisdropped AND format_type(a.atttypid, a.atttypmod) = w.type);
+      IF manque IS NOT NULL THEN
+        RAISE EXCEPTION 'schéma de Polyfin changé, rien n''est écrit : %', manque;
+      END IF;
+      -- Un compte qui n'est plus admissible n'est plus suivi : Polyfin a supprimé ses liens en retirant le droit.
+      DELETE FROM mes_applications.cle_assistant c
+        WHERE NOT EXISTS (SELECT 1 FROM mes_applications.eligibles(seed) e WHERE e.user_id = c.user_id)
+          AND NOT EXISTS (SELECT 1 FROM public.app_links l WHERE l.id = c.link_id AND l.secret_hash = c.key_hash);
+      -- Liens suivis encore intacts : retirés (compte délié), ou remplacés (graine changée).
+      -- Un lien supprimé par la personne n'est plus jamais touché ni recréé.
+      FOR r IN SELECT c.user_id, c.link_id, c.key_hash, e.hash
+          FROM mes_applications.cle_assistant c
+          JOIN public.app_links l ON l.id = c.link_id AND l.user_id = c.user_id AND l.kind = 'subsonic' AND l.secret_hash = c.key_hash
+          LEFT JOIN mes_applications.eligibles(seed) e ON e.user_id = c.user_id
+          WHERE e.hash IS NULL OR e.hash <> c.key_hash
+      LOOP
+        DELETE FROM public.app_links WHERE id = r.link_id AND secret_hash = r.key_hash;
+        CONTINUE WHEN NOT FOUND;
+        IF r.hash IS NULL THEN
+          DELETE FROM mes_applications.cle_assistant WHERE user_id = r.user_id;
+        ELSE
+          INSERT INTO public.app_links (user_id, kind, name, secret_hash, password)
+          VALUES (r.user_id, 'subsonic', 'Assistant (Mes applications)', r.hash, 'enrolement-assistant : sans copie scellée')
+          RETURNING id INTO neuve;
+          UPDATE mes_applications.cle_assistant SET link_id = neuve, key_hash = r.hash WHERE user_id = r.user_id;
+        END IF;
+      END LOOP;
+      -- Comptes jamais inscrits, un par un : un échec n'arrête pas les autres.
+      FOR r IN SELECT e.user_id, e.hash FROM mes_applications.eligibles(seed) e
+          WHERE NOT EXISTS (SELECT 1 FROM mes_applications.cle_assistant c WHERE c.user_id = e.user_id)
+      LOOP
+        BEGIN
+          INSERT INTO public.app_links (user_id, kind, name, secret_hash, password)
+          VALUES (r.user_id, 'subsonic', 'Assistant (Mes applications)', r.hash, 'enrolement-assistant : sans copie scellée')
+          RETURNING id INTO neuve;
+          INSERT INTO mes_applications.cle_assistant (user_id, link_id, key_hash) VALUES (r.user_id, neuve, r.hash);
+        EXCEPTION WHEN OTHERS THEN
+          echecs := echecs + 1;
+          RAISE WARNING 'un compte non inscrit (SQLSTATE %)', SQLSTATE;
+        END;
+      END LOOP;
+      RETURN echecs;
+    END
+    $fn$;
+
+    REVOKE ALL ON FUNCTION mes_applications.eligibles(text), mes_applications.synchroniser(text) FROM PUBLIC;
+    REVOKE ALL ON public.users, public.settings, public.app_links, mes_applications.cle_assistant FROM polyfin_assistant;
+    REVOKE ALL ON SCHEMA mes_applications FROM PUBLIC;
+    GRANT CONNECT ON DATABASE polyfin TO polyfin_assistant;
+    GRANT USAGE ON SCHEMA mes_applications TO polyfin_assistant;
+    GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO polyfin_assistant;
+    COMMIT;
+  # La graine passe en paramètre (\bind), hors du texte des requêtes.
+  provision.sql: |
+    \set ON_ERROR_STOP on
+    \getenv seed ASSISTANT_KEY_SEED
+    SET statement_timeout = '60s';
+    SELECT mes_applications.synchroniser($1) > 0 AS partiel \bind :seed \gset
+    \if :partiel
+      DO $end$ BEGIN RAISE EXCEPTION 'des comptes sont en échec, les autres sont à jour'; END $end$;
+    \endif
+  provision.sh: |
+    set -eu
+    seed="${ASSISTANT_KEY_SEED:-}"
+    [ "${#seed}" -ge 32 ] || { echo "graine absente ou trop courte : rien n'est écrit" >&2; exit 1; }
+    exec psql -X -q -v VERBOSITY=terse -f /script/provision.sql
+---
+# Droits et table de suivi, sous le propriétaire de la base. Un échec laisse Polyfin en service et fait échouer le sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: polyfin-assistant-grants
+  namespace: media
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: polyfin-assistant-grants}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grant
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'polyfin_assistant' AND to_regclass('public.app_links') IS NOT NULL" 2>/dev/null)" = 1 ]; do
+                i=$((i+1)); [ "$i" -ge 60 ] && { echo "rôle ou tables de Polyfin indisponibles" >&2; exit 1; }
+                sleep 10
+              done
+              exec psql -X -q -f /script/grants.sql
+          env:
+            - {name: PGHOST, value: polyfin-db-rw.media.svc}
+            - {name: PGDATABASE, value: polyfin}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+            - {name: PGCONNECT_TIMEOUT, value: "10"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: polyfin-db-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: polyfin-db-app, key: password}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: script, mountPath: /script, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: polyfin-assistant}
+        - name: ca
+          secret:
+            secretName: polyfin-db-ca
+            items: [{key: ca.crt, path: ca.crt}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: polyfin-assistant
+  namespace: media
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  # KubeJobFailed attend 15 min : avec un seul Job gardé, chaque échec chasse le précédent avant l'alerte.
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: polyfin-assistant}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: provision
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, /script/provision.sh]
+              env:
+                - {name: PGHOST, value: polyfin-db-rw.media.svc}
+                - {name: PGDATABASE, value: polyfin}
+                - {name: PGUSER, value: polyfin_assistant}
+                - {name: PGSSLMODE, value: verify-full}
+                - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: polyfin-assistant-db, key: password}}
+                - name: ASSISTANT_KEY_SEED
+                  valueFrom: {secretKeyRef: {name: polyfin-assistant-seed, key: seed, optional: true}}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: script, mountPath: /script, readOnly: true}
+                - {name: ca, mountPath: /ca, readOnly: true}
+          volumes:
+            - name: script
+              configMap: {name: polyfin-assistant}
+            - name: ca
+              secret:
+                secretName: polyfin-db-ca
+                items: [{key: ca.crt, path: ca.crt}]
+---
+# Les deux tâches : aucune entrée ; sortie vers kube-dns et le PostgreSQL de Polyfin seulement. Les politiques Cilium
+# s'additionnent : les deux noms sont exclus de clusterwide-dns-kubeapi (allow-cluster-essentials.yaml), qui ajouterait
+# DNS « * », l'API Kubernetes et 10.0.0.0/8. Cette politique est toute leur sortie.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: polyfin-assistant
+  namespace: media
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [polyfin-assistant, polyfin-assistant-grants]}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: media, cnpg.io/cluster: polyfin-db}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}

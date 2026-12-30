@@ -21,6 +21,8 @@ grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich:\" + jwt.sub
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different"
 grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich-album:\" + jwt.sub)'" \
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different (albums)"
+grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich-edition:\" + jwt.sub)'" \
+  k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different (edition)"
 for f in apps-immich.yaml apps-mcp-gateway.yaml; do
   grep -q 'sub_mode: hashed_user_id' "k8s/infrastructure/auth/authentik/extra/blueprints/$f" || fail "sub_mode de $f"
 done
@@ -46,7 +48,7 @@ def ecarts(docs):
                 "GRANT CONNECT ON DATABASE immich TO immich_assistant", "GRANT USAGE ON SCHEMA mes_applications TO immich_assistant",
                 "GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO immich_assistant"):
             out.append(f"droit direct : {stmt}")
-    if re.findall(r"ARRAY\[('[^\]]*)\]::character varying\[\]", sql) != ["'album.read', 'asset.read', 'person.read'", "'album.create'"]:
+    if re.findall(r"ARRAY\[('[^\]]*)\]::character varying\[\]", sql) != ["'album.read', 'asset.read', 'person.read'", "'album.create'", "'asset.read', 'album.read', 'person.read', 'asset.update', 'album.create', 'album.update', 'albumAsset.create'"]:
         out.append("droits de cle differents")
     for stmt in re.findall(r"GRANT [^;]*(?:api_key|\"user\"|TRUNCATE)[^;]*;", sql):
         out.append(f"droit sur une table d'Immich : {stmt}")
@@ -182,6 +184,7 @@ job() { # <graine>
   ASSISTANT_KEY_SEED="$1" "$bindir/psql" -X -q -v VERBOSITY=terse -h "$work" -U immich_assistant -d immich -f "$work/provision.sql"
 }
 perms='{album.read,asset.read,person.read}'
+edperms='{asset.read,album.read,person.read,asset.update,album.create,album.update,albumAsset.create}'
 own="$(sql -c "SELECT id FROM api_key")"
 rows() { sql -c "SELECT u.email || ' ' || encode(k.key, 'hex') || ' ' || k.permissions::text FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE k.id <> '$own' AND k.name = 'Assistant (Mes applications)' ORDER BY 1"; }
 who() { rows | cut -d@ -f1 | tr '\n' ' '; }
@@ -225,14 +228,14 @@ job "$s1" >/dev/null
 
 # Administrateur : mêmes droits fixes. Élargie à « all » ou à un droit d'administration, sa clé est ramenée ; jamais « all ».
 chefkeys() { sql -c "SELECT string_agg(k.permissions::text, ' ' ORDER BY k.name COLLATE \"C\" DESC) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE u.\"isAdmin\""; }
-[ "$(chefkeys)" = "{album.create} $perms" ] || fail "droits de l'administrateur : $(chefkeys)"
+[ "$(chefkeys)" = "$edperms {album.create} $perms" ] || fail "droits de l'administrateur : $(chefkeys)"
 widen() { sql -c "UPDATE api_key k SET permissions = $1 FROM \"user\" u WHERE u.id = k.\"userId\" AND u.\"isAdmin\""; }
 widen "k.permissions || ARRAY['all','adminUser.read','apiKey.create']::varchar[]"
 job "$s1" >/dev/null
-[ "$(chefkeys)" = "{album.create} $perms" ] || fail "cle d'administrateur elargie conservee : $(chefkeys)"
+[ "$(chefkeys)" = "$edperms {album.create} $perms" ] || fail "cle d'administrateur elargie conservee : $(chefkeys)"
 widen "ARRAY['all']"
 job "$s1" >/dev/null
-[ "$(chefkeys)" = '{} {}' ] || fail "cle d'administrateur « all » conservee : $(chefkeys)"
+[ "$(chefkeys)" = '{} {} {}' ] || fail "cle d'administrateur « all » conservee : $(chefkeys)"
 # Sa suppression vaut révocation, comme pour les autres : plus aucune clé pour lui dans la suite.
 sql -c 'DELETE FROM api_key k USING "user" u WHERE u.id = k."userId" AND u."isAdmin"'
 job "$s1" >/dev/null
@@ -325,7 +328,7 @@ as immich_assistant -v ON_ERROR_STOP=1 -c "CREATE TEMP TABLE \"user\" (id uuid, 
 [ "$(sql -c 'SELECT count(*) FROM api_key')" = "$keys_before" ] || fail "objets temporaires pris pour les tables"
 job "x'); DELETE FROM api_key; --$(printf 'y%.0s' {1..40})" >/dev/null || fail "graine avec apostrophe"
 [ "$(sql -c 'SELECT count(*) FROM api_key')" = "$keys_before" ] || fail "graine interpretee"
-[ "$(sql -c "SELECT count(*) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE k.id <> '$own' AND NOT k.permissions <@ CASE WHEN k.name ~ 'albums' THEN ARRAY['album.create']::varchar[] ELSE ARRAY['album.read','asset.read','person.read']::varchar[] END")" = 0 ] ||
+[ "$(sql -c "SELECT count(*) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE k.id <> '$own' AND NOT k.permissions <@ CASE WHEN k.name ~ 'albums' THEN ARRAY['album.create']::varchar[] WHEN k.name ~ 'dition' THEN ARRAY['asset.read','album.read','person.read','asset.update','album.create','album.update','albumAsset.create']::varchar[] ELSE ARRAY['album.read','asset.read','person.read']::varchar[] END")" = 0 ] ||
   fail "droit elargi"
 job "$s3" >/dev/null
 

@@ -189,6 +189,34 @@ entries:
         par le fournisseur du modèle de ton assistant (MiniMax).
       expression: |
         return {"photos_albums": True}
+  # « Mes photos, édition » : lire et modifier, sans rien supprimer (clé calculée, usage `edition` de la tâche Immich).
+  - id: mcp_photos_edition_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: photo editing of the person"}
+    attrs:
+      name: "MCP gateway: photo editing of the person"
+      scope_name: photos_edition
+      description: >-
+        Chercher tes photos, leurs lieux et leurs albums, créer et modifier des albums, ajouter des photos à un album,
+        changer la description, la date, le lieu, la note ou le favori d'une photo, sans rien supprimer ni partager.
+        Les photos d'un partenaire ou d'un album partagé que tu vois sont concernées. Ce que ton assistant lit et écrit
+        est envoyé au modèle de ton assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle
+        échoue, Claude (Anthropic).
+      expression: |
+        return {"photos_edition": True}
+  # « Ma musique » (assistants-musique.md) : portée à part ; la page de consentement nomme l'envoi au fournisseur du modèle.
+  - id: mcp_musique_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: music of the person"}
+    attrs:
+      name: "MCP gateway: music of the person"
+      scope_name: musique
+      description: >-
+        Lire ta bibliothèque de musique dans Polyfin et créer ou compléter tes playlists, sans rien supprimer ni
+        retirer. Les noms de titres, d'artistes et de playlists sont envoyés au modèle de ton assistant : d'abord
+        DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic).
+      expression: |
+        return {"musique": True}
   - id: mcp_sante_scope
     model: authentik_providers_oauth2.scopemapping
     identifiers: {name: "MCP gateway: health reading"}
@@ -923,6 +951,8 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_photos_edition_scope
   - id: mcp_galerie_application
     model: authentik_core.application
     identifiers: {slug: mcp-galerie}
@@ -954,6 +984,8 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_musique_scope
   - id: mcp_musique_application
     model: authentik_core.application
     identifiers: {slug: mcp-musique}

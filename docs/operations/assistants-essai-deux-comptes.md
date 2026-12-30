@@ -71,7 +71,7 @@ Le script prend le code OAuth de chaque compte dans le navigateur (PKCE S256, ra
 | `maison` | `/maison-agent/mcp` | aucune (compte commun `agent-maison`) | aucune (contrôles dédiés, section 6) | un ordre réel (lumière d'essai) n'est pas joué par le script : à faire à la main sur une entité de test |
 | `messagerie` | `/messagerie/mcp` | compte dédié de l'assistant (kube-ops#3427) | `listRooms` | salon de B non listé ; salon chiffré illisible ; aucun envoi |
 | `brouillons` | `/brouillons/mcp` | clé de la personne (kube-ops#3427) | `listPosts` | publication non `draft` refusée ; brouillon de B absent |
-| `musique` | `/musique/mcp` | mot de passe d'application (kube-ops#3428) | `getPlaylists` | playlist privée de B absente ; `playlistId` à la création et `songIndexToRemove` refusés |
+| `musique` | `/musique/mcp` | mot de passe d'application calculé (sans geste) | `getPlaylists` | playlist privée de B absente ; `playlistId` à la création et `songIndexToRemove` refusés |
 
 `messagerie`, `brouillons`, `musique` : routes inactives tant que #3427 et #3428 ne sont pas fusionnées ; le script rend `BLOCKED` (route absente). Les relancer après la fusion et la synchro Argo CD. Les noms d'outils des sondes sont ceux des fichiers OpenAPI ; si une sonde est refusée (arguments), poser `E2E_PROBE_<SLUG>='{"tool":"suffixe","args":{...}}'`.
 
