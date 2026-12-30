@@ -143,7 +143,7 @@ for method in ("DELETE", "HEAD", "OPTIONS"):
             errors.append(f"méthode non refusée : {method} {path}")
 ITEM = "/api/households/shopping/items/11111111-2222-3333-4444-555555555555"
 # Écritures : liste fermée de méthodes et de chemins ; rien d'autre n'atteint Mealie.
-for method, path in (("POST", "/api/users"), ("POST", "/api/recipes"), ("POST", "/api/recipes/create/url"),
+for method, path in (("POST", "/api/users"), ("POST", "/api/recipes/create/html-or-json"), ("POST", "/api/recipes/create/url"),
                      ("POST", "/api/admin/users"), ("POST", "/api/households/self"), ("POST", f"{LIST}/x/recipe"),
                      ("PUT", "/api/recipes/tarte"), ("PUT", "/api/users/self"), ("PUT", LIST), ("PATCH", ITEM),
                      ("PATCH", "/api/users/self"), ("POST", "/api/recipes/../users/self"), ("PUT", "/api/households/shopping/items")):
@@ -155,7 +155,7 @@ for method, path, body in (("POST", LIST, b"x"), ("POST", LIST, b"1"), ("POST", 
         errors.append(f"corps non refusé : {method} {body[:10]!r}")
 if seen:
     errors.append(f"un refus a atteint Mealie : {seen}")
-for method, path in (("POST", "/api/recipes/create/html-or-json"), ("POST", "/api/households/mealplans"), ("POST", LIST),
+for method, path in (("POST", "/api/recipes"), ("POST", "/api/households/mealplans"), ("POST", LIST),
                      ("POST", "/api/households/shopping/items"), ("PUT", ITEM), ("PATCH", "/api/recipes/tarte"),
                      ("POST", f"{LIST}/11111111-2222-3333-4444-555555555555/recipe")):
     for email, sent in (("alice@exemple.test", "alice@exemple.test"), ("Bob@exemple.test", "bob@exemple.test")):

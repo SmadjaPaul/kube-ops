@@ -46,12 +46,10 @@
       "description": "ok"
      }
     }
-   }
-  },
-  "/recipes/create/html-or-json": {
+   },
    "post": {
     "operationId": "createRecipe",
-    "summary": "Create a recipe from its name, ingredients and steps. No web address, no image. Plain text without the < character.",
+    "summary": "Create an empty recipe from its name; the answer is its slug. Then call updateRecipe with that slug to add the description, yield, ingredient lines and steps. No web address, no image. Plain text without the < character.",
     "requestBody": {
      "required": true,
      "content": {
@@ -60,31 +58,12 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-         "name",
-         "recipeIngredient",
-         "recipeInstructions"
+         "name"
         ],
         "properties": {
          "name": {
-          "type": "string"
-         },
-         "description": {
-          "type": "string"
-         },
-         "recipeYield": {
-          "type": "string"
-         },
-         "recipeIngredient": {
-          "type": "array",
-          "items": {
-           "type": "string"
-          }
-         },
-         "recipeInstructions": {
-          "type": "array",
-          "items": {
-           "type": "string"
-          }
+          "type": "string",
+          "maxLength": 200
          }
         }
        }
