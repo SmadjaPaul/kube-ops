@@ -15,6 +15,7 @@ doc = (
     "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: polyfin-podcasts-code\n  namespace: media\n"
     "  labels:\n    app.kubernetes.io/name: polyfin-podcasts\ndata:\n"
     + block("server.mjs", (here / "server.mjs").read_text())
+    + block("main.mjs", (here / "main.mjs").read_text())
     + block("shows.json", (here / "shows.json").read_text())
 )
 out.write_text(doc)

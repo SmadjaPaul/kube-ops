@@ -11,9 +11,7 @@ data:
     // Addon Eclipse « podcasts » pour Polyfin : sans dépendance, Node >= 20.
     // Catalogue : liste d'émissions (shows.json, RSS) ; recherche : API publique Apple Podcasts.
     // Les fichiers audio ne passent jamais par ce service : streamURL pointe l'hébergeur de l'émission.
-    import { createServer } from "node:http";
     import { createHash } from "node:crypto";
-    import { readFileSync } from "node:fs";
 
     const ITUNES = "https://itunes.apple.com";
     const TTL_MS = 30 * 60 * 1000;
@@ -215,12 +213,16 @@ data:
         }
       };
     }
+  main.mjs: |
+    // Point d'entrée : lance le service. Séparé de server.mjs, car monté depuis une ConfigMap
+    // (lien symbolique), la garde « import.meta.url === argv[1] » est fausse et le processus sortait sans rien faire.
+    import { createServer } from "node:http";
+    import { readFileSync } from "node:fs";
+    import { createHandler, createService } from "./server.mjs";
 
-    if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
-      const shows = JSON.parse(readFileSync(process.env.SHOWS_FILE ?? "/config/shows.json", "utf8"));
-      const port = Number(process.env.PORT ?? 8080);
-      createServer(createHandler(createService({ shows }))).listen(port, () => console.log(`podcasts :${port}`));
-    }
+    const shows = JSON.parse(readFileSync(process.env.SHOWS_FILE ?? new URL("./shows.json", import.meta.url), "utf8"));
+    const port = Number(process.env.PORT ?? 8080);
+    createServer(createHandler(createService({ shows }))).listen(port, () => console.log(`podcasts :${port}`));
   shows.json: |
     [
       { "feed": "https://feeds.npr.org/510318/podcast.xml", "note": "NPR Up First (exemple ; ajouter ici les émissions suivies)" },

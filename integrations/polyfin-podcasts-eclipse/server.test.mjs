@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createHandler, createService, manifest, parseDuration } from "./server.mjs";
 
 const RSS = `<?xml version="1.0"?><rss xmlns:itunes="x"><channel><title>Mon &amp; show</title>
@@ -84,8 +88,25 @@ test("durées", () => {
 
 test("configmap.yaml est la copie à jour de server.mjs et shows.json (lancer sync.py sinon)", () => {
   const cm = readFileSync(new URL("../../k8s/applications/media/polyfin-podcasts/configmap.yaml", import.meta.url), "utf8");
-  for (const f of ["server.mjs", "shows.json"]) {
+  for (const f of ["server.mjs", "main.mjs", "shows.json"]) {
     const src = readFileSync(new URL(f, import.meta.url), "utf8").trimEnd().split("\n");
     assert.ok(cm.includes(src.map((l) => (l ? "    " + l : "")).join("\n")), `${f} diverge`);
   }
+});
+
+test("main.mjs démarre quand il est lancé par un lien symbolique (ConfigMap Kubernetes)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "podcasts-"));
+  const here = fileURLToPath(new URL(".", import.meta.url));
+  for (const f of ["server.mjs", "main.mjs"]) symlinkSync(join(here, f), join(dir, f));
+  writeFileSync(join(dir, "shows.json"), "[]");
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const child = spawn(process.execPath, [join(dir, "main.mjs")], { env: { ...process.env, PORT: String(port), SHOWS_FILE: join(dir, "shows.json") }, stdio: "ignore" });
+  try {
+    let ok = false;
+    for (let i = 0; i < 40 && !ok && child.exitCode === null; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      try { ok = (await fetch(`http://127.0.0.1:${port}/healthz`)).ok; } catch {}
+    }
+    assert.ok(ok, `le serveur ne répond pas (sortie ${child.exitCode})`);
+  } finally { child.kill(); }
 });
