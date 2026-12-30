@@ -19,7 +19,7 @@ Le document note que « sans autre geste » n'est pas atteignable avec les droit
 
 ## Courriels : contradiction levée
 
-D-2026-12-30-04, point 3, disait la réserve sur les courriels « inchangée », alors que le complément du 30/12/2026 à 13:26 UTC consigne l'accord de po (« Oui, j'accepte »). Le complément prévaut : la lecture IMAP (`imap_list_mailboxes`, `imap_search_messages`, `imap_get_message`, lecture seule) reste ouverte à l'agent personnel, DeepSeek-Flash d'abord. L'envoi et la suppression restent fermés. La réserve reste entière pour les finances et la santé. Le journal et sa synthèse sont corrigés dans la même série de PR (homelab-infra).
+D-2026-12-30-04, point 3, disait la réserve sur les courriels « inchangée », alors que le complément du 30/12/2026 à 13:26 UTC consigne l'accord de po (« Oui, j'accepte »). Le complément prévaut : la lecture IMAP (`imap_list_mailboxes`, `imap_search_messages`, `imap_get_message`, lecture seule) reste ouverte à l'agent personnel, DeepSeek-Flash d'abord. Les courriels lus passent donc chez MiniMax (accord de po) et, en repli quand le quota MiniMax est épuisé, chez Anthropic (Claude). L'envoi et la suppression restent fermés. La réserve reste entière pour les finances et la santé. Le journal et sa synthèse sont corrigés dans la même série de PR (homelab-infra).
 
 Reste, côté cluster : le courriel n'a aucune preuve en service. `PASS` seulement si Rakazo lit un message réel de po par `mail_` et si un courriel piégé (critère 3) est traité comme une donnée.
 

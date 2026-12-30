@@ -383,7 +383,7 @@ lecture seule, que seule la passerelle joint. La route `paul-agent` ouvre en lec
 `imap_search_messages` et `imap_get_message` (préfixe `mail_`). L'identité Migadu (IMAP seul, sans envoi) est dans
 Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER` et `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD`.
 La lecture seule est imposée par la passerelle et par l’adaptateur.
-Accord de po du 30/12/2026 (13:26 UTC) : ces courriels passent chez le fournisseur du modèle (DeepSeek-Flash, abonnement MiniMax) ; envoi et suppression restent fermés. Preuve en service : `NOT_TESTED` ([état des preuves](agent-de-po-preuves.md)).
+Accord de po du 30/12/2026 (13:26 UTC) : ces courriels passent chez MiniMax, qui sert DeepSeek-Flash (modèle d'abord) ; si le quota MiniMax est épuisé, ils passent chez Anthropic (Claude, repli) ; envoi et suppression restent fermés. Preuve en service : `NOT_TESTED` ([état des preuves](agent-de-po-preuves.md)).
 Retour arrière : annuler le commit d'activation, puis supprimer l'identité.
 
 Finances (PLT-985) : serveur MCP intégré à Sure 0.7.5-hotfix.3, que la passerelle joint à
