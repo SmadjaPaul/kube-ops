@@ -556,6 +556,39 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_recettes_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
+  # Budget de chacun dans Sure (/budget/mcp, D-2026-12-29-03) : même modèle que les recettes, la clé de la personne
+  # est collée dans son connecteur (X-Cle-Personnelle). Une identité par application (docs/operations/budget-assistant.md).
+  - id: mcp_budget_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/budget}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-budget
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_budget_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-budget}
+    attrs:
+      name: Mon budget
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_budget_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_budget_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
   # Photos de chacun dans Immich, en lecture (/photos/mcp) : même modèle que les recettes. Une identité par application :
   # le jeton d'une route est refusé sur les autres (docs/operations/photos-assistant.md).
   - id: mcp_photos_provider
