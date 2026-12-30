@@ -1,0 +1,52 @@
+# PLT-1114 lot 1 / D-2026-12-25-07 : garde d'admission des ordinateurs (navigateur isole) de Rakazo.
+# Mode Audit tant que SANDBOX_PROVIDER vaut `none` (aucun pod ne peut etre cree) ; la PR de bascule
+# passe validationActions en [Deny] (retour arriere : [Audit], docs/runbooks/kyverno-deny-policies.md).
+# Liste des bots admis : la bascule du fournisseur vaut pour toute l'instance, cette liste reserve
+# l'ordinateur aux bots nommes (etiquette rakazo-bot-id posee par Rakazo). Vide = aucun bot admis.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: rakazo-sandboxes-computer-guard
+  annotations:
+    description: "Ordinateurs Rakazo : gVisor, image au digest, pas de montage hote ni de secret, bots admis seulement."
+spec:
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  webhookConfiguration:
+    timeoutSeconds: 5
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: rakazo-sandboxes-only
+      expression: >-
+        has(object.metadata.namespace) && object.metadata.namespace == 'rakazo-sandboxes'
+  variables:
+    - name: botsAdmis
+      expression: >-
+        []
+    - name: c
+      expression: >-
+        object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])
+  validations:
+    - expression: >-
+        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == 'gvisor'
+      message: "Un ordinateur Rakazo doit tourner sous runtimeClassName: gvisor. (rakazo-sandboxes)"
+    - expression: >-
+        variables.c.all(x, x.image.startsWith('ghcr.io/elie222/rakazo/computer@sha256:'))
+      message: "L'image doit etre l'image computer de Rakazo epinglee au digest. (rakazo-sandboxes)"
+    - expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath) && !has(v.persistentVolumeClaim))
+      message: "Ni hostPath ni volume persistant (checkpoints seulement). (rakazo-sandboxes)"
+    - expression: >-
+        variables.c.all(x, !has(x.env) || x.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef)))
+      message: "Aucune variable issue d'un Secret. (rakazo-sandboxes)"
+    - expression: >-
+        !(has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == true)
+      message: "Aucun jeton de compte de service dans un ordinateur. (rakazo-sandboxes)"
+    - expression: >-
+        has(object.metadata.labels) && ('rakazo-bot-id' in object.metadata.labels) && (object.metadata.labels['rakazo-bot-id'] in variables.botsAdmis)
+      message: "Ce bot n'est pas admis a creer un ordinateur (liste botsAdmis). (rakazo-sandboxes)"

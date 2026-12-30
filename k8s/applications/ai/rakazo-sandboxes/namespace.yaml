@@ -1,0 +1,15 @@
+# PLT-1114 lot 1 : espace des ordinateurs (navigateur isole) de Rakazo. Vide tant que
+# SANDBOX_PROVIDER vaut `none` : aucun pod n'y est cree, rien n'est active par ce dossier.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rakazo-sandboxes
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "-3"
+  labels:
+    # baseline : l'image « computer » de Rakazo est un bureau (Xvfb, passerelle) non prouve sous
+    # `restricted` ; restricted reste en audit et en alerte.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
