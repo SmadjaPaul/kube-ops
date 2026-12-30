@@ -36,3 +36,11 @@
 - La vérification réelle d'un jeton par RustiCal avec ce format PHC (`pbkdf2-sha512`, `i=1000,l=64`) : à essayer sur le pilote avec un compte de test, avant tout autre geste.
 - Si RustiCal cherche la ligne par `id` seul ou par `id` et `principal` : l'identifiant est unique par personne, donc les deux cas passent.
 - Qu'une personne qui supprime sa ligne ne la voie pas recréée : la tâche la recrée au passage suivant. Pour retirer l'accès, retirer le sujet de `SUJETS`.
+
+## Essai limité aux deux comptes de test (PLT-1155, à relire)
+
+Cette PR active seulement : la graine `rustical-assistant-seed` (namespace `rustical-pilot`), le store `k8s-rustical` et son Role (`get` sur ce Secret seul), la garde Kyverno, la copie `mcp-gateway-rustical-seed` et la variable facultative `RUSTICAL_ASSISTANT_SEED` de la passerelle, et `SUJETS` = les comptes de test A et B. Aucune personne réelle, aucune donnée de proche. **Pas activé** : les en-têtes de la passerelle (`x-carddav-user`, `x-carddav-token`) et la route `/contacts/mcp`.
+
+Preuve réelle, sans la passerelle : le fil Mac lit la graine du Secret sans l'afficher, calcule `id_secret` (voir plus haut), puis interroge CardDAV sur `calendar.smadja.dev/carddav` avec le sujet de A comme nom et ce jeton comme mot de passe. Attendu : `207` pour A ; `401` avec le jeton de B sur le compte de A. Sinon : le format PHC ou la recherche de ligne est faux, et rien d'autre n'est activé.
+
+Retour arrière : retirer les deux sujets de `SUJETS` (la tâche supprime alors leurs lignes), puis revert de la PR.

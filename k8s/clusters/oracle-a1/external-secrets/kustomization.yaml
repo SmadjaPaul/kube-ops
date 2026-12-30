@@ -145,6 +145,20 @@ patches:
       kind: ServiceAccount
       metadata:
         name: eso-k8s-immich-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-rustical}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-rustical
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-rustical-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-rustical-reader
   - target: {version: v1, kind: ServiceAccount, name: eso-k8s-rhdh-poc-reader}
     patch: |-
       $patch: delete

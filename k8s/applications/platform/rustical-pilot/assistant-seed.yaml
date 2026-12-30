@@ -1,0 +1,34 @@
+# PLT-1155 : graine du jeton d'application de l'assistant (inscription-jetons.py), faite dans le cluster : aucun geste,
+# aucune copie hors de lui. La passerelle MCP la lit par le store k8s-rustical ; le conteneur inscription la monte.
+# CreatedOnce + Orphan : un Secret supprimé n'est pas recréé ; la rotation se fait en renommant l'ExternalSecret source.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: rustical-assistant-seed
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: rustical-assistant-seed
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: rustical-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: rustical-assistant-seed

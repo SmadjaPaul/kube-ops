@@ -85,6 +85,9 @@ spec:
             - name: TREK_ASSISTANT_SEED
               valueFrom: {secretKeyRef: {name: mcp-gateway-trek-seed, key: seed, optional: true}}
             # Optional: without the seed only the route « Mes photos » gives nothing.
+            # Optional: without the seed the RustiCal token of the persons is not computed (contacts, PLT-1155).
+            - name: RUSTICAL_ASSISTANT_SEED
+              valueFrom: {secretKeyRef: {name: mcp-gateway-rustical-seed, key: seed, optional: true}}
             - name: IMMICH_ASSISTANT_SEED
               valueFrom: {secretKeyRef: {name: mcp-gateway-immich-seed, key: seed, optional: true}}
             - name: MINIFLUX_MCP_API_KEY

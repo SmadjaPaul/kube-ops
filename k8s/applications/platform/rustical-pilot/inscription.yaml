@@ -19,7 +19,9 @@ spec:
             - {name: SQLITE_BASE, value: /var/lib/rustical/db.sqlite3}
             - {name: GRAINE_FICHIER, value: /graine/seed}
             # Sujets Authentik (64 caractères hexadécimaux) admis, séparés par des virgules. Vide : aucun jeton.
-            - {name: SUJETS, value: ""}
+            # Essai (PLT-1155) : les deux comptes de test A et B, aucune personne réelle.
+            - name: SUJETS
+              value: "d05fbc6b5742d39351720eff758b0fb7b63b3b234284f88e3ba04df468e1612b,0916d1114288d79b69ae49a13c6bc11cafa5808576a433ec0bc2b7533428e709"
           readinessProbe:
             exec:
               command: ["test", "-r", "/inscription/inscription-jetons.py"]
