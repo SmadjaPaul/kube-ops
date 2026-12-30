@@ -15,7 +15,7 @@ R = {"name": "Soupe à l'œuf été", "recipeYield": "4 portions", "prepTime": "
 
 class T(unittest.TestCase):
     def test_slug(self):
-        self.assertEqual(m.slugify("Soupe à l'œuf été"), "soupe-a-l-uf-ete")
+        self.assertEqual(m.slugify("Soupe à l'œuf été"), "soupe-a-l-oeuf-ete")
 
     def test_patch(self):
         p, _ = m.build_patch(R)
@@ -39,9 +39,9 @@ class T(unittest.TestCase):
             self.assertTrue(r["recipeIngredient"] and r["recipeInstructions"], r["name"])
             self.assertTrue(r.get("keywords"), r["name"])
             p, _ = m.build_patch(r)
-            self.assertLessEqual(len(p["description"]), 2000)
-            self.assertTrue(all(len(i["note"]) <= 300 for i in p["recipeIngredient"]), r["name"])
-            self.assertTrue(all(len(i["text"]) <= 2000 for i in p["recipeInstructions"]), r["name"])
+            self.assertLessEqual(len(p["description"].encode()), 2000)
+            self.assertTrue(all(len(i["note"].encode()) <= 300 for i in p["recipeIngredient"]), r["name"])
+            self.assertTrue(all(len(i["text"].encode()) <= 2000 for i in p["recipeInstructions"]), r["name"])
 
 
 if __name__ == "__main__":

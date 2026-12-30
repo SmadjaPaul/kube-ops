@@ -17,7 +17,7 @@ import unicodedata
 
 
 def slugify(name):
-    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    s = unicodedata.normalize("NFKD", name.replace("œ", "oe").replace("Œ", "OE").replace("æ", "ae")).encode("ascii", "ignore").decode().lower()
     return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", s)).strip("-")
 
 
@@ -54,18 +54,18 @@ def build_patch(r):
     head = [r.get("description", ""), times, f"Protéines : {prot} par portion (estimation)" if prot else "",
             "Étiquettes : " + ", ".join(kw) if kw else ""]
     desc = "\n".join(h for h in head if h)
-    while len(desc) > 2000:
-        desc = desc[:desc.rfind(" ", 0, 1990)] + "…"
-    ingredients = [{"note": c} for i in r.get("recipeIngredient", []) for c in chunks(i, 300)]
+    while len(desc) > 1600:
+        desc = desc[:desc.rfind(" ", 0, 1590)] + "…"
+    ingredients = [{"note": c} for i in r.get("recipeIngredient", []) for c in chunks(i, 240)]
     steps = []
     for s in r.get("recipeInstructions", []):
         t = (s.get("name", "") + " — " if isinstance(s, dict) and s.get("name") else "") + (s["text"] if isinstance(s, dict) else s)
-        steps += [{"text": c} for c in chunks(t, 2000)]
+        steps += [{"text": c} for c in chunks(t, 1600)]
     for title, key in (("Appareils", "appareil"), ("Conservation", "conservation"),
                        ("Réchauffage", "rechauffage"), ("Notes", "notes")):
         v = x.get(key)
         if v:
-            steps += [{"text": c} for c in chunks(f"{title} : " + (", ".join(v) if isinstance(v, list) else str(v)), 2000)]
+            steps += [{"text": c} for c in chunks(f"{title} : " + (", ".join(v) if isinstance(v, list) else str(v)), 1600)]
     p = {"name": r["name"], "description": desc, "recipeYield": r.get("recipeYield", "")[:100],
          "recipeIngredient": ingredients[:100], "recipeInstructions": steps[:100]}
     if len(ingredients) > 100 or len(steps) > 100:
