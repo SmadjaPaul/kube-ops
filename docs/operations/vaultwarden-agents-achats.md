@@ -90,7 +90,7 @@ Ce que l'essai demande sur le nœud :
 - **Aucune installation ni modification de Talos.** Le `RuntimeClass` `gvisor` et l'extension (20260810.0) sont déjà là. Si le Job échoue parce que `runsc` manque, c'est une `FAIL` à rapporter, et toute modification de Talos revient à po.
 - Un namespace, un Job et une ConfigMap créés puis supprimés (`kubectl delete namespace chrome-gvisor-essai`), sans toucher à Argo ni à Rakazo.
 - Environ 250m de CPU et 1 Gi de mémoire demandés (limite 2 CPU, 3 Gi) pendant quelques minutes.
-- Le tag de l'image Playwright est à épingler au digest avant le lancement. `NOT_TESTED` : le manifeste a été rendu par kustomize, jamais exécuté.
+- L'image Playwright est épinglée au digest. `NOT_TESTED` : le manifeste a été rendu par kustomize, jamais exécuté.
 - Lancement par po ou un agent admin mandaté, après la fin des travaux du 30/12.
 
 Réglages Rakazo à faire à la main dans l'interface (ils ne sont pas dans Git) :

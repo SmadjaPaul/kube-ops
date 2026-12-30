@@ -26,8 +26,8 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: chrome
-          # À épingler au digest avant le lancement (tag Playwright de l'image du nœud).
-          image: mcr.microsoft.com/playwright:v1.55.0-noble
+          # Épinglé au digest de l'index multi-architecture (relevé le 30/12, MCR).
+          image: mcr.microsoft.com/playwright:v1.55.0-noble@sha256:b27e719ecbfef153e13fd24e8341736733bf2658b229677eb21ff57ff5d7fb29
           command: ["sh", "/essai/essai.sh"]
           env:
             - {name: HOME, value: /tmp}
