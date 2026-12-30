@@ -57,6 +57,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["accueil", "http://127.0.0.1:3001"], ["etat", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"]]},
      # Agents of the relatives (D-2026-12-25-02): Home Assistant only.
      "maureen-agent": {client: "mcp-maureen-agent", targets: [$ha]},
+     "maison-agent": {client: "mcp-maison-agent", targets: [$ha]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
