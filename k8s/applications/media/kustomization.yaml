@@ -11,6 +11,7 @@ resources:
 - bookorbit
 - immich
 - polyfin
+- polyfin-podcasts
 - qbittorrent-mam
 
 # Intentionally disabled from V1:

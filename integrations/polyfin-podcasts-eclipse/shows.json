@@ -1,0 +1,4 @@
+[
+  { "feed": "https://feeds.npr.org/510318/podcast.xml", "note": "NPR Up First (exemple ; ajouter ici les émissions suivies)" },
+  { "feed": "https://feeds.npr.org/510289/podcast.xml", "note": "Planet Money" }
+]

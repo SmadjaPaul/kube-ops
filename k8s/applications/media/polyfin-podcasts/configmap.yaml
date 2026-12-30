@@ -1,0 +1,208 @@
+# Généré par integrations/polyfin-podcasts-eclipse/sync.py : ne pas modifier à la main.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: polyfin-podcasts-code
+  namespace: media
+  labels:
+    app.kubernetes.io/name: polyfin-podcasts
+data:
+  server.mjs: |
+    // Addon Eclipse « podcasts » pour Polyfin : sans dépendance, Node >= 20.
+    // Catalogue : liste d'émissions (shows.json, RSS) ; recherche : API publique Apple Podcasts.
+    // Les fichiers audio ne passent jamais par ce service : streamURL pointe l'hébergeur de l'émission.
+    import { createServer } from "node:http";
+    import { createHash } from "node:crypto";
+    import { readFileSync } from "node:fs";
+
+    const ITUNES = "https://itunes.apple.com";
+    const TTL_MS = 30 * 60 * 1000;
+    const MAX_EPISODES = 100;
+    const MAX_FEED_BYTES = 8 * 1024 * 1024;
+
+    export const manifest = {
+      id: "dev.smadja.podcasts",
+      name: "Podcasts",
+      version: "0.1.0",
+      description: "Recherche Apple Podcasts et émissions suivies (RSS) ; audio direct depuis l'hébergeur.",
+      contentType: "podcast",
+      resources: ["search", "stream", "catalog"],
+      types: ["album", "track"],
+      catalogs: [{ id: "emissions", type: "album", name: "Mes podcasts" }],
+    };
+
+    const sha = (s) => createHash("sha1").update(s).digest("hex").slice(0, 12);
+
+    const decodeEntities = (s) =>
+      s
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&").trim();
+
+    const tag = (xml, name) => {
+      const m = xml.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i"));
+      return m ? decodeEntities(m[1]) : "";
+    };
+    const attr = (xml, name, a) => {
+      const m = xml.match(new RegExp(`<${name}\\b[^>]*\\s${a}="([^"]*)"`, "i"));
+      return m ? decodeEntities(m[1]) : "";
+    };
+
+    export function parseDuration(s) {
+      if (!s) return undefined;
+      if (/^\d+$/.test(s)) return Number(s);
+      const p = s.split(":").map(Number);
+      if (p.some(Number.isNaN) || p.length > 3) return undefined;
+      return p.reduce((a, n) => a * 60 + n, 0);
+    }
+
+    const httpsOnly = (u) => (u && /^https?:\/\//i.test(u) ? u.replace(/^http:\/\//i, "https://") : "");
+
+    export function parseFeed(xml) {
+      const head = xml.split(/<item[\s>]/i)[0];
+      const show = {
+        title: tag(head, "title"),
+        artist: tag(head, "itunes:author") || tag(head, "managingEditor") || tag(head, "title"),
+        description: tag(head, "description").slice(0, 500),
+        artworkURL: httpsOnly(attr(head, "itunes:image", "href") || tag(tag(head, "image"), "url")),
+      };
+      const episodes = [];
+      for (const m of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)) {
+        const it = m[0];
+        const url = httpsOnly(attr(it, "enclosure", "url"));
+        if (!url) continue;
+        const guid = tag(it, "guid") || url;
+        episodes.push({
+          key: sha(guid),
+          title: tag(it, "title") || "Épisode",
+          duration: parseDuration(tag(it, "itunes:duration")),
+          artworkURL: httpsOnly(attr(it, "itunes:image", "href")) || show.artworkURL,
+          streamURL: url,
+          format: /mp4|m4a|aac/i.test(attr(it, "enclosure", "type")) ? "m4a" : "mp3",
+        });
+        if (episodes.length >= MAX_EPISODES) break;
+      }
+      return { show, episodes };
+    }
+
+    export function createService({ fetchImpl = fetch, shows = [], now = Date.now } = {}) {
+      const cache = new Map(); // feedUrl -> { at, data }
+      const curated = new Map(shows.map((s) => [`s-${sha(s.feed)}`, s.feed]));
+
+      async function getText(url) {
+        const r = await fetchImpl(url, { redirect: "follow", signal: AbortSignal.timeout(10000), headers: { "user-agent": "polyfin-podcasts/0.1" } });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const t = await r.text();
+        if (t.length > MAX_FEED_BYTES) throw new Error("flux trop gros");
+        return t;
+      }
+
+      async function loadFeed(feedUrl) {
+        const hit = cache.get(feedUrl);
+        if (hit && now() - hit.at < TTL_MS) return hit.data;
+        const data = parseFeed(await getText(feedUrl));
+        cache.set(feedUrl, { at: now(), data });
+        return data;
+      }
+
+      // identifiant d'album : "s-<hash>" (liste) ou "i-<collectionId>" (Apple, flux retrouvé par lookup)
+      async function feedFor(albumId) {
+        if (curated.has(albumId)) return curated.get(albumId);
+        const m = albumId.match(/^i-(\d{1,12})$/);
+        if (!m) return null;
+        const j = JSON.parse(await getText(`${ITUNES}/lookup?id=${m[1]}&entity=podcast`));
+        const feed = j.results?.[0]?.feedUrl;
+        return feed ? httpsOnly(feed) : null;
+      }
+
+      const albumItem = (id, show, extra = {}) => ({
+        id, title: show.title, artist: show.artist, artworkURL: show.artworkURL, ...extra,
+      });
+
+      async function album(id) {
+        const feed = await feedFor(id);
+        if (!feed) return null;
+        const { show, episodes } = await loadFeed(feed);
+        return {
+          ...albumItem(id, show, { description: show.description, trackCount: episodes.length }),
+          tracks: episodes.map((e) => ({
+            id: `${id}~${e.key}`, title: e.title, artist: show.artist, album: show.title,
+            duration: e.duration, artworkURL: e.artworkURL, format: e.format, streamURL: e.streamURL,
+          })),
+        };
+      }
+
+      async function catalog(id) {
+        if (id !== "emissions") return null;
+        const items = await Promise.all([...curated].map(async ([aid, feed]) => {
+          try { return albumItem(aid, (await loadFeed(feed)).show, { type: "album" }); } catch { return null; }
+        }));
+        return { items: items.filter(Boolean) };
+      }
+
+      async function search(q) {
+        if (!q) return { albums: [], tracks: [] };
+        const u = `${ITUNES}/search?media=podcast&entity=podcast&country=FR&limit=25&term=${encodeURIComponent(q)}`;
+        const j = JSON.parse(await getText(u));
+        const albums = (j.results ?? []).filter((r) => r.collectionId && r.feedUrl).map((r) => ({
+          id: `i-${r.collectionId}`, title: r.collectionName, artist: r.artistName,
+          artworkURL: httpsOnly(r.artworkUrl600 || r.artworkUrl100), trackCount: r.trackCount,
+        }));
+        return { albums, tracks: [] };
+      }
+
+      async function stream(trackId) {
+        const [aid, key] = trackId.split("~");
+        const a = aid && key ? await album(aid) : null;
+        const t = a?.tracks.find((x) => x.id === trackId);
+        return t ? { url: t.streamURL, format: t.format } : null;
+      }
+
+      return { album, catalog, search, stream };
+    }
+
+    export function createHandler(svc) {
+      const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+      const send = (res, code, body) => {
+        res.writeHead(code, { ...CORS, "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify(body));
+      };
+      return async (req, res) => {
+        if (req.method === "OPTIONS") { res.writeHead(204, CORS); return res.end(); }
+        if (req.method !== "GET") return send(res, 405, { error: "method" });
+        const url = new URL(req.url, "http://x");
+        const seg = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+        try {
+          if (url.pathname === "/healthz") return send(res, 200, { ok: true });
+          if (url.pathname === "/manifest.json") return send(res, 200, manifest);
+          if (seg[0] === "search") return send(res, 200, await svc.search(url.searchParams.get("q")?.slice(0, 100) ?? ""));
+          if (seg[0] === "catalog" && seg[1]) {
+            const c = await svc.catalog(seg[1]);
+            const skip = Number(url.searchParams.get("skip") ?? 0) || 0;
+            return c ? send(res, 200, { items: c.items.slice(skip, skip + 100) }) : send(res, 404, { error: "catalog" });
+          }
+          if (seg[0] === "album" && seg[1]) {
+            const a = await svc.album(seg[1]);
+            return a ? send(res, 200, a) : send(res, 404, { error: "album" });
+          }
+          if (seg[0] === "stream" && seg[1]) {
+            const s = await svc.stream(seg[1]);
+            return s ? send(res, 200, s) : send(res, 404, { error: "stream" });
+          }
+          return send(res, 404, { error: "not found" });
+        } catch (e) {
+          return send(res, 502, { error: "amont", detail: String(e.message).slice(0, 120) });
+        }
+      };
+    }
+
+    if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+      const shows = JSON.parse(readFileSync(process.env.SHOWS_FILE ?? "/config/shows.json", "utf8"));
+      const port = Number(process.env.PORT ?? 8080);
+      createServer(createHandler(createService({ shows }))).listen(port, () => console.log(`podcasts :${port}`));
+    }
+  shows.json: |
+    [
+      { "feed": "https://feeds.npr.org/510318/podcast.xml", "note": "NPR Up First (exemple ; ajouter ici les émissions suivies)" },
+      { "feed": "https://feeds.npr.org/510289/podcast.xml", "note": "Planet Money" }
+    ]

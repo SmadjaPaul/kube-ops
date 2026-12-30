@@ -29,6 +29,7 @@ spec:
         - ip: "10.0.20.192"
           hostnames:
             - aiostreams.smadja.dev
+            - podcasts.smadja.dev
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
