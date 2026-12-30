@@ -1,5 +1,4 @@
 # Highwater (CopilotKit, ELv2, usage interne). Image construite par images/highwater (patch OIDC générique).
-# TODO avant sortie du brouillon : remplacer le tag par tag@sha256 publié par la CI après le merge de #3387.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,7 +28,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: web
-          image: ghcr.io/smadjapaul/highwater:0.12.2
+          image: ghcr.io/smadjapaul/highwater:0.12.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
           args: [web]
           env:
             - {name: HIGHWATER_CONFIG, value: /config/highwater.yaml}
@@ -91,7 +90,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: collect
-              image: ghcr.io/smadjapaul/highwater:0.12.2
+              image: ghcr.io/smadjapaul/highwater:0.12.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
               args: [collect]
               env:
                 - {name: HIGHWATER_CONFIG, value: /config/highwater.yaml}
