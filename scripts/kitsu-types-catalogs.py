@@ -79,7 +79,8 @@ def read(category):
 def dramas():
     found = {}
     base = "/%7B%22language%22%3A%22fr-FR%22%7D/catalog/series/tmdb.language/genre="
-    for language in ("Korean", "Japanese"):
+    # The origin becomes a genre, so that the apps' genre filter can pick it.
+    for language, origin in (("Korean", "Coréen"), ("Japanese", "Japonais")):
         skip = 0
         while True:
             metas = get(f"https://{DRAMA_HOST}{base}{language}&skip={skip}.json", DRAMA_HOST)["metas"]
@@ -90,7 +91,7 @@ def dramas():
                 if NOT_DRAMA & set(genres) or not m.get("poster") or float(m.get("imdbRating") or 0) < 6.5:
                     continue
                 found[m["id"]] = {"id": m["id"], "type": "series", "name": m["name"], "poster": m["poster"],
-                                  "releaseInfo": (m.get("releaseInfo") or "")[:4], "imdbRating": m["imdbRating"], "genres": genres}
+                                  "releaseInfo": (m.get("releaseInfo") or "")[:4], "imdbRating": m["imdbRating"], "genres": [origin] + genres}
             skip += len(metas)
         print(f"after {language}: {len(found)}")
     return list(found.values())
