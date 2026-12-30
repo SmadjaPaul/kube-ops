@@ -7,6 +7,9 @@ configMapGenerator:
 - literals:
   - NEXTAUTH_URL=https://favoris.smadja.dev
   name: karakeep-configuration
+- name: karakeep-cle-assistant
+  files:
+  - cle-assistant.py
 
 resources:
 - namespace.yaml
@@ -18,3 +21,5 @@ resources:
 - meilisearch-service.yaml
 - http-route.yaml
 - karakeep-secrets-external.yaml
+- assistant-seed.yaml
+- eso-k8s-reader-rbac.yaml

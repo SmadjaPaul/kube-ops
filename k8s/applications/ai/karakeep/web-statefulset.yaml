@@ -44,6 +44,11 @@ spec:
         - name: next-cache
           emptyDir:
             sizeLimit: 2Gi
+        - name: cle-assistant
+          configMap: { name: karakeep-cle-assistant }
+        # Facultatif : sans graine, rien n'est inscrit et Karakeep démarre quand même.
+        - name: graine
+          secret: { secretName: karakeep-assistant-seed, optional: true, defaultMode: 0440 }
       containers:
         - name: web
           # Seule source de la version (tag + digest de l'index multi-architecture). Ne pas ajouter de
@@ -140,6 +145,35 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 10
             failureThreshold: 10
+        # Inscrit l'empreinte de la clé de l'assistant de chaque personne dans la base de Karakeep (cle-assistant.py,
+        # docs/operations/assistants-enrolement.md). Sans graine : rien n'est inscrit et Karakeep démarre quand même.
+        - name: cle-assistant
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: ["python3", "-I", "/scripts/cle-assistant.py"]
+          env:
+            - { name: SQLITE_BASE, value: /data/db.db }
+            - { name: ETAT_FICHIER, value: /data/assistant-cle.json }
+            - { name: GRAINE_FICHIER, value: /graine/seed }
+          # Sur le fichier seulement : une inscription en échec ne retire jamais Karakeep du service.
+          readinessProbe:
+            exec:
+              command: ["test", "-r", "/scripts/cle-assistant.py"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["test", "-r", "/scripts/cle-assistant.py"]
+            periodSeconds: 60
+          resources:
+            requests: { cpu: 5m, memory: 24Mi }
+            limits: { cpu: "1", memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: cle-assistant, mountPath: /scripts, readOnly: true }
+            - { name: graine, mountPath: /graine, readOnly: true }
 ---
 # PLT-264 : PVC créé par un StatefulSet (volumeClaimTemplates immuables), déclaré ici
 # seulement pour porter la sélection de sauvegarde Longhorn R2 (groupe offsite).

@@ -52,6 +52,7 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-assistant-seed$"),
           "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$"),
           "k8s-romm": ("romm", "romm-", r"^romm-assistant-seed$"),
+          "k8s-karakeep": ("karakeep", "karakeep-", r"^karakeep-assistant-seed$"),
           "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$"),
           "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
@@ -341,6 +342,11 @@ def world():
         "rb-romm": binding("k8s-romm", "romm"),
         "src-romm": source("romm-assistant-seed", "romm", "T5", "seed"),
         "copy-romm": copy_es("mcp-gateway-romm", "mcp-gateway", "k8s-romm", "romm-assistant-seed"),
+        "store-karakeep": store("k8s-karakeep", "karakeep"),
+        "role-karakeep": role("k8s-karakeep", "karakeep", ["karakeep-assistant-seed"]),
+        "rb-karakeep": binding("k8s-karakeep", "karakeep"),
+        "src-karakeep": source("karakeep-assistant-seed", "karakeep", "T5", "seed"),
+        "copy-karakeep": copy_es("mcp-gateway-karakeep", "mcp-gateway", "k8s-karakeep", "karakeep-assistant-seed"),
         "store-pinepods": store("k8s-pinepods", "pinepods"),
         "role-pinepods": role("k8s-pinepods", "pinepods", ["pinepods-assistant-seed"]),
         "rb-pinepods": binding("k8s-pinepods", "pinepods"),
