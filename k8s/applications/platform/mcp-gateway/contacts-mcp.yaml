@@ -1,0 +1,132 @@
+# PLT-1155: CardDAV contacts adapter for the personal agent, read only (search_contacts, get_contact,
+# list_addressbooks), on RustiCal. Source: contacts-mcp/contacts_mcp.py (standard library only, no write verb).
+# Called by the MCP gateway only. NOT routed yet: the gateway route, its tool allow list and the Doppler keys
+# APP_MCP_GATEWAY_PAUL_RUSTICAL_USER / _APP_TOKEN (same account as calendar-mcp) come in the next PR.
+# Bearer between gateway and adapter: born in the cluster. Replicas 0 until the route exists.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: contacts-mcp-bearer
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [token]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: contacts-mcp-bearer
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: contacts-mcp-bearer
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: contacts-mcp-bearer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: contacts-mcp
+  annotations:
+    secret.reloader.stakater.com/reload: "calendar-mcp-account,contacts-mcp-bearer"
+spec:
+  replicas: 0
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: contacts-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: contacts-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostAliases:
+        - ip: 10.0.20.192
+          hostnames: [calendar.smadja.dev]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: contacts-mcp
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: ["python3", "-I", "/app/contacts_mcp.py"]
+          env:
+            - {name: MCP_PORT, value: "3000"}
+            - {name: CARDDAV_BASE_URL, value: "https://calendar.smadja.dev/carddav"}
+            - name: CARDDAV_USERNAME
+              valueFrom:
+                secretKeyRef: {name: calendar-mcp-account, key: user}
+            - name: CARDDAV_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: calendar-mcp-account, key: token}
+            - name: MCP_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: {name: contacts-mcp-bearer, key: token}
+          ports: [{name: mcp, containerPort: 3000}]
+          readinessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: app, mountPath: /app, readOnly: true}
+          resources:
+            requests: {cpu: 5m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+      volumes:
+        - name: app
+          configMap: {name: contacts-mcp-script}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: contacts-mcp}
+spec:
+  selector: {app.kubernetes.io/name: contacts-mcp}
+  ports: [{name: mcp, port: 3000, targetPort: mcp}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: contacts-mcp
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: contacts-mcp}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+  egress:
+    # RustiCal only, as calendar-mcp: the internal Gateway address and the backend behind it.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rustical-pilot
+            app.kubernetes.io/name: rustical
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+        - ports: [{port: "5000", protocol: TCP}]

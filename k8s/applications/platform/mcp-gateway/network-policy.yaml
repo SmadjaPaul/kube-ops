@@ -160,6 +160,13 @@ spec:
             app.kubernetes.io/component: interceptor
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
+    # Contacts MCP adapter, read only (PLT-1155).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app.kubernetes.io/name: contacts-mcp
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
     # Mail MCP adapter, read only (D-2026-12-23-05).
     - toEndpoints:
         - matchLabels:
