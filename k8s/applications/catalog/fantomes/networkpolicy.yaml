@@ -1,0 +1,59 @@
+# Toute la politique du namespace (exclu de clusterwide-dns-kubeapi). Sortie : DNS, Authentik, la liste publique
+# des fuites et la boîte commune chez Migadu. Rien d'autre : ni Internet, ni le LAN, ni l'API.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: fantomes, namespace: fantomes }
+spec:
+  endpointSelector: {}
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
+    # Sondes du kubelet.
+    - fromEntities: [host]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "9090" }
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "9090" }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "9000" }
+    - toFQDNs:
+        - matchName: haveibeenpwned.com
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toFQDNs:
+        - matchName: smtp.migadu.com
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "465" }
+    - toFQDNs:
+        - matchName: imap.migadu.com
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "993" }

@@ -27,6 +27,7 @@ resources:
   - daily-changedetection.yaml
   - daily-trek.yaml
   - daily-recos.yaml
+  - daily-fantomes.yaml
   - daily-atelier-video.yaml
   - daily-stirling-pdf.yaml
   - daily-vikunja.yaml

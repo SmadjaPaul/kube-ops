@@ -1,0 +1,4 @@
+name: fantomes
+namespace: fantomes
+postMerge: notify
+preview: false

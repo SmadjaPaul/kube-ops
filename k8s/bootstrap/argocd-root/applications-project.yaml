@@ -81,6 +81,8 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: recos
       server: https://kubernetes.default.svc
+    - namespace: fantomes
+      server: https://kubernetes.default.svc
     - namespace: postmill
       server: https://kubernetes.default.svc
     - namespace: atelier-video

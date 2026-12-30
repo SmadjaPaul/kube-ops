@@ -1,0 +1,2 @@
+# Chasse aux fantômes : OIDC natif (Authentik). Route interne seulement (LAN et NetBird).
+auth: oidc

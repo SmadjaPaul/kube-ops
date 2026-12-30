@@ -33,7 +33,7 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 | Recettes `/recettes/mcp` | `mcp-recettes` | aucune | Mealie | lecture ; clé collée par la personne | [recettes](recettes-assistant.md) |
 | Budget `/budget/mcp` | `mcp-budget` | aucune | Sure | lecture et écriture courante, sans suppression ; clé de la personne collée | [budget](budget-assistant.md) |
 
-TREK, Karakeep et « Mes recommandations » (`recos`) n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
+TREK, Karakeep, « Mes recommandations » (`recos`) et « Chasse aux fantômes » (`fantomes`) n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
 
 ## Agents du propriétaire et de la plateforme
 
