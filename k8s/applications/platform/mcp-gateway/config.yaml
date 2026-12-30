@@ -1423,6 +1423,433 @@ binds:
                             location: {header: {name: x-api-key}}
                         http:
                           requestTimeout: 19s
+          # Mes favoris (Karakeep) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Réglages, Clés d'API, nouvelle clé (portées bookmarks, lists, tags en lecture et écriture)) and puts it in their own connector (X-Cle-Personnelle); the key
+          # names the account. Allow list only; delete and administration are absent from karakeep-perso-openapi.json. docs/operations/assistants-modules.md.
+          - name: favoris
+            matches:
+              - path: {exact: /favoris/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/favoris/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/favoris/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-favoris/
+                audiences: [mcp-favoris]
+                clientId: mcp-favoris
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/favoris/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "favoris" && mcp.tool.name in ["listBookmarks", "searchBookmarks", "getBookmark", "readBookmarkContent", "getBookmarkLists", "listLists", "getList", "listBookmarksOfList", "listTags", "getTag", "listBookmarksOfTag"]
+                  - allow: >-
+                      mcp.tool.target == "favoris" && mcp.tool.name in ["createBookmark", "updateBookmark", "addTagsToBookmark", "createList", "updateList", "addBookmarkToList"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^ak2_[A-Za-z0-9]+_[A-Za-z0-9]+$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API, nouvelle clé (portées bookmarks, lists, tags en lecture et écriture))."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: favoris
+                      openapi:
+                        host: http://web.karakeep.svc.cluster.local:3000
+                        schema: {file: /config/karakeep-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
+          # Mes tableaux (Grist) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Paramètres du compte, API Key, Créer) and puts it in their own connector (X-Cle-Personnelle); the key
+          # names the account. Allow list only; delete and administration are absent from grist-perso-openapi.json. docs/operations/assistants-modules.md.
+          - name: tableaux
+            matches:
+              - path: {exact: /tableaux/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/tableaux/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/tableaux/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-tableaux/
+                audiences: [mcp-tableaux]
+                clientId: mcp-tableaux
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/tableaux/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "tableaux" && mcp.tool.name in ["listOrgs", "listWorkspaces", "describeDoc", "listTables", "listColumns", "listRecords", "runSql"]
+                  - allow: >-
+                      mcp.tool.target == "tableaux" && mcp.tool.name in ["addRecords", "modifyRecords"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[0-9a-fA-F]{20,64}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Paramètres du compte, API Key, Créer)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: tableaux
+                      openapi:
+                        host: https://grist.smadja.dev
+                        schema: {file: /config/grist-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
+          # Mes tâches (Vikunja) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Réglages, Jetons d'API (ne jamais cocher « supprimer »)) and puts it in their own connector (X-Cle-Personnelle); the key
+          # names the account. Allow list only; delete and administration are absent from vikunja-perso-openapi.json. docs/operations/assistants-modules.md.
+          - name: taches
+            matches:
+              - path: {exact: /taches/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/taches/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/taches/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-taches/
+                audiences: [mcp-taches]
+                clientId: mcp-taches
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/taches/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "taches" && mcp.tool.name in ["listProjects", "getProject", "listTasks", "getTask", "listLabels", "listTaskLabels", "listTaskComments"]
+                  - allow: >-
+                      mcp.tool.target == "taches" && mcp.tool.name in ["createProject", "createTask", "createLabel", "addLabelToTask", "createTaskComment"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^tk_[0-9a-f]{20,}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Jetons d'API (ne jamais cocher « supprimer »))."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: taches
+                      openapi:
+                        host: https://tasks.smadja.dev
+                        schema: {file: /config/vikunja-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
+          # Mes podcasts (PinePods) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Paramètres, clés d'API) and puts it in their own connector (X-Cle-Personnelle); the key
+          # names the account. Allow list only; delete and administration are absent from pinepods-perso-openapi.json. docs/operations/assistants-modules.md.
+          - name: podcasts
+            matches:
+              - path: {exact: /podcasts/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/podcasts/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/podcasts/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-podcasts/
+                audiences: [mcp-podcasts]
+                clientId: mcp-podcasts
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/podcasts/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "podcasts" && mcp.tool.name in ["getMyUserId", "listPodcasts", "listRecentEpisodes", "listPodcastEpisodes", "listHistory", "listQueue", "listSaved", "homeOverview", "searchSubscribed", "searchNewPodcasts"]
+                  - allow: >-
+                      mcp.tool.target == "podcasts" && mcp.tool.name in ["subscribePodcast", "queueEpisode", "saveEpisode", "markEpisodeCompleted", "markEpisodeUncompleted"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9]{16,128}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Paramètres, clés d'API)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: podcasts
+                      openapi:
+                        host: https://podcasts.smadja.dev
+                        schema: {file: /config/pinepods-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                            location: {header: {name: Api-Key}}
+                        http:
+                          requestTimeout: 19s
+          # Mes livres (BookOrbit) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Vous, Clés d'API, accès lecture et écriture) and puts it in their own connector (X-Cle-Personnelle).
+          # Allow list only; delete and administration are absent from bookorbit-perso-openapi.json. docs/operations/assistants-modules.md.
+          - name: livres
+            matches:
+              - path: {exact: /livres/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/livres/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/livres/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-livres/
+                audiences: [mcp-livres]
+                clientId: mcp-livres
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/livres/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "livres" && mcp.tool.name in ["getMe", "listLibraries", "getLibrary", "searchBooks", "searchAll", "queryBooks", "getBook", "getBookProgress", "getBookRecommendations", "getReadingAttempts", "getBookAnnotations", "listReadingProgress", "listReadingHistory", "getReadingHistorySummary", "listCollections", "getCollection", "listCollectionBooks", "listSeries", "getSeriesBooks", "listAuthors", "getAuthor", "getAuthorBooks"]
+                  - allow: >-
+                      mcp.tool.target == "livres" && mcp.tool.name in ["setReadStatus", "setRating", "saveFileProgress", "createCollection", "updateCollection", "addBooksToCollection"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^bok_[A-Za-z0-9_-]{20,}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Vous, Clés d'API, accès lecture et écriture)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: livres
+                      openapi:
+                        host: https://livres.smadja.dev
+                        schema: {file: /config/bookorbit-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                            location: {header: {name: X-Api-Key}}
+                        http:
+                          requestTimeout: 19s
+          # Mes jeux (RomM) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (jeton client avec portées me, roms, platforms, collections, assets, roms.user) and puts it in their own connector (X-Cle-Personnelle).
+          # Allow list only; delete and administration are absent from romm-perso-openapi.json. docs/operations/assistants-modules.md.
+          - name: jeux
+            matches:
+              - path: {exact: /jeux/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/jeux/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/jeux/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-jeux/
+                audiences: [mcp-jeux]
+                clientId: mcp-jeux
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/jeux/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "jeux" && mcp.tool.name in ["getMe", "getStats", "listPlatforms", "getPlatform", "listRoms", "getRom", "getSimilarRoms", "getRomNotes", "getRecommendations", "listCollections", "getCollection", "listSmartCollections", "listVirtualCollections", "listSaves", "getSave", "listStates", "getState", "listPlaySessions", "listFirmware"]
+                  - allow: >-
+                      mcp.tool.target == "jeux" && mcp.tool.name in ["updateRomUser", "setSaveFavorite", "setStateFavorite", "addRomsToCollection"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^rmm_[A-Za-z0-9_-]+$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (jeton client avec portées me, roms, platforms, collections, assets, roms.user)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: jeux
+                      openapi:
+                        host: https://jeux.smadja.dev
+                        schema: {file: /config/romm-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
+          # Ma cuisine (Mealie) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Profil, Jetons d'API) and puts it in their own connector (X-Cle-Personnelle). The
+          # rights of the key are chosen by the person in the application; the allow list is the ceiling. docs/operations/assistants-modules.md.
+          - name: cuisine
+            matches:
+              - path: {exact: /cuisine/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/cuisine/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/cuisine/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-cuisine/
+                audiences: [mcp-cuisine]
+                clientId: mcp-cuisine
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/cuisine/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "cuisine" && mcp.tool.name in ["searchRecipes", "readRecipe", "listMealPlan", "listShoppingLists", "readShoppingList"]
+                  - allow: >-
+                      mcp.tool.target == "cuisine" && mcp.tool.name in ["createRecipe", "updateRecipe", "addMealPlanEntry", "createShoppingList", "addShoppingItem", "checkShoppingItem", "addRecipeToShoppingList"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Profil, Jetons d'API)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: cuisine
+                      openapi:
+                        host: https://mealie.smadja.dev
+                        schema: {file: /config/mealie-ecriture-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
+          # Mes photos, édition (Immich) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
+          # person creates their own key once (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create) and puts it in their own connector (X-Cle-Personnelle). The
+          # rights of the key are chosen by the person in the application; the allow list is the ceiling. docs/operations/assistants-modules.md.
+          - name: galerie
+            matches:
+              - path: {exact: /galerie/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/galerie/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/galerie/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-galerie/
+                audiences: [mcp-galerie]
+                clientId: mcp-galerie
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/galerie/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "galerie" && mcp.tool.name in ["searchPhotos", "searchPhotosByText", "listAlbums", "getAlbum", "listPeople", "findPerson", "listPlaces", "getPhoto"]
+                  - allow: >-
+                      mcp.tool.target == "galerie" && mcp.tool.name in ["createAlbum", "updateAlbum", "addToAlbum", "updateAsset"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_-]{20,}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: galerie
+                      openapi:
+                        host: https://photos.smadja.dev
+                        schema: {file: /config/immich-edition-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                            location: {header: {name: x-api-key}}
+                        http:
+                          requestTimeout: 19s
           # Photos of the person in Immich, four reads, with no key to create or paste. The gateway computes the key from a seed
           # made in the cluster and the signed subject of the person; only its hash is in Immich, on the account linked to that
           # subject, with three read permissions (k8s/applications/media/immich/assistant.yaml), an administrator's account included. No other

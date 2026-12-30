@@ -218,6 +218,28 @@ spec:
             app.kubernetes.io/name: server
       toPorts:
         - ports: [{port: "2283", protocol: TCP}]
+    # Tasks and podcasts of each person (routes /taches/mcp and /podcasts/mcp, docs/operations/assistants-modules.md): Gateway
+    # backend leg (cilium/cilium#47617) of tasks.smadja.dev and podcasts.smadja.dev, the Vikunja and PinePods servers only.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: vikunja
+            app.kubernetes.io/name: vikunja
+      toPorts:
+        - ports: [{port: "3456", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: pinepods
+            app.kubernetes.io/name: pinepods
+      toPorts:
+        - ports: [{port: "8040", protocol: TCP}]
+    # Books of each person (route /livres/mcp): Gateway backend leg of livres.smadja.dev, the BookOrbit server only. Games (route
+    # /jeux/mcp) go through the KEDA interceptor rule above.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
     # Platform memory (D-2026-12-24-07): the Hindsight API pods only, recall through the routes above.
     - toEndpoints:
         - matchLabels:
