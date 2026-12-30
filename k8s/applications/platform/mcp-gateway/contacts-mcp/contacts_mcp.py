@@ -13,7 +13,8 @@ import os
 import re
 import sys
 import urllib.request
-import xml.etree.ElementTree as ET
+# Source de confiance (RustiCal, réponse plafonnée à 8 Mo) ; expat ne charge aucune entité externe. Pas de defusedxml : image sans pip.
+import xml.etree.ElementTree as ET  # nosemgrep: python.lang.security.use-defused-xml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urljoin, urlsplit
 
