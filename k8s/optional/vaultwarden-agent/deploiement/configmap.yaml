@@ -1,0 +1,9 @@
+# Une entrée par personne : slug de la collection `Agent/<slug>` et sujet Authentik (sub). Vide tant qu'aucune personne n'a accepté.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vaultwarden-agent-personnes
+  namespace: vaultwarden-agent
+data:
+  personnes.json: |
+    {"personnes": []}
