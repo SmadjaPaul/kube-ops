@@ -47,6 +47,11 @@ DATA = os.environ.get("MEALIE_DATA", "/app/data")
 UPSTREAM = os.environ.get("MEALIE_UPSTREAM", "127.0.0.1:9000")
 
 
+def refus(raison):
+    """Raison d'un refus, une étiquette fixe : ni clé, ni jeton, ni adresse dans le journal."""
+    print(f"refus : {raison}", flush=True)
+
+
 def account(presented):
     """Identifiant du compte que la clé désigne, ou None."""
     base = sqlite3.connect(f"file:{DATA}/mealie.db?mode=ro", uri=True, timeout=5)
@@ -65,11 +70,13 @@ def account(presented):
                 found.add((user_id, household))
     # Deux comptes pour une clé (même adresse à la casse près) : personne.
     if len(found) != 1:
+        refus("cle_sans_compte" if not found else "cle_ambigue")
         return None
     user_id, household = found.pop()
     # Le foyer d'attente réunit des personnes qui ne vivent pas forcément ensemble : rien n'est lu tant que la personne
     # n'est pas placée.
     if not NEUTRAL or household == NEUTRAL:
+        refus("foyer_attente" if NEUTRAL else "foyer_attente_non_dit")
         return None
     return str(uuid.UUID(user_id))
 
@@ -135,9 +142,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except ValueError:
                     return self.answer(400)
         if not allowed:
+            refus("chemin_ou_methode")
             return self.answer(404)
         key = KEY.fullmatch(self.headers.get("authorization", ""))
         if len(SEED) < 32 or not key:
+            refus("graine_courte" if len(SEED) < 32 else "cle_mal_formee")
             return self.answer(401)
         try:
             user_id = account(key.group(1))
