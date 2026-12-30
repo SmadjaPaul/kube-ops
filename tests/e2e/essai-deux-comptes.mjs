@@ -172,7 +172,7 @@ for (const slug of slugs) {
   res(id('jeton'), 'PASS');
   const noTok = await rpc(path, null, 'tools/list', {});
   res(id('sans-jeton'), noTok.status === 401 || noTok.status === 403 ? 'PASS' : 'FAIL', `HTTP ${noTok.status}`);
-  const lr = await rpc(path, t.A.token, 'tools/list', {}, hOf('A', mode === K ? 'a'.repeat(64) : undefined));
+  const lr = await rpc(path, t.A.token, 'tools/list', {}, hOf('A', mode === K ? (keyOf('A') ?? 'a'.repeat(64)) : undefined));
   const names = lr.body?.result?.tools?.map((x) => x.name) ?? null;
   if (!names) {
     const why = (lr.body?.error?.message ?? lr.text ?? '').replace(/\s+/g, ' ').slice(0, 160);
@@ -208,7 +208,7 @@ for (const slug of slugs) {
   if (mode === K && (!keyOf('A') || !keyOf('B'))) { res(id('isolation'), 'BLOCKED', `clés E2E_KEY_A_${up(slug)} / E2E_KEY_B_${up(slug)} absentes`); continue; }
   if (!probe) { res(id('isolation'), 'NOT_TESTED', `pas de sonde : fournir E2E_PROBE_${up(slug)}`); continue; }
   const tool = names.find((n) => n.endsWith(probe.tool));
-  if (!tool) { res(id('isolation'), 'BLOCKED', `outil ${probe.tool} absent de tools/list`); continue; }
+  if (!tool) { res(id('isolation'), 'BLOCKED', `outil ${probe.tool} absent de tools/list (outils : ${names.filter((n) => /list|search|get/i.test(n)).slice(0, 12).join(",")})`); continue; }
   if (mode === K) {
     const g = await call(path, t.A.token, tool, probe.args, hOf('A', 'pas-une-cle'));
     res(id('garde-format-cle'), g.refused ? 'PASS' : 'FAIL');
