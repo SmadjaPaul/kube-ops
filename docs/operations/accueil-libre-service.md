@@ -1,6 +1,6 @@
 # Accueil d'un proche en libre-service : gestes à supprimer et essai
 
-**Conclusion.** Aujourd'hui, un nouveau proche fait environ 14 gestes avant d'avoir un assistant utile, plus 5 à 8 gestes par application reliée. Trois changements les réduisent sans nouveau service : une seule connexion de départ, aucune clé collée, un parcours que l'assistant conduit seul. Cette page donne le décompte, l'ordre des changements et le scénario d'essai avec un proche. Niveau `STATIC` (lecture du dépôt, 30/12/2026). Rien n'est changé en service, personne n'est invité, aucun compte n'est créé : `NOT_TESTED` au niveau `RUNTIME` et `USER`.
+**Conclusion.** Aujourd'hui, un nouveau proche fait 16 gestes avant d'avoir un assistant utile (Paul 5, le proche 11), plus 3 à 7 gestes par application reliée. Trois changements les réduisent sans nouveau service : une seule connexion de départ, aucune clé collée, un parcours que l'assistant conduit seul. Cette page donne le décompte, l'ordre des changements et le scénario d'essai avec un proche. Niveau `STATIC` (lecture du dépôt, 30/12/2026). Rien n'est changé en service, personne n'est invité, aucun compte n'est créé : `NOT_TESTED` au niveau `RUNTIME` et `USER`.
 
 Le tableau « personne x application » (qui a accès à quoi) est tenu par [assistants-acces.md](assistants-acces.md) et [assistants-modele-acces.md](assistants-modele-acces.md). Cette page ne le copie pas.
 
@@ -14,7 +14,7 @@ Sources : [rakazo-plt-985.md](rakazo-plt-985.md) (section « Un nouveau proche �
 | A2 | Proche | Ouvrir l'e-mail, ouvrir le lien, choisir un mot de passe | 3 |
 | A3 | Proche | Ouvrir `ai.smadja.dev`, se connecter (crée l'assistant) | 2 |
 | A4 | Proche | `integrations/setup` : écrire « mes applications », rechercher, « Connecter », « Continuer » (fenêtre), attendre, « Continuer » (page) | 6 |
-| **Total de base** | | | **16** (14 pour le proche) |
+| **Total de base** | | | **16** (5 pour Paul, 11 pour le proche) |
 | B | Proche, par application | Première connexion à l'application, puis lecture du guide et « oui » de consentement | 3 |
 | C | Proche, par connexion supplémentaire (Photos, albums, fichiers, santé, écriture) | Ajouter le connecteur, accepter l'autorisation | 4 à 5 |
 | D | Proche, Budget (Sure) | Créer la clé dans Sure, la copier, la ranger, la coller dans l'en-tête `X-Cle-Personnelle`, connecter | 7 |
@@ -27,11 +27,11 @@ Le décompte vient du texte des pages, pas d'un essai. L'essai du 26/12 a confir
 | Ordre | Changement | Gestes retirés | Coût | Statut |
 |---|---|---|---|---|
 | 1 | **Une seule connexion de départ.** Le premier guide ne propose que « Mes applications » (lecture) ; l'écriture et les liaisons ne sont proposées qu'à la demande de la personne, quand elle veut changer quelque chose. | C, pour les proches qui lisent seulement | Texte d'accueil (`accueil.json`) | Faisable seul |
-| 2 | **Aucune clé collée.** Budget (D) : clé calculée par la passerelle, inscrite dans Sure par une tâche à rôle borné, comme `immich-assistant` ([assistants-modele-acces.md](assistants-modele-acces.md), « Variante invisible »). La route `recettes` à clé collée sort du guide : « Mes applications » lit déjà Mealie sans clé. | D (7 gestes), et le risque d'une clé mal rangée | Une tâche et un rôle PostgreSQL pour Sure | **Accord de Paul** (droits Sure, fin de l'exclusion de Sure) ; seulement quand un proche utilise le budget |
+| 2 | **Aucune clé collée.** Budget (D) : clé calculée par la passerelle, inscrite dans Sure par une tâche à rôle borné, comme `immich-assistant` ([assistants-modele-acces.md](assistants-modele-acces.md), « Variante invisible »). La route `recettes` à clé collée sort du guide : « Mes applications » lit déjà Mealie sans clé ([recettes-assistant.md](recettes-assistant.md), « Aucune clé à créer »). | D (7 gestes), et le risque d'une clé mal rangée | Une tâche et un rôle PostgreSQL pour Sure | **Accord de Paul** (droits Sure, fin de l'exclusion de Sure) ; seulement quand un proche utilise le budget |
 | 3 | **L'assistant conduit.** La consigne d'accueil (`mot_accueil.parcours`) fait donner un lien à la fois, attend la confirmation de la personne et ne passe à l'étape suivante qu'après un test de l'outil (`list_mes_applications` renvoie des applications). Plus de recopie d'adresse : lien seul sur une ligne, à copier. | B, en partie : plus de page à chercher | Texte | Faisable seul |
 | 4 | **Rassembler A3 et A4.** Le lien de l'e-mail mène directement à `integrations/setup` avec « mes applications » déjà saisi, si Rakazo l'accepte en paramètre d'adresse. | A4 : 6 gestes ramenés à 2 | Aucun si natif | `NOT_PROVEN` : à lire dans le code de Rakazo v0.43.0 avant toute promesse ; sinon on garde A4 |
 
-Après 1 à 3, le proche fait environ 12 gestes de base, puis 3 par application utilisée, sans aucune clé. Après 4, environ 8.
+Après 1 à 3, les 11 gestes de base du proche restent, mais il ne colle plus aucune clé et n'ajoute plus de connexion qu'à la demande : 3 gestes par application utilisée. Après 4, A4 passe de 6 à 2 gestes et le proche en fait 7.
 
 Refusés pour l'instant : un nouveau service d'accueil (Paul l'a écarté le 25/12), un jeton d'écriture donné à un agent, tout compte créé à la place de la personne dans Rakazo sans connexion de sa part.
 
