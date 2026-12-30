@@ -1303,6 +1303,39 @@ binds:
                   prefixMode: always
                   failureMode: failOpen
                   targets: [*ha_target]
+          # Home of the household (D-2026-12-29-04, po 29/12): Home Assistant only, the shared household account, open to the
+          # group `family` (not one owner per person). Same rules and guards as the owner's agent: no lock, alarm, cover,
+          # camera or script other than the music ones. Another person joins by being in `family`: no route to copy.
+          - name: maison-agent
+            matches:
+              - path: {exact: /maison-agent/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/maison-agent/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/maison-agent/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-maison-agent/
+                audiences: [mcp-maison-agent]
+                clientId: mcp-maison-agent
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/maison-agent/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules: [*ha_read, *ha_write]
+              mcpGuardrails: *paul_guardrails
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets: [*ha_target]
           # Recipes of the person in Mealie, five reads. Mealie knows no Authentik token, so each person puts their own
           # Mealie key in their own connector (X-Recettes-Key): the key names the account. Exception to « no service token at
           # the agent », agreed by the owner on 26/12 for the recipes and the photos. Kept until famille-demandes is proven. docs/operations/recettes-assistant.md.
