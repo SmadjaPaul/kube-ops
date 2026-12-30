@@ -17,9 +17,11 @@ La retirer du groupe Authentik, **et** suspendre son compte dans la page « Admi
 | Signal | Première vérification | Action |
 |---|---|---|
 | `FantomesLettreAVerifier` | une lettre est restée « à vérifier » plus de 24 h | la personne regarde ses messages envoyés et répond dans l'interface |
-| `FantomesMuet` | `mise run status-app fantomes` | pod arrêté : lire son journal ; pod sain : vérifier la collecte |
+| `FantomesMuet` | une tâche ne passe plus, ou la mesure manque : `mise run status-app fantomes` | pod arrêté : lire son journal ; pod sain : vérifier la collecte |
 
 ## Restaurer
+
+> **Démarrer le service sur une base restaurée peut envoyer de vraies lettres.** Même dans un namespace d'essai : ne pas lancer `velero-restore-drill.sh` sur fantomes sans avoir d'abord mis `PLANIFICATEUR=0` au pod restauré.
 
 Velero rend tout le volume, y compris `/data/repere` et la copie cohérente `/data/sauvegarde/service.db`.
 
