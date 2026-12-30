@@ -49,8 +49,18 @@ data:
   MCP_ALLOW_PRIVATE_ENDPOINT: "true"
   # PLT-1057 : permet de declarer une connexion de modele vers la passerelle interne (nom d hote exact, sans URL).
   RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS: agentgateway.agentgateway.svc.cluster.local
-  # Computers desactives dans cette PR (BLOCKED : isolation a prouver, voir le runbook).
-  SANDBOX_PROVIDER: none
+  # PLT-1114 (bascule, D-2026-12-30-02) : ordinateurs du navigateur isole, un pod a la fois, sous gVisor,
+  # dans rakazo-sandboxes. Le fournisseur vaut pour toute l'instance : la garde d'admission
+  # rakazo-sandboxes-computer-guard (Deny) n'admet que les bots de sa liste, vide tant que le bot de test
+  # n'existe pas. Retour arriere : SANDBOX_PROVIDER: none (runbook rakazo-plt-985.md).
+  SANDBOX_PROVIDER: kubernetes
+  KUBERNETES_SANDBOX_NAMESPACE: rakazo-sandboxes
+  KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME: gvisor
+  KUBERNETES_SANDBOX_COMPUTER_IMAGE: ghcr.io/elie222/rakazo/computer@sha256:556089841fbee3ece4e06b2ca9c0f213fdc704492109e39f7b560afa180a0822
+  KUBERNETES_SANDBOX_CPU_LIMIT: "2"
+  KUBERNETES_SANDBOX_MEMORY_LIMIT: 3Gi
+  KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT: 8Gi
+  COMPUTER_MAX_ACTIVE_UNBILLED_MS: "1800000"
   DB_POOL_MAX: "10"
   RUN_DRAIN_ENABLED: "true"
   HOME: /tmp

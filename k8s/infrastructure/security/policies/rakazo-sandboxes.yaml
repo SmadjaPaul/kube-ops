@@ -1,6 +1,6 @@
 # PLT-1114 lot 1 / D-2026-12-25-07 : garde d'admission des ordinateurs (navigateur isole) de Rakazo.
-# Mode Audit tant que SANDBOX_PROVIDER vaut `none` (aucun pod ne peut etre cree) ; la PR de bascule
-# passe validationActions en [Deny] (retour arriere : [Audit], docs/runbooks/kyverno-deny-policies.md).
+# Mode Deny, failurePolicy Fail (fermee si Kyverno est absent) : la regle ne couvre que le namespace
+# rakazo-sandboxes. Retour arriere : validationActions [Audit] (docs/runbooks/kyverno-deny-policies.md).
 # Liste des bots admis : la bascule du fournisseur vaut pour toute l'instance, cette liste reserve
 # l'ordinateur aux bots nommes (etiquette rakazo-bot-id posee par Rakazo). Vide = aucun bot admis.
 apiVersion: policies.kyverno.io/v1
@@ -10,8 +10,8 @@ metadata:
   annotations:
     description: "Ordinateurs Rakazo : gVisor, image au digest, pas de montage hote ni de secret, bots admis seulement."
 spec:
-  validationActions: [Audit]
-  failurePolicy: Ignore
+  validationActions: [Deny]
+  failurePolicy: Fail
   webhookConfiguration:
     timeoutSeconds: 5
   matchConstraints:

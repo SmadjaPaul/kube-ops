@@ -18,7 +18,7 @@ spec:
     metadata:
       labels: {app: rakazo-worker, smadja.dev/rakazo-data: "true"}
     spec:
-      automountServiceAccountToken: false
+      automountServiceAccountToken: true
       serviceAccountName: rakazo
       hostNetwork: false
       hostPID: false
