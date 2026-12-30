@@ -18,8 +18,9 @@ spec:
           env:
             - {name: SQLITE_BASE, value: /var/lib/rustical/db.sqlite3}
             - {name: GRAINE_FICHIER, value: /graine/seed}
-            # Sujets Authentik (64 caractères hexadécimaux) admis, séparés par des virgules. Vide : aucun jeton.
-            - {name: SUJETS, value: ""}
+            # Sujets Authentik (64 caractères hexadécimaux) admis, séparés par des virgules ; `*` : chaque personne qui a
+            # un compte RustiCal (créé à sa première connexion). Vide : aucun jeton. Sans graine : rien n'est écrit.
+            - {name: SUJETS, value: "*"}
           readinessProbe:
             exec:
               command: ["test", "-r", "/inscription/inscription-jetons.py"]

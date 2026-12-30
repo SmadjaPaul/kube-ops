@@ -3,7 +3,7 @@
 La passerelle MCP calcule, pour une personne, le jeton `<id>_<secret>` depuis la graine et son sujet Authentik
 (`principals.id` de RustiCal = `jwt.sub`). Cette tâche n'inscrit que le hachage PBKDF2-SHA512 de ce jeton, au format
 PHC, dans `app_tokens` (v0.20.3 : `id`, `principal`, `token`, `displayname`). Elle n'écrit rien d'autre, ne lit aucune
-donnée d'agenda ou de contact, et ne touche que les sujets listés dans SUJETS (vide : aucun). Graine absente ou courte,
+donnée d'agenda ou de contact, et ne touche que les sujets listés dans SUJETS (vide : aucun ; `*` : toute personne ayant un compte RustiCal). Graine absente ou courte,
 schéma inattendu : les jetons de l'assistant sont retirés, rien n'est ajouté. Elle ne sort jamais sur une erreur : un
 conteneur qui sort rendrait le pod indisponible. Rien n'est écrit dans le journal que des nombres.
 """
@@ -58,7 +58,7 @@ def voulu(base, graine, sujets):
     existants = {ident for (ident,) in base.execute("select id from principals")}
     attendus = {}
     if len(graine) >= 32:
-        for sujet in sujets:
+        for sujet in (sorted(e for e in existants if SUJET.fullmatch(e)) if "*" in sujets else sujets):
             if sujet in existants:
                 ident, complet = jeton(graine, sujet)
                 attendus[ident] = (sujet, phc(graine, sujet, complet))
@@ -109,7 +109,7 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: arret.set())
     dernier = None
     while not arret.is_set():
-        sujets = [s for s in re.split(r"[\s,]+", os.environ.get("SUJETS", "")) if SUJET.fullmatch(s)]
+        sujets = [s for s in re.split(r"[\s,]+", os.environ.get("SUJETS", "")) if s == "*" or SUJET.fullmatch(s)]
         try:
             message = f"inscription assistant : jetons ouverts : {passage(os.environ['SQLITE_BASE'], lire(os.environ['GRAINE_FICHIER']), sujets)}"
         except Refus as refus:
