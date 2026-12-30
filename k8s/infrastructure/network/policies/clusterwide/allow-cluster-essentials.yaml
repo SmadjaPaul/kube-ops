@@ -32,6 +32,11 @@ spec:
           - vikunja-assistant-grants
           - sure-assistant
           - sure-assistant-grants
+          # RomM and PinePods: same key tasks, same guard (tests/harness/romm-assistant-test.sh, pinepods-assistant-test.sh).
+          - romm-assistant
+          - romm-assistant-grants
+          - pinepods-assistant
+          - pinepods-assistant-grants
           # Polyfin (musique) : même tâche, même garde (tests/harness/polyfin-assistant-test.sh).
           - polyfin-assistant
           - polyfin-assistant-grants

@@ -367,6 +367,9 @@ for triplet in 'polyfin polyfin-data polyfin-db' 'bookorbit bookorbit-data booko
   ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: polyfin-assistant, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {containers: [{name: d, command: [pg_dump, -h, $base-rw]}]}}}}}}"
   refus 'CronJob/polyfin-assistant: reads data that is never backed up'
   media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: polyfin-assistant, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {containers: [{name: d, env: [{name: PGHOST, value: bookorbit-postgresql-rw}]}]}}}}}}"
+  refus 'CronJob/polyfin-assistant: reads data that is never backed up'
+  media "$app" "$volume" "$base" .
   ajout <<<"{apiVersion: batch/v1, kind: Job, metadata: {name: polyfin-assistant-grants, namespace: media}, spec: {template: {spec: {volumes: [{name: d, persistentVolumeClaim: {claimName: $volume}}]}}}}"
   refus 'Job/polyfin-assistant-grants: reads data that is never backed up'
   media "$app" "$volume" "$base" .
