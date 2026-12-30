@@ -29,6 +29,7 @@ resources:
   - oidc-mcp-gateway--fichiers.yaml
   - oidc-recos.yaml
   - oidc-fantomes.yaml
+  - oidc-immich--accueil.yaml
 
 generatorOptions:
   disableNameSuffixHash: false
@@ -76,6 +77,7 @@ configMapGenerator:
       - ./blueprints/qa-e2e-user.yaml
       - ./blueprints/qa-agent-e2e.yaml
       - ./blueprints/identity-admin-ia.yaml
+      - ./blueprints/identity-accueil-lecture.yaml
       - ./blueprints/identity-maison.yaml
       - ./blueprints/brands.yaml
       - ./blueprints/authentication.yaml

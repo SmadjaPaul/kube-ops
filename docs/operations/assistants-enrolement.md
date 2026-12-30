@@ -47,3 +47,37 @@ Deux comptes de test ; clé calculée jamais écrite en clair hors graine ; la p
 - **PinePods** : PinePods ne stocke aucun sujet Authentik (`oidc_subject` n'est jamais écrit) ; il relie une connexion à un compte **par l'adresse**. La clé suit donc l'adresse : nouvelle portée Authentik `podcasts` (revendication `courriel_podcasts`, mêmes gardes que `documents` et `recettes` : adresse unique, non modifiable par la personne), clé = sha256(graine:pinepods:adresse), en clair dans `APIKeys` comme toute clé PinePods. Deux formes quand l'adresse a des majuscules (comme Mealie). Jamais pour `background_tasks`, une adresse vide, avec espaces ou portée par deux comptes. La clé propre de la personne n'est jamais touchée. Une clé supprimée par la personne n'est jamais recréée, même après un changement de graine. Reste : la personne peut changer l'adresse de son compte PinePods ; si elle prend celle d'une personne sans compte PinePods, l'assistant de cette dernière agirait sur le compte de la première (aucune lecture de données de l'autre ; PinePods a déjà ce défaut pour la connexion Authentik). `NOT_PROVEN` en service.
 - Les personnes déjà connectées à `/podcasts/mcp` doivent se reconnecter une fois (consentement à la portée `podcasts`).
 - Pour les deux : même plomberie que Vikunja (graine faite dans le cluster, stores `k8s-romm` et `k8s-pinepods`, rôle sans droit de table, fonction `SECURITY DEFINER`, sortie réseau limitée à DNS et à la base). La garde `X-Cle-Personnelle` est retirée des routes `jeux` et `podcasts`. Preuve : `tests/harness/romm-assistant-test.sh` et `pinepods-assistant-test.sh` (PostgreSQL 16 jetable). `RUNTIME` : `NOT_TESTED` (rien n'est déployé ; essai à deux comptes à faire). RomM dort à zéro réplique : la tâche des droits attend ses tables (10 min au plus).
+
+## Compte d'avance : zéro geste après la connexion Authentik (30/12/2026, conception)
+
+**Conclusion.** Une personne qui arrive dans Authentik garde aujourd'hui un geste par application : **la première connexion**. Les tâches d'inscription ci-dessus ne lisent que les comptes qui existent déjà dans l'application (Immich : `eligibles` part de `public."user"`). Tant que la personne n'a pas ouvert l'application une fois, elle n'a ni compte ni clé, et son assistant répond « aucun compte ». Les connecteurs génériques ne suffisent donc pas seuls ; il manque la création du compte. Statut : `STATIC`, conception ; rien n'est déployé (`NOT_TESTED`). Pas d'essai d'isolation : les modules sont déjà essayés un à un ; seule une application neuve en demande un.
+
+### Voie retenue : une liste de personnes, un adaptateur par application
+
+1. **Compte de service `accueil-lecture`** (`identity-accueil-lecture.yaml`) : rôle `authentik_core.view_user` seul (aucun droit d'écriture, de groupe, de jeton, de flux ni d'usurpation). **Un jeton par application**, généré dans le cluster (`extra/oidc-immich--accueil.yaml` pour Immich ; chaque application ajoute le sien : source, nom dans `eso-k8s-auth-reader`, `envFrom`, entrée de blueprint ; la garde `eso-k8s-store-guard` n'admet que `oidc-<ns>--…`), classe T3, jamais dans Doppler ni dans Git), lisible par le store `k8s-auth` (nom ajouté à `eso-k8s-auth-reader`).
+2. **Liste des personnes** : l'init container de la tâche de l'application lit `core/users/?groups_by_name=family&is_active=true&type=internal` (champs `uid` = sujet signé, `email`, `name`) et la dépose dans un `emptyDir` en mémoire. Authentik en panne ou jeton absent : liste vide, les clés des comptes existants restent inscrites. Aucun nom ni e-mail dans Git.
+3. **Adaptateur par application** : la tâche d'inscription crée d'abord la ligne de compte absente (sujet, e-mail, nom), puis inscrit la clé comme avant. L'application relie la première connexion réelle à cette ligne. Gardes : schéma vérifié colonne par colonne, liste illisible = rien d'écrit, sujet inscrit dans une table de suivi (compte supprimé : jamais recréé), adresse déjà prise, administrateurs, robots et comptes inactifs ignorés.
+4. **Retrait** : une personne retirée du groupe sort de la liste ; la tâche retire la clé, jamais le compte ni ses données.
+
+**Fait dans cette PR : Immich** (pilote). `accueillir(liste text)`, `SECURITY DEFINER`, seule autre fonction exécutable du rôle borné ; sortie réseau de la tâche élargie à Authentik (port 9000), entrée ouverte à la tâche sur Authentik. Preuve : `tests/harness/immich-assistant-test.sh` (PostgreSQL 16 jetable) `PASS` : création, clé inscrite dans la même passe, rejeu sans doublon, compte supprimé jamais recréé, adresse prise, administrateur, robot, inactif, liste vide ou piégée. Niveau `STATIC` ; schéma réel d'Immich 3.4.3 (colonnes sans défaut de `user`) `NOT_PROVEN` : le premier passage réel le dira, la tâche échoue sans rien écrire si une colonne manque.
+
+### Voies écartées
+
+- **Première connexion simulée** (la tâche joue le parcours OIDC au nom de la personne) : exige l'usurpation d'identité d'Authentik, donc un droit capable de devenir Paul. Refusé.
+- **SCIM sortant d'Authentik** : aucune des applications étudiées n'accepte SCIM en entrée.
+- **Un CronJob unique pour toutes les bases** : réunirait tous les accès (voir `assistants-cle-calculee.md`).
+
+### Par application
+
+| Application | Compte créé à la première connexion | Création d'avance | Reste à lire |
+|---|---|---|---|
+| Immich | oui (`autoRegister`) | **fait** : ligne `user` (`email`, `name`, `oauthId`) ; Immich relie par `oauthId` | premier passage réel |
+| Mealie | oui (`OIDC_SIGNUP_ENABLED`) | utilisateur + foyer ; la clé suit l'e-mail | création du foyer |
+| Vikunja, RomM, PinePods | à lire | ligne de compte + lien (sujet ou e-mail) | schéma |
+| Paperless, Miniflux, Sure, Karakeep, Grist, BookOrbit, Polyfin, TREK | à lire | à lire ; Sure et Karakeep créent un foyer ou un espace | schéma, règle de rattachement |
+
+Ordre : pilote Immich (fait), puis une application par PR dans l'ordre du tableau, chacune avec son test PostgreSQL jetable. Une application dont le compte ne peut pas être créé sans fork garde la première connexion, consignée ici.
+
+### Accord
+
+Accord nommé de po donné le 30/12/2026 pour kube-ops#3458 : lecture des utilisateurs Authentik, écriture de comptes dans les bases des applications. Le jeton est généré dans le cluster : aucune clé Doppler à créer.

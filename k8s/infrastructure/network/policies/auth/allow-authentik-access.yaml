@@ -42,6 +42,15 @@ spec:
     - ports:
       - port: "9000"
         protocol: TCP
+  # Compte d'avance des proches : la tâche immich-assistant lit la liste des personnes.
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: immich
+        app.kubernetes.io/name: immich-assistant
+    toPorts:
+    - ports:
+      - port: "9000"
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         k8s:io.kubernetes.pod.namespace: romm

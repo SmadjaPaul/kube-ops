@@ -32,6 +32,24 @@ spec:
           kind: Password
           name: immich-assistant-seed
 ---
+# Jeton de lecture des personnes d'Authentik (compte de service `accueil-lecture`, lecture des utilisateurs seulement) :
+# copie de la source générée dans le namespace auth. Absent = aucun compte créé d'avance, les clés restent inscrites.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: immich-accueil-lecture
+  annotations:
+    kube-ops.io/secret-class: T5
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: k8s-auth}
+  target:
+    name: immich-accueil-lecture
+    creationPolicy: Owner
+  data:
+    - secretKey: token
+      remoteRef: {key: oidc-immich--accueil, property: ACCUEIL_LECTURE_IMMICH_TOKEN}
+---
 # Mot de passe du rôle borné immich_assistant (spec.managed.roles de database.yaml).
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
@@ -104,6 +122,10 @@ data:
     ALTER TABLE mes_applications.cle_assistant ADD COLUMN IF NOT EXISTS usage text NOT NULL DEFAULT 'lecture';
     ALTER TABLE mes_applications.cle_assistant DROP CONSTRAINT IF EXISTS cle_assistant_pkey;
     ALTER TABLE mes_applications.cle_assistant ADD CONSTRAINT cle_assistant_pkey PRIMARY KEY (user_id, usage);
+
+    -- Comptes créés d'avance (« Compte d'avance », docs/operations/assistants-enrolement.md) : un sujet n'y entre qu'une fois,
+    -- donc un compte que la personne ou un administrateur a supprimé n'est jamais recréé.
+    CREATE TABLE IF NOT EXISTS mes_applications.compte_accueil (oauth_id text PRIMARY KEY, user_id uuid NOT NULL);
 
     -- Les clés attendues : par compte admissible et par usage, l'empreinte, les droits et le nom. Tout est fixé ici.
     DROP FUNCTION IF EXISTS mes_applications.eligibles(text);
@@ -190,21 +212,77 @@ data:
     END
     $fn$;
 
-    REVOKE ALL ON FUNCTION mes_applications.eligibles(text), mes_applications.synchroniser(text) FROM PUBLIC;
-    REVOKE ALL ON public."user", public.api_key, mes_applications.cle_assistant FROM immich_assistant;
+    -- Crée la ligne de compte des personnes d'Authentik qui n'en ont pas encore. Entrée : la réponse JSON de l'API des
+    -- utilisateurs (`results[]` : uid, email, name, type, is_superuser, is_active). Une ligne sans compte Immich, au sujet
+    -- et à l'adresse inconnus, jamais déjà créée par cette fonction. Immich relie la première connexion au compte par
+    -- `oauthId` ; aucune clé n'est écrite ici (synchroniser le fait). Administrateurs, robots, adresses vides ou déjà prises :
+    -- ignorés.
+    CREATE OR REPLACE FUNCTION mes_applications.accueillir(liste text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '10s' AS $fn$
+    DECLARE
+      manque text; personnes jsonb; r record; neuf uuid; echecs integer := 0;
+    BEGIN
+      -- Texte illisible ou vide : aucune personne, jamais d'échec de la tâche.
+      BEGIN
+        personnes := liste::jsonb;
+      EXCEPTION WHEN OTHERS THEN
+        RETURN 0;
+      END;
+      IF personnes IS NULL OR jsonb_typeof(personnes -> 'results') IS DISTINCT FROM 'array' THEN
+        RETURN 0;
+      END IF;
+      IF has_schema_privilege('immich_assistant', 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'schéma public ouvert en écriture (restauration ?), rien n''est écrit : synchroniser immich';
+      END IF;
+      SELECT string_agg(w.col, ', ') INTO manque FROM (VALUES ('id', 'uuid'), ('email', 'character varying'),
+          ('name', 'character varying'), ('oauthId', 'character varying'), ('deletedAt', 'timestamp with time zone')) AS w(col, type)
+      WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public."user"') AND a.attname = w.col
+        AND NOT a.attisdropped AND format_type(a.atttypid, a.atttypmod) = w.type);
+      IF manque IS NOT NULL THEN
+        RAISE EXCEPTION 'schéma de user changé, rien n''est écrit : %', manque;
+      END IF;
+      FOR r IN SELECT p ->> 'uid' AS uid, lower(p ->> 'email') AS email, left(coalesce(p ->> 'name', ''), 100) AS nom
+          FROM jsonb_array_elements(personnes -> 'results') p
+          WHERE p ->> 'uid' ~ '^[0-9a-f]{64}$' AND (p ->> 'email') ~ '^[^@\s]+@[^@\s]+$'
+            AND coalesce(p ->> 'type', 'internal') = 'internal' AND coalesce((p ->> 'is_superuser')::boolean, false) IS FALSE
+            AND coalesce((p ->> 'is_active')::boolean, true)
+      LOOP
+        CONTINUE WHEN EXISTS (SELECT 1 FROM mes_applications.compte_accueil c WHERE c.oauth_id = r.uid)
+          OR EXISTS (SELECT 1 FROM public."user" u WHERE u."oauthId" = r.uid OR lower(u.email) = r.email);
+        BEGIN
+          INSERT INTO public."user" (email, name, "oauthId") VALUES (r.email, r.nom, r.uid) RETURNING id INTO neuf;
+          INSERT INTO mes_applications.compte_accueil (oauth_id, user_id) VALUES (r.uid, neuf);
+        EXCEPTION WHEN OTHERS THEN
+          echecs := echecs + 1;
+          RAISE WARNING 'un compte non créé (SQLSTATE %)', SQLSTATE;
+        END;
+      END LOOP;
+      RETURN echecs;
+    END
+    $fn$;
+
+    REVOKE ALL ON FUNCTION mes_applications.eligibles(text), mes_applications.synchroniser(text), mes_applications.accueillir(text) FROM PUBLIC;
+    REVOKE ALL ON public."user", public.api_key, mes_applications.cle_assistant, mes_applications.compte_accueil FROM immich_assistant;
     REVOKE ALL ON SCHEMA mes_applications FROM PUBLIC;
     GRANT CONNECT ON DATABASE immich TO immich_assistant;
     GRANT USAGE ON SCHEMA mes_applications TO immich_assistant;
     GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO immich_assistant;
+    GRANT EXECUTE ON FUNCTION mes_applications.accueillir(text) TO immich_assistant;
     COMMIT;
   # La graine passe en paramètre (\bind), hors du texte des requêtes.
   provision.sql: |
     \set ON_ERROR_STOP on
     \getenv seed ASSISTANT_KEY_SEED
     SET statement_timeout = '60s';
+    -- Les personnes d'Authentik (init container) : comptes d'abord, clés ensuite. Fichier absent ou vide : rien à créer.
+    \set personnes `cat /personnes/personnes.json 2>/dev/null || echo '{}'`
+    SELECT mes_applications.accueillir(:'personnes') > 0 AS accueil_partiel \gset
     SELECT mes_applications.synchroniser($1) > 0 AS partiel \bind :seed \gset
     \if :partiel
       DO $end$ BEGIN RAISE EXCEPTION 'des comptes sont en échec, les autres sont à jour'; END $end$;
+    \endif
+    \if :accueil_partiel
+      DO $end$ BEGIN RAISE EXCEPTION 'des comptes d''avance sont en échec, les autres sont à jour'; END $end$;
     \endif
   provision.sh: |
     set -eu
@@ -309,6 +387,31 @@ spec:
             fsGroup: 26
             fsGroupChangePolicy: OnRootMismatch
             seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            # Liste des personnes : lecture seule des utilisateurs actifs du groupe `family`. Échec d'Authentik ou jeton
+            # absent : liste vide, les clés des comptes existants restent inscrites.
+            - name: personnes
+              image: quay.io/curl/curl:8.17.0@sha256:f6710cb71617689b9e3522bde531a1a59f3d39e848be4cb450c9f87c5d15c3a5
+              command: [sh, -c]
+              args:
+                - |
+                  echo '{}' > /personnes/personnes.json
+                  [ -n "${ACCUEIL_TOKEN:-}" ] || exit 0
+                  curl -fsS --max-time 20 -H "Authorization: Bearer ${ACCUEIL_TOKEN}" \
+                    'http://authentik-server.auth.svc/api/v3/core/users/?groups_by_name=family&is_active=true&type=internal&page_size=200' \
+                    -o /personnes/tmp.json && mv /personnes/tmp.json /personnes/personnes.json || echo "liste des personnes indisponible" >&2
+              env:
+                - name: ACCUEIL_TOKEN
+                  valueFrom: {secretKeyRef: {name: immich-accueil-lecture, key: token, optional: true}}
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+                limits: {cpu: "1", memory: 64Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: personnes, mountPath: /personnes}
           containers:
             - name: provision
               image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
@@ -334,9 +437,12 @@ spec:
               volumeMounts:
                 - {name: script, mountPath: /script, readOnly: true}
                 - {name: ca, mountPath: /ca, readOnly: true}
+                - {name: personnes, mountPath: /personnes, readOnly: true}
           volumes:
             - name: script
               configMap: {name: immich-assistant}
+            - name: personnes
+              emptyDir: {medium: Memory, sizeLimit: 8Mi}
             - name: ca
               secret:
                 secretName: immich-postgresql-ca
@@ -367,3 +473,9 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
+    # Liste des personnes : Authentik (service authentik-server, port 80 vers le conteneur 9000), lecture seule.
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, k8s:app.kubernetes.io/name: authentik, k8s:app.kubernetes.io/component: server}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "9000"}
