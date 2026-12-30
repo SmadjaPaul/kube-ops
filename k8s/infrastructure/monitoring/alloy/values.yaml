@@ -11,7 +11,9 @@ global:
 
 alloy:
   enableReporting: false
-  stabilityLevel: generally-available
+  # experimental : seul le format `raw` de loki.source.syslog l'exige (listener UniFi, voir plus bas).
+  # Aucun autre composant experimental n'est utilisé.
+  stabilityLevel: experimental
   storagePath: /tmp/alloy
   mounts:
     varlog: false
@@ -473,13 +475,17 @@ alloy:
       // alerte d'intrusion (ips), refus du pare-feu (firewall), nouveau client (client_new).
       // Tout le reste est jeté ici : ni DNS, ni domaines, ni trafic ordinaire. Le contenu des
       // lignes (adresses IP) est ce qu'utilisent les règles de terraform/grafana-cloud.
-      // NOT_TESTED : le format réel (RFC 3164, clés CEF) se vérifie sur le premier paquet.
+      // Format `raw` : UniFi envoie `Dec 30 10:49:35 ...` sans `<priorité>` (journal d'Alloy du 30/12 :
+      // "invalid or unsupported framing. first byte: 'D'"), ce que ni rfc3164 ni rfc5424 n'acceptent.
+      // `raw` ne lit aucun en-tête : un datagramme UDP = une ligne (doc Alloy v1.22, delimiteur \n).
+      // Les erreurs de lecture restent comptées par loki_source_syslog_parsing_errors_total.
+      // NOT_TESTED : les clés CEF réelles se vérifient sur la première ligne reçue.
       // ---------------------------------------------------------------------
       loki.source.syslog "unifi" {
         listener {
           address       = "0.0.0.0:1514"
           protocol      = "udp"
-          syslog_format = "rfc3164"
+          syslog_format = "raw"
           labels        = { source = "unifi" }
         }
         forward_to = [loki.process.unifi.receiver]
