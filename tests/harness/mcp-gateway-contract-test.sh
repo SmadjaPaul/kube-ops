@@ -193,6 +193,7 @@ REDIRECTS = {
     "mcp-budget": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-cuisine": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-galerie": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-musique": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-livres": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-jeux": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-favoris": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
@@ -281,7 +282,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. vikunja : Access abandonne, application proposee a l'assistant par le module `taches` (assistants-modules.md). ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "mcp-maison-agent", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-messagerie", "mcp-brouillons", "ntfy", "invoice-ninja"}
+SANS_FICHE = {"cloudflare", "vikunja", "mcp-maison-agent", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", "ntfy", "invoice-ninja"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -1164,6 +1165,8 @@ RAKAZO['brouillons'] = ('brouillons', 'mcp-brouillons', {'postmill': (' '.join(B
 BROUILLONS_GUARDS = ['!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_.-]{16,200}$")', POSTMILL_GUARDS[0]]
 if re.search("delete|approve|reschedule|upload|design|campaign|stock|image|trigger|ask_|analytics|comment", " ".join(BROUILLONS_READS + BROUILLONS_WRITES), re.I):
     errors.append("brouillons: outil de publication, de suppression, de visuel ou de statistique admis")
+MODULES['musique'] = ('polyfin-musique-openapi.json', '/rest', ['getPlaylists', 'getPlaylist', 'search3', 'getArtists', 'getArtist', 'getAlbum', 'getSong', 'getGenres', 'getAlbumList2', 'getSongsByGenre', 'getRandomSongs', 'getStarred2'], ['createPlaylist', 'updatePlaylist'], '^[A-Za-z0-9]{16}$', None)
+RAKAZO['musique'] = ('musique', 'mcp-musique', {'musique': (' '.join(MODULES['musique'][2] + MODULES['musique'][3]), 'openapi https://tv.smadja.dev /config/polyfin-musique-openapi.json', None)})
 for _n, (_f, _srv, _r, _w, _rx, _loc) in MODULES.items():
     if re.search("delete|reset|remove|import|export|signup|login|admin|webhook|token|teams?|share", " ".join(_r + _w), re.I):
         errors.append(f"{_n}: suppression, administration, jeton ou utilisateur admis")
@@ -1171,6 +1174,8 @@ for _n, (_f, _srv, _r, _w, _rx, _loc) in MODULES.items():
     if {op["operationId"] for item in _api["paths"].values() for op in item.values() if isinstance(op, dict) and "operationId" in op} != set(_r + _w) \
             or {m for item in _api["paths"].values() for m in item} & {"delete", "head", "options"} or _api["servers"] != [{"url": _srv}]:
         errors.append(f"{_n}: le fichier OpenAPI doit porter les operations revues, sans suppression, et rien d'autre")
+# Musique : Subsonic lit toute la requete ; seules les cles revues passent (createPlaylist + playlistId remplacerait une playlist, songIndexToRemove retirerait des titres).
+MUSIQUE_ARG_GUARDS = ['(mcp.params.name.endsWith("createPlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "name", "songId"]))) || (mcp.params.name.endsWith("updatePlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "playlistId", "name", "comment", "songIdToAdd"])))']
 CLES_ENTETES = ["x-recettes-key", "x-cle-personnelle"]
 CLES_POLITIQUES = {
     "budget": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
@@ -1195,6 +1200,8 @@ CLES_POLITIQUES = {
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "galerie": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}},
+    "musique": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"queryParameter": {"name": "apiKey"}}}}},
     "recettes": {"requestHeaderModifier": {"remove": CLES_ENTETES}, "http": {"requestTimeout": "19s"},
                  "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}}}
 if config["config"].get("sensitiveHeaders") != CLES_ENTETES:
@@ -1476,6 +1483,7 @@ for route in routes:
                        + (ADMIN_IA_GUARDS if name == "plateforme-admin-ia" else [])
                        if name in PLATEFORME
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else BUDGET_GUARDS if name == "budget"
+                       else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] + MUSIQUE_ARG_GUARDS if name == "musique"
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] if name in MODULES
                        else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
@@ -1770,7 +1778,7 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       if client == "mcp-engineering" else
                       # Demandes, fichiers, photos, recettes et sante : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-messagerie", "mcp-brouillons", *(f"mcp-{p}-agent" for p in COMMUNS)) else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", *(f"mcp-{p}-agent" for p in COMMUNS)) else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")

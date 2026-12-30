@@ -29,6 +29,8 @@ Les routes existantes de Mealie et d'Immich (clé calculée) restent en lecture 
 
 Element (lecture) et Postmill (brouillons) : [assistants-element-postmill.md](assistants-element-postmill.md).
 
+Musique (Polyfin, playlists) : module à part, [assistants-musique.md](assistants-musique.md).
+
 Étude de la clé calculée générique, pour supprimer le geste de clé : [assistants-cle-calculee.md](assistants-cle-calculee.md).
 
 ## Ce qui est absent partout

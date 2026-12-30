@@ -1997,6 +1997,67 @@ binds:
                             expression: request.headers["x-cle-personnelle"]
                         http:
                           requestTimeout: 50s
+          # Ma musique (Polyfin) of the person: library reads and playlists (create, add songs, rename), no delete and no removal. Polyfin
+          # speaks the Subsonic API: the person makes an app password once (My account, Music apps) and puts it in their own connector
+          # (X-Cle-Personnelle). The gateway sends it as `apiKey` in the query; the model never sees it. Polyfin refuses the account
+          # password there, and the app password reaches music only. docs/operations/assistants-musique.md.
+          - name: musique
+            matches:
+              - path: {exact: /musique/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/musique/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/musique/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-musique/
+                audiences: [mcp-musique]
+                clientId: mcp-musique
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/musique/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "musique" && mcp.tool.name in ["getPlaylists", "getPlaylist", "search3", "getArtists", "getArtist", "getAlbum", "getSong", "getGenres", "getAlbumList2", "getSongsByGenre", "getRandomSongs", "getStarred2"]
+                  - allow: >-
+                      mcp.tool.target == "musique" && mcp.tool.name in ["createPlaylist", "updatePlaylist"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9]{16}$")'
+                    reject: "Mot de passe d'application absent ou mal collé : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter les 16 lettres et chiffres sans espaces (bouton Copier de Polyfin, Mon compte, Applications de musique)."
+                  # Subsonic reads the whole query: a parameter outside this list would replace a playlist (createPlaylist with playlistId),
+                  # remove songs (songIndexToRemove) or open it (public). Only the revised keys pass.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '(mcp.params.name.endsWith("createPlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "name", "songId"]))) || (mcp.params.name.endsWith("updatePlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "playlistId", "name", "comment", "songIdToAdd"])))'
+                    reject: "Paramètre non admis pour cette écriture : seules la création, l'ajout de titres, le nom et le commentaire sont permis."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: musique
+                      openapi:
+                        host: https://tv.smadja.dev
+                        schema: {file: /config/polyfin-musique-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                            location: {queryParameter: {name: apiKey}}
+                        http:
+                          requestTimeout: 19s
           # Photos of the person in Immich, four reads, with no key to create or paste. The gateway computes the key from a seed
           # made in the cluster and the signed subject of the person; only its hash is in Immich, on the account linked to that
           # subject, with three read permissions (k8s/applications/media/immich/assistant.yaml), an administrator's account included. No other

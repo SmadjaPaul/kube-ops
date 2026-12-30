@@ -44,6 +44,7 @@ La personne ajoute le connecteur personnalisé « Moi uniquement » à l'adresse
 | Jeux | `/jeux/mcp` | RomM, jeton client (portées me, roms, platforms, collections, assets, roms.user) |
 | Cuisine | `/cuisine/mcp` | Mealie, Profil, Jetons d'API |
 | Galerie | `/galerie/mcp` | Immich, Clés d'API : `asset.read`, `album.read`, `person.read`, `asset.update`, `album.create`, `album.update`, `albumAsset.create` |
+| Musique | `/musique/mcp` | Polyfin, Mon compte, Applications de musique, « Créer un mot de passe », bouton Copier (16 caractères, sans espaces) ; voir [assistants-musique.md](assistants-musique.md) |
 | Messagerie | `/messagerie/mcp` | Element : clé d'accès Matrix (voir [assistants-element-postmill.md](assistants-element-postmill.md)), lecture seule |
 | Brouillons | `/brouillons/mcp` | Postmill, Réglages, clé d'API publique : brouillons seulement |
 

@@ -248,6 +248,14 @@ spec:
             app.kubernetes.io/name: bookorbit
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Music of each person (route /musique/mcp, docs/operations/assistants-musique.md): Gateway backend leg (cilium/cilium#47617) of
+    # tv.smadja.dev, the Polyfin server only. Polyfin already admits the Gateway ("ingress" entity) on 8096.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: polyfin
+      toPorts:
+        - ports: [{port: "8096", protocol: TCP}]
     # Platform memory (D-2026-12-24-07): the Hindsight API pods only, recall through the routes above.
     - toEndpoints:
         - matchLabels:
