@@ -3,33 +3,154 @@
 # cluster tombe. Le certificat d'UniFi n'est pas modifié : la passerelle le vérifie contre son
 # empreinte (autorité = le certificat auto-signé lui-même, SHA-256 321f7878…80b4a3, valable jusqu'au
 # 02/02/2028, SAN unifi.local). Rotation : remplacer le ConfigMap si UniFi régénère son certificat.
+# Argo CD exclut Endpoints et EndpointSlice (argocd-cm resource.exclusions) : un Service sans sélecteur
+# n'aurait aucun point de terminaison. Un relais TCP nginx (stream, sans terminaison TLS) dans le
+# namespace gateway porte donc le Service ; le TLS reste de bout en bout entre Envoy et UniFi.
 apiVersion: v1
 kind: Service
 metadata:
   name: unifi-console
   namespace: gateway
 spec:
+  selector:
+    app.kubernetes.io/name: unifi-console-relay
   ports:
     - name: https
       port: 443
-      targetPort: 443
+      targetPort: relay
       protocol: TCP
 ---
-apiVersion: discovery.k8s.io/v1
-kind: EndpointSlice
+apiVersion: v1
+kind: ConfigMap
 metadata:
-  name: unifi-console
+  name: unifi-console-relay
+  namespace: gateway
+data:
+  nginx.conf: |
+    # Relais TCP seul (module stream) : aucune terminaison TLS, aucun journal d'accès.
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+    worker_processes 1;
+    events { worker_connections 256; }
+    stream {
+      access_log off;
+      server {
+        listen 8443;
+        proxy_pass 10.0.20.1:443;
+        proxy_connect_timeout 5s;
+        proxy_timeout 1h;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unifi-console-relay
   namespace: gateway
   labels:
-    kubernetes.io/service-name: unifi-console
-addressType: IPv4
-ports:
-  - name: https
-    port: 443
-    protocol: TCP
-endpoints:
-  - addresses:
-      - 10.0.20.1
+    app.kubernetes.io/name: unifi-console-relay
+    app.kubernetes.io/part-of: infrastructure
+    app.kubernetes.io/component: unifi-console-relay
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: unifi-console-relay
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: unifi-console-relay
+        app.kubernetes.io/part-of: infrastructure
+        app.kubernetes.io/component: unifi-console-relay
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: relay
+              containerPort: 8443
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: relay
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: relay
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: "1"
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: unifi-console-relay
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: unifi-console-relay
+  namespace: gateway
+  labels:
+    app.kubernetes.io/part-of: infrastructure
+    app.kubernetes.io/component: unifi-console-relay
+spec:
+  description: "Only the Gateway proxy may reach the relay on 8443; the relay may reach only UniFi (10.0.20.1) on 443. No DNS, no other egress."
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: unifi-console-relay
+  ingress:
+    - fromEntities:
+        - ingress
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "8443"
+              protocol: TCP
+  egress:
+    - toCIDR:
+        - 10.0.20.1/32
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
 ---
 apiVersion: v1
 kind: ConfigMap
