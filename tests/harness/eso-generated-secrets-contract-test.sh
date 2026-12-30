@@ -52,7 +52,7 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-assistant-seed$"),
           "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$"),
           "k8s-romm": ("romm", "romm-", r"^romm-assistant-seed$"),
-          "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$")}
+          "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$"),
           "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
