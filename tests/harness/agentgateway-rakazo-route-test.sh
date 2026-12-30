@@ -77,6 +77,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"],
        ["unifi", "https://10.0.20.1"]]},
      "recettes": {client: "mcp-recettes", targets: [["recettes", "https://mealie.smadja.dev"]]},
+     "budget": {client: "mcp-budget", targets: [["budget", "https://sure.smadja.dev"]]},
      "photos": {client: "mcp-photos", targets: [["photos", "https://photos.smadja.dev"]]},
      "photos-albums": {client: "mcp-photos-albums", targets: [["albums", "https://photos.smadja.dev"]]},
      # PLT-1075 (D-2026-12-22-09): Postmill drafts for the personal agent, its own client.

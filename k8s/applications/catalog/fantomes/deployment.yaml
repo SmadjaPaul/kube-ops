@@ -36,7 +36,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: fantomes
-          image: ghcr.io/smadjapaul/f-ck_data_brokers:0.1.0
+          image: ghcr.io/smadjapaul/f-ck_data_brokers:0.1.1@sha256:719b4ba7b24e548a95f16a02ba04dcaebe83ec1bd9cabc65aa46d198c4cc8f83
           envFrom:
             - secretRef: { name: fantomes-oidc }
             - secretRef: { name: fantomes-cle }

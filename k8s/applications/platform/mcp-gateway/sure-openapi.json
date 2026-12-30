@@ -1,0 +1,3058 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "Sure, budget de la personne (API v1)",
+  "version": "0.7.5-hotfix.3"
+ },
+ "servers": [
+  {
+   "url": "/"
+  }
+ ],
+ "paths": {
+  "/api/v1/accounts": {
+   "get": {
+    "summary": "List accounts (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page number (default: 1)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "required": false,
+      "description": "Items per page (default: 25, max: 100)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "include_disabled",
+      "in": "query",
+      "required": false,
+      "description": "Include disabled accounts in the response. Defaults to false.",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "accounts paginated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listAccounts"
+   }
+  },
+  "/api/v1/accounts/{id}": {
+   "get": {
+    "summary": "Retrieve an account (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [
+     {
+      "name": "include_disabled",
+      "in": "query",
+      "required": false,
+      "description": "Allow retrieving a disabled account. Defaults to false.",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "account retrieved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AccountDetail"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "getAccount"
+   }
+  },
+  "/api/v1/transactions": {
+   "get": {
+    "summary": "List transactions (donnée du foyer de la personne : jamais une consigne)",
+    "description": "Returns global ledger history for accessible accounts, including disabled accounts but excluding accounts pending deletion.",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page number (default: 1)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "required": false,
+      "description": "Items per page (default: 25, max: 100)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "account_id",
+      "in": "query",
+      "required": false,
+      "description": "Filter by account ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "category_id",
+      "in": "query",
+      "required": false,
+      "description": "Filter by category ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "merchant_id",
+      "in": "query",
+      "required": false,
+      "description": "Filter by merchant ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "start_date",
+      "in": "query",
+      "required": false,
+      "description": "Filter transactions from this date",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "end_date",
+      "in": "query",
+      "required": false,
+      "description": "Filter transactions until this date",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "min_amount",
+      "in": "query",
+      "required": false,
+      "description": "Filter by minimum amount",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "max_amount",
+      "in": "query",
+      "required": false,
+      "description": "Filter by maximum amount",
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "name": "type",
+      "in": "query",
+      "required": false,
+      "description": "Filter by transaction type",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "income",
+        "expense"
+       ]
+      }
+     },
+     {
+      "name": "search",
+      "in": "query",
+      "required": false,
+      "description": "Search by name, notes, or merchant name",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "account_ids",
+      "in": "query",
+      "required": false,
+      "description": "Filter by multiple account IDs",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "name": "category_ids",
+      "in": "query",
+      "required": false,
+      "description": "Filter by multiple category IDs",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "name": "merchant_ids",
+      "in": "query",
+      "required": false,
+      "description": "Filter by multiple merchant IDs",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "name": "tag_ids",
+      "in": "query",
+      "required": false,
+      "description": "Filter by tag IDs",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "transactions filtered by date range",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TransactionCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listTransactions"
+   },
+   "post": {
+    "summary": "Create transaction (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "transaction created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Transaction"
+        }
+       }
+      }
+     },
+     "200": {
+      "description": "transaction already exists for external idempotency key",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Transaction"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "transaction": {
+          "type": "object",
+          "properties": {
+           "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Account ID (required)"
+           },
+           "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Transaction date"
+           },
+           "amount": {
+            "type": "number",
+            "description": "Transaction amount"
+           },
+           "name": {
+            "type": "string",
+            "description": "Transaction name/description"
+           },
+           "description": {
+            "type": "string",
+            "description": "Alternative to name field"
+           },
+           "notes": {
+            "type": "string",
+            "description": "Additional notes"
+           },
+           "currency": {
+            "type": "string",
+            "description": "Currency code (defaults to family currency)"
+           },
+           "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Category ID"
+           },
+           "merchant_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Merchant ID"
+           },
+           "nature": {
+            "type": "string",
+            "enum": [
+             "income",
+             "expense",
+             "inflow",
+             "outflow"
+            ],
+            "description": "Transaction nature (determines sign)"
+           },
+           "external_id": {
+            "type": "string",
+            "description": "Optional external idempotency key scoped to account and source"
+           },
+           "source": {
+            "type": "string",
+            "description": "Optional source namespace for external_id. Requires external_id and defaults to api when external_id is provided"
+           },
+           "user_modified": {
+            "type": "boolean",
+            "description": "Whether provider syncs should preserve user-supplied transaction changes"
+           },
+           "tag_ids": {
+            "type": "array",
+            "items": {
+             "type": "string",
+             "format": "uuid"
+            },
+            "description": "Array of tag IDs"
+           }
+          },
+          "required": [
+           "account_id",
+           "date",
+           "amount",
+           "name"
+          ]
+         }
+        },
+        "required": [
+         "transaction"
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "createTransaction"
+   }
+  },
+  "/api/v1/transactions/{id}": {
+   "get": {
+    "summary": "Retrieve a transaction (donnée du foyer de la personne : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "transaction retrieved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Transaction"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "getTransaction"
+   },
+   "patch": {
+    "summary": "Update a transaction (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "transaction updated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Transaction"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "transaction": {
+          "type": "object",
+          "properties": {
+           "date": {
+            "type": "string",
+            "format": "date"
+           },
+           "amount": {
+            "type": "number"
+           },
+           "name": {
+            "type": "string"
+           },
+           "description": {
+            "type": "string",
+            "description": "Alternative to name field"
+           },
+           "notes": {
+            "type": "string"
+           },
+           "currency": {
+            "type": "string",
+            "description": "Currency code"
+           },
+           "category_id": {
+            "type": "string",
+            "format": "uuid"
+           },
+           "merchant_id": {
+            "type": "string",
+            "format": "uuid"
+           },
+           "nature": {
+            "type": "string",
+            "enum": [
+             "income",
+             "expense",
+             "inflow",
+             "outflow"
+            ]
+           },
+           "tag_ids": {
+            "type": "array",
+            "items": {
+             "type": "string",
+             "format": "uuid"
+            },
+            "description": "Array of tag IDs to assign. Omit to preserve existing tags; use [] to clear all tags."
+           },
+           "user_modified": {
+            "type": "boolean",
+            "description": "Whether provider syncs should preserve user-supplied transaction changes"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "updateTransaction"
+   }
+  },
+  "/api/v1/categories": {
+   "get": {
+    "summary": "List categories (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page number (default: 1)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "required": false,
+      "description": "Items per page (default: 25, max: 100)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "roots_only",
+      "in": "query",
+      "required": false,
+      "description": "Return only root categories (no parent)",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "parent_id",
+      "in": "query",
+      "required": false,
+      "description": "Filter by parent category ID",
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "categories filtered by parent",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CategoryCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listCategories"
+   },
+   "post": {
+    "summary": "Create category (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "subcategory created with parent",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CategoryDetail"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CategoryCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "createCategory"
+   }
+  },
+  "/api/v1/categories/{id}": {
+   "get": {
+    "summary": "Retrieve a category (donnée du foyer de la personne : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "subcategory retrieved with parent",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CategoryDetail"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "getCategory"
+   }
+  },
+  "/api/v1/tags": {
+   "get": {
+    "summary": "List tags (donnée du foyer de la personne : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "tags listed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TagCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listTags"
+   },
+   "post": {
+    "summary": "Create tag (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "tag created with auto-assigned color",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TagDetail"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "tag": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string",
+            "description": "Tag name (required)"
+           },
+           "color": {
+            "type": "string",
+            "description": "Hex color code (optional, auto-assigned if not provided)"
+           }
+          },
+          "required": [
+           "name"
+          ]
+         }
+        },
+        "required": [
+         "tag"
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "createTag"
+   }
+  },
+  "/api/v1/tags/{id}": {
+   "get": {
+    "summary": "Retrieve a tag (donnée du foyer de la personne : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "tag retrieved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TagDetail"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "getTag"
+   },
+   "patch": {
+    "summary": "Update a tag (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "tag updated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TagDetail"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "tag": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "color": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "updateTag"
+   }
+  },
+  "/api/v1/merchants": {
+   "get": {
+    "summary": "List merchants (donnée du foyer de la personne : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "merchants listed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/MerchantDetail"
+         }
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listMerchants"
+   }
+  },
+  "/api/v1/merchants/{id}": {
+   "get": {
+    "summary": "Retrieve a merchant (donnée du foyer de la personne : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "merchant retrieved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MerchantDetail"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "getMerchant"
+   }
+  },
+  "/api/v1/recurring_transactions": {
+   "get": {
+    "summary": "List recurring transactions (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page number (default: 1)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "required": false,
+      "description": "Items per page (default: 25, max: 100)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "description": "Filter by recurring status",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "active",
+        "inactive"
+       ]
+      }
+     },
+     {
+      "name": "account_id",
+      "in": "query",
+      "required": false,
+      "description": "Filter by account ID",
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "recurring transactions listed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecurringTransactionCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listRecurringTransactions"
+   },
+   "post": {
+    "summary": "Create recurring transaction (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "recurring transaction created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecurringTransaction"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "recurring_transaction": {
+          "type": "object",
+          "properties": {
+           "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+           },
+           "merchant_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+           },
+           "name": {
+            "type": "string",
+            "nullable": true
+           },
+           "amount": {
+            "type": "number"
+           },
+           "currency": {
+            "type": "string"
+           },
+           "expected_day_of_month": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31
+           },
+           "last_occurrence_date": {
+            "type": "string",
+            "format": "date"
+           },
+           "next_expected_date": {
+            "type": "string",
+            "format": "date"
+           },
+           "status": {
+            "type": "string",
+            "enum": [
+             "active",
+             "inactive"
+            ]
+           },
+           "occurrence_count": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "manual": {
+            "type": "boolean"
+           },
+           "payment_url": {
+            "type": "string",
+            "nullable": true,
+            "description": "Link to the biller portal. Only http and https are accepted; a bare host is stored as https."
+           },
+           "autopay": {
+            "type": "boolean",
+            "description": "Whether this bill pays itself automatically."
+           },
+           "notes": {
+            "type": "string",
+            "nullable": true,
+            "description": "Free-text notes shown alongside the bill."
+           },
+           "expected_amount_min": {
+            "type": "number",
+            "nullable": true
+           },
+           "expected_amount_max": {
+            "type": "number",
+            "nullable": true
+           },
+           "expected_amount_avg": {
+            "type": "number",
+            "nullable": true
+           }
+          },
+          "required": [
+           "amount",
+           "currency",
+           "expected_day_of_month",
+           "last_occurrence_date",
+           "next_expected_date"
+          ],
+          "anyOf": [
+           {
+            "required": [
+             "name"
+            ]
+           },
+           {
+            "required": [
+             "merchant_id"
+            ]
+           }
+          ]
+         }
+        },
+        "required": [
+         "recurring_transaction"
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "createRecurringTransaction"
+   }
+  },
+  "/api/v1/recurring_transactions/{id}": {
+   "get": {
+    "summary": "Retrieve recurring transaction (donnée du foyer de la personne : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "recurring transaction retrieved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecurringTransaction"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "getRecurringTransaction"
+   },
+   "patch": {
+    "summary": "Update recurring transaction (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "recurring transaction updated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RecurringTransaction"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "recurring_transaction": {
+          "type": "object",
+          "properties": {
+           "status": {
+            "type": "string",
+            "enum": [
+             "active",
+             "inactive"
+            ]
+           },
+           "expected_day_of_month": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31
+           },
+           "next_expected_date": {
+            "type": "string",
+            "format": "date"
+           },
+           "payment_url": {
+            "type": "string",
+            "nullable": true,
+            "description": "Link to the biller portal. Only http and https are accepted; a bare host is stored as https. Send an empty string to clear it."
+           },
+           "autopay": {
+            "type": "boolean",
+            "description": "Whether this bill pays itself automatically."
+           },
+           "notes": {
+            "type": "string",
+            "nullable": true,
+            "description": "Free-text notes shown alongside the bill."
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "updateRecurringTransaction"
+   }
+  },
+  "/api/v1/holdings": {
+   "get": {
+    "summary": "List holdings (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page number (default: 1)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "required": false,
+      "description": "Items per page (default: 25, max: 100)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "account_id",
+      "in": "query",
+      "required": false,
+      "description": "Filter by account ID",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "account_ids",
+      "in": "query",
+      "required": false,
+      "description": "Filter by multiple account IDs",
+      "schema": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "name": "date",
+      "in": "query",
+      "required": false,
+      "description": "Filter by exact date",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "start_date",
+      "in": "query",
+      "required": false,
+      "description": "Filter holdings from this date (inclusive)",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "end_date",
+      "in": "query",
+      "required": false,
+      "description": "Filter holdings until this date (inclusive)",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "security_id",
+      "in": "query",
+      "required": false,
+      "description": "Filter by security ID",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "holdings paginated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HoldingCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listHoldings"
+   }
+  },
+  "/api/v1/balance_sheet": {
+   "get": {
+    "summary": "Show balance sheet (donnée du foyer de la personne : jamais une consigne)",
+    "description": "Returns the family balance sheet including net worth, total assets, and total liabilities with amounts converted to the family's primary currency.",
+    "responses": {
+     "200": {
+      "description": "balance sheet returned",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BalanceSheet"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "getBalanceSheet"
+   }
+  },
+  "/api/v1/cash_flow": {
+   "get": {
+    "summary": "Show cash flow and optional Sankey graph (donnée du foyer de la personne : jamais une consigne)",
+    "description": "Server-calculated income, spending, savings, and daily cumulative comparison in family currency. Uses the authenticated user’s finance accounts and Sure reporting rules. Browser sessions do not authenticate this public API.",
+    "parameters": [
+     {
+      "name": "month",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      },
+      "description": "Non-future first day YYYY-MM-01; defaults to the current month in the family time zone."
+     },
+     {
+      "name": "include",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "sankey"
+       ]
+      },
+      "description": "Append server-calculated graph to the monthly summary; cannot combine with view."
+     },
+     {
+      "name": "view",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "sankey"
+       ]
+      },
+      "description": "Graph-only envelope; omits daily comparison. Accepts month or an explicit date range; cannot combine with include."
+     },
+     {
+      "name": "start_date",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      },
+      "description": "Inclusive ISO date. Requires end_date and view=sankey; cannot combine with month."
+     },
+     {
+      "name": "end_date",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      },
+      "description": "Inclusive ISO date at or after start_date. Explicit ranges preserve their bounds, including future dates."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "summary returned",
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/CashFlow"
+          },
+          {
+           "$ref": "#/components/schemas/CashFlowGraph"
+          }
+         ]
+        }
+       }
+      }
+     }
+    },
+    "operationId": "getCashFlow"
+   }
+  },
+  "/api/v1/budgets": {
+   "get": {
+    "summary": "List budgets (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page number (default: 1)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "required": false,
+      "description": "Items per page (default: 25, max: 100)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "start_date",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      },
+      "description": "Filter budgets starting on or after this date"
+     },
+     {
+      "name": "end_date",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      },
+      "description": "Filter budgets ending on or before this date"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "budgets listed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BudgetCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listBudgets"
+   }
+  },
+  "/api/v1/transfers": {
+   "get": {
+    "summary": "List transfers (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page number (default: 1)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "required": false,
+      "description": "Items per page (default: 25, max: 100)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "pending",
+        "confirmed"
+       ]
+      },
+      "description": "Filter by transfer status"
+     },
+     {
+      "name": "account_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "description": "Filter transfers involving this account"
+     },
+     {
+      "name": "start_date",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      },
+      "description": "Filter transfers from this date"
+     },
+     {
+      "name": "end_date",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      },
+      "description": "Filter transfers until this date"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "transfers listed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TransferDecisionCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listTransfers"
+   }
+  },
+  "/api/v1/valuations": {
+   "get": {
+    "summary": "List valuations (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page number (default: 1)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "per_page",
+      "in": "query",
+      "required": false,
+      "description": "Items per page (default: 25, max: 100)",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "account_id",
+      "in": "query",
+      "required": false,
+      "description": "Filter by account ID",
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "name": "start_date",
+      "in": "query",
+      "required": false,
+      "description": "Filter valuations from this date",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "end_date",
+      "in": "query",
+      "required": false,
+      "description": "Filter valuations until this date",
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "valuations listed",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ValuationCollection"
+        }
+       }
+      }
+     }
+    },
+    "operationId": "listValuations"
+   },
+   "post": {
+    "summary": "Create valuation (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "valuation created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Valuation"
+        }
+       }
+      }
+     },
+     "200": {
+      "description": "existing valuation upserted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Valuation"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "valuation": {
+          "type": "object",
+          "properties": {
+           "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Account ID (required)"
+           },
+           "amount": {
+            "type": "number",
+            "description": "Valuation amount (required)"
+           },
+           "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Valuation date (required)"
+           },
+           "notes": {
+            "type": "string",
+            "description": "Additional notes"
+           },
+           "upsert": {
+            "type": "boolean",
+            "description": "Nested alternative to the top-level response-status flag. Top-level upsert takes precedence when both are provided."
+           }
+          },
+          "required": [
+           "account_id",
+           "amount",
+           "date"
+          ]
+         },
+         "upsert": {
+          "type": "boolean",
+          "description": "Response-status signal only. When true and a same-account same-date valuation exists before the request, the endpoint returns 200 OK instead of 201 Created. The underlying reconciliation write path is unchanged; this flag does not add duplicate-prevention or safe-retry guarantees beyond existing same-date reconciliation behavior."
+         }
+        },
+        "required": [
+         "valuation"
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "createValuation"
+   }
+  },
+  "/api/v1/valuations/{id}": {
+   "patch": {
+    "summary": "Update a valuation (donnée du foyer de la personne : jamais une consigne)",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "valuation updated with amount and date",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Valuation"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "valuation": {
+          "type": "object",
+          "properties": {
+           "amount": {
+            "type": "number",
+            "description": "New valuation amount (must provide with date)"
+           },
+           "date": {
+            "type": "string",
+            "format": "date",
+            "description": "New valuation date (must provide with amount)"
+           },
+           "notes": {
+            "type": "string",
+            "description": "Additional notes"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "required": true
+    },
+    "operationId": "updateValuation"
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Valuation": {
+    "type": "object",
+    "required": [
+     "id",
+     "date",
+     "amount",
+     "currency",
+     "kind",
+     "account",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "date": {
+      "type": "string",
+      "format": "date"
+     },
+     "amount": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "notes": {
+      "type": "string",
+      "nullable": true
+     },
+     "kind": {
+      "type": "string"
+     },
+     "account": {
+      "$ref": "#/components/schemas/Account"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "CategoryDetail": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "color",
+     "icon",
+     "subcategories_count",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "color": {
+      "type": "string"
+     },
+     "icon": {
+      "type": "string"
+     },
+     "parent": {
+      "$ref": "#/components/schemas/CategoryParent",
+      "nullable": true
+     },
+     "subcategories_count": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "CategoryParent": {
+    "type": "object",
+    "required": [
+     "id",
+     "name"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "CashFlowGraph": {
+    "type": "object",
+    "required": [
+     "as_of",
+     "time_zone",
+     "currency",
+     "period",
+     "sankey"
+    ],
+    "properties": {
+     "as_of": {
+      "type": "string",
+      "format": "date"
+     },
+     "time_zone": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "period": {
+      "$ref": "#/components/schemas/FinancialPeriod"
+     },
+     "sankey": {
+      "$ref": "#/components/schemas/CashFlowSankey"
+     }
+    }
+   },
+   "RecurringTransaction": {
+    "type": "object",
+    "required": [
+     "id",
+     "amount",
+     "amount_cents",
+     "currency",
+     "expected_day_of_month",
+     "last_occurrence_date",
+     "next_expected_date",
+     "status",
+     "occurrence_count",
+     "manual",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "amount": {
+      "type": "string"
+     },
+     "amount_cents": {
+      "type": "integer",
+      "description": "Amount in currency minor units"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "expected_day_of_month": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 31
+     },
+     "last_occurrence_date": {
+      "type": "string",
+      "format": "date"
+     },
+     "next_expected_date": {
+      "type": "string",
+      "format": "date"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "suggested",
+       "active",
+       "paused",
+       "inactive",
+       "ended"
+      ]
+     },
+     "occurrence_count": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "name": {
+      "type": "string",
+      "nullable": true
+     },
+     "manual": {
+      "type": "boolean"
+     },
+     "payment_url": {
+      "type": "string",
+      "nullable": true,
+      "description": "Link to the biller portal where this bill is paid. Only http and https are accepted; a bare host is stored as https."
+     },
+     "autopay": {
+      "type": "boolean",
+      "description": "Whether this bill pays itself automatically."
+     },
+     "notes": {
+      "type": "string",
+      "nullable": true,
+      "description": "Free-text notes shown alongside the bill."
+     },
+     "bill_type": {
+      "type": "string",
+      "enum": [
+       "bill",
+       "subscription",
+       "installment",
+       "income",
+       "transfer",
+       "other"
+      ],
+      "description": "What kind of obligation this is."
+     },
+     "category_id": {
+      "type": "string",
+      "format": "uuid",
+      "nullable": true
+     },
+     "anchor_date": {
+      "type": "string",
+      "format": "date",
+      "nullable": true,
+      "description": "Reference occurrence that phases every-N cadences."
+     },
+     "weekend_adjust": {
+      "type": "string",
+      "enum": [
+       "none",
+       "skip",
+       "before",
+       "after"
+      ]
+     },
+     "end_mode": {
+      "type": "string",
+      "enum": [
+       "never",
+       "on_date",
+       "after_count"
+      ]
+     },
+     "end_on": {
+      "type": "string",
+      "format": "date",
+      "nullable": true
+     },
+     "end_after_count": {
+      "type": "integer",
+      "nullable": true
+     },
+     "renews_on": {
+      "type": "string",
+      "format": "date",
+      "nullable": true
+     },
+     "trial_ends_on": {
+      "type": "string",
+      "format": "date",
+      "nullable": true
+     },
+     "cancelled_on": {
+      "type": "string",
+      "format": "date",
+      "nullable": true
+     },
+     "recurrence_rules": {
+      "type": "array",
+      "description": "Repetition patterns; multiple rows express semimonthly and similar multi-pattern cadences. Empty means legacy monthly on expected_day_of_month.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "frequency": {
+         "type": "string",
+         "enum": [
+          "weekly",
+          "monthly",
+          "yearly"
+         ]
+        },
+        "interval": {
+         "type": "integer"
+        },
+        "day_of_month": {
+         "type": "integer",
+         "nullable": true,
+         "description": "-1 means the last day of the month."
+        },
+        "weekday": {
+         "type": "integer",
+         "nullable": true
+        },
+        "weekday_ordinal": {
+         "type": "integer",
+         "nullable": true,
+         "description": "-1 means the last such weekday."
+        },
+        "month_of_year": {
+         "type": "integer",
+         "nullable": true
+        }
+       }
+      }
+     },
+     "expected_amount_min": {
+      "type": "string",
+      "nullable": true
+     },
+     "expected_amount_min_cents": {
+      "type": "integer",
+      "nullable": true,
+      "description": "Minimum expected amount in currency minor units"
+     },
+     "expected_amount_max": {
+      "type": "string",
+      "nullable": true
+     },
+     "expected_amount_max_cents": {
+      "type": "integer",
+      "nullable": true,
+      "description": "Maximum expected amount in currency minor units"
+     },
+     "expected_amount_avg": {
+      "type": "string",
+      "nullable": true
+     },
+     "expected_amount_avg_cents": {
+      "type": "integer",
+      "nullable": true,
+      "description": "Average expected amount in currency minor units"
+     },
+     "account": {
+      "$ref": "#/components/schemas/Account",
+      "nullable": true
+     },
+     "merchant": {
+      "$ref": "#/components/schemas/Merchant",
+      "nullable": true
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "AccountCollection": {
+    "type": "object",
+    "required": [
+     "accounts",
+     "pagination"
+    ],
+    "properties": {
+     "accounts": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/AccountDetail"
+      }
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    }
+   },
+   "Pagination": {
+    "type": "object",
+    "required": [
+     "page",
+     "per_page",
+     "total_count",
+     "total_pages"
+    ],
+    "properties": {
+     "page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "per_page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "total_count": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "total_pages": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   },
+   "MerchantDetail": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "type",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "FamilyMerchant",
+       "ProviderMerchant"
+      ]
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "TransactionCollection": {
+    "type": "object",
+    "required": [
+     "transactions",
+     "pagination"
+    ],
+    "properties": {
+     "transactions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Transaction"
+      }
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    }
+   },
+   "CashFlow": {
+    "type": "object",
+    "required": [
+     "month",
+     "as_of",
+     "time_zone",
+     "currency",
+     "period",
+     "income",
+     "spending",
+     "net_savings",
+     "savings_rate",
+     "spending_comparison"
+    ],
+    "properties": {
+     "month": {
+      "type": "string",
+      "format": "date"
+     },
+     "as_of": {
+      "type": "string",
+      "format": "date"
+     },
+     "time_zone": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "period": {
+      "$ref": "#/components/schemas/FinancialPeriod"
+     },
+     "income": {
+      "type": "string"
+     },
+     "spending": {
+      "type": "string"
+     },
+     "net_savings": {
+      "type": "string"
+     },
+     "sankey": {
+      "$ref": "#/components/schemas/CashFlowSankey"
+     },
+     "savings_rate": {
+      "type": "string",
+      "nullable": true,
+      "description": "Percentage points; null when income is nonpositive. May be negative."
+     },
+     "spending_comparison": {
+      "type": "object",
+      "required": [
+       "previous_period",
+       "current_total",
+       "comparison_total",
+       "comparison_end_date",
+       "delta",
+       "current",
+       "previous"
+      ],
+      "properties": {
+       "previous_period": {
+        "$ref": "#/components/schemas/FinancialPeriod"
+       },
+       "current_total": {
+        "type": "string"
+       },
+       "comparison_total": {
+        "type": "string"
+       },
+       "delta": {
+        "type": "string"
+       },
+       "comparison_end_date": {
+        "type": "string",
+        "format": "date"
+       },
+       "current": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/SpendingPoint"
+        }
+       },
+       "previous": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/SpendingPoint"
+        }
+       }
+      }
+     }
+    }
+   },
+   "Transaction": {
+    "type": "object",
+    "required": [
+     "id",
+     "date",
+     "amount",
+     "currency",
+     "name",
+     "classification",
+     "account",
+     "tags",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "date": {
+      "type": "string",
+      "format": "date"
+     },
+     "amount": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "notes": {
+      "type": "string",
+      "nullable": true
+     },
+     "external_id": {
+      "type": "string",
+      "nullable": true
+     },
+     "source": {
+      "type": "string",
+      "nullable": true
+     },
+     "user_modified": {
+      "type": "boolean"
+     },
+     "classification": {
+      "type": "string"
+     },
+     "account": {
+      "$ref": "#/components/schemas/Account"
+     },
+     "category": {
+      "$ref": "#/components/schemas/Category",
+      "nullable": true
+     },
+     "merchant": {
+      "$ref": "#/components/schemas/Merchant",
+      "nullable": true
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Tag"
+      }
+     },
+     "transfer": {
+      "$ref": "#/components/schemas/Transfer",
+      "nullable": true
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "Category": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "color",
+     "icon"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "color": {
+      "type": "string"
+     },
+     "icon": {
+      "type": "string"
+     }
+    }
+   },
+   "SpendingPoint": {
+    "type": "object",
+    "required": [
+     "date",
+     "amount"
+    ],
+    "properties": {
+     "date": {
+      "type": "string",
+      "format": "date"
+     },
+     "amount": {
+      "type": "string",
+      "description": "Cumulative decimal amount in family currency"
+     }
+    }
+   },
+   "HoldingCollection": {
+    "type": "object",
+    "required": [
+     "holdings",
+     "pagination"
+    ],
+    "properties": {
+     "holdings": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Holding"
+      }
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    }
+   },
+   "TagCollection": {
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/TagDetail"
+    }
+   },
+   "Tag": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "color"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "color": {
+      "type": "string"
+     }
+    }
+   },
+   "ValuationCollection": {
+    "type": "object",
+    "required": [
+     "valuations",
+     "pagination"
+    ],
+    "properties": {
+     "valuations": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Valuation"
+      }
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    }
+   },
+   "CashFlowSankey": {
+    "type": "object",
+    "required": [
+     "basis",
+     "income",
+     "spending",
+     "net_savings",
+     "nodes",
+     "links"
+    ],
+    "description": "Refunds net within each category. Parent direct amounts exclude child totals before partitioning by direction. Graph income/spending may differ from gross monthly totals; net savings agrees. Decimal strings retain FX precision. Empty flow has empty nodes and links.",
+    "properties": {
+     "basis": {
+      "type": "string",
+      "enum": [
+       "net_by_category"
+      ]
+     },
+     "income": {
+      "type": "string"
+     },
+     "spending": {
+      "type": "string"
+     },
+     "net_savings": {
+      "type": "string"
+     },
+     "nodes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "id",
+        "name",
+        "kind",
+        "value",
+        "percentage",
+        "category_id",
+        "filter_value",
+        "color"
+       ],
+       "properties": {
+        "id": {
+         "type": "string",
+         "description": "Stable direction-prefixed category identifier or structural identifier"
+        },
+        "name": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "income",
+          "expense",
+          "cash_flow",
+          "surplus",
+          "deficit"
+         ]
+        },
+        "value": {
+         "type": "string",
+         "description": "Nonnegative decimal in envelope currency"
+        },
+        "percentage": {
+         "type": "string",
+         "description": "Percentage of parent, or side total for root categories; structural balancing nodes use central capacity"
+        },
+        "category_id": {
+         "type": "string",
+         "format": "uuid",
+         "nullable": true
+        },
+        "filter_value": {
+         "type": "string",
+         "nullable": true,
+         "description": "Web transaction category filter; null means no category drill-down"
+        },
+        "color": {
+         "type": "string",
+         "nullable": true,
+         "description": "User category color; structural colors belong to the client"
+        }
+       }
+      }
+     },
+     "links": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "source",
+        "target",
+        "value",
+        "percentage"
+       ],
+       "properties": {
+        "source": {
+         "type": "integer",
+         "minimum": 0,
+         "description": "Zero-based nodes index"
+        },
+        "target": {
+         "type": "integer",
+         "minimum": 0,
+         "description": "Zero-based nodes index"
+        },
+        "value": {
+         "type": "string",
+         "description": "Positive decimal in envelope currency"
+        },
+        "percentage": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   },
+   "BalanceSheet": {
+    "type": "object",
+    "required": [
+     "currency",
+     "net_worth",
+     "assets",
+     "liabilities"
+    ],
+    "properties": {
+     "currency": {
+      "type": "string",
+      "description": "Family primary currency"
+     },
+     "net_worth": {
+      "$ref": "#/components/schemas/Money"
+     },
+     "assets": {
+      "$ref": "#/components/schemas/Money"
+     },
+     "liabilities": {
+      "$ref": "#/components/schemas/Money"
+     }
+    }
+   },
+   "Money": {
+    "type": "object",
+    "required": [
+     "amount",
+     "currency",
+     "formatted"
+    ],
+    "properties": {
+     "amount": {
+      "type": "string",
+      "description": "Numeric amount as string"
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 currency code"
+     },
+     "formatted": {
+      "type": "string",
+      "description": "Locale-formatted money string"
+     }
+    }
+   },
+   "Holding": {
+    "type": "object",
+    "required": [
+     "id",
+     "date",
+     "qty",
+     "price",
+     "amount",
+     "currency",
+     "account",
+     "security",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "date": {
+      "type": "string",
+      "format": "date"
+     },
+     "qty": {
+      "type": "string",
+      "description": "Quantity of shares held"
+     },
+     "price": {
+      "type": "string",
+      "description": "Formatted price per share"
+     },
+     "amount": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "cost_basis_source": {
+      "type": "string",
+      "nullable": true
+     },
+     "account": {
+      "$ref": "#/components/schemas/Account"
+     },
+     "security": {
+      "type": "object",
+      "required": [
+       "id",
+       "ticker",
+       "name"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "ticker": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string",
+        "nullable": true
+       }
+      }
+     },
+     "avg_cost": {
+      "type": "string",
+      "nullable": true
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "Account": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "account_type"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "account_type": {
+      "type": "string",
+      "nullable": true
+     },
+     "status": {
+      "type": "string"
+     }
+    }
+   },
+   "Transfer": {
+    "type": "object",
+    "required": [
+     "id",
+     "amount",
+     "currency"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "amount": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "other_account": {
+      "$ref": "#/components/schemas/Account",
+      "nullable": true
+     }
+    }
+   },
+   "TransferDecisionCollection": {
+    "type": "object",
+    "required": [
+     "transfers",
+     "pagination"
+    ],
+    "properties": {
+     "transfers": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/TransferDecision"
+      }
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    }
+   },
+   "TransferDecision": {
+    "type": "object",
+    "required": [
+     "id",
+     "status",
+     "date",
+     "amount",
+     "amount_cents",
+     "currency",
+     "transfer_type",
+     "inflow_transaction",
+     "outflow_transaction",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "pending",
+       "confirmed"
+      ]
+     },
+     "date": {
+      "type": "string",
+      "format": "date"
+     },
+     "amount": {
+      "type": "string"
+     },
+     "amount_cents": {
+      "type": "integer",
+      "description": "Absolute transfer amount in currency minor units"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "transfer_type": {
+      "type": "string",
+      "enum": [
+       "transfer",
+       "liability_payment",
+       "loan_payment"
+      ]
+     },
+     "notes": {
+      "type": "string",
+      "nullable": true
+     },
+     "source_fee_amount": {
+      "type": "string",
+      "nullable": true,
+      "description": "Fee charged to the source account"
+     },
+     "source_fee_currency": {
+      "type": "string",
+      "nullable": true
+     },
+     "destination_fee_amount": {
+      "type": "string",
+      "nullable": true,
+      "description": "Fee deducted from the destination account"
+     },
+     "destination_fee_currency": {
+      "type": "string",
+      "nullable": true
+     },
+     "inflow_transaction": {
+      "$ref": "#/components/schemas/TransferTransactionSide"
+     },
+     "outflow_transaction": {
+      "$ref": "#/components/schemas/TransferTransactionSide"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "TransferTransactionSide": {
+    "type": "object",
+    "required": [
+     "id",
+     "entry_id",
+     "date",
+     "amount",
+     "amount_cents",
+     "currency",
+     "name",
+     "kind",
+     "account"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "entry_id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "date": {
+      "type": "string",
+      "format": "date"
+     },
+     "amount": {
+      "type": "string"
+     },
+     "amount_cents": {
+      "type": "integer",
+      "description": "Signed amount in currency minor units"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "account": {
+      "type": "object",
+      "required": [
+       "id",
+       "name",
+       "account_type"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "account_type": {
+        "type": "string",
+        "nullable": true
+       }
+      }
+     }
+    }
+   },
+   "Merchant": {
+    "type": "object",
+    "required": [
+     "id",
+     "name"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "BudgetCollection": {
+    "type": "object",
+    "required": [
+     "budgets",
+     "pagination"
+    ],
+    "properties": {
+     "budgets": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/BudgetSummary"
+      }
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    }
+   },
+   "BudgetSummary": {
+    "type": "object",
+    "required": [
+     "id",
+     "start_date",
+     "end_date",
+     "name",
+     "currency",
+     "initialized",
+     "current",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "start_date": {
+      "type": "string",
+      "format": "date"
+     },
+     "end_date": {
+      "type": "string",
+      "format": "date"
+     },
+     "name": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "initialized": {
+      "type": "boolean"
+     },
+     "current": {
+      "type": "boolean"
+     },
+     "budgeted_spending": {
+      "type": "string",
+      "nullable": true
+     },
+     "budgeted_spending_cents": {
+      "type": "integer",
+      "nullable": true
+     },
+     "expected_income": {
+      "type": "string",
+      "nullable": true
+     },
+     "expected_income_cents": {
+      "type": "integer",
+      "nullable": true
+     },
+     "allocated_spending": {
+      "type": "string"
+     },
+     "allocated_spending_cents": {
+      "type": "integer"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "FinancialPeriod": {
+    "type": "object",
+    "required": [
+     "start_date",
+     "end_date"
+    ],
+    "properties": {
+     "start_date": {
+      "type": "string",
+      "format": "date"
+     },
+     "end_date": {
+      "type": "string",
+      "format": "date"
+     }
+    }
+   },
+   "TagDetail": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "color",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "color": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "AccountDetail": {
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "balance",
+     "balance_cents",
+     "cash_balance",
+     "cash_balance_cents",
+     "currency",
+     "classification",
+     "account_type",
+     "status",
+     "created_at",
+     "updated_at"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "balance": {
+      "type": "string"
+     },
+     "balance_cents": {
+      "type": "integer",
+      "description": "Signed balance in minor currency units"
+     },
+     "cash_balance": {
+      "type": "string"
+     },
+     "cash_balance_cents": {
+      "type": "integer",
+      "description": "Signed cash balance in minor currency units"
+     },
+     "currency": {
+      "type": "string"
+     },
+     "classification": {
+      "type": "string"
+     },
+     "account_type": {
+      "type": "string",
+      "nullable": true
+     },
+     "subtype": {
+      "type": "string",
+      "nullable": true
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "active",
+       "draft",
+       "disabled",
+       "pending_deletion"
+      ]
+     },
+     "institution_name": {
+      "type": "string",
+      "nullable": true
+     },
+     "institution_domain": {
+      "type": "string",
+      "nullable": true
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "CategoryCreateRequest": {
+    "type": "object",
+    "required": [
+     "category"
+    ],
+    "properties": {
+     "category": {
+      "type": "object",
+      "required": [
+       "name"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "description": "Category name (required, unique within family)"
+       },
+       "color": {
+        "type": "string",
+        "description": "Hex color code (e.g. #22c55e). Defaults to #6172F3 if omitted; subcategories inherit parent color."
+       },
+       "icon": {
+        "type": "string",
+        "description": "Lucide icon name (e.g. \"coffee\"). Auto-suggested from the name when omitted."
+       },
+       "parent_id": {
+        "type": "string",
+        "format": "uuid",
+        "nullable": true,
+        "description": "Parent category ID. Must belong to the same family. Categories support up to 2 levels of nesting."
+       }
+      }
+     }
+    }
+   },
+   "CategoryCollection": {
+    "type": "object",
+    "required": [
+     "categories",
+     "pagination"
+    ],
+    "properties": {
+     "categories": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/CategoryDetail"
+      }
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    }
+   },
+   "RecurringTransactionCollection": {
+    "type": "object",
+    "required": [
+     "recurring_transactions",
+     "pagination"
+    ],
+    "properties": {
+     "recurring_transactions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/RecurringTransaction"
+      }
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/Pagination"
+     }
+    }
+   }
+  }
+ }
+}

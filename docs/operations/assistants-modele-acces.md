@@ -47,12 +47,11 @@
 
 **Pourquoi un seul utilisateur aujourd'hui.** Le MCP intégré de Sure s'authentifie par `MCP_API_TOKEN` et `MCP_USER_EMAIL` : un jeton, un compte. Lu dans le code de Sure à la version installée (0.7.5-hotfix.3) le 29/12/2026, `STATIC`. Ce n'est pas une limite de l'application : son API REST `/api/v1` accepte une clé **par utilisateur** (`X-Api-Key`, portée `read` ou `read_write`) et filtre tout par le foyer de cette personne (`current_resource_owner.family`). La même version accepte aussi des jetons OAuth par utilisateur sur `/mcp`. Aucune montée de version n'est nécessaire pour la clé par personne.
 
-**Solution la plus simple, par ordre.**
+**Solution retenue : la clé de la personne, collée dans son connecteur.** Pour deux ou trois personnes, c'est la forme la plus simple qui garde l'isolation (Sure filtre par foyer) et le refus par défaut (liste d'opérations de la passerelle). Aucune écriture dans la base de Sure, aucun secret dans le cluster, pas de montée de version. La personne crée une clé « lecture et écriture » dans les réglages de Sure, une fois, et la colle dans son connecteur (`X-Cle-Personnelle`, en-tête générique déjà masqué dans les journaux). Mise en œuvre : [budget-assistant.md](budget-assistant.md). Elle sert de modèle aux applications suivantes qui n'ont qu'une clé par utilisateur.
 
-1. Une tâche planifiée comme `immich-assistant` inscrit, pour chaque compte `family`, la clé `sha256(graine:sure:sujet)` avec la portée `read_write` (modèle `ApiKey`, valeur chiffrée par Rails : la tâche passe par `rails runner` dans l'image de Sure). Elle ignore les administrateurs. Une graine `sure` s'ajoute aux graines existantes (`assistant-seed-slots.yaml`).
-2. La passerelle appelle `/api/v1` avec cette clé, par une cible OpenAPI réduite aux opérations autorisées, comme Mealie. Une clé `read_write` permet aussi de supprimer : seule la liste réduite de la passerelle l'interdit.
-3. Les deux connexions ci-dessus s'étendent à Sure. Le MCP intégré reste pour `paul-agent` jusqu'à ce que sa cible bascule à son tour.
-4. La montée de version (0.7.6, stable) reste nécessaire avant de **partager** un foyer entre deux personnes (correctif 4043). Elle ne l'est pas pour des foyers séparés. Préalable : sauvegarde récente de la base `sure` (CNPG, R2) et lecture des notes de version.
+**Variante invisible, plus tard si un usage le justifie.** Une tâche inscrit la clé calculée de chaque personne dans la table `api_keys` de Sure, comme `immich-assistant`. Cela demande un rôle PostgreSQL borné, une fonction `SECURITY DEFINER`, un job de droits, une politique réseau et un nouveau store de graine. Le déploiement ne configure pas les clés de chiffrement de Rails, donc la clé est stockée en clair (`NOT_PROVEN`, à vérifier sur une ligne réelle).
+
+**La montée de version** (0.7.6, stable) reste nécessaire avant de **partager** un foyer entre deux personnes (correctif 4043). Préalable : sauvegarde récente de la base `sure` et lecture des notes de version.
 
 **Droits à valider par po** (opérations de `/api/v1` à la version installée).
 
@@ -66,7 +65,7 @@
 
 ## Ordre proposé (sans développement inutile)
 
-1. Sure : tâche d'inscription, cible OpenAPI réduite, règles, accueil, test de contrat. Une PR. Montée de version à part, seulement pour partager un foyer.
+1. Sure : route `budget`, client Authentik, OpenAPI réduit, test de contrat, guide. Une PR (brouillon). Montée de version à part, seulement pour partager un foyer.
 2. Écriture par défaut dans le guide d'accueil (`accueil.json`). Une PR.
 3. TREK pour les proches, puis Karakeep (une clé par personne), seulement quand une personne les utilise.
 4. Mealie, SparkyFitness, OpenCloud : écriture, application par application, à la demande.
