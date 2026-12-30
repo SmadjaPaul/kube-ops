@@ -373,7 +373,7 @@ data:
           finalTransformation:
             reasoning_split: "true"
         # PLT-985: the two targets of the virtual model personal/rakazo. `internal`: no key can call them.
-        # Claude is the fallback of personal/rakazo (D-2026-12-30-03). Its own health still evicts it on an exhausted
+        # Claude is the fallback of personal/rakazo (D-2026-12-30-04). Its own health still evicts it on an exhausted
         # budget (429, 402, or the two documented 400 messages); any other 400, a 401 and a 5xx stay visible.
         - name: personal/rakazo-claude
           visibility: internal
