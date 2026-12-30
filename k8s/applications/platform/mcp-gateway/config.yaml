@@ -1028,6 +1028,10 @@ binds:
                   - allow: >-
                       mcp.tool.target == "mail" && mcp.tool.name in ["imap_list_mailboxes", "imap_search_messages",
                       "imap_get_message"]
+                  # Contacts, read (PLT-1155). The adapter has no write verb; the bearer is generated in the cluster.
+                  - allow: >-
+                      mcp.tool.target == "contacts" && mcp.tool.name in ["list_addressbooks", "search_contacts",
+                      "get_contact"]
                   # Grist, read (PLT-970), and create or change of rows (D-2026-12-07-09), bounded by the guards below.
                   # Left out: removal, structure (tables, columns, formulas), pages, widget code, new documents, and
                   # the tools that return a signed download URL.
@@ -1122,6 +1126,17 @@ binds:
                       mcp:
                         host: http://immich-mcp.immich.svc.cluster.local:3000/mcp
                       policies:
+                        http:
+                          requestTimeout: 15s
+                    - name: contacts
+                      mcp:
+                        host: http://contacts-mcp.mcp-gateway.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/contacts/token}
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 15s
                     - name: mail

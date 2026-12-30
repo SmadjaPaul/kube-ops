@@ -986,6 +986,8 @@ for person in PROCHES + COMMUNS:  # Home Assistant seul ; ni agenda, ni service 
     RAKAZO[f"{person}-agent"] = (f"{person}-agent", f"mcp-{person}-agent", {
         "ha": (" ".join(sorted(PAUL_AGENT_HA - {"calendar__get_events"})), "http://10.0.20.60:8123/api/mcp/assist",
                "/secrets/ha/token")})
+RAKAZO["paul-agent"][2]["contacts"] = ("list_addressbooks search_contacts get_contact",
+                                       "http://contacts-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/contacts/token")
 if MAIL_ON:
     RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
                                     "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
@@ -1622,7 +1624,7 @@ for route in routes:
             errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     # Ces adaptateurs refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
-    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire") and "mcp-protocol-version" not in
+    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire", "contacts") and "mcp-protocol-version" not in
            t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
         errors.append(f"{name}: les cibles pl, bookorbit, romm, sure, mail et memoire doivent retirer l'en-tete mcp-protocol-version")
     if name in RAKAZO:
