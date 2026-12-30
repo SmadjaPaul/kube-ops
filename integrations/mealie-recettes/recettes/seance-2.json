@@ -1,0 +1,578 @@
+[
+  {
+    "@type": "Recipe",
+    "name": "SÉANCE BATCH 2 — Instant Pot : bœuf, dinde mijotés et soupe",
+    "description": "Séance de 2 h 30 pour 10 repas-portions (5 par personne) : chili de bœuf, dinde citron poireaux, soupe de pois cassés au jambon, avec riz pilaf et légumes rôtis, rangés dans les bacs 1 à 11.",
+    "recipeYield": "10 repas-portions (5 par personne)",
+    "prepTime": "PT45M",
+    "cookTime": "PT1H45M",
+    "totalTime": "PT2H30M",
+    "recipeIngredient": [
+      "VIANDES",
+      "550 g de bœuf haché 5 % de matière grasse",
+      "600 g de blanc ou d'escalopes de dinde",
+      "120 g de jambon blanc sans couenne (2 tranches épaisses)",
+      "FRAIS",
+      "4 oignons jaunes (environ 400 g)",
+      "1 tête d'ail (9 gousses utilisées)",
+      "2 poivrons rouges (300 g)",
+      "1 kg de carottes (200 g pour la soupe, 800 g pour les légumes rôtis)",
+      "1 branche de céleri (60 g)",
+      "4 poireaux moyens (environ 800 g, blanc et vert clair)",
+      "1 chou-fleur de 1,3 kg (800 g de fleurettes)",
+      "3 citrons non traités",
+      "1 petite botte de ciboulette (10 g ciselée)",
+      "320 g de skyr nature",
+      "60 g de crème légère 15 % (4 cuillères à soupe)",
+      "ÉPICERIE",
+      "250 g de pois cassés secs",
+      "520 g de riz basmati",
+      "1 boîte de haricots rouges de 400 g (240 g égouttés)",
+      "2 boîtes de tomates concassées de 400 g",
+      "1 petit tube de concentré de tomate (45 g utilisés)",
+      "1 cube de bouillon de légumes",
+      "2 cubes de bouillon de volaille",
+      "1 cuillère à soupe de moutarde de Dijon",
+      "105 ml d'huile d'olive (7 cuillères à soupe)",
+      "3 cuillères à café de cumin moulu",
+      "2 cuillères à café de paprika fumé",
+      "1 cuillère à café de paprika doux",
+      "1/2 cuillère à café de piment d'Espelette",
+      "1 cuillère à café d'origan séché",
+      "2 cuillères à café de thym séché",
+      "2 feuilles de laurier",
+      "Sel fin, poivre noir moulu",
+      "CONSOMMABLES",
+      "Papier cuisson (2 feuilles pour plaques), ruban de masquage ou étiquettes, marqueur indélébile",
+      "2 tranches de pain complet par personne pour la soupe (J+1 soir), hors séance"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Étape 0 — Ustensiles et bacs à prévoir",
+        "text": "USTENSILES ET BACS À PRÉVOIR AVANT DE COMMENCER.\nBacs (à marquer au feutre avec le numéro fixe) :\n- Bacs 1 à 10 : 10 bacs hermétiques de 1,2 L, compatibles micro-ondes et congélateur. Usage : 1 bac = 1 repas d'un adulte. Bacs 1 à 8 = plat + riz + légumes ; bacs 9 et 10 = soupe (environ 800 ml). Durée : frigo 3 jours (plats cuisinés), 4 jours (soupe) ; congélateur 3 mois.\n- Bac 11 : 1 pot hermétique de 400 ml. Usage : sauce skyr citron. Durée : frigo 5 jours ; ne pas congeler.\nMatériel de cuisson et de préparation :\n- Instant Pot 5,7 L (chili puis dinde, l'un après l'autre) ; Monsieur Cuisine, bol 2,2 L (soupe) ; mixeur plongeant (soupe) ; grand four chaleur tournante avec 2 plaques et 2 feuilles de papier cuisson (légumes rôtis) ; 1 casserole de 3 L avec couvercle sur une plaque de cuisson (riz) ; 1 poêle n'est pas nécessaire.\n- 2 grands saladiers de 3 L (réception du chili, refroidissement du riz) ; 1 petit saladier (sauce) ; 1 planche et 2 couteaux ; 1 économe ; 1 balance ; 1 verre doseur ; 1 louche ; 1 spatule ; 1 cuillère en bois ; 1 passoire ; 1 râpe fine pour les zestes ; 1 presse-agrumes ; 1 torchon.\n- Évier ou grand plat rempli d'eau froide et de glaçons pour refroidir les bacs avant le frigo.\n- Ruban de masquage et marqueur : écrire « bac N », le contenu et la date sur chaque couvercle."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Tableau des bacs",
+        "text": "Tableau des bacs (numéros fixes). J = jour de la séance.\nBac 1 | chili + riz + légumes | J soir 20 h | mangé chaud le soir même (frigo si retard)\nBac 2 | chili + riz + légumes | J soir 20 h | mangé chaud le soir même (frigo si retard)\nBac 3 | chili + riz + légumes | J+2 midi | frigo\nBac 4 | chili + riz + légumes | J+2 midi | frigo\nBac 5 | dinde citron poireaux + riz + légumes | J+1 midi | frigo\nBac 6 | dinde citron poireaux + riz + légumes | J+1 midi | frigo\nBac 7 | dinde citron poireaux + riz + légumes | J+4 midi | congélateur (décongeler au frigo J+3 au soir)\nBac 8 | dinde citron poireaux + riz + légumes | J+4 midi | congélateur (décongeler au frigo J+3 au soir)\nBac 9 | soupe de pois cassés au jambon (800 ml) | J+1 soir 20 h | frigo\nBac 10 | soupe de pois cassés au jambon (800 ml) | J+1 soir 20 h | frigo\nBac 11 | sauce skyr citron ciboulette (8 cuillères) | sur chili et dinde, de J soir à J+4 | frigo"
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0 min — Mise en place et four",
+        "text": "Sortir tout le matériel de l'étape 0. Écrire sur du ruban les numéros « bac 1 » à « bac 11 » et les coller sur les couvercles, bacs alignés dans l'ordre. Préchauffer le four à 200 °C chaleur tournante. Poser 2 feuilles de papier cuisson sur les 2 plaques."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0 à T+10 — Soupe de pois cassés dans le Monsieur Cuisine",
+        "text": "Rincer 250 g de pois cassés. Éplucher et couper 1 oignon (100 g), 2 carottes (200 g) et 1 branche de céleri (60 g) en gros morceaux ; écraser 2 gousses d'ail. Mettre dans le bol 2,2 L : pois, légumes, ail, 1 L d'eau, 1 cube de bouillon de légumes, 1 feuille de laurier, 1 cuillère à café de thym, du poivre. Le niveau reste sous la marque 2 L. Régler : 100 °C, vitesse 1, sens inverse, 40 min. Lancer à T+10 (fin à T+50)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+10 à T+25 — Couper les légumes du chili et du riz",
+        "text": "Éplucher et hacher 3 oignons : 2 oignons (300 g) pour le chili, 1 oignon (100 g) pour le riz ; garder les 2 tas séparés. Couper 2 poivrons rouges en dés de 1 cm (300 g). Écraser 3 gousses d'ail pour le chili. Ouvrir et égoutter 1 boîte de haricots rouges (240 g égouttés)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+25 à T+35 — Chili : sauté dans l'Instant Pot",
+        "text": "Instant Pot en mode Sauté, niveau haut. Chauffer 1 cuillère à soupe d'huile d'olive, ajouter les 300 g d'oignons 3 min, puis les poivrons 2 min. Ajouter 550 g de bœuf haché 5 % et l'écraser à la spatule 5 min jusqu'à ce qu'il ne soit plus rose. Ajouter l'ail, 3 cuillères à soupe de concentré de tomate (45 g), 2 cuillères à café de cumin, 2 cuillères à café de paprika fumé, 1/2 cuillère à café de piment d'Espelette, 1 cuillère à café d'origan et 1 cuillère à café de sel ; remuer 1 min. Verser 100 ml d'eau et gratter le fond pour décoller les sucs (évite l'alerte de brûlure)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+35 — Chili : pression",
+        "text": "Verser 2 boîtes de tomates concassées (800 g) et les haricots rouges sans remuer le fond. Fermer le couvercle, valve sur « Scellé ». Mode Cuisson sous pression, niveau haut, 12 min (montée en pression environ 12 min). À la fin, laisser la détente naturelle 10 min, puis ouvrir la valve (ouverture vers T+70). Pendant ce temps, faire les étapes suivantes."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+35 à T+55 — Légumes rôtis : préparation",
+        "text": "Éplucher 800 g de carottes et les couper en bâtonnets de 1 cm × 6 cm. Détailler le chou-fleur en 800 g de fleurettes de 3 cm. Dans un grand saladier, mélanger avec 3 cuillères à soupe d'huile d'olive, 1 cuillère à café de cumin, 1 cuillère à café de paprika doux et 1 cuillère à café de sel. Étaler les carottes sur la plaque 1 et le chou-fleur sur la plaque 2, en une seule couche."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+50 à T+55 — Soupe : finition au mixeur plongeant",
+        "text": "À la fin du programme du Monsieur Cuisine (T+50), retirer la feuille de laurier. Passer le mixeur plongeant 4 à 5 coups courts : la soupe reste texturée. Ajouter 120 g de jambon blanc en dés. Régler : 90 °C, vitesse 1, sens inverse, 5 min. Saler, poivrer."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+55 — Four : légumes rôtis",
+        "text": "Enfourner la plaque 1 (carottes) sur la grille du milieu et la plaque 2 (chou-fleur) sur la grille du bas, 200 °C chaleur tournante, 40 min. À T+75, intervertir les plaques et remuer. Sortie à T+95."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+55 — Soupe : bacs 9 et 10",
+        "text": "Verser la soupe dans le bac 9 et le bac 10, environ 800 ml chacun. Poser les couvercles sans fermer. Mettre les bacs 9 et 10 dans l'évier en bain d'eau froide 15 min en remuant une fois, puis fermer et les placer au frigo (étape de rangement finale). Rincer le bol du Monsieur Cuisine."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+55 à T+70 — Dinde : préparation",
+        "text": "Couper 600 g de dinde en cubes de 3 cm. Laver 4 poireaux, retirer le vert foncé, couper en tronçons de 2 cm (800 g). Écraser 3 gousses d'ail. Râper le zeste de 1 citron, presser le jus de 2 citrons (60 ml). Dissoudre 1 cube de bouillon de volaille dans 250 ml d'eau chaude."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+62 à T+85 — Riz pilaf sur la plaque de cuisson",
+        "text": "Rincer 520 g de riz basmati sous l'eau jusqu'à eau claire. Dans la casserole de 3 L sur plaque, chauffer 2 cuillères à soupe d'huile d'olive, faire revenir le oignon haché (100 g) 3 min, ajouter le riz 2 min en remuant. Verser 900 ml d'eau chaude avec 1 cube de bouillon de volaille dissous, ajouter 1 feuille de laurier et 1 cuillère à café de sel. Porter à ébullition, couvrir, feu doux 13 min. Éteindre, laisser couvert 10 min, puis égrener à la fourchette et verser dans un grand saladier pour refroidir."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+70 — Chili : sortir et ranger l'Instant Pot",
+        "text": "Ouvrir la valve si ce n'est pas fait, ouvrir le couvercle. Vider le chili dans un grand saladier de 3 L (environ 1,5 kg). Rincer rapidement le bol de l'Instant Pot et le sécher."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+72 à T+85 — Dinde : sauté puis pression",
+        "text": "Instant Pot en mode Sauté, niveau haut. Chauffer 1 cuillère à soupe d'huile d'olive. Faire dorer la dinde en 2 fournées, 4 min chacune ; la ressortir. Ajouter les poireaux et l'ail 3 min. Remettre la dinde, ajouter 1 cuillère à café de thym, 1 cuillère à soupe de moutarde, le jus des 2 citrons, le bouillon de volaille (250 ml), du poivre. Gratter le fond. Fermer, valve sur « Scellé », pression haute 4 min (montée environ 10 min), puis détente rapide."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+85 à T+92 — Sauce skyr citron",
+        "text": "Dans un petit saladier : 320 g de skyr, le zeste du 3e citron (utilisé uniquement ici) et 2 cuillères à soupe de jus (30 ml), 1 gousse d'ail râpée, 10 g de ciboulette ciselée, 1/2 cuillère à café de sel, du poivre. Remplir le bac 11 (environ 8 cuillères de 40 g) ; couvrir et le mettre au frigo."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+99 — Dinde : finition",
+        "text": "Après la détente rapide, ouvrir le couvercle. Mode Sauté : ajouter 60 g de crème légère et le zeste de 1 citron, mijoter 2 min à découvert. Éteindre. Le plat représente environ 1,4 kg."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+100 à T+115 — Remplissage des bacs 1 à 8",
+        "text": "Poser les bacs 1 à 8 alignés. Dans chacun : 160 g de riz pilaf, puis 150 g de légumes rôtis (les plaques sortent à T+95). Ajouter 330 g de chili dans les bacs 1, 2, 3 et 4, et 350 g de dinde citron poireaux dans les bacs 5, 6, 7 et 8. Peser chaque bac pour égaliser."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+115 à T+135 — Rangement : refroidir puis frigo et congélateur",
+        "text": "Laisser les couvercles des bacs 3 à 10 posés sans fermer. Mettre les bacs 3 à 8 en bain d'eau froide 20 min. Fermer ensuite : bacs 3, 4, 5, 6, 9, 10 et le pot bac 11 au frigo ; bacs 7 et 8 au congélateur (écrire la date sur le couvercle). Bacs 1 et 2 : fermer ou garder à table pour le repas de ce soir (frigo si le repas est repoussé de plus de 1 h)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Plan midi / soir",
+        "text": "Plan midi / soir pour 2 adultes (2 bacs par repas ; les autres repas de la semaine ne viennent pas de cette séance).\nJ soir 20 h : bacs 1 et 2 (chili frais) + 1 cuillère de sauce du bac 11.\nJ+1 midi : bacs 5 et 6 (dinde citron poireaux).\nJ+1 soir 20 h : bacs 9 et 10 (soupe) + 2 tranches de pain complet par personne.\nJ+2 midi : bacs 3 et 4 (chili).\nJ+4 midi : bacs 7 et 8 (dinde, décongelés au frigo depuis J+3 au soir).\nTotal : 5 repas à deux, soit 10 repas-portions, 5 par personne, 35 à 45 g de protéines par repas."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Réchauffage et sortie des bacs",
+        "text": "Bacs 1 à 8 : micro-ondes 3 min à pleine puissance, couvercle entrouvert, en remuant à mi-temps ; ajouter 1 cuillère de sauce du bac 11 après réchauffage. Bacs 9 et 10 : micro-ondes 4 min à pleine puissance, en remuant à mi-temps, puis 2 tranches de pain complet. Bacs 7 et 8 : sortir du congélateur et les mettre au frigo à J+3 au soir."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Nettoyage",
+        "text": "Laver le bol de l'Instant Pot, le bol du Monsieur Cuisine, les 2 plaques, la casserole et les saladiers (environ 15 min). Le couvercle de l'Instant Pot passe en lave-vaisselle."
+      }
+    ],
+    "keywords": [
+      "seance-batch",
+      "batch",
+      "instant-pot",
+      "monsieur-cuisine",
+      "four",
+      "plaque",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "environ 520 kcal",
+      "proteinContent": "environ 42 g (35 à 45 g selon le bac)"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Instant Pot",
+        "Monsieur Cuisine",
+        "four",
+        "plaque",
+        "mixeur plongeant",
+        "micro-ondes"
+      ],
+      "conservation": "Frigo 3 jours (bacs 3 à 6), 4 jours (bacs 9 et 10), 5 jours (bac 11) ; congélation 3 mois (bacs 7 et 8)",
+      "rechauffage": "Micro-ondes 3 min (bacs 1 à 8) ou 4 min (bacs 9 et 10) à pleine puissance, en remuant à mi-temps",
+      "notes": "Recettes composantes : chili de bœuf et haricots rouges, dinde citron et poireaux, soupe de pois cassés au jambon, riz pilaf à l'oignon, légumes rôtis carottes et chou-fleur, sauce skyr citron et ciboulette. Les 8 autres repas à deux de la semaine sont à prévoir à part. Le chili et la dinde passent à tour de rôle dans l'Instant Pot."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Chili de bœuf et haricots rouges (Instant Pot)",
+    "description": "Chili épais au bœuf haché maigre, poivrons et haricots rouges, cuit sous pression en 12 minutes.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT25M",
+    "cookTime": "PT45M",
+    "totalTime": "PT1H10M",
+    "recipeIngredient": [
+      "550 g de bœuf haché 5 % de matière grasse",
+      "2 oignons (300 g)",
+      "3 gousses d'ail",
+      "2 poivrons rouges (300 g)",
+      "1 cuillère à soupe d'huile d'olive (15 ml)",
+      "3 cuillères à soupe de concentré de tomate (45 g)",
+      "2 boîtes de tomates concassées de 400 g (800 g)",
+      "1 boîte de haricots rouges de 400 g (240 g égouttés)",
+      "2 cuillères à café de cumin moulu",
+      "2 cuillères à café de paprika fumé",
+      "1/2 cuillère à café de piment d'Espelette",
+      "1 cuillère à café d'origan séché",
+      "1 cuillère à café de sel",
+      "100 ml d'eau"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Couper",
+        "text": "Hacher les oignons, couper les poivrons en dés de 1 cm, écraser l'ail, égoutter les haricots."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Sauter",
+        "text": "Instant Pot en Sauté haut : chauffer l'huile, ajouter les oignons 3 min, les poivrons 2 min, puis le bœuf 5 min en l'écrasant. Ajouter l'ail, le concentré, les épices et le sel ; remuer 1 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Décoller",
+        "text": "Verser 100 ml d'eau et gratter le fond du bol."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Pression",
+        "text": "Ajouter les tomates concassées et les haricots sans remuer. Fermer, valve sur « Scellé », pression haute 12 min, puis détente naturelle 10 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Servir ou ranger",
+        "text": "Mélanger. Répartir en 4 portions de 330 g dans les bacs 1 à 4 (séance batch 2), avec 160 g de riz pilaf et 150 g de légumes rôtis par bac."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "instant-pot",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "environ 340 kcal",
+      "proteinContent": "environ 36 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Instant Pot"
+      ],
+      "conservation": "Frigo 3 jours, congélation 3 mois ; bac hermétique 1,2 L",
+      "rechauffage": "Micro-ondes 3 min à pleine puissance, en remuant à mi-temps",
+      "notes": "Ajouter 1 cuillère de sauce skyr après réchauffage. Une portion avec riz et légumes apporte 45 g de protéines environ."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Dinde, citron et poireaux (Instant Pot)",
+    "description": "Cubes de dinde mijotés avec des poireaux, du citron et un peu de moutarde, finis à la crème légère.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT20M",
+    "cookTime": "PT35M",
+    "totalTime": "PT55M",
+    "recipeIngredient": [
+      "600 g de blanc ou d'escalopes de dinde",
+      "4 poireaux (800 g)",
+      "3 gousses d'ail",
+      "2 citrons non traités (zeste de 1, jus des 2)",
+      "1 cuillère à soupe d'huile d'olive (15 ml)",
+      "1 cuillère à soupe de moutarde de Dijon",
+      "1 cube de bouillon de volaille dans 250 ml d'eau chaude",
+      "1 cuillère à café de thym séché",
+      "60 g de crème légère 15 %",
+      "Poivre noir moulu"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Couper",
+        "text": "Couper la dinde en cubes de 3 cm, les poireaux en tronçons de 2 cm. Écraser l'ail. Râper le zeste d'un citron, presser 2 citrons (60 ml)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Dorer",
+        "text": "Instant Pot en Sauté haut : chauffer l'huile, dorer la dinde en 2 fournées de 4 min, la retirer. Faire revenir poireaux et ail 3 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Pression",
+        "text": "Remettre la dinde, ajouter thym, moutarde, jus de citron, bouillon et poivre. Fermer, pression haute 4 min, détente rapide."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Finition",
+        "text": "Mode Sauté : ajouter la crème et le zeste, mijoter 2 min à découvert."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ranger",
+        "text": "Répartir en 4 portions de 350 g dans les bacs 5 à 8 (séance batch 2) avec riz et légumes ; bacs 7 et 8 au congélateur."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "instant-pot",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "environ 290 kcal",
+      "proteinContent": "environ 36 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Instant Pot"
+      ],
+      "conservation": "Frigo 3 jours, congélation 3 mois ; bac hermétique 1,2 L",
+      "rechauffage": "Micro-ondes 3 min à pleine puissance, en remuant à mi-temps",
+      "notes": "Le zeste est râpé avant de presser les citrons. Ne pas cuire sous pression avec la crème : elle tranche."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Soupe de pois cassés au jambon (Monsieur Cuisine)",
+    "description": "Soupe épaisse de pois cassés, carottes et céleri, mixée à moitié et enrichie de jambon.",
+    "recipeYield": "2 portions (environ 800 ml chacune)",
+    "prepTime": "PT15M",
+    "cookTime": "PT50M",
+    "totalTime": "PT1H05M",
+    "recipeIngredient": [
+      "250 g de pois cassés secs",
+      "1 oignon (100 g)",
+      "2 carottes (200 g)",
+      "1 branche de céleri (60 g)",
+      "2 gousses d'ail",
+      "1 L d'eau",
+      "1 cube de bouillon de légumes",
+      "1 feuille de laurier",
+      "1 cuillère à café de thym séché",
+      "120 g de jambon blanc sans couenne en dés",
+      "Poivre noir moulu",
+      "Sel fin"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préparer",
+        "text": "Rincer les pois. Couper oignon, carottes et céleri en gros morceaux, écraser l'ail."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "Mettre pois, légumes, ail, eau, cube, laurier, thym et poivre dans le bol 2,2 L. Régler : 100 °C, vitesse 1, sens inverse, 40 min. Le niveau reste sous la marque 2 L."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mixer",
+        "text": "Retirer le laurier. Passer le mixeur plongeant 4 à 5 coups courts pour garder de la texture."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Jambon",
+        "text": "Ajouter les dés de jambon. Régler : 90 °C, vitesse 1, sens inverse, 5 min. Saler si besoin."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ranger",
+        "text": "Verser 800 ml dans chacun des bacs 9 et 10 (séance batch 2) et refroidir en bain d'eau froide avant le frigo."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "soupe",
+      "monsieur-cuisine",
+      "proteines",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "environ 520 kcal",
+      "proteinContent": "environ 38 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "mixeur plongeant",
+        "micro-ondes"
+      ],
+      "conservation": "Frigo 4 jours, congélation 3 mois ; bac hermétique 1,2 L",
+      "rechauffage": "Micro-ondes 4 min à pleine puissance, en remuant à mi-temps",
+      "notes": "Servir avec 2 tranches de pain complet par personne. La soupe épaissit au frigo : ajouter 50 ml d'eau au réchauffage."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Riz pilaf à l'oignon (plaque)",
+    "description": "Riz basmati nacré à l'huile d'olive et à l'oignon, cuit à la casserole pour accompagner chili et dinde.",
+    "recipeYield": "8 portions",
+    "prepTime": "PT10M",
+    "cookTime": "PT15M",
+    "totalTime": "PT35M",
+    "recipeIngredient": [
+      "520 g de riz basmati",
+      "1 oignon (100 g)",
+      "2 cuillères à soupe d'huile d'olive (30 ml)",
+      "900 ml d'eau chaude",
+      "1 cube de bouillon de volaille",
+      "1 feuille de laurier",
+      "1 cuillère à café de sel"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Rincer",
+        "text": "Rincer le riz sous l'eau jusqu'à eau claire. Hacher l'oignon."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Nacrer",
+        "text": "Dans une casserole de 3 L, chauffer l'huile, faire revenir l'oignon 3 min, ajouter le riz 2 min en remuant."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "Verser l'eau chaude avec le cube dissous, ajouter laurier et sel. Ébullition, couvrir, feu doux 13 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Reposer",
+        "text": "Éteindre, laisser couvert 10 min, égrener à la fourchette."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ranger",
+        "text": "Répartir en portions de 160 g dans les bacs 1 à 8 (séance batch 2)."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "base",
+      "plaque",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "environ 290 kcal",
+      "proteinContent": "environ 5 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "plaque"
+      ],
+      "conservation": "Frigo 3 jours, congélation 3 mois ; bac hermétique 1,2 L (avec le plat)",
+      "rechauffage": "Micro-ondes 2 min 30 à pleine puissance, avec 1 cuillère à soupe d'eau",
+      "notes": "Refroidir vite en couche mince dans un saladier avant de fermer les bacs."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Légumes rôtis carottes et chou-fleur (four)",
+    "description": "Bâtonnets de carottes et fleurettes de chou-fleur rôtis au cumin et au paprika sur deux plaques.",
+    "recipeYield": "8 portions",
+    "prepTime": "PT20M",
+    "cookTime": "PT40M",
+    "totalTime": "PT1H",
+    "recipeIngredient": [
+      "800 g de carottes",
+      "800 g de fleurettes de chou-fleur",
+      "3 cuillères à soupe d'huile d'olive (45 ml)",
+      "1 cuillère à café de cumin moulu",
+      "1 cuillère à café de paprika doux",
+      "1 cuillère à café de sel"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préchauffer",
+        "text": "Four à 200 °C chaleur tournante, papier cuisson sur 2 plaques."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Couper",
+        "text": "Éplucher les carottes, les couper en bâtonnets de 1 cm × 6 cm. Détailler le chou-fleur en fleurettes de 3 cm."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Assaisonner",
+        "text": "Mélanger avec l'huile, le cumin, le paprika et le sel. Carottes sur la plaque 1, chou-fleur sur la plaque 2, en une couche."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Rôtir",
+        "text": "40 min à 200 °C chaleur tournante ; intervertir les plaques et remuer à 20 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ranger",
+        "text": "Répartir en portions de 150 g dans les bacs 1 à 8 (séance batch 2)."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "four",
+      "vegetarien",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "environ 110 kcal",
+      "proteinContent": "environ 4 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "four"
+      ],
+      "conservation": "Frigo 3 jours, congélation 3 mois ; bac hermétique 1,2 L (avec le plat)",
+      "rechauffage": "Micro-ondes 1 min 30 à pleine puissance",
+      "notes": "Les légumes perdent un peu de croquant à la congélation : ils restent bons en accompagnement du plat."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Sauce skyr citron et ciboulette",
+    "description": "Sauce froide très protéinée pour napper chili et dinde au réchauffage.",
+    "recipeYield": "8 portions de 40 g",
+    "prepTime": "PT7M",
+    "cookTime": "PT0M",
+    "totalTime": "PT7M",
+    "recipeIngredient": [
+      "320 g de skyr nature",
+      "1 citron non traité (zeste + 30 ml de jus)",
+      "1 gousse d'ail râpée",
+      "10 g de ciboulette ciselée",
+      "1/2 cuillère à café de sel",
+      "Poivre noir moulu"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Mélanger",
+        "text": "Fouetter le skyr avec le zeste, le jus, l'ail, la ciboulette, le sel et le poivre."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ranger",
+        "text": "Remplir le pot du bac 11 (400 ml) ; fermer, frigo."
+      }
+    ],
+    "keywords": [
+      "sauce",
+      "base",
+      "proteines",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "environ 30 kcal",
+      "proteinContent": "environ 4,5 g"
+    },
+    "x_cuisine": {
+      "appareil": [],
+      "conservation": "Frigo 5 jours ; ne pas congeler ; pot hermétique 400 ml",
+      "rechauffage": "Servir froide, ajoutée après le réchauffage du plat",
+      "notes": "Ne jamais la chauffer : elle tranche."
+    }
+  }
+]
