@@ -42,6 +42,8 @@ La personne ajoute le connecteur personnalisé « Moi uniquement » à l'adresse
 | Jeux | `/jeux/mcp` | RomM, jeton client (portées me, roms, platforms, collections, assets, roms.user) |
 | Cuisine | `/cuisine/mcp` | Mealie, Profil, Jetons d'API |
 | Galerie | `/galerie/mcp` | Immich, Clés d'API : `asset.read`, `album.read`, `person.read`, `asset.update`, `album.create`, `album.update`, `albumAsset.create` |
+| Messagerie | `/messagerie/mcp` | Element : clé d'accès Matrix (voir [assistants-element-postmill.md](assistants-element-postmill.md)), lecture seule |
+| Brouillons | `/brouillons/mcp` | Postmill, Réglages, clé d'API publique : brouillons seulement |
 
 Chaque personne range sa clé dans son gestionnaire de mots de passe. Aucun outil ne reçoit d'identifiant bancaire (Sure : la personne se connecte elle-même à sa banque).
 
@@ -51,7 +53,7 @@ Chaque personne range sa clé dans son gestionnaire de mots de passe. Aucun outi
 - Grist : garde des tables `_grist_` et des cellules vides, reprise de la cible `grist`.
 - Mealie : essai de `updateRecipe` (le PATCH remplace-t-il les listes ?).
 - Sure : montée en 0.7.6 seulement pour partager un foyer ; sauvegarde récente de sa base avant.
-- Home Assistant : commandes sensibles listées dans [maison-assistant.md](maison-assistant.md) ; reste à relire la liste exposée à Assist. Element et Postmill : confirmation technique de la personne avant envoi ou publication ; sans elle, lecture et brouillons.
+- Home Assistant : commandes sensibles listées dans [maison-assistant.md](maison-assistant.md) ; reste à relire la liste exposée à Assist. Element et Postmill : modules `messagerie` et `brouillons` (lecture et brouillons, aucun envoi ni publication) dans [assistants-element-postmill.md](assistants-element-postmill.md).
 
 ## 5. Couper
 
