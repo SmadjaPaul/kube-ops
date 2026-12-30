@@ -14,14 +14,14 @@ Un module est quatre choses, toutes déclarées dans Git : une route `/<nom>/mcp
 | Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | Paramètres, clés d'API | 10 | 5 |
 | Livres | `/livres/mcp` | BookOrbit 3.13.0 | Vous, Clés d'API (accès lecture et écriture) | 22 | 6 (statut, note, position, collections) |
 | Jeux | `/jeux/mcp` | RomM 5.5.2 | Jeton client `rmm_…` (portées me, roms, platforms, collections, assets, roms.user) | 19 | 4 (état de jeu, favoris, collection) |
-| Cuisine | `/cuisine/mcp` | Mealie 3.33.0 | Profil, Jetons d'API (jeton de 5 ans, droits du compte) | 5 | 7 (recettes, plan de repas, courses) |
+| Cuisine | `/cuisine/mcp` | Mealie 3.33.0 | aucune : clé calculée, la personne accepte la portée `cuisine` | 5 | 7 (recettes, plan de repas, courses) |
 | Galerie | `/galerie/mcp` | Immich 4.0.1 | Réglages, Clés d'API : la personne coche `asset.read`, `album.read`, `person.read`, et pour écrire `asset.update`, `album.create`, `album.update`, `albumAsset.create` | 8 | 4 (favori, description, note, albums) |
 
 Une personne : **un geste par module** (créer la clé, la coller dans son connecteur). Aucune de ces applications n'accepte le jeton Authentik sur son API (lu à la source, tag installé), donc pas de geste unique pour ces quatre.
 
 ## Écritures : Mealie et Immich par clé collée, SparkyFitness à part
 
-Les routes existantes de Mealie et d'Immich (clé calculée) restent en lecture : leur clé n'a pas les droits d'écriture et les élargir demande un manifeste réservé. L'écriture passe par un module à clé collée (`cuisine`, `galerie`) : la personne choisit elle-même les droits de sa clé, la liste de la passerelle est le plafond. Aucun changement de manifeste.
+Mealie : la route `cuisine` n'a plus de clé collée (30/12, D-2026-12-28-03) ; son traducteur dans le pod de Mealie (`assistant-foyer.py`) porte des écritures sur une liste fermée de chemins, avec les droits du compte. Immich : les routes de clé calculée restent en lecture : leur clé n'a pas les droits d'écriture et les élargir demande un manifeste réservé. L'écriture passe par un module à clé collée (`galerie`) : la personne choisit elle-même les droits de sa clé, la liste de la passerelle est le plafond. Aucun changement de manifeste.
 
 - **Mealie.** `updateRecipe` par PATCH remplace les listes entières (ingrédients, étapes) : un champ omis peut les effacer (`NOT_PROVEN`). Le jeton agit avec les droits du compte (foyer).
 - **Immich.** `getPhoto`, `searchPhotos`, `searchPhotosByText` et `getAlbum` passent par une liste d'autorisation de la réponse (30/12) : pas de chemin, de nom de fichier ni de somme de contrôle ; ville, pays, position (latitude, longitude, gardée à la demande de po pour la carte, 30/12), description, note et favori (`STATIC` ; `NOT_PROVEN` à l'exécution). `album.update` ne permet pas de partager (`NOT_PROVEN`).

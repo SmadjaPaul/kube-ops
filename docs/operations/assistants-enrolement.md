@@ -13,7 +13,7 @@
 | Application | Aujourd'hui | Où l'application garde la clé | Retirer le geste |
 |---|---|---|---|
 | Paperless, Miniflux, Mealie (lecture), Immich (lecture, albums), SparkyFitness, TREK (po), OpenCloud, Home Assistant | sans geste | n/a | rien |
-| Mealie (écriture) | clé collée | jeton API de la personne, mêmes droits que la lecture | **aucune tâche** : la clé calculée de lecture porte déjà les droits de la personne ; seule la liste d'opérations de la passerelle limite. Route d'écriture à part, même clé. |
+| Mealie (écriture) | sans geste (30/12, kube-ops#3441) | n/a | **aucune tâche** : la clé calculée de lecture est traduite par le pod de Mealie en jeton du compte ; le traducteur admet sept écritures (liste fermée de chemins, pas de DELETE). Route `cuisine`, portée `cuisine`. |
 | Immich (écriture : métadonnées) | clé collée | clé par personne à portées | une troisième clé dormante calculée avec la portée voulue (même tâche que les deux existantes) |
 | Sure | clé collée | table `api_keys`, stockée en clair (`NOT_PROVEN`, déploiement sans clés Rails) | tâche d'inscription (déjà décrite dans `assistants-modele-acces.md`). Autre voie : Sure émet des jetons OAuth par utilisateur sur `/mcp` (Doorkeeper), mais Sure est alors son propre serveur d'autorisation, pas Authentik. |
 | Karakeep | clé collée | clé `ak2_<id>_<secret>`, secret haché en base (`NOT_PROVEN` : algorithme à lire) | tâche d'inscription (id + empreinte) si le hachage est sans sel secret |
@@ -24,7 +24,7 @@
 
 ## Plan
 
-1. **Ce lot, sans droit nouveau** : écritures Mealie par la clé calculée existante (retire un geste, ajoute une route d'écriture ; il touche les droits des assistants : accord de po, numéro de PR).
+1. **Fait** : écritures Mealie par la clé calculée existante (retire un geste, ajoute une route d'écriture ; il touche les droits des assistants).
 2. **Premier lot de tâches** : Grist, Karakeep, Sure (lecture du code d'abord ; rôle de base borné, graine, empreinte seule). Touche secrets, rôles de base et identités : **aucune activation ni fusion sans l'accord de po**.
 3. Applications dont la clé n'est pas inscriptible sans fork : consignées ici, geste conservé (une clé, une fois).
 
