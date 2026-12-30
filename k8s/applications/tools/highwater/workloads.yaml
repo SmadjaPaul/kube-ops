@@ -28,7 +28,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: web
-          image: ghcr.io/smadjapaul/highwater:0.12.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          image: ghcr.io/smadjapaul/highwater:0.12.2@sha256:f33164045827f3c841c186185a998eee125df333696426680509796672617adf
           args: [web]
           env:
             - {name: HIGHWATER_CONFIG, value: /config/highwater.yaml}
@@ -90,7 +90,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: collect
-              image: ghcr.io/smadjapaul/highwater:0.12.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+              image: ghcr.io/smadjapaul/highwater:0.12.2@sha256:f33164045827f3c841c186185a998eee125df333696426680509796672617adf
               args: [collect]
               env:
                 - {name: HIGHWATER_CONFIG, value: /config/highwater.yaml}
