@@ -1,0 +1,1094 @@
+[
+  {
+    "@type": "Recipe",
+    "name": "Soupe lentilles corail, poulet vapeur et curry (Monsieur Cuisine)",
+    "description": "Soupe veloutée de lentilles corail au curry, avec du poulet cuit à la vapeur dans le panier pendant la cuisson. Un repas complet, très riche en protéines.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT30M",
+    "totalTime": "PT45M",
+    "recipeIngredient": [
+      "250 g de lentilles corail",
+      "300 g de blanc de poulet cru, en lanières",
+      "1 oignon (100 g)",
+      "2 carottes (200 g)",
+      "2 gousses d'ail",
+      "1 cuillère à soupe d'huile d'olive (15 g)",
+      "2 cuillères à café de curry",
+      "1 cuillère à café de cumin moulu",
+      "1 cuillère à café de bouillon de volaille en poudre",
+      "800 ml d'eau",
+      "1 cuillère à café de sel",
+      "poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher les légumes",
+        "text": "Dans le bol, mettre l'oignon, l'ail et les carottes coupés en gros morceaux. Hacher : vitesse 5, 5 s. Racler les parois."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Faire revenir",
+        "text": "Ajouter l'huile, le curry et le cumin. Cuire : 120 °C, vitesse 1, 4 min, sans le gobelet doseur."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Lancer la cuisson",
+        "text": "Ajouter les lentilles rincées, l'eau, le bouillon et le sel. Poser le panier vapeur avec les lanières de poulet salées et poivrées. Cuire : 100 °C, vitesse 1, sens inverse, 20 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Sortir le poulet",
+        "text": "Retirer le panier. Effilocher le poulet avec deux fourchettes et réserver. Il doit être blanc à cœur."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mixer",
+        "text": "Mixer la soupe : vitesse 5 puis montée progressive à 8, 40 s. Rectifier le sel."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Réchauffer avec le poulet",
+        "text": "Ajouter le poulet effiloché. Chauffer : 90 °C, vitesse 2, sens inverse, 3 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs hermétiques de 600 ml (≈ 380 g chacun). Laisser tiédir 30 min, fermer, étiqueter avec la date."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "soupe",
+      "monsieur-cuisine",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "380 kcal",
+      "proteinContent": "34 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "panier vapeur",
+        "bacs hermétiques 600 ml",
+        "spatule",
+        "2 fourchettes"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, à manger sous 4 jours. Bac 3 et bac 4 : congélateur, 3 mois (laisser 2 cm de vide). 4 bacs hermétiques de 600 ml.",
+      "rechauffage": "Micro-ondes : 3 min à pleine puissance dans un bol, en remuant à mi-temps ; ou casserole à feu moyen 6 min. Si congelé, décongeler une nuit au frigo.",
+      "notes": "Ustensiles : bol MC, panier vapeur, 4 bacs de 600 ml. Si la soupe épaissit au stockage, ajouter 3 cuillères à soupe d'eau au réchauffage. Servir avec 1 tranche de pain complet."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Soupe pois cassés et jambon de dinde (Monsieur Cuisine)",
+    "description": "Soupe épaisse de pois cassés, légumes et jambon de dinde en dés. Rassasiante et riche en protéines, sans trempage des pois.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT50M",
+    "totalTime": "PT1H05M",
+    "recipeIngredient": [
+      "250 g de pois cassés",
+      "300 g de jambon de dinde (sans couenne), en dés",
+      "1 oignon (100 g)",
+      "2 carottes (200 g)",
+      "1 branche de céleri (60 g)",
+      "2 gousses d'ail",
+      "1 cuillère à soupe d'huile d'olive (15 g)",
+      "1 feuille de laurier",
+      "1 cuillère à café de thym",
+      "800 ml d'eau",
+      "1 cuillère à café de bouillon de volaille en poudre",
+      "poivre",
+      "sel (peu : le jambon est salé)"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher",
+        "text": "Dans le bol, mettre oignon, ail, carottes et céleri en morceaux. Hacher : vitesse 5, 5 s."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Faire revenir",
+        "text": "Ajouter l'huile. Cuire : 120 °C, vitesse 1, 4 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire les pois",
+        "text": "Ajouter les pois cassés rincés, l'eau, le bouillon, le laurier, le thym et le poivre. Cuire : 100 °C, vitesse 1, sens inverse, 40 min. Le bol ne doit pas dépasser le repère 2,2 L."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Retirer le laurier et mixer",
+        "text": "Enlever le laurier. Mixer : vitesse 5 puis montée à 8, 30 s. Laisser quelques morceaux si on préfère une texture rustique (vitesse 4, 10 s)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajouter le jambon",
+        "text": "Ajouter les dés de jambon de dinde. Chauffer : 90 °C, vitesse 1, sens inverse, 5 min. Goûter, saler si besoin."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs de 600 ml (≈ 400 g chacun), laisser tiédir, fermer et étiqueter."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "soupe",
+      "monsieur-cuisine",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "350 kcal",
+      "proteinContent": "29 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "bacs hermétiques 600 ml",
+        "spatule"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 4 jours. Bac 3 et bac 4 : congélateur, 3 mois. 4 bacs hermétiques de 600 ml.",
+      "rechauffage": "Micro-ondes : 3 min à pleine puissance dans un bol, en remuant à mi-temps ; ou casserole à feu moyen 6 min. Si congelé, décongeler une nuit au frigo. La soupe épaissit : ajouter 50 ml d'eau.",
+      "notes": "Ustensiles : bol MC, spatule, 4 bacs de 600 ml. Pour monter à 40 g de protéines, servir avec 150 g de fromage blanc 0 % salé à part."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Soupe poulet-gingembre aux œufs (Monsieur Cuisine)",
+    "description": "Bouillon clair au gingembre, poulet cuit à la vapeur et œufs en filaments. Léger mais très riche en protéines.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT30M",
+    "totalTime": "PT45M",
+    "recipeIngredient": [
+      "500 g de blanc de poulet cru",
+      "1 oignon (100 g)",
+      "30 g de gingembre frais",
+      "2 gousses d'ail",
+      "2 carottes (200 g)",
+      "1 poireau (150 g), en rondelles",
+      "1 litre d'eau",
+      "1 cuillère à café de bouillon de volaille en poudre",
+      "1 cuillère à soupe de sauce soja (15 ml)",
+      "1 cuillère à café d'huile de sésame (5 g)",
+      "2 œufs",
+      "1 cuillère à café de sel",
+      "poivre",
+      "ciboulette ou coriandre au service"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher",
+        "text": "Dans le bol, mettre oignon, ail, gingembre et carottes. Hacher : vitesse 5, 5 s."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Lancer le bouillon",
+        "text": "Ajouter l'eau, le bouillon, le soja, le sel et le poivre. Mettre le poireau dans le bol. Poser le panier vapeur avec le poulet entier. Cuire : 100 °C, vitesse 1, sens inverse, 20 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Effilocher",
+        "text": "Sortir le poulet (blanc à cœur, 75 °C minimum), l'effilocher et le réserver. Goûter le bouillon."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Remettre le poulet",
+        "text": "Ajouter le poulet effiloché et l'huile de sésame. Chauffer : 95 °C, vitesse 1, sens inverse, 3 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajouter les œufs",
+        "text": "Battre les 2 œufs. Les verser en filet par l'orifice du couvercle, bol en route : 95 °C, vitesse 2, sens inverse, 2 min. Ils forment des filaments."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs de 600 ml (≈ 400 g chacun), laisser tiédir, fermer et étiqueter. Ajouter la ciboulette au service."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "soupe",
+      "monsieur-cuisine",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "250 kcal",
+      "proteinContent": "32 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "panier vapeur",
+        "bacs hermétiques 600 ml",
+        "2 fourchettes"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 3 jours (œufs). Bac 3 et bac 4 : congélateur, 2 mois. 4 bacs hermétiques de 600 ml.",
+      "rechauffage": "Casserole 5 min à feu moyen ou micro-ondes 3 min, en remuant. Si congelé, décongeler une nuit au frigo.",
+      "notes": "Ustensiles : bol MC, panier vapeur, 4 bacs de 600 ml. Accompagner de 60 g de riz cuit ou de nouilles ajoutés à l'assiette (non congelés)."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Dhal lentilles corail, tomates et pois chiches (Monsieur Cuisine)",
+    "description": "Dhal onctueux aux épices douces, lentilles corail et pois chiches entiers. Végétarien et très rassasiant.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT30M",
+    "totalTime": "PT45M",
+    "recipeIngredient": [
+      "250 g de lentilles corail",
+      "300 g de pois chiches cuits, égouttés",
+      "400 g de tomates concassées (1 boîte)",
+      "150 g d'épinards surgelés",
+      "1 oignon (100 g)",
+      "3 gousses d'ail",
+      "20 g de gingembre frais",
+      "1 cuillère à soupe d'huile d'olive (15 g)",
+      "2 cuillères à café de garam masala",
+      "1 cuillère à café de curcuma",
+      "1 cuillère à café de cumin moulu",
+      "200 ml de lait de coco allégé",
+      "500 ml d'eau",
+      "1 cuillère à café de sel"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher",
+        "text": "Dans le bol, mettre oignon, ail et gingembre. Hacher : vitesse 5, 5 s."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Torréfier les épices",
+        "text": "Ajouter l'huile, le garam masala, le curcuma et le cumin. Cuire : 120 °C, vitesse 1, 3 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire les lentilles",
+        "text": "Ajouter les lentilles rincées, les tomates, l'eau et le sel. Cuire : 100 °C, vitesse 1, sens inverse, 18 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajouter épinards et coco",
+        "text": "Ajouter les épinards surgelés et le lait de coco. Cuire : 100 °C, vitesse 1, sens inverse, 5 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Texture",
+        "text": "Mixer brièvement : vitesse 4, 10 s, pour garder un dhal légèrement grumeleux."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajouter les pois chiches",
+        "text": "Ajouter les pois chiches. Chauffer : 90 °C, vitesse 1, sens inverse, 3 min. Rectifier le sel."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs de 600 ml (≈ 380 g chacun), laisser tiédir, fermer et étiqueter."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "soupe",
+      "base",
+      "monsieur-cuisine",
+      "proteines",
+      "vegetarien",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "410 kcal",
+      "proteinContent": "23 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "bacs hermétiques 600 ml",
+        "spatule"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 4 jours. Bac 3 et bac 4 : congélateur, 3 mois. 4 bacs hermétiques de 600 ml.",
+      "rechauffage": "Micro-ondes 3 min en remuant à mi-temps, avec 2 cuillères à soupe d'eau si le dhal a épaissi.",
+      "notes": "Ustensiles : bol MC, spatule, 4 bacs de 600 ml. Pour atteindre 40 g de protéines : servir avec 150 g de yaourt grec 0 % (+15 g) et 1 œuf dur (+6 g)."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Minestrone aux haricots blancs et dinde (Monsieur Cuisine)",
+    "description": "Minestrone épais avec haricots blancs, dinde hachée et parmesan. Plat unique complet, riche en protéines et en fibres.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT20M",
+    "cookTime": "PT35M",
+    "totalTime": "PT55M",
+    "recipeIngredient": [
+      "250 g de dinde hachée (5 % de matière grasse)",
+      "400 g de haricots blancs cuits, égouttés",
+      "1 oignon (100 g)",
+      "2 carottes (200 g)",
+      "1 branche de céleri (60 g)",
+      "2 courgettes (300 g)",
+      "2 gousses d'ail",
+      "400 g de tomates concassées (1 boîte)",
+      "100 g de petites pâtes (coquillettes)",
+      "40 g de parmesan râpé",
+      "1 cuillère à soupe d'huile d'olive (15 g)",
+      "700 ml d'eau",
+      "1 cuillère à café de bouillon de volaille en poudre",
+      "1 cuillère à café d'origan",
+      "1 petit bouquet de basilic",
+      "1 cuillère à café de sel",
+      "poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher les légumes",
+        "text": "Dans le bol, mettre oignon, ail, carottes et céleri. Hacher : vitesse 4, 5 s. Retirer et réserver dans un bol."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Saisir la dinde",
+        "text": "Dans le bol vide, mettre l'huile et la dinde. Cuire : 120 °C, vitesse 1, sens inverse, 5 min, en émiettant à la spatule."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajouter légumes et liquides",
+        "text": "Remettre les légumes hachés, ajouter les courgettes en dés, les tomates, l'eau, le bouillon, l'origan, le sel et le poivre. Cuire : 100 °C, vitesse 1, sens inverse, 15 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire les pâtes",
+        "text": "Ajouter les pâtes. Cuire : 100 °C, vitesse 1, sens inverse, 10 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Finir",
+        "text": "Ajouter les haricots blancs. Chauffer : 90 °C, vitesse 1, sens inverse, 3 min. Hors cuisson, ajouter le parmesan et le basilic ciselé."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs de 700 ml (≈ 450 g chacun), laisser tiédir, fermer et étiqueter."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "soupe",
+      "monsieur-cuisine",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "360 kcal",
+      "proteinContent": "30 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "bacs hermétiques 700 ml",
+        "spatule",
+        "bol de réserve"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 3 jours. Bac 3 et bac 4 : congélateur, 2 mois (les pâtes ramollissent un peu). 4 bacs de 700 ml.",
+      "rechauffage": "Micro-ondes : 3 min à pleine puissance dans un bol, en remuant à mi-temps ; ou casserole à feu moyen 6 min. Si congelé, décongeler une nuit au frigo.",
+      "notes": "Ustensiles : bol MC, spatule, bol de réserve, 4 bacs de 700 ml. Pour une version plus ferme à congeler, cuire les pâtes à part à l'eau et les ajouter à l'assiette."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Velouté potimarron, pois chiches et graines de courge (Monsieur Cuisine)",
+    "description": "Velouté doux de potimarron enrichi en protéines par les pois chiches, le lait en poudre et le fromage blanc. Végétarien.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT30M",
+    "totalTime": "PT45M",
+    "recipeIngredient": [
+      "700 g de potimarron avec la peau, en cubes",
+      "400 g de pois chiches cuits, égouttés",
+      "1 oignon (100 g)",
+      "1 cuillère à soupe d'huile d'olive (10 g)",
+      "1 cuillère à café de cumin moulu",
+      "600 ml d'eau",
+      "1 cuillère à café de bouillon de légumes en poudre",
+      "80 g de lait écrémé en poudre",
+      "200 g de fromage blanc 0 %",
+      "60 g de graines de courge",
+      "1 cuillère à café de sel",
+      "poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Revenir l'oignon",
+        "text": "Dans le bol, mettre l'oignon en morceaux et l'huile. Cuire : 120 °C, vitesse 1, 4 min, avec le cumin."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire le potimarron",
+        "text": "Ajouter le potimarron, les pois chiches, l'eau, le bouillon et le sel. Cuire : 100 °C, vitesse 1, sens inverse, 22 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mixer",
+        "text": "Ajouter le lait en poudre. Mixer : vitesse 4 puis montée progressive à 9, 60 s. Ne pas aller au turbo avec un bol chaud."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajouter le fromage blanc",
+        "text": "Ajouter le fromage blanc. Mélanger hors chauffe : vitesse 3, 20 s. Rectifier le sel et le poivre."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Griller les graines",
+        "text": "Faire dorer les graines de courge à sec dans une poêle sur plaque, 3 min, ou 3 min au micro-ondes."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs de 600 ml (≈ 400 g chacun). Ranger 15 g de graines par portion dans un petit sachet à ajouter au service."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "soupe",
+      "monsieur-cuisine",
+      "proteines",
+      "vegetarien",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "370 kcal",
+      "proteinContent": "25 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "plaque",
+        "bacs hermétiques 600 ml",
+        "petits sachets"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 4 jours. Bac 3 et bac 4 : congélateur, 3 mois. 4 bacs de 600 ml ; graines à part, à température ambiante.",
+      "rechauffage": "Micro-ondes : 3 min à pleine puissance dans un bol, en remuant à mi-temps ; ou casserole à feu moyen 6 min. Si congelé, décongeler une nuit au frigo. Fouetter après décongélation.",
+      "notes": "Ustensiles : bol MC, 4 bacs de 600 ml, poêle sur plaque. Ajouter 150 g de poulet ou 2 œufs durs à l'assiette pour dépasser 40 g de protéines."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Sauce tomate-basilic maison (Monsieur Cuisine)",
+    "description": "Sauce tomate lisse, parfumée au basilic, base polyvalente pour pâtes, viandes, œufs et légumes.",
+    "recipeYield": "6 portions",
+    "prepTime": "PT10M",
+    "cookTime": "PT30M",
+    "totalTime": "PT40M",
+    "recipeIngredient": [
+      "800 g de tomates concassées (2 boîtes de 400 g)",
+      "1 oignon (100 g)",
+      "2 gousses d'ail",
+      "20 g d'huile d'olive",
+      "30 g de concentré de tomate",
+      "1 cuillère à café de sucre",
+      "1 cuillère à café de sel",
+      "poivre",
+      "20 g de basilic frais (1 petit bouquet)"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher",
+        "text": "Dans le bol, mettre l'oignon et l'ail. Hacher : vitesse 5, 5 s."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Revenir",
+        "text": "Ajouter l'huile et le concentré. Cuire : 120 °C, vitesse 1, 4 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mijoter",
+        "text": "Ajouter les tomates, le sucre, le sel et le poivre. Poser le panier vapeur à l'envers sur le couvercle pour limiter les projections. Cuire : 100 °C, vitesse 1, sens inverse, 20 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mixer",
+        "text": "Ajouter le basilic. Mixer : vitesse 6, 20 s. Goûter."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 6 bacs de 250 ml (≈ 130 g chacun) pour une portion, ou en 2 bacs de 500 ml."
+      }
+    ],
+    "keywords": [
+      "base",
+      "sauce",
+      "batch",
+      "monsieur-cuisine",
+      "vegetarien",
+      "congelable",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "70 kcal",
+      "proteinContent": "2 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "bacs hermétiques 250 ml"
+      ],
+      "conservation": "Bac 1 à 2 : frigo, 5 jours. Bac 3 à 6 : congélateur, 4 mois. 6 bacs de 250 ml ; laisser 2 cm de vide.",
+      "rechauffage": "Casserole 4 min à feu moyen, ou micro-ondes 1 min 30 en remuant. Décongeler une nuit au frigo.",
+      "notes": "Ustensiles : bol MC, 6 bacs de 250 ml. Sauce pauvre en protéines : l'associer à 150 g de dinde, de poulet, de thon ou à 3 œufs."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Bolognaise de dinde riche en protéines (Monsieur Cuisine)",
+    "description": "Bolognaise maigre de dinde hachée aux légumes, mijotée dans le bol. Se congèle très bien en portions individuelles.",
+    "recipeYield": "6 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT40M",
+    "totalTime": "PT55M",
+    "recipeIngredient": [
+      "700 g de dinde hachée (5 % de matière grasse)",
+      "1 oignon (100 g)",
+      "150 g de carottes",
+      "50 g de céleri",
+      "3 gousses d'ail",
+      "400 g de tomates concassées (1 boîte)",
+      "30 g de concentré de tomate",
+      "150 ml d'eau",
+      "1 cuillère à soupe d'huile d'olive (15 g)",
+      "1 cuillère à café d'origan",
+      "1 feuille de laurier",
+      "1 cuillère à café de sel",
+      "poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher les légumes",
+        "text": "Dans le bol, mettre oignon, ail, carottes et céleri. Hacher : vitesse 5, 6 s. Racler."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Revenir",
+        "text": "Ajouter l'huile et le concentré. Cuire : 120 °C, vitesse 1, 4 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Saisir la dinde",
+        "text": "Ajouter la dinde hachée. Cuire : 120 °C, vitesse 1, sens inverse, 8 min, en l'émiettant à la spatule par l'orifice."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mijoter",
+        "text": "Ajouter tomates, eau, origan, laurier, sel et poivre. Poser le panier vapeur à l'envers sur le couvercle. Cuire : 100 °C, vitesse 1, sens inverse, 25 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Finir",
+        "text": "Retirer le laurier. Rectifier le sel. Pour une texture plus fine : vitesse 3, 5 s."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 6 bacs de 350 ml (≈ 230 g chacun) pour une portion."
+      }
+    ],
+    "keywords": [
+      "base",
+      "sauce",
+      "batch",
+      "monsieur-cuisine",
+      "proteines",
+      "congelable",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "190 kcal",
+      "proteinContent": "26 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "bacs hermétiques 350 ml",
+        "spatule"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 4 jours. Bac 3 à bac 6 : congélateur, 3 mois. 6 bacs de 350 ml.",
+      "rechauffage": "Micro-ondes 3 min 30 en remuant à mi-temps, ou casserole 7 min. Décongeler une nuit au frigo.",
+      "notes": "Ustensiles : bol MC, spatule, 6 bacs de 350 ml. Servir avec 80 g de pâtes complètes ou de lentilles cuites ; ajouter 40 g de parmesan pour 40 g de protéines au total."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Sauce curry coco-yaourt (Monsieur Cuisine)",
+    "description": "Sauce crémeuse au curry, lait de coco allégé et yaourt grec 0 %. Pour poulet, poisson, œufs ou légumes.",
+    "recipeYield": "6 portions",
+    "prepTime": "PT10M",
+    "cookTime": "PT20M",
+    "totalTime": "PT30M",
+    "recipeIngredient": [
+      "1 oignon (100 g)",
+      "3 gousses d'ail",
+      "25 g de gingembre frais",
+      "1 cuillère à soupe d'huile d'olive (15 g)",
+      "2 cuillères à soupe de curry (15 g)",
+      "1 cuillère à café de curcuma",
+      "400 ml de lait de coco allégé",
+      "100 ml d'eau",
+      "1 cuillère à café de sel",
+      "400 g de yaourt grec 0 %",
+      "1 citron vert (jus, 20 ml)"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher",
+        "text": "Dans le bol, mettre oignon, ail et gingembre. Hacher : vitesse 5, 5 s."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Torréfier",
+        "text": "Ajouter l'huile, le curry et le curcuma. Cuire : 120 °C, vitesse 1, 4 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mijoter",
+        "text": "Ajouter le lait de coco, l'eau et le sel. Cuire : 100 °C, vitesse 1, sens inverse, 12 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mixer",
+        "text": "Mixer : vitesse 6, 30 s. Laisser refroidir à moins de 60 °C : 10 min bol ouvert (le yaourt ne doit pas cailler)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajouter le yaourt",
+        "text": "Ajouter le yaourt et le jus de citron vert. Mélanger hors chauffe : vitesse 3, 20 s."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 6 bacs de 250 ml (≈ 130 g chacun), fermer, étiqueter."
+      }
+    ],
+    "keywords": [
+      "base",
+      "sauce",
+      "batch",
+      "monsieur-cuisine",
+      "proteines",
+      "vegetarien",
+      "congelable",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "105 kcal",
+      "proteinContent": "8 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "bacs hermétiques 250 ml"
+      ],
+      "conservation": "Bac 1 à 3 : frigo, 4 jours. Bac 4 à 6 : congélateur, 2 mois (fouetter après décongélation, la texture peut tourner un peu).",
+      "rechauffage": "Casserole à feu doux 5 min sans bouillir, en remuant. Ne pas bouillir : le yaourt tranche.",
+      "notes": "Ustensiles : bol MC, 6 bacs de 250 ml. À servir avec 200 g de poulet cuit ou de poisson blanc (+ 40 g de protéines) et 100 g de riz."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Bouillon de volaille maison (Monsieur Cuisine)",
+    "description": "Bouillon clair de volaille, cuit longuement dans le bol avec le panier. Sert de base aux soupes, riz et sauces ; la viande des ailes est récupérée.",
+    "recipeYield": "4 portions de 250 ml",
+    "prepTime": "PT10M",
+    "cookTime": "PT1H",
+    "totalTime": "PT1H10M",
+    "recipeIngredient": [
+      "450 g d'ailes de poulet",
+      "1 oignon (100 g), coupé en deux",
+      "2 carottes (150 g)",
+      "1 poireau vert (80 g)",
+      "1 branche de céleri (50 g)",
+      "2 gousses d'ail",
+      "1 feuille de laurier",
+      "6 grains de poivre",
+      "1 cuillère à café de vinaigre de cidre",
+      "1,2 litre d'eau froide",
+      "1 cuillère à café de sel"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préparer",
+        "text": "Mettre les ailes de poulet dans le panier. Dans le bol, mettre légumes, ail, laurier, poivre, vinaigre, sel et l'eau. Plonger le panier dans le bol (niveau ≤ 2,2 L)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "100 °C, vitesse 1, sens inverse, 60 min. Écumer à la louche en début de cuisson si de la mousse apparaît."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Sortir la viande",
+        "text": "Soulever le panier. Laisser égoutter 2 min, puis détacher la viande des ailes (≈ 120 g). La garder pour les soupes."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Filtrer",
+        "text": "Verser le bouillon dans une passoire fine posée sur un grand bol. Presser légèrement les légumes."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Dégraisser",
+        "text": "Laisser refroidir 30 min, puis 4 h au frigo. Retirer la couche de graisse figée avec une cuillère."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs de 300 ml (250 ml de bouillon chacun), ou en bacs à glaçons pour les petits besoins."
+      }
+    ],
+    "keywords": [
+      "base",
+      "batch",
+      "monsieur-cuisine",
+      "congelable",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "25 kcal",
+      "proteinContent": "3 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "panier vapeur",
+        "passoire fine",
+        "louche",
+        "bacs hermétiques 300 ml",
+        "bacs à glaçons"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 4 jours. Bac 3 et bac 4 : congélateur, 4 mois. 4 bacs de 300 ml ; bacs à glaçons en option (1 glaçon ≈ 25 ml).",
+      "rechauffage": "Casserole 4 min, ou micro-ondes 2 min. Utiliser tel quel ou pour cuire riz, quinoa et soupes.",
+      "notes": "Ustensiles : bol MC, panier vapeur, passoire fine, louche, 4 bacs de 300 ml. Protéines faibles (collagène) : intérêt surtout comme base et pour la viande récupérée."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Houmous crémeux riche en protéines (Monsieur Cuisine)",
+    "description": "Houmous lisse aux pois chiches, tahini et fromage blanc 0 %, mixé dans le bol sans cuisson.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT10M",
+    "cookTime": "PT0M",
+    "totalTime": "PT10M",
+    "recipeIngredient": [
+      "400 g de pois chiches cuits, égouttés (garder 60 ml de jus)",
+      "60 g de tahini",
+      "200 g de fromage blanc 0 %",
+      "1 citron (jus, 40 ml)",
+      "1 gousse d'ail",
+      "1 cuillère à café de cumin moulu",
+      "30 ml d'huile d'olive",
+      "1 cuillère à café de sel",
+      "60 ml de jus de cuisson des pois chiches ou d'eau froide"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préparer",
+        "text": "Égoutter les pois chiches en gardant 60 ml de jus. Mettre dans le bol : ail, citron, tahini, cumin et sel."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Hacher",
+        "text": "Vitesse 6, 15 s, pour émulsionner. Racler les parois."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mixer les pois chiches",
+        "text": "Ajouter les pois chiches et 40 ml de jus. Vitesse 7 puis montée à 10, 60 s. Racler à mi-temps."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajuster",
+        "text": "Ajouter le fromage blanc, l'huile et le reste de jus. Vitesse 5, 30 s. Goûter."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 petits bacs de 250 ml (≈ 190 g chacun). Verser un filet d'huile par-dessus avant de fermer."
+      }
+    ],
+    "keywords": [
+      "base",
+      "batch",
+      "monsieur-cuisine",
+      "proteines",
+      "vegetarien",
+      "congelable",
+      "petit-dejeuner",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "295 kcal",
+      "proteinContent": "15 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "petits bacs hermétiques 250 ml",
+        "spatule"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 5 jours. Bac 3 et bac 4 : congélateur, 3 mois ; brasser à la cuillère après décongélation. 4 bacs de 250 ml.",
+      "rechauffage": "Pas de réchauffage : sortir 10 min avant de servir. Bac 3 et 4 : décongeler une nuit au frigo.",
+      "notes": "Ustensiles : bol MC, spatule, 4 petits bacs de 250 ml. Servir avec 150 g de poulet ou 2 œufs durs et des bâtonnets de légumes pour dépasser 35 g de protéines."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Purée de patate douce et pois chiches (Monsieur Cuisine)",
+    "description": "Purée onctueuse de patate douce vapeur, pois chiches, fromage blanc et lait en poudre. Accompagnement riche en protéines.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT25M",
+    "totalTime": "PT40M",
+    "recipeIngredient": [
+      "800 g de patate douce épluchée, en cubes de 2 cm",
+      "300 g de pois chiches cuits, égouttés",
+      "250 g de fromage blanc 0 %",
+      "40 g de lait écrémé en poudre",
+      "20 g de beurre",
+      "700 ml d'eau (pour la vapeur)",
+      "1 cuillère à café de sel",
+      "1 pincée de noix de muscade",
+      "poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préparer la vapeur",
+        "text": "Verser 700 ml d'eau dans le bol. Mettre les cubes de patate douce dans le panier vapeur et placer le panier dans le bol."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "100 °C, vitesse 1, 22 min. Piquer un cube : il doit s'écraser sans résistance."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Égoutter",
+        "text": "Sortir le panier et garder 100 ml d'eau de cuisson. Vider le reste de l'eau et sécher le bol."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mixer",
+        "text": "Remettre les patates douces avec les pois chiches, le fromage blanc, le lait en poudre, le beurre, le sel, la muscade et 50 ml d'eau de cuisson. Vitesse 4, 30 s, puis 6, 30 s, en poussant à la spatule."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajuster",
+        "text": "Si la purée est ferme, ajouter l'eau de cuisson restante par cuillère, vitesse 3, 10 s."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs de 500 ml (≈ 360 g chacun), laisser tiédir 30 min et fermer."
+      }
+    ],
+    "keywords": [
+      "base",
+      "batch",
+      "monsieur-cuisine",
+      "proteines",
+      "vegetarien",
+      "congelable",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "360 kcal",
+      "proteinContent": "19 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "panier vapeur",
+        "bacs hermétiques 500 ml",
+        "spatule"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 4 jours. Bac 3 et bac 4 : congélateur, 3 mois. 4 bacs de 500 ml.",
+      "rechauffage": "Micro-ondes 2 min 30 en remuant à mi-temps, avec 1 cuillère à soupe d'eau. Décongeler une nuit au frigo.",
+      "notes": "Ustensiles : bol MC, panier vapeur, spatule, 4 bacs de 500 ml. Servir avec 150 g de dinde ou de poulet rôti au four pour atteindre 40-45 g de protéines."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Riz et quinoa vapeur au panier (Monsieur Cuisine)",
+    "description": "Mélange riz basmati et quinoa cuit dans le panier, égrené et prêt à stocker. Base de féculents pour toute la semaine.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT5M",
+    "cookTime": "PT20M",
+    "totalTime": "PT25M",
+    "recipeIngredient": [
+      "150 g de riz basmati",
+      "100 g de quinoa",
+      "1,2 litre d'eau",
+      "1 cuillère à café de sel",
+      "1 cuillère à café de bouillon de volaille en poudre",
+      "1 cuillère à café d'huile d'olive (5 g)"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Rincer",
+        "text": "Rincer le riz et le quinoa séparément à l'eau froide jusqu'à ce qu'elle soit claire. Les mélanger dans le panier vapeur."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Préparer le bol",
+        "text": "Verser l'eau, le sel et le bouillon dans le bol. Placer le panier : il doit baigner à moitié."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "100 °C, vitesse 1, 20 min, sans sens inverse pour ne pas casser les grains."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Repos",
+        "text": "Laisser reposer 5 min, couvercle fermé. Retirer le panier et égrener à la fourchette avec l'huile."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Refroidir vite",
+        "text": "Étaler 10 min sur une plaque pour refroidir en moins de 1 h (sécurité alimentaire)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 bacs de 500 ml (≈ 160 g de cuit chacun), fermer et étiqueter."
+      }
+    ],
+    "keywords": [
+      "base",
+      "batch",
+      "monsieur-cuisine",
+      "vegetarien",
+      "congelable",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "225 kcal",
+      "proteinContent": "6 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "panier vapeur",
+        "plaque",
+        "bacs hermétiques 500 ml",
+        "fourchette"
+      ],
+      "conservation": "Bac 1 et bac 2 : frigo, 3 jours maximum. Bac 3 et bac 4 : congélateur, 1 mois. 4 bacs de 500 ml.",
+      "rechauffage": "Micro-ondes 2 min avec 1 cuillère à soupe d'eau, bac couvert, en remuant à mi-temps. Ne jamais réchauffer deux fois.",
+      "notes": "Ustensiles : bol MC, panier vapeur, plaque, 4 bacs de 500 ml. Le féculent apporte peu de protéines : toujours l'associer à 150 g de viande, poisson ou œufs."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Fromage blanc aux herbes riche en protéines (Monsieur Cuisine)",
+    "description": "Fromage blanc 0 % et skyr fouettés avec ail, échalote et herbes fraîches. Sauce froide, tartinade ou accompagnement.",
+    "recipeYield": "4 portions",
+    "prepTime": "PT10M",
+    "cookTime": "PT0M",
+    "totalTime": "PT10M",
+    "recipeIngredient": [
+      "500 g de fromage blanc 0 %",
+      "200 g de skyr nature",
+      "1 échalote (40 g)",
+      "1 petite gousse d'ail",
+      "15 g de ciboulette",
+      "15 g de persil plat",
+      "1 cuillère à café de jus de citron",
+      "1/2 cuillère à café de sel",
+      "poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher",
+        "text": "Dans le bol, mettre l'échalote, l'ail et les herbes lavées et séchées. Hacher : vitesse 7, 5 s. Racler."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Monter",
+        "text": "Mettre le fouet papillon. Ajouter le fromage blanc, le skyr, le citron, le sel et le poivre."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Fouetter",
+        "text": "Vitesse 3, 40 s, sans chauffer. Ne pas dépasser : le fromage blanc deviendrait liquide."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mettre en bacs",
+        "text": "Répartir en 4 petits bacs de 250 ml (≈ 175 g chacun), fermer. Garder au frais."
+      }
+    ],
+    "keywords": [
+      "base",
+      "batch",
+      "monsieur-cuisine",
+      "proteines",
+      "vegetarien",
+      "petit-dejeuner",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "95 kcal",
+      "proteinContent": "16 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "fouet papillon",
+        "petits bacs hermétiques 250 ml"
+      ],
+      "conservation": "Bac 1 à bac 4 : frigo, 4 jours. Ne pas congeler. 4 bacs de 250 ml.",
+      "rechauffage": "Pas de réchauffage : servir froid, à sortir 5 min avant.",
+      "notes": "Ustensiles : bol MC, fouet papillon, 4 petits bacs de 250 ml. Servir avec 150 g de poulet, des œufs durs ou un pain complet pour un repas à 35-40 g de protéines."
+    }
+  }
+]
