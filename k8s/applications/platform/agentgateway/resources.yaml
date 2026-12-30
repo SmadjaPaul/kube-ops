@@ -373,8 +373,8 @@ data:
           finalTransformation:
             reasoning_split: "true"
         # PLT-985: the two targets of the virtual model personal/rakazo. `internal`: no key can call them.
-        # Only an exhausted quota or budget evicts Claude: 429, 402, or the two documented 400 messages.
-        # Any other 400, a 401 and a 5xx stay visible to the client.
+        # Claude is the fallback of personal/rakazo (D-2026-12-30-03). Its own health still evicts it on an exhausted
+        # budget (429, 402, or the two documented 400 messages); any other 400, a 401 and a 5xx stay visible.
         - name: personal/rakazo-claude
           visibility: internal
           provider: anthropic
@@ -457,10 +457,9 @@ data:
               targets:
                 - {model: personal/rakazo-minimax, priority: 0}
                 - {model: personal/rakazo-claude, priority: 1}
-    # PLT-985: replays the refused request on MiniMax. Without it, only the next request is served.
+    # PLT-985: replays the request refused by DeepSeek-Flash (429, 402) on Claude. Without it, only the next request is served.
     # Status codes only: this route serves every key, and an expression that reads the response body would hold
-    # back their streams. An invalid request (400) is thus sent twice to Claude, never to MiniMax, because
-    # `unhealthyExpression` does not evict on it. The gateway replays bodies up to 64 KiB only.
+    # back their streams. An invalid request (400) is no longer replayed: it stays visible. The gateway replays bodies up to 64 KiB only.
     policies:
       - name: {name: rakazo-retry, namespace: internal}
         target: {route: {name: "llm:request", namespace: internal}}
