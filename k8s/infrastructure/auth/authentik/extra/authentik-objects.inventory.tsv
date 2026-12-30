@@ -47,6 +47,14 @@ application	mcp-plateforme-rakazo
 application	mcp-recettes
 application	mcp-sante
 application	mcp-budget
+application	mcp-cuisine
+application	mcp-galerie
+application	mcp-livres
+application	mcp-jeux
+application	mcp-favoris
+application	mcp-tableaux
+application	mcp-taches
+application	mcp-podcasts
 application	mealie
 application	messages
 application	metabase
@@ -119,6 +127,14 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/games/romm
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/infra-observability/grafana
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/budget
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/cuisine
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/galerie
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/livres
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/jeux
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/favoris
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/tableaux
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/taches
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/podcasts
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/famille-demandes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/maureen-agent

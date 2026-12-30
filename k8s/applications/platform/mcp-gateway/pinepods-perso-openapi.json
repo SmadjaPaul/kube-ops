@@ -1,0 +1,721 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "PinePods, lecture et écritures courantes pour l'agent personnel",
+    "version": "0.9.2"
+  },
+  "servers": [
+    {
+      "url": "/api/data"
+    }
+  ],
+  "paths": {
+    "/get_user": {
+      "get": {
+        "operationId": "getMyUserId",
+        "summary": "Return the user id that owns the API key. Call first: the other operations need this id.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/return_pods/{user_id}": {
+      "get": {
+        "operationId": "listPodcasts",
+        "summary": "List the podcasts you subscribe to, with their ids.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Your own user id (from getMyUserId). Another id is refused with 403."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/return_episodes/{user_id}": {
+      "get": {
+        "operationId": "listRecentEpisodes",
+        "summary": "List recent episodes of your subscribed podcasts, newest first.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Your own user id (from getMyUserId). Another id is refused with 403."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "ISO-8601 date-time, for example 2026-12-01T00:00:00."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/podcast_episodes": {
+      "get": {
+        "operationId": "listPodcastEpisodes",
+        "summary": "List the episodes of one subscribed podcast.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Your own user id (from getMyUserId). Another id is refused with 403."
+          },
+          {
+            "name": "podcast_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "date",
+                "duration",
+                "title"
+              ]
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "completed",
+                "in_progress"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Free text matched against title and podcast name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/user_history/{user_id}": {
+      "get": {
+        "operationId": "listHistory",
+        "summary": "List the episodes you listened to, most recent first.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Your own user id (from getMyUserId). Another id is refused with 403."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "date",
+                "duration",
+                "title"
+              ]
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "completed",
+                "in_progress"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Free text matched against title and podcast name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/get_queued_episodes": {
+      "get": {
+        "operationId": "listQueue",
+        "summary": "List the episodes in your queue, in order.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Your own user id (from getMyUserId). Another id is refused with 403."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/saved_episode_list/{user_id}": {
+      "get": {
+        "operationId": "listSaved",
+        "summary": "List the episodes you saved.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Your own user id (from getMyUserId). Another id is refused with 403."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "date",
+                "duration",
+                "title"
+              ]
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "completed",
+                "in_progress"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Free text matched against title and podcast name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/home_overview": {
+      "get": {
+        "operationId": "homeOverview",
+        "summary": "Summary of your home page: recent episodes, in progress, top podcasts.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Your own user id (from getMyUserId). Another id is refused with 403."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/search_data": {
+      "post": {
+        "operationId": "searchSubscribed",
+        "summary": "Search your subscribed podcasts and their episodes by text.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "search_term",
+                  "user_id"
+                ],
+                "properties": {
+                  "search_term": {
+                    "type": "string"
+                  },
+                  "user_id": {
+                    "type": "integer"
+                  },
+                  "categories": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/proxy_search": {
+      "get": {
+        "operationId": "searchNewPodcasts",
+        "summary": "Search for podcasts to subscribe to. Returns titles and feed URLs.",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "podcast_index",
+                "itunes"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/add_podcast": {
+      "post": {
+        "operationId": "subscribePodcast",
+        "summary": "Subscribe to a podcast by its feed URL. The server re-reads the feed and fills in the details.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "podcast_values"
+                ],
+                "properties": {
+                  "podcast_values": {
+                    "type": "object",
+                    "required": [
+                      "pod_title",
+                      "pod_artwork",
+                      "pod_author",
+                      "categories",
+                      "pod_description",
+                      "pod_episode_count",
+                      "pod_feed_url",
+                      "pod_website",
+                      "pod_explicit",
+                      "user_id"
+                    ],
+                    "properties": {
+                      "pod_title": {
+                        "type": "string"
+                      },
+                      "pod_artwork": {
+                        "type": "string"
+                      },
+                      "pod_author": {
+                        "type": "string"
+                      },
+                      "categories": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "pod_description": {
+                        "type": "string"
+                      },
+                      "pod_episode_count": {
+                        "type": "integer"
+                      },
+                      "pod_feed_url": {
+                        "type": "string",
+                        "description": "Feed URL taken from searchNewPodcasts."
+                      },
+                      "pod_website": {
+                        "type": "string"
+                      },
+                      "pod_explicit": {
+                        "type": "boolean"
+                      },
+                      "user_id": {
+                        "type": "integer",
+                        "description": "Your own user id."
+                      }
+                    }
+                  },
+                  "podcast_index_id": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/queue_pod": {
+      "post": {
+        "operationId": "queueEpisode",
+        "summary": "Add an episode to your queue.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "episode_id",
+                  "user_id",
+                  "is_youtube"
+                ],
+                "properties": {
+                  "episode_id": {
+                    "type": "integer"
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "description": "Your own user id."
+                  },
+                  "is_youtube": {
+                    "type": "boolean",
+                    "description": "false for a podcast episode."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/save_episode": {
+      "post": {
+        "operationId": "saveEpisode",
+        "summary": "Add an episode to your saved episodes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "episode_id",
+                  "user_id",
+                  "is_youtube"
+                ],
+                "properties": {
+                  "episode_id": {
+                    "type": "integer"
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "description": "Your own user id."
+                  },
+                  "is_youtube": {
+                    "type": "boolean",
+                    "description": "false for a podcast episode."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/mark_episode_completed": {
+      "post": {
+        "operationId": "markEpisodeCompleted",
+        "summary": "Mark an episode as listened (completed).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "episode_id",
+                  "user_id"
+                ],
+                "properties": {
+                  "episode_id": {
+                    "type": "integer"
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "description": "Your own user id."
+                  },
+                  "is_youtube": {
+                    "type": "boolean",
+                    "description": "false for a podcast episode."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/mark_episode_uncompleted": {
+      "post": {
+        "operationId": "markEpisodeUncompleted",
+        "summary": "Mark an episode as not listened.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "episode_id",
+                  "user_id",
+                  "is_youtube"
+                ],
+                "properties": {
+                  "episode_id": {
+                    "type": "integer"
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "description": "Your own user id."
+                  },
+                  "is_youtube": {
+                    "type": "boolean",
+                    "description": "false for a podcast episode."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  }
+}
