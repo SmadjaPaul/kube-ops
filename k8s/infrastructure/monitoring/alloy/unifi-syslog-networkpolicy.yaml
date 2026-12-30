@@ -1,0 +1,23 @@
+# Seul UniFi (10.0.20.1) peut écrire sur le port syslog d'Alloy. ingressDeny, et non ingress :
+# une règle `ingress` mettrait tout l'ingress d'Alloy en refus par défaut et couperait OTLP (4318)
+# et les scrapes. NOT_TESTED : à vérifier au runtime en envoyant un paquet depuis un autre hôte.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: alloy-unifi-syslog-ingress
+  namespace: monitoring
+spec:
+  description: "Alloy: le port syslog 1514 refuse tout CIDR sauf UniFi (10.0.20.1)"
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+      app.kubernetes.io/instance: alloy
+  ingressDeny:
+    - fromCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.20.1/32
+      toPorts:
+        - ports:
+            - port: "1514"
+              protocol: UDP

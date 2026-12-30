@@ -43,3 +43,7 @@ max by (window, used_percent) (minimax_quota_usage_info{model="general"})
 ```
 
 Retour arrière : revert de la PR ; le dispatch suivant relit la politique.
+
+## Retrait de MiniMax-M3 (PLT-1101, D-2026-12-29-04)
+
+MiniMax-M3 quitte l'abonnement le 27/01/2027 (date du ticket ; la page publique des prix classe M3 en « Legacy Models » sans date). `text/strong`, `text/research` et `personal/rakazo-minimax` pointent DeepSeek-Flash, servi par le même abonnement et la même clé. `text/strongest` et `code/strong` restent sur M4 : escalades explicites. Effet sur le quota : DeepSeek pèse peu (moins de 1,5 % de la semaine par million de jetons) contre environ 8 % (entrée hors cache) et 30 % (sortie) pour M4. Le relecteur reste DeepSeek-Flash, même pour un auteur DeepSeek-Flash (D-2026-12-28-07). DeepSeek-Flash sur `/anthropic/v1/messages` : NOT_PROVEN.
