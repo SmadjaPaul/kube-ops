@@ -6,26 +6,34 @@ offers no such filter. This reads Kitsu's public API (no key) and writes one
 whole catalog per demographic and type. Run by hand to refresh:
     python3 scripts/kitsu-types-catalogs.py
 """
+import http.client
 import json
 import pathlib
-import time
 import urllib.parse
-import urllib.request
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "k8s/applications/media/polyfin/kitsu-types/data"
 TYPES = {"shonen": "shounen", "shojo": "shoujo", "seinen": "seinen", "josei": "josei"}
 
 
 def get(url):
-    request = urllib.request.Request(url, headers={"Accept": "application/vnd.api+json", "User-Agent": "catalog-generator"})
+    """Read one page of the Kitsu API. Only kitsu.io is ever contacted, whatever the next link says."""
+    parts = urllib.parse.urlsplit(url)
+    headers = {"Accept": "application/vnd.api+json", "User-Agent": "catalog-generator"}
     for attempt in range(5):
+        connection = http.client.HTTPSConnection("kitsu.io", timeout=60)
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                return json.load(response)
+            connection.request("GET", f"{parts.path}?{parts.query}", headers=headers)
+            response = connection.getresponse()
+            body = response.read()
+            if response.status == 200:
+                return json.loads(body)
+            if attempt == 4:
+                raise RuntimeError(f"Kitsu answered {response.status}")
         except OSError:
             if attempt == 4:
                 raise
-            time.sleep(5 * (attempt + 1))
+        finally:
+            connection.close()
 
 
 def meta(item):
@@ -56,7 +64,6 @@ def read(category):
             if item["attributes"].get("subtype") != "music":
                 found[item["id"]] = meta(item)
         url = page.get("links", {}).get("next")
-        time.sleep(0.3)
     return list(found.values())
 
 
