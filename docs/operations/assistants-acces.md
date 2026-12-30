@@ -31,6 +31,7 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 | « Ma santé » `/sante/mcp` | `mcp-sante` | `sante` | SparkyFitness | lecture | [santé](sante-assistant.md) |
 | « Mes fichiers » `/fichiers/mcp` | `mcp-fichiers` | `fichiers` | OpenCloud, dossier `Agent` | lecture (essai) | [fichiers](agent-fichiers.md) |
 | Recettes `/recettes/mcp` | `mcp-recettes` | aucune | Mealie | lecture ; clé collée par la personne | [recettes](recettes-assistant.md) |
+| Budget `/budget/mcp` | `mcp-budget` | aucune | Sure | lecture et écriture courante, sans suppression ; clé de la personne collée | [budget](budget-assistant.md) |
 
 TREK, Karakeep et « Mes recommandations » (`recos`) n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
 
