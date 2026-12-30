@@ -46,7 +46,10 @@ def post(url, data=None, headers=None, js=None):
     body = urllib.parse.urlencode(data).encode() if data is not None else json.dumps(js).encode()
     if js is not None:
         h.update({"content-type": "application/json", "accept": "application/json, text/event-stream"})
+    if not url.startswith("https://"):  # seule la passerelle et Authentik en HTTPS : jamais file://
+        raise SystemExit("adresse non HTTPS refusée")
     try:
+        # nosemgrep: dynamic-urllib-use-detected
         with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=h), timeout=90) as r:
             return r.status, r.read().decode(), r.headers
     except urllib.error.HTTPError as e:

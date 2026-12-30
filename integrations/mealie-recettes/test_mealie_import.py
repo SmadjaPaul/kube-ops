@@ -29,7 +29,8 @@ class T(unittest.TestCase):
 
     def test_duplicates_rejected(self):
         f = os.path.join(tempfile.mkdtemp(), "a.json")
-        json.dump([R, R], open(f, "w"))
+        with open(f, "w", encoding="utf-8") as fh:
+            json.dump([R, R], fh)
         with self.assertRaises(SystemExit):
             m.load([f])
 
