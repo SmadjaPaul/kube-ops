@@ -54,9 +54,12 @@ Deux comptes de test ; clé calculée jamais écrite en clair hors graine ; la p
 
 ### Voie retenue : une liste de personnes, un adaptateur par application
 
-1. **Liste des personnes** (`personnes-accueil`) : un CronJob lit dans Authentik les comptes actifs du groupe `family` (champs `uid` = sujet signé, `email`, `name`) avec un compte de service **en lecture seule sur les utilisateurs** (blueprint ; jeton dans Doppler). Sortie : un Secret par application (même modèle que les graines et leurs stores `k8s-<app>`), sans nom ni e-mail dans Git.
-2. **Adaptateur par application** : la tâche d'inscription existante (rôle SQL borné, fonction `SECURITY DEFINER`) crée d'abord la ligne de compte absente, avec le sujet et l'e-mail de la liste, puis inscrit la clé comme aujourd'hui. L'application relie la première connexion réelle à cette ligne (par sujet ou par e-mail, selon l'application). Mêmes gardes : schéma vérifié colonne par colonne, graine absente = rien d'écrit, compte supprimé par la personne jamais recréé, administrateurs et robots exclus.
-3. **Retrait** : une personne retirée du groupe sort de la liste ; la tâche retire la clé, jamais le compte ni ses données.
+1. **Compte de service `accueil-lecture`** (`identity-accueil-lecture.yaml`) : rôle `authentik_core.view_user` seul (aucun droit d'écriture, de groupe, de jeton, de flux ni d'usurpation). Jeton généré dans le cluster (`extra/oidc-accueil-lecture.yaml`, classe T3, jamais dans Doppler ni dans Git), lisible par le store `k8s-auth` (nom ajouté à `eso-k8s-auth-reader`).
+2. **Liste des personnes** : l'init container de la tâche de l'application lit `core/users/?groups_by_name=family&is_active=true&type=internal` (champs `uid` = sujet signé, `email`, `name`) et la dépose dans un `emptyDir` en mémoire. Authentik en panne ou jeton absent : liste vide, les clés des comptes existants restent inscrites. Aucun nom ni e-mail dans Git.
+3. **Adaptateur par application** : la tâche d'inscription crée d'abord la ligne de compte absente (sujet, e-mail, nom), puis inscrit la clé comme avant. L'application relie la première connexion réelle à cette ligne. Gardes : schéma vérifié colonne par colonne, liste illisible = rien d'écrit, sujet inscrit dans une table de suivi (compte supprimé : jamais recréé), adresse déjà prise, administrateurs, robots et comptes inactifs ignorés.
+4. **Retrait** : une personne retirée du groupe sort de la liste ; la tâche retire la clé, jamais le compte ni ses données.
+
+**Fait dans cette PR : Immich** (pilote). `accueillir(liste text)`, `SECURITY DEFINER`, seule autre fonction exécutable du rôle borné ; sortie réseau de la tâche élargie à Authentik (port 9000), entrée ouverte à la tâche sur Authentik. Preuve : `tests/harness/immich-assistant-test.sh` (PostgreSQL 16 jetable) `PASS` : création, clé inscrite dans la même passe, rejeu sans doublon, compte supprimé jamais recréé, adresse prise, administrateur, robot, inactif, liste vide ou piégée. Niveau `STATIC` ; schéma réel d'Immich 3.4.3 (colonnes sans défaut de `user`) `NOT_PROVEN` : le premier passage réel le dira, la tâche échoue sans rien écrire si une colonne manque.
 
 ### Voies écartées
 
@@ -68,13 +71,13 @@ Deux comptes de test ; clé calculée jamais écrite en clair hors graine ; la p
 
 | Application | Compte créé à la première connexion | Création d'avance | Reste à lire |
 |---|---|---|---|
-| Immich | oui (`autoRegister`) | ligne `user` : `email`, `name`, `oauthId` ; Immich relie par `oauthId` | colonnes obligatoires de `user` (3.4.3) |
+| Immich | oui (`autoRegister`) | **fait** : ligne `user` (`email`, `name`, `oauthId`) ; Immich relie par `oauthId` | premier passage réel |
 | Mealie | oui (`OIDC_SIGNUP_ENABLED`) | utilisateur + foyer ; la clé suit l'e-mail | création du foyer |
 | Vikunja, RomM, PinePods | à lire | ligne de compte + lien (sujet ou e-mail) | schéma |
 | Paperless, Miniflux, Sure, Karakeep, Grist, BookOrbit, Polyfin, TREK | à lire | à lire ; Sure et Karakeep créent un foyer ou un espace | schéma, règle de rattachement |
 
-Ordre : liste des personnes et pilote Immich (une PR), puis une application par PR dans l'ordre du tableau, chacune avec son test PostgreSQL jetable. Une application dont le compte ne peut pas être créé sans fork garde la première connexion, consignée ici.
+Ordre : pilote Immich (fait), puis une application par PR dans l'ordre du tableau, chacune avec son test PostgreSQL jetable. Une application dont le compte ne peut pas être créé sans fork garde la première connexion, consignée ici.
 
-### Avant fusion
+### Accord
 
-Accord nommé de po (numéro de PR) : nouveau droit de lecture des utilisateurs Authentik, jeton Doppler, écriture de comptes dans les bases des applications.
+Accord nommé de po donné le 30/12/2026 pour kube-ops#3458 : lecture des utilisateurs Authentik, écriture de comptes dans les bases des applications. Le jeton est généré dans le cluster : aucune clé Doppler à créer.

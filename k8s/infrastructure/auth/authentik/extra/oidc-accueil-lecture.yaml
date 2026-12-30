@@ -1,0 +1,27 @@
+# Jeton de lecture des personnes (docs/operations/assistants-enrolement.md, « Compte d'avance »). Généré dans le cluster,
+# jamais dans Doppler ni dans Git. Le blueprint identity-accueil-lecture.yaml le donne au compte de service `accueil-lecture` ;
+# les tâches d'enrôlement des applications le lisent par le store k8s-auth.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: oidc-accueil-lecture, namespace: auth}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: oidc-accueil-lecture  # rotation: rename to oidc-accueil-lecture-r2, same target.name
+  namespace: auth
+  annotations:
+    kube-ops.io/secret-class: T3
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: oidc-accueil-lecture
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        ACCUEIL_LECTURE_AUTHENTIK_TOKEN: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: oidc-accueil-lecture}

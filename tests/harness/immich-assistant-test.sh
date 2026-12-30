@@ -44,7 +44,8 @@ def ecarts(docs):
     for stmt in (" ".join(x.split()) for x in sql.split(";")):
         if re.match(r"GRANT ", stmt) and "immich_assistant" in stmt and stmt not in (
                 "GRANT CONNECT ON DATABASE immich TO immich_assistant", "GRANT USAGE ON SCHEMA mes_applications TO immich_assistant",
-                "GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO immich_assistant"):
+                "GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO immich_assistant",
+                "GRANT EXECUTE ON FUNCTION mes_applications.accueillir(text) TO immich_assistant"):
             out.append(f"droit direct : {stmt}")
     if re.findall(r"ARRAY\[('[^\]]*)\]::character varying\[\]", sql) != ["'album.read', 'asset.read', 'person.read'", "'album.create'"]:
         out.append("droits de cle differents")
@@ -54,7 +55,7 @@ def ecarts(docs):
     if spec.get("ingress") != [{}] or spec.get("ingressDeny") or set(spec["endpointSelector"]["matchExpressions"][0]["values"]) != TACHES:
         out.append("entree reseau ouverte")
     if [(sorted(e), [p["port"] for t in e["toPorts"] for p in t["ports"]]) for e in spec["egress"]] \
-            != [(["toEndpoints", "toPorts"], ["53", "53"]), (["toEndpoints", "toPorts"], ["5432"])]:
+            != [(["toEndpoints", "toPorts"], ["53", "53"]), (["toEndpoints", "toPorts"], ["5432"]), (["toEndpoints", "toPorts"], ["9000"])]:
         out.append("sortie reseau elargie")
     pods = [by["Job", "immich-assistant-grants"]["spec"]["template"], by["CronJob", "immich-assistant"]["spec"]["jobTemplate"]["spec"]["template"]]
     for pod in pods:
@@ -154,6 +155,7 @@ CREATE FUNCTION immich_uuid_v7(p_timestamp timestamp with time zone DEFAULT cloc
 CREATE FUNCTION updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ DECLARE clock_timestamp TIMESTAMP := clock_timestamp();
 BEGIN new."updatedAt" = clock_timestamp; new."updateId" = immich_uuid_v7(clock_timestamp); RETURN new; END $$;
 CREATE TABLE "user" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "email" character varying NOT NULL UNIQUE,
+  "name" character varying NOT NULL DEFAULT '',
   "password" character varying, "isAdmin" boolean NOT NULL DEFAULT false, "deletedAt" timestamp with time zone,
   "oauthId" character varying, "updatedAt" timestamp with time zone NOT NULL DEFAULT now(),
   "updateId" uuid NOT NULL DEFAULT immich_uuid_v7());
@@ -244,10 +246,10 @@ job "$s1" >/dev/null
 [ "$(rows | grep '^alice' | cut -d' ' -f3)" = '{asset.read}' ] || fail "droits elargis conserves : $(rows)"
 
 # Clé d'album : droits élargis ramenés, clé supprimée jamais recréée, rotation suivie.
-sql -c "UPDATE api_key SET permissions = ARRAY['all','album.create','asset.read'] FROM \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^alice' AND name ~ 'albums'"
+sql -c "UPDATE api_key SET permissions = ARRAY['all','album.create','asset.read'] FROM \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^alice' AND api_key.name ~ 'albums'"
 job "$s1" >/dev/null
 [ "$(albums | grep '^alice' | cut -d' ' -f3)" = '{album.create}' ] || fail "droits d'album elargis conserves : $(albums)"
-sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^carol' AND name ~ 'albums'"
+sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^carol' AND api_key.name ~ 'albums'"
 job "$s2" >/dev/null
 [ "$(albumwho)" = "alice bob " ] || fail "cle d'album revoquee recreee : $(albumwho)"
 [ "$(albums | grep '^alice' | cut -d' ' -f2)" = "$(albumkey "$s2" alice)" ] || fail "rotation de la cle d'album"
@@ -264,7 +266,7 @@ for s in "$s1" "$s2" "$s3"; do
 done
 [ "$(rows | grep '^alice')" = "$(want "$s3" alice | sed 's/{.*}/{asset.read}/')" ] || fail "rotation de la graine"
 # bob a coupé la lecture : sans suivi d'album (compte venu avant « Mes albums »), aucune clé d'écriture ne lui est faite.
-sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^bob' AND name ~ 'albums'"
+sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^bob' AND api_key.name ~ 'albums'"
 sql -c 'DELETE FROM mes_applications.cle_assistant c USING "user" u WHERE c.usage = '"'"'album'"'"' AND u.id = c.user_id AND u.email ~ '"'"'^bob'"'"
 job "$s3" >/dev/null
 [ "$(albumwho)" = "alice " ] || fail "cle d'album pour qui a coupe la lecture : $(albumwho)"
@@ -315,9 +317,9 @@ for p in SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER; do
     fail "droit $p sur une table"
 done
 # Une seule fonction exécutable, à un seul paramètre : la graine. Ses droits sont fixés.
-[ "$(sql -c "SELECT string_agg(p.proname || '(' || pg_get_function_arguments(p.oid) || ') ' || p.prosecdef::text || ' ' || array_to_string(p.proconfig, ';'), ' | ')
+[ "$(sql -c "SELECT string_agg(p.proname || '(' || pg_get_function_arguments(p.oid) || ') ' || p.prosecdef::text || ' ' || array_to_string(p.proconfig, ';'), ' | ' ORDER BY p.proname)
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'mes_applications' AND has_function_privilege('immich_assistant', p.oid, 'EXECUTE')")" \
-  = 'synchroniser(seed text) true search_path=pg_catalog, pg_temp;lock_timeout=10s' ] || fail "fonctions executables differentes"
+  = 'accueillir(liste text) true search_path=pg_catalog, pg_temp;lock_timeout=10s | synchroniser(seed text) true search_path=pg_catalog, pg_temp;lock_timeout=10s' ] || fail "fonctions executables differentes"
 # Objets temporaires du même nom et graine piégée : les tables publiques restent les seules touchées, jamais « all ».
 keys_before="$(sql -c 'SELECT count(*) FROM api_key')"
 as immich_assistant -v ON_ERROR_STOP=1 -c "CREATE TEMP TABLE \"user\" (id uuid, \"oauthId\" text, \"isAdmin\" boolean, \"deletedAt\" timestamptz)" \
@@ -389,4 +391,47 @@ wait "$course" || fail "course non jouee"
   fail "cle renouvelee pendant la tache detruite"
 [ "$(rows | grep '^course3')" = "$(want "$s1" course3)" ] || fail "cle voisine non remplacee pendant la course"
 if grep -qE "$s1|$s2|$s3" "$work/data/server.log"; then fail "graine au journal du serveur"; fi
+
+# Compte d'avance : la liste des personnes d'Authentik (fichier de l'init container) crée les comptes absents, puis la clé.
+sed "s#/personnes/personnes.json#$work/personnes.json#" "$work/provision.sql" >"$work/provision-accueil.sql"
+jobp() { # <graine> : comme job, avec la liste des personnes du fichier
+  ASSISTANT_KEY_SEED="$1" "$bindir/psql" -X -q -v VERBOSITY=terse -h "$work" -U immich_assistant -d immich -f "$work/provision-accueil.sql"
+}
+uid() { python3 -c "import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())" "$1@exemple.test"; }
+liste() { # <nom:type:superuser:actif...> -> JSON de l'API des utilisateurs
+  python3 - "$@" <<'PY'
+import hashlib, json, sys
+out = []
+for spec in sys.argv[1:]:
+    name, typ, su, act = spec.split(":")
+    out.append({"uid": hashlib.sha256(f"{name}@exemple.test".encode()).hexdigest(), "email": f"{name}@Exemple.test", "name": name.title(),
+                "type": typ, "is_superuser": su == "1", "is_active": act == "1", "attributes": {"x": "y"}})
+print(json.dumps({"pagination": {}, "results": out}))
+PY
+}
+n_users="$(sql -c 'SELECT count(*) FROM "user"')"
+liste dana:internal:0:1 eve:internal:1:1 robot:service_account:0:1 fred:internal:0:0 alice:internal:0:1 >"$work/personnes.json"
+# Une adresse déjà prise (alice, autre sujet) n'est jamais doublée ; admin, robot et inactif sont ignorés ; dana est créée.
+jobp "$s3" >/dev/null || fail "tache avec liste des personnes"
+[ "$(sql -c 'SELECT count(*) FROM "user"')" = "$((n_users + 1))" ] || fail "comptes d'avance inattendus"
+[ "$(sql -c "SELECT email || ' ' || name || ' ' || \"oauthId\" FROM \"user\" WHERE email ~ '^dana'")" = "dana@exemple.test Dana $(uid dana)" ] || fail "compte de dana"
+[ "$(rows | grep '^dana')" = "$(want "$s3" dana)" ] || fail "cle de dana non inscrite par la meme tache"
+[ "$(sql -c 'SELECT count(*) FROM mes_applications.compte_accueil')" = 1 ] || fail "suivi des comptes d'avance"
+# Rejeu : rien de plus. Compte supprimé par la personne : jamais recréé.
+jobp "$s3" >/dev/null || fail "rejeu des comptes d'avance"
+[ "$(sql -c 'SELECT count(*) FROM "user"')" = "$((n_users + 1))" ] || fail "compte d'avance double"
+sql -c "DELETE FROM \"user\" WHERE email ~ '^dana'"
+jobp "$s3" >/dev/null || fail "tache apres suppression"
+[ "$(sql -c 'SELECT count(*) FROM "user" WHERE email ~ '"'"'^dana'"'"'')" = 0 ] || fail "compte supprime recree"
+# Liste absente, vide, illisible ou piégée : aucun compte, la tâche réussit.
+for contenu in '{}' '' 'pas du json' '{"results": "x"}' "{\"results\": [{\"uid\": \"x'); DROP TABLE api_key; --\", \"email\": \"a@b.c\"}]}"; do
+  printf '%s' "$contenu" >"$work/personnes.json"
+  jobp "$s3" >/dev/null || fail "tache avec liste invalide : $contenu"
+done
+rm -f "$work/personnes.json"
+jobp "$s3" >/dev/null || fail "tache sans fichier"
+[ "$(sql -c 'SELECT count(*) FROM "user"')" = "$n_users" ] || fail "compte cree par une liste invalide"
+[ "$(sql -c "SELECT count(*) FROM pg_class WHERE relname = 'api_key'")" = 1 ] || fail "table touchee par une liste piegee"
+# Le rôle borné ne lit ni n'écrit la table de suivi.
+if as immich_assistant -v ON_ERROR_STOP=1 -c 'SELECT * FROM mes_applications.compte_accueil' >/dev/null 2>&1; then fail "suivi lisible par le role borne"; fi
 echo "IMMICH_ASSISTANT=PASS"

@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+---
+# Compte de service `accueil-lecture` : lit les personnes (liste des utilisateurs) pour que chaque application crée d'avance
+# le compte d'une personne arrivée dans Authentik. Rôle : lecture des utilisateurs seulement ; aucun droit d'écriture, de
+# groupe, de jeton, de flux ni d'usurpation. Jamais superuser. Couper : supprimer le jeton ou désactiver le compte.
+# Jeton généré dans le cluster (extra/oidc-accueil-lecture.yaml), sans expiration, révocable.
+version: 1
+metadata:
+  name: Identity - Accueil lecture
+entries:
+  - id: accueil-lecture-role
+    model: authentik_rbac.role
+    state: present
+    identifiers:
+      name: accueil-lecture
+    attrs:
+      name: accueil-lecture
+      permissions:
+        - authentik_core.view_user
+  - id: accueil-lecture
+    model: authentik_core.user
+    state: present
+    identifiers:
+      username: accueil-lecture
+    attrs:
+      username: accueil-lecture
+      name: Accueil lecture
+      type: service_account
+      is_active: true
+      path: goauthentik.io/service-accounts
+      roles:
+        - !KeyOf accueil-lecture-role
+  - id: accueil-lecture-token
+    model: authentik_core.token
+    state: present
+    identifiers:
+      identifier: accueil-lecture
+    attrs:
+      identifier: accueil-lecture
+      intent: app_password
+      user: !KeyOf accueil-lecture
+      expiring: false
+      key: !Env ACCUEIL_LECTURE_AUTHENTIK_TOKEN
