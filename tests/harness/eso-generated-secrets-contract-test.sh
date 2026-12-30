@@ -49,7 +49,9 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-mealie": ("mealie", "mealie-", r"^mealie-assistant-seed$"),
           "k8s-immich": ("immich", "immich-", r"^immich-assistant-seed$"),
           "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-assistant-seed$"),
-          "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$")}
+          "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$"),
+          "k8s-romm": ("romm", "romm-", r"^romm-assistant-seed$"),
+          "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -327,6 +329,16 @@ def world():
         "rb-sure": binding("k8s-sure", "sure"),
         "src-sure": source("sure-assistant-seed", "sure", "T5", "seed"),
         "copy-sure": copy_es("mcp-gateway-sure", "mcp-gateway", "k8s-sure", "sure-assistant-seed"),
+        "store-romm": store("k8s-romm", "romm"),
+        "role-romm": role("k8s-romm", "romm", ["romm-assistant-seed"]),
+        "rb-romm": binding("k8s-romm", "romm"),
+        "src-romm": source("romm-assistant-seed", "romm", "T5", "seed"),
+        "copy-romm": copy_es("mcp-gateway-romm", "mcp-gateway", "k8s-romm", "romm-assistant-seed"),
+        "store-pinepods": store("k8s-pinepods", "pinepods"),
+        "role-pinepods": role("k8s-pinepods", "pinepods", ["pinepods-assistant-seed"]),
+        "rb-pinepods": binding("k8s-pinepods", "pinepods"),
+        "src-pinepods": source("pinepods-assistant-seed", "pinepods", "T5", "seed"),
+        "copy-pinepods": copy_es("mcp-gateway-pinepods", "mcp-gateway", "k8s-pinepods", "pinepods-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),

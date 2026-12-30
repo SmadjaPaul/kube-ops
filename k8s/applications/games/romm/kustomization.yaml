@@ -16,3 +16,5 @@ resources:
   - networkpolicy.yaml
   - vpa.yaml
   - mcp.yaml
+  - assistant.yaml
+  - eso-k8s-reader-rbac.yaml

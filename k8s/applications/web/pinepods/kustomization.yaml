@@ -15,3 +15,5 @@ resources:
   - deployment.yaml
   - service.yaml
   - http-route.yaml
+  - assistant.yaml
+  - eso-k8s-reader-rbac.yaml

@@ -11,9 +11,9 @@ Un module est quatre choses, toutes déclarées dans Git : une route `/<nom>/mcp
 | Favoris | `/favoris/mcp` | Karakeep 0.36.0 | Réglages, Clés d'API (portées `bookmarks`, `lists`, `tags` en lecture et écriture) | 11 | 6 |
 | Tableaux | `/tableaux/mcp` | Grist 1.7.23 | Paramètres du compte, API Key | 7 (SQL en `SELECT`) | 2 (ajouter, modifier des lignes) |
 | Tâches | `/taches/mcp` | Vikunja 2.8.0 | aucune : jeton calculé par la passerelle, inscrit par `vikunja-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7 | 5 |
-| Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | Paramètres, clés d'API | 10 | 5 |
+| Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | aucune : clé calculée de l'adresse signée (portée `podcasts`), inscrite par `pinepods-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 10 | 5 |
 | Livres | `/livres/mcp` | BookOrbit 3.13.0 | Vous, Clés d'API (accès lecture et écriture) | 22 | 6 (statut, note, position, collections) |
-| Jeux | `/jeux/mcp` | RomM 5.5.2 | Jeton client `rmm_…` (portées me, roms, platforms, collections, assets, roms.user) | 19 | 4 (état de jeu, favoris, collection) |
+| Jeux | `/jeux/mcp` | RomM 5.5.2 | aucune : jeton `rmm_…` calculé du sujet signé, inscrit par `romm-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 19 | 4 (état de jeu, favoris, collection) |
 | Cuisine | `/cuisine/mcp` | Mealie 3.33.0 | aucune : clé calculée, la personne accepte la portée `cuisine` | 5 | 7 (recettes, plan de repas, courses) |
 | Galerie | `/galerie/mcp` | Immich 4.0.1 | Réglages, Clés d'API : la personne coche `asset.read`, `album.read`, `person.read`, et pour écrire `asset.update`, `album.create`, `album.update`, `albumAsset.create` | 8 | 4 (favori, description, note, albums) |
 

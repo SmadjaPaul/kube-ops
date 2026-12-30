@@ -1,0 +1,354 @@
+# Clés des assistants pour « podcasts » (docs/operations/assistants-modules.md). La graine est faite dans le cluster ; la passerelle MCP la lit par le
+# store k8s-pinepods. La tâche inscrit dans la base de PinePods la clé de chaque personne (APIKeys), désignée par son adresse
+# signée par Authentik : la personne ne crée ni ne colle rien (D-2026-12-28-03). Même modèle qu'Immich et Vikunja.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: pinepods-assistant-seed
+  namespace: pinepods
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pinepods-assistant-seed
+  namespace: pinepods
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: pinepods-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: pinepods-assistant-seed
+---
+# Mot de passe du rôle borné pinepods_assistant (spec.managed.roles de database.yaml).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: pinepods-assistant-db
+  namespace: pinepods
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pinepods-assistant-db
+  namespace: pinepods
+  annotations:
+    kube-ops.io/secret-class: T1
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: pinepods-assistant-db
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      type: kubernetes.io/basic-auth
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      data:
+        username: pinepods_assistant
+        password: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: pinepods-assistant-db
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pinepods-assistant
+  namespace: pinepods
+data:
+  # Joué par le propriétaire de la base (rôle `app`). pinepods_assistant n'a AUCUN droit sur une table : il exécute
+  # `mes_applications.synchroniser(graine)`, qui agit avec les droits du propriétaire (SECURITY DEFINER, search_path
+  # figé) et ne prend que la graine. PinePods ne garde aucun sujet Authentik : le compte est désigné par l'adresse
+  # (jwt.courriel_podcasts, portée `podcasts`), comme PinePods relie lui-même une connexion Authentik à un compte.
+  # Clé = sha256(graine:pinepods:adresse), en clair dans APIKeys comme toute clé PinePods (verify_api_key, 0.9.2).
+  # La table de suivi retient l'empreinte de la clé inscrite : une clé supprimée par la personne n'est plus jamais recréée,
+  # même après un changement de graine (le suivi sans clé interdit toute nouvelle clé pour ce compte).
+  # `public` : la restauration d'une sauvegarde de base l'ouvre en écriture à tous ; ce droit est retiré, et la fonction
+  # refuse tant qu'il est là. Version relue : PinePods 0.9.2 ; une colonne de plus ou de moins arrête toute écriture.
+  grants.sql: |
+    \set ON_ERROR_STOP on
+    BEGIN;
+    SET LOCAL lock_timeout = '10s';
+    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    CREATE SCHEMA IF NOT EXISTS mes_applications;
+    -- Une ligne par clé inscrite : l'identifiant de la ligne d'APIKeys et l'empreinte de la clé (jamais la clé).
+    CREATE TABLE IF NOT EXISTS mes_applications.cle_assistant (
+      user_id integer NOT NULL, key_id integer NOT NULL, key_hash text NOT NULL, PRIMARY KEY (user_id, key_hash));
+
+    -- Les clés attendues. PinePods ne garde aucun sujet Authentik : il relie un compte à Authentik par l'adresse (get_user_by_email).
+    -- La clé est donc celle de l'adresse signée par Authentik (portée `podcasts`, revendication `courriel_podcasts`) : sha256(graine:pinepods:adresse).
+    -- Deux formes quand l'adresse a des majuscules (adresse telle que PinePods la garde, et en minuscules), comme Mealie.
+    -- Jamais pour : `background_tasks`, une adresse vide ou avec des espaces, une adresse portée par un autre compte (casse ignorée).
+    -- PinePods garde la clé en clair (APIKeys.apikey) et la compare telle quelle (verify_api_key, 0.9.2).
+    DROP FUNCTION IF EXISTS mes_applications.eligibles(text);
+    CREATE FUNCTION mes_applications.eligibles(seed text)
+    RETURNS TABLE (user_id integer, key_value text)
+    LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
+      SELECT DISTINCT u.userid, encode(sha256(convert_to(seed || ':pinepods:' || v.adresse, 'UTF8')), 'hex')
+      FROM public."Users" u CROSS JOIN LATERAL (VALUES (u.email), (lower(u.email))) AS v(adresse)
+      WHERE u.username <> 'background_tasks' AND u.email IS NOT NULL AND u.email <> '' AND u.email = btrim(u.email)
+        AND NOT EXISTS (SELECT 1 FROM public."Users" o WHERE lower(o.email) = lower(u.email) AND o.userid <> u.userid)
+    $fn$;
+
+    CREATE OR REPLACE FUNCTION mes_applications.synchroniser(seed text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '10s' AS $fn$
+    DECLARE
+      colonnes text; manque text; r record; neuve integer; echecs integer := 0;
+    BEGIN
+      IF seed IS NULL OR length(seed) < 32 THEN
+        RAISE EXCEPTION 'graine absente ou trop courte, rien n''est écrit';
+      END IF;
+      IF has_schema_privilege('pinepods_assistant', 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'schéma public ouvert en écriture (restauration ?), rien n''est écrit : synchroniser pinepods';
+      END IF;
+      SELECT string_agg(attname::text, ',' ORDER BY attname COLLATE "C") INTO colonnes
+        FROM pg_attribute WHERE attrelid = to_regclass('public."APIKeys"') AND attnum > 0 AND NOT attisdropped;
+      IF colonnes IS DISTINCT FROM 'apikey,apikeyid,created,userid' THEN
+        RAISE EXCEPTION 'schéma de APIKeys changé, rien n''est écrit : relire PinePods';
+      END IF;
+      SELECT string_agg(w.col, ', ') INTO manque FROM unnest(ARRAY['userid', 'username', 'email']) AS w(col)
+      WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public."Users"') AND a.attname = w.col AND NOT a.attisdropped);
+      IF manque IS NOT NULL THEN
+        RAISE EXCEPTION 'schéma de Users changé, rien n''est écrit : %', manque;
+      END IF;
+      -- Clés suivies, intactes mais plus attendues (adresse changée, compte devenu partagé, graine changée) : retirées, et leur suivi
+      -- avec elles ; la personne reçoit alors la clé attendue. Une clé que la personne a supprimée reste suivie : ce suivi
+      -- (sans ligne dans APIKeys) interdit toute nouvelle clé pour ce compte, même après un changement de graine.
+      FOR r IN SELECT c.user_id, c.key_id, c.key_hash
+          FROM mes_applications.cle_assistant c
+          WHERE NOT EXISTS (SELECT 1 FROM mes_applications.eligibles(seed) e
+                            WHERE e.user_id = c.user_id AND encode(sha256(convert_to(e.key_value, 'UTF8')), 'hex') = c.key_hash)
+      LOOP
+        DELETE FROM public."APIKeys" WHERE apikeyid = r.key_id AND userid = r.user_id
+          AND encode(sha256(convert_to(apikey, 'UTF8')), 'hex') = r.key_hash;
+        IF FOUND THEN
+          DELETE FROM mes_applications.cle_assistant WHERE user_id = r.user_id AND key_hash = r.key_hash;
+        END IF;
+      END LOOP;
+      -- Compte supprimé de PinePods : son suivi n'a plus d'objet.
+      DELETE FROM mes_applications.cle_assistant c WHERE NOT EXISTS (SELECT 1 FROM public."Users" u WHERE u.userid = c.user_id);
+      -- Comptes sans aucun suivi, une clé après l'autre : un échec n'arrête pas les autres.
+      FOR r IN SELECT e.user_id, e.key_value FROM mes_applications.eligibles(seed) e
+          WHERE NOT EXISTS (SELECT 1 FROM mes_applications.cle_assistant c WHERE c.user_id = e.user_id)
+      LOOP
+        BEGIN
+          INSERT INTO public."APIKeys" (userid, apikey) VALUES (r.user_id, r.key_value) RETURNING apikeyid INTO neuve;
+          INSERT INTO mes_applications.cle_assistant (user_id, key_id, key_hash)
+            VALUES (r.user_id, neuve, encode(sha256(convert_to(r.key_value, 'UTF8')), 'hex'));
+        EXCEPTION WHEN OTHERS THEN
+          echecs := echecs + 1;
+          RAISE WARNING 'un compte non inscrit (SQLSTATE %)', SQLSTATE;
+        END;
+      END LOOP;
+      RETURN echecs;
+    END
+    $fn$;
+
+    REVOKE ALL ON FUNCTION mes_applications.eligibles(text), mes_applications.synchroniser(text) FROM PUBLIC;
+    REVOKE ALL ON public."Users", public."APIKeys", mes_applications.cle_assistant FROM pinepods_assistant;
+    REVOKE ALL ON SCHEMA mes_applications FROM PUBLIC;
+    GRANT CONNECT ON DATABASE app TO pinepods_assistant;
+    GRANT USAGE ON SCHEMA mes_applications TO pinepods_assistant;
+    GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO pinepods_assistant;
+    COMMIT;
+  # La graine passe en paramètre (\bind), hors du texte des requêtes.
+  provision.sql: |
+    \set ON_ERROR_STOP on
+    \getenv seed ASSISTANT_KEY_SEED
+    SET statement_timeout = '60s';
+    SELECT mes_applications.synchroniser($1) > 0 AS partiel \bind :seed \gset
+    \if :partiel
+      DO $end$ BEGIN RAISE EXCEPTION 'des comptes sont en échec, les autres sont à jour'; END $end$;
+    \endif
+  provision.sh: |
+    set -eu
+    seed="${ASSISTANT_KEY_SEED:-}"
+    [ "${#seed}" -ge 32 ] || { echo "graine absente ou trop courte : rien n'est écrit" >&2; exit 1; }
+    exec psql -X -q -v VERBOSITY=terse -f /script/provision.sql
+---
+# Droits et table de suivi, sous le propriétaire de la base. Un échec laisse PinePods en service et fait échouer le sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pinepods-assistant-grants
+  namespace: pinepods
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: pinepods-assistant-grants}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grant
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'pinepods_assistant' AND to_regclass('public."APIKeys"') IS NOT NULL" 2>/dev/null)" = 1 ]; do
+                i=$((i+1)); [ "$i" -ge 60 ] && { echo "rôle ou tables de pinepods indisponibles" >&2; exit 1; }
+                sleep 10
+              done
+              exec psql -X -q -f /script/grants.sql
+          env:
+            - {name: PGHOST, value: pinepods-db-rw.pinepods.svc}
+            - {name: PGDATABASE, value: app}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+            - {name: PGCONNECT_TIMEOUT, value: "10"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: pinepods-db-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: pinepods-db-app, key: password}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: script, mountPath: /script, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: pinepods-assistant}
+        - name: ca
+          secret:
+            secretName: pinepods-db-ca
+            items: [{key: ca.crt, path: ca.crt}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pinepods-assistant
+  namespace: pinepods
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  # KubeJobFailed attend 15 min : avec un seul Job gardé, chaque échec chasse le précédent avant l'alerte.
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: pinepods-assistant}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: provision
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, /script/provision.sh]
+              env:
+                - {name: PGHOST, value: pinepods-db-rw.pinepods.svc}
+                - {name: PGDATABASE, value: app}
+                - {name: PGUSER, value: pinepods_assistant}
+                - {name: PGSSLMODE, value: verify-full}
+                - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: pinepods-assistant-db, key: password}}
+                - name: ASSISTANT_KEY_SEED
+                  valueFrom: {secretKeyRef: {name: pinepods-assistant-seed, key: seed, optional: true}}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: script, mountPath: /script, readOnly: true}
+                - {name: ca, mountPath: /ca, readOnly: true}
+          volumes:
+            - name: script
+              configMap: {name: pinepods-assistant}
+            - name: ca
+              secret:
+                secretName: pinepods-db-ca
+                items: [{key: ca.crt, path: ca.crt}]
+---
+# Les deux tâches : aucune entrée ; sortie vers kube-dns et le PostgreSQL de PinePods seulement. Les politiques Cilium
+# s'additionnent : les deux noms sont exclus de clusterwide-dns-kubeapi (allow-cluster-essentials.yaml), qui ajouterait
+# DNS « * », l'API Kubernetes et 10.0.0.0/8. Cette politique est toute leur sortie.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: pinepods-assistant
+  namespace: pinepods
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [pinepods-assistant, pinepods-assistant-grants]}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: pinepods, cnpg.io/cluster: pinepods-db}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
