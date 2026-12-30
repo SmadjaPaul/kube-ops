@@ -1,0 +1,34 @@
+# Deny par defaut (la regle vide `- {}` active le refus, elle n'autorise rien chez Cilium).
+# Lot 1 : un ordinateur ne sort que vers le DNS du cluster, puis HTTPS 443 vers la liste de noms
+# ci-dessous. Rien vers le LAN, l'API Kubernetes, les metadonnees, IPv6. Les flux de l'API et du worker
+# vers les ordinateurs (ports 6080 et 6100-6199) s'ouvrent dans la PR de bascule, avec leur pendant
+# cote namespace rakazo.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-sandboxes-baseline, namespace: rakazo-sandboxes}
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - {}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: rakazo-computer, namespace: rakazo-sandboxes}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: rakazo-computer}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchName: www.saucedemo.com
+    - toFQDNs:
+        # Donnee, pas du code : un site de plus = une ligne ici. Lot 1 : site de demonstration public.
+        - matchName: www.saucedemo.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

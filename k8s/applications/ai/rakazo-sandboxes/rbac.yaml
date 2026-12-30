@@ -1,0 +1,23 @@
+# Droits de l'API et du worker de Rakazo, dans ce namespace seulement (docs amont self-host-kubernetes).
+# Inertes tant que le ServiceAccount `rakazo` n'a pas de jeton (automountServiceAccountToken: false,
+# k8s/applications/ai/rakazo/serviceaccount.yaml) : la bascule du fournisseur est une PR a part.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: rakazo-computer-manager, namespace: rakazo-sandboxes}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rakazo-computer-manager, namespace: rakazo-sandboxes}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: rakazo-computer-manager}
+subjects:
+  - {kind: ServiceAccount, name: rakazo, namespace: rakazo}

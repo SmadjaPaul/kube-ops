@@ -1,0 +1,3 @@
+# PLT-1114 lot 1 : namespace sans workload tant que SANDBOX_PROVIDER vaut `none`.
+exceptions:
+  observability: "aucun workload ; couverture generique kube-prometheus-stack"
