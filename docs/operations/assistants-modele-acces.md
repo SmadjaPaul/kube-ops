@@ -32,7 +32,8 @@
 | Karakeep | 4 lectures | aucun | clé fixe de Paul | une clé par personne |
 | Sure | lecture | aucun | jeton global + e-mail de Paul | clé par personne (API `/api/v1`), écriture |
 | Home Assistant | lecture, écriture | route par personne (Maureen) | compte commun `agent-maison` | à garder tel quel |
-| Grist, agenda, courriel, SilverBullet, recos | Paul | aucun | clés de Paul | hors périmètre : aucune demande d'usage |
+| Courriel | lecture IMAP seule (D-2026-12-23-05, accord du 30/12/2026) | aucun | identité Migadu de Paul | hors périmètre pour les proches |
+| Grist, agenda, SilverBullet, recos | Paul | aucun | clés de Paul | hors périmètre : aucune demande d'usage |
 
 ## Modèle unique
 
