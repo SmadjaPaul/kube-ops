@@ -31,7 +31,7 @@ const ROUTES = {
   podcasts:     ['/podcasts/mcp', 'mcp-podcasts', K, [], { tool: 'listPodcasts', args: {} }],
   livres:       ['/livres/mcp', 'mcp-livres', K, [], { tool: 'searchBooks', args: { query: { q: 'ESSAI' } } }],
   jeux:         ['/jeux/mcp', 'mcp-jeux', K, [], { tool: 'listRoms', args: {} }],
-  cuisine:      ['/cuisine/mcp', 'mcp-cuisine', K, [], { tool: 'searchRecipes', args: { query: { search: 'ESSAI' } } }],
+  cuisine:      ['/cuisine/mcp', 'mcp-cuisine', K, ['cuisine'], { tool: 'searchRecipes', args: { query: { search: 'ESSAI' } } }],
   galerie:      ['/galerie/mcp', 'mcp-galerie', K, [], { tool: 'listAlbums', args: {} }],
   recettes:     ['/recettes/mcp', 'mcp-recettes', K, ['recettes'], { tool: 'listShoppingLists', args: {} }, 'x-recettes-key'],
   voyages:      ['/voyages/mcp', 'mcp-voyages', C, ['voyages'], { tool: 'list_trips', args: {} }],
@@ -53,6 +53,8 @@ const DESTRUCTIVE = new Set(['delete', 'destroy', 'reset', 'purge', 'send', 'inv
 const SENSIBLE = /(lock|alarm|camera|garage|siren|cover|play_media|webhook|shell|script__(?!maison_musique))/i;
 const destructive = (n) => n.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split('_').some((w) => DESTRUCTIVE.has(w));
 
+// Refus d'une application amont rendu comme contenu par la passerelle (isError faux) : {"detail":"refused"}, 401, 403.
+const REFUS = /"detail":\s*"(refused|unauthorized|forbidden)|clé absente|mal collée/i;
 const out = [];
 const res = (id, st, why = '') => { out.push([id, st]); console.log(`CHECK ${id} ${st}${why ? ' ' + why : ''}`); };
 const arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : (process.argv[i + 1] ?? ''); };
@@ -211,9 +213,9 @@ for (const slug of slugs) {
   if (!tool) { res(id('isolation'), 'BLOCKED', `outil ${probe.tool} absent de tools/list (outils : ${names.filter((n) => /list|search|get/i.test(n)).slice(0, 12).join(",")})`); continue; }
   if (mode === K) {
     const g = await call(path, t.A.token, tool, probe.args, hOf('A', 'pas-une-cle'));
-    res(id('garde-format-cle'), g.refused ? 'PASS' : 'FAIL');
+    res(id('garde-format-cle'), g.refused || REFUS.test(g.text) ? 'PASS' : 'FAIL');
     const n = await call(path, t.A.token, tool, probe.args, {});
-    res(id('sans-cle-refuse'), n.refused ? 'PASS' : 'FAIL');
+    res(id('sans-cle-refuse'), n.refused || REFUS.test(n.text) ? 'PASS' : 'FAIL');
   }
   const a = await call(path, t.A.token, tool, probe.args, hOf('A'));
   const b = await call(path, t.B.token, tool, probe.args, hOf('B'));
