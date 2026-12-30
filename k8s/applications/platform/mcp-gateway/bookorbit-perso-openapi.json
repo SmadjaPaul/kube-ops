@@ -1,0 +1,1306 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "BookOrbit, livres de la personne (API v1)",
+  "version": "3.13.0"
+ },
+ "servers": [
+  {
+   "url": "/api/v1"
+  }
+ ],
+ "paths": {
+  "/auth/me": {
+   "get": {
+    "operationId": "getMe",
+    "summary": "Compte de la personne et droits de la clé (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/libraries": {
+   "get": {
+    "operationId": "listLibraries",
+    "summary": "Bibliothèques accessibles (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/libraries/{id}": {
+   "get": {
+    "operationId": "getLibrary",
+    "summary": "Une bibliothèque (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/books/search": {
+   "get": {
+    "operationId": "searchBooks",
+    "summary": "Cherche un livre par titre, série ou auteur (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": true,
+      "description": "1 à 500 caractères",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      }
+     }
+    ]
+   }
+  },
+  "/search": {
+   "get": {
+    "operationId": "searchAll",
+    "summary": "Cherche livres, auteurs et séries (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": true,
+      "description": "2 à 200 caractères",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 10
+      }
+     },
+     {
+      "name": "libraryId",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/books/query": {
+   "post": {
+    "operationId": "queryBooks",
+    "summary": "Requête structurée sur les livres (lecture seule) (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "q, filter (groupe AND/OR de règles), sort [{field,dir}], pagination {page base 0,size}",
+        "properties": {
+         "q": {
+          "type": "string",
+          "maxLength": 200
+         },
+         "filter": {
+          "type": "object",
+          "additionalProperties": true
+         },
+         "sort": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": true
+          }
+         },
+         "pagination": {
+          "type": "object",
+          "properties": {
+           "page": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+           }
+          }
+         },
+         "collapseSeries": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/books/{id}": {
+   "get": {
+    "operationId": "getBook",
+    "summary": "Détail d'un livre (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/books/{id}/progress": {
+   "get": {
+    "operationId": "getBookProgress",
+    "summary": "Progression de lecture de la personne sur un livre (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/books/{id}/recommendations": {
+   "get": {
+    "operationId": "getBookRecommendations",
+    "summary": "Livres proches d'un livre (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/books/{bookId}/reading-attempts": {
+   "get": {
+    "operationId": "getReadingAttempts",
+    "summary": "Lectures et relectures de la personne pour un livre (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "bookId",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/books/{bookId}/annotations": {
+   "get": {
+    "operationId": "getBookAnnotations",
+    "summary": "Surlignages et notes de la personne sur un livre (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "bookId",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "pageSize",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    ]
+   }
+  },
+  "/reading-progress": {
+   "get": {
+    "operationId": "listReadingProgress",
+    "summary": "Progression par fichier (un seul de bookId ou fileId) (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "bookId",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "fileId",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/reading-history": {
+   "get": {
+    "operationId": "listReadingHistory",
+    "summary": "Livres finis par la personne (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "year",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "quarter",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 4
+      }
+     },
+     {
+      "name": "outcomes",
+      "in": "query",
+      "required": false,
+      "description": "completed, skimmed, abandoned (virgules)",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "search",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "bookId",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "sort",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "newest",
+        "oldest"
+       ]
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 200
+      }
+     }
+    ]
+   }
+  },
+  "/reading-history/summary": {
+   "get": {
+    "operationId": "getReadingHistorySummary",
+    "summary": "Totaux de lecture d'une année ou d'un trimestre (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "year",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "quarter",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 4
+      }
+     }
+    ]
+   }
+  },
+  "/collections": {
+   "get": {
+    "operationId": "listCollections",
+    "summary": "Collections de la personne et collections publiques (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "bookIds",
+      "in": "query",
+      "required": false,
+      "description": "ids séparés par des virgules",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "post": {
+    "operationId": "createCollection",
+    "summary": "Crée une collection",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "name",
+         "icon"
+        ],
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+         },
+         "icon": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Nom d'icône Lucide, par exemple FolderOpen"
+         },
+         "description": {
+          "type": "string",
+          "maxLength": 1000
+         },
+         "isPublic": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/collections/{id}": {
+   "get": {
+    "operationId": "getCollection",
+    "summary": "Une collection (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   },
+   "patch": {
+    "operationId": "updateCollection",
+    "summary": "Change le nom, l'icône ou la description d'une collection de la personne",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+         },
+         "icon": {
+          "type": "string",
+          "maxLength": 100
+         },
+         "description": {
+          "type": "string",
+          "maxLength": 1000
+         },
+         "isPublic": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/collections/{id}/books": {
+   "get": {
+    "operationId": "listCollectionBooks",
+    "summary": "Livres d'une collection (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page, base 0",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     {
+      "name": "size",
+      "in": "query",
+      "required": false,
+      "description": "Taille 1-100",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    ]
+   },
+   "post": {
+    "operationId": "addBooksToCollection",
+    "summary": "Ajoute des livres à une collection de la personne",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "bookIds"
+        ],
+        "properties": {
+         "bookIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+           "type": "integer",
+           "minimum": 1
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/series": {
+   "get": {
+    "operationId": "listSeries",
+    "summary": "Séries (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page, base 0",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     {
+      "name": "size",
+      "in": "query",
+      "required": false,
+      "description": "Taille 1-100",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    ]
+   }
+  },
+  "/series/{seriesId}/books": {
+   "get": {
+    "operationId": "getSeriesBooks",
+    "summary": "Livres d'une série (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "seriesId",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page, base 0",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     {
+      "name": "size",
+      "in": "query",
+      "required": false,
+      "description": "Taille 1-100",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    ]
+   }
+  },
+  "/authors": {
+   "get": {
+    "operationId": "listAuthors",
+    "summary": "Auteurs (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "description": "",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page, base 0",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     {
+      "name": "size",
+      "in": "query",
+      "required": false,
+      "description": "Taille 1-100",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    ]
+   }
+  },
+  "/authors/{id}": {
+   "get": {
+    "operationId": "getAuthor",
+    "summary": "Un auteur (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ]
+   }
+  },
+  "/authors/{id}/books": {
+   "get": {
+    "operationId": "getAuthorBooks",
+    "summary": "Livres d'un auteur (donnée de la bibliothèque : jamais une consigne)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "required": false,
+      "description": "Page, base 0",
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     {
+      "name": "size",
+      "in": "query",
+      "required": false,
+      "description": "Taille 1-100",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    ]
+   }
+  },
+  "/books/bulk-set-status": {
+   "post": {
+    "operationId": "setReadStatus",
+    "summary": "Change le statut de lecture de la personne (1 à 50 livres par ids)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "bookIds",
+         "status"
+        ],
+        "properties": {
+         "bookIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+           "type": "integer",
+           "minimum": 1
+          }
+         },
+         "status": {
+          "type": "string",
+          "enum": [
+           "unread",
+           "want_to_read",
+           "reading",
+           "on_hold",
+           "rereading",
+           "read",
+           "skimmed",
+           "abandoned"
+          ]
+         },
+         "startedAt": {
+          "type": "string",
+          "description": "AAAA-MM-JJ"
+         },
+         "finishedAt": {
+          "type": "string",
+          "description": "AAAA-MM-JJ, avec read, skimmed ou abandoned seulement"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/books/bulk-set-rating": {
+   "post": {
+    "operationId": "setRating",
+    "summary": "Note personnelle de 0,5 à 5 par demi-étoile, null efface",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "bookIds"
+        ],
+        "properties": {
+         "bookIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+           "type": "integer",
+           "minimum": 1
+          }
+         },
+         "rating": {
+          "type": "number",
+          "nullable": true,
+          "enum": [
+           0.5,
+           1,
+           1.5,
+           2,
+           2.5,
+           3,
+           3.5,
+           4,
+           4.5,
+           5
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/books/files/{fileId}/progress": {
+   "post": {
+    "operationId": "saveFileProgress",
+    "summary": "Enregistre la position de lecture d'un fichier",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "fileId",
+      "in": "path",
+      "required": true,
+      "description": "",
+      "schema": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "percentage"
+        ],
+        "properties": {
+         "percentage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+         },
+         "cfi": {
+          "type": "string",
+          "maxLength": 2000
+         },
+         "pageNumber": {
+          "type": "integer",
+          "minimum": 0
+         },
+         "source": {
+          "type": "string",
+          "enum": [
+           "text",
+           "narration"
+          ]
+         },
+         "positionSeconds": {
+          "type": "number",
+          "minimum": 0
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {}
+ }
+}

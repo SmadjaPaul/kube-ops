@@ -1,0 +1,486 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "Immich, photos de la personne (clé collée), sans suppression",
+  "version": "4.0.1"
+ },
+ "servers": [
+  {
+   "url": "/api"
+  }
+ ],
+ "paths": {
+  "/search/metadata": {
+   "post": {
+    "operationId": "searchPhotos",
+    "summary": "Cherche des photos par dates, personnes, albums, lieux, favoris. Récentes d'abord.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "size"
+        ],
+        "properties": {
+         "takenAfter": {
+          "type": "string",
+          "description": "Début, ex. 2026-07-01T00:00:00Z."
+         },
+         "takenBefore": {
+          "type": "string",
+          "description": "Fin, ex. 2026-08-01T00:00:00Z."
+         },
+         "personIds": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+           "type": "string",
+           "format": "uuid"
+          }
+         },
+         "albumIds": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+           "type": "string",
+           "format": "uuid"
+          }
+         },
+         "city": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Ville, comme rendue par listPlaces."
+         },
+         "state": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Région."
+         },
+         "country": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Pays."
+         },
+         "isFavorite": {
+          "type": "boolean"
+         },
+         "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+         },
+         "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/search/smart": {
+   "post": {
+    "operationId": "searchPhotosByText",
+    "summary": "Cherche des photos par contenu ; requête en anglais.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "query",
+         "size"
+        ],
+        "properties": {
+         "query": {
+          "type": "string",
+          "maxLength": 200
+         },
+         "takenAfter": {
+          "type": "string",
+          "description": "Début, ex. 2026-07-01T00:00:00Z."
+         },
+         "takenBefore": {
+          "type": "string",
+          "description": "Fin, ex. 2026-08-01T00:00:00Z."
+         },
+         "city": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Ville, comme rendue par listPlaces."
+         },
+         "state": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Région."
+         },
+         "country": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Pays."
+         },
+         "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+         },
+         "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/albums": {
+   "get": {
+    "operationId": "listAlbums",
+    "summary": "Liste les albums de la personne, partagés compris.",
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createAlbum",
+    "summary": "Crée un album, sans utilisateur invité.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "albumName"
+        ],
+        "properties": {
+         "albumName": {
+          "type": "string",
+          "maxLength": 200
+         },
+         "description": {
+          "type": "string",
+          "maxLength": 1000
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/albums/{id}": {
+   "get": {
+    "operationId": "getAlbum",
+    "summary": "Détail d'un album et de ses photos.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     },
+     {
+      "name": "withoutAssets",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   },
+   "patch": {
+    "operationId": "updateAlbum",
+    "summary": "Change le nom ou la description d'un album, rien d'autre.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+         "albumName": {
+          "type": "string",
+          "maxLength": 200
+         },
+         "description": {
+          "type": "string",
+          "maxLength": 1000,
+          "nullable": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ]
+   }
+  },
+  "/albums/{id}/assets": {
+   "put": {
+    "operationId": "addToAlbum",
+    "summary": "Ajoute des photos à un album (ids de photos).",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "ids"
+        ],
+        "properties": {
+         "ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+           "type": "string",
+           "format": "uuid"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ]
+   }
+  },
+  "/people": {
+   "get": {
+    "operationId": "listPeople",
+    "summary": "Liste les personnes identifiées.",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "maxLength": 100
+      }
+     },
+     {
+      "name": "page",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     {
+      "name": "size",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 50
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/search/person": {
+   "get": {
+    "operationId": "findPerson",
+    "summary": "Trouve une personne par son nom.",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "maxLength": 100
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/search/suggestions": {
+   "get": {
+    "operationId": "listPlaces",
+    "summary": "Liste villes, régions ou pays (noms anglais).",
+    "parameters": [
+     {
+      "name": "type",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "city",
+        "state",
+        "country"
+       ]
+      }
+     },
+     {
+      "name": "country",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "maxLength": 100
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   }
+  },
+  "/assets/{id}": {
+   "get": {
+    "operationId": "getPhoto",
+    "summary": "Détail d'une photo (métadonnées).",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    }
+   },
+   "patch": {
+    "operationId": "updateAsset",
+    "summary": "Change favori, description ou note d'une photo, rien d'autre.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+         "isFavorite": {
+          "type": "boolean"
+         },
+         "description": {
+          "type": "string",
+          "maxLength": 1000,
+          "nullable": true
+         },
+         "rating": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 5,
+          "nullable": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "ok"
+     }
+    },
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "uuid"
+      }
+     }
+    ]
+   }
+  }
+ }
+}
