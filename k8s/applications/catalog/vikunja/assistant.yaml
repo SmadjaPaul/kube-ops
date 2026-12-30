@@ -1,0 +1,362 @@
+# Clés des assistants pour « taches » (docs/operations/assistants-modules.md). La graine est faite dans le cluster ; la passerelle MCP la lit par le
+# store k8s-vikunja. La tâche inscrit dans la base de Vikunja la clé de chaque personne reliée à Authentik : la personne ne crée ni ne
+# colle rien (D-2026-12-28-03). Même modèle qu'Immich (k8s/applications/media/immich/assistant.yaml).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: vikunja-assistant-seed
+  namespace: vikunja
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-assistant-seed
+  namespace: vikunja
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: vikunja-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: vikunja-assistant-seed
+---
+# Mot de passe du rôle borné vikunja_assistant (spec.managed.roles de database.yaml).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: vikunja-assistant-db
+  namespace: vikunja
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-assistant-db
+  namespace: vikunja
+  annotations:
+    kube-ops.io/secret-class: T1
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: vikunja-assistant-db
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      type: kubernetes.io/basic-auth
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      data:
+        username: vikunja_assistant
+        password: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: vikunja-assistant-db
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vikunja-assistant
+  namespace: vikunja
+data:
+  # Joué par le propriétaire de la base (rôle `vikunja`). vikunja_assistant n'a AUCUN droit sur une table : il exécute
+  # `mes_applications.synchroniser(graine)`, qui agit avec les droits du propriétaire (SECURITY DEFINER, search_path
+  # figé) et ne prend que la graine. Comptes, droits et lignes touchées sont fixés ici. Une clé par compte lié à
+  # Authentik, actif, au sujet unique : sha256 du jeton « tk_ » + sha256(graine:vikunja:sujet), la seule valeur que
+  # Vikunja garde (token_sha256, 2.8.0). Les droits sont ceux de `droits()` : jamais de mise à jour ni de suppression.
+  # La table de suivi retient la clé inscrite : un jeton disparu (la personne l'a supprimé) n'est plus jamais recréé.
+  # `public` : la restauration d'une sauvegarde de base l'ouvre en écriture à tous ; ce droit est retiré, et la fonction
+  # refuse tant qu'il est là. Version relue : Vikunja 2.8.0 ; une colonne de plus ou de moins arrête toute écriture.
+  grants.sql: |
+    \set ON_ERROR_STOP on
+    BEGIN;
+    SET LOCAL lock_timeout = '10s';
+    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    CREATE SCHEMA IF NOT EXISTS mes_applications;
+    CREATE TABLE IF NOT EXISTS mes_applications.cle_assistant (
+      user_id bigint PRIMARY KEY, key_id bigint NOT NULL, key_hash text NOT NULL);
+
+    -- Les droits du jeton : lecture et création courantes, aucune mise à jour ni suppression (groupes et permissions de
+    -- pkg/models/api_routes.go, 2.8.0). Fixés ici, jamais passés en paramètre.
+    CREATE OR REPLACE FUNCTION mes_applications.droits() RETURNS text
+    LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
+      SELECT '{"projects":["read_all","read_one","create"],"tasks":["read_all","read_one","create"],"labels":["read_all","create"],"tasks_labels":["read_all","create"],"tasks_comments":["read_all","create"]}'
+    $fn$;
+
+    -- Les clés attendues : par compte admissible, l'empreinte du jeton « tk_ » + sha256(graine:vikunja:sujet). Vikunja
+    -- garde sha256 du jeton entier (token_sha256, HashAPIToken, 2.8.0). Un compte au sujet partagé n'a pas de clé.
+    DROP FUNCTION IF EXISTS mes_applications.eligibles(text);
+    CREATE FUNCTION mes_applications.eligibles(seed text)
+    RETURNS TABLE (user_id bigint, hash text)
+    LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
+      SELECT u.id, encode(sha256(convert_to('tk_' || encode(sha256(convert_to(seed || ':vikunja:' || u.subject, 'UTF8')), 'hex'), 'UTF8')), 'hex')
+      FROM public.users u
+      WHERE u.subject ~ '^[0-9a-f]{64}$' AND rtrim(u.issuer, '/') = 'https://auth.smadja.dev/application/o/vikunja'
+        AND COALESCE(u.status, 0) = 0 AND COALESCE(u.bot_owner_id, 0) = 0
+        AND COALESCE(u.deletion_scheduled_at, 'epoch'::timestamp) < '2000-01-01'
+        AND NOT EXISTS (SELECT 1 FROM public.users o WHERE o.subject = u.subject AND o.id <> u.id)
+    $fn$;
+
+    CREATE OR REPLACE FUNCTION mes_applications.synchroniser(seed text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '10s' AS $fn$
+    DECLARE
+      colonnes text; manque text; r record; neuve bigint; echecs integer := 0;
+    BEGIN
+      IF seed IS NULL OR length(seed) < 32 THEN
+        RAISE EXCEPTION 'graine absente ou trop courte, rien n''est écrit';
+      END IF;
+      IF has_schema_privilege('vikunja_assistant', 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'schéma public ouvert en écriture (restauration ?), rien n''est écrit : synchroniser vikunja';
+      END IF;
+      SELECT string_agg(attname::text, ',' ORDER BY attname COLLATE "C") INTO colonnes
+        FROM pg_attribute WHERE attrelid = to_regclass('public.api_tokens') AND attnum > 0 AND NOT attisdropped;
+      IF colonnes IS DISTINCT FROM 'created,expires_at,id,owner_id,permissions,title,token_hash,token_last_eight,token_salt,token_sha256' THEN
+        RAISE EXCEPTION 'schéma de api_tokens changé, rien n''est écrit : relire Vikunja';
+      END IF;
+      SELECT string_agg(w.col, ', ') INTO manque FROM unnest(ARRAY['id', 'subject', 'issuer', 'status', 'bot_owner_id', 'deletion_scheduled_at']) AS w(col)
+      WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.users') AND a.attname = w.col AND NOT a.attisdropped);
+      IF manque IS NOT NULL THEN
+        RAISE EXCEPTION 'schéma de users changé, rien n''est écrit : %', manque;
+      END IF;
+      -- Jetons suivis encore intacts : retirés (compte délié ou supprimé), ou remplacés (graine ou droits changés).
+      -- Un jeton supprimé par la personne n'est plus jamais touché ni recréé.
+      FOR r IN SELECT c.user_id, c.key_id, c.key_hash, e.hash
+          FROM mes_applications.cle_assistant c
+          JOIN public.api_tokens k ON k.id = c.key_id AND k.owner_id = c.user_id AND k.token_sha256 = c.key_hash
+          LEFT JOIN mes_applications.eligibles(seed) e ON e.user_id = c.user_id
+          WHERE e.hash IS NULL OR e.hash <> c.key_hash OR k.permissions::text::jsonb <> mes_applications.droits()::jsonb
+      LOOP
+        DELETE FROM public.api_tokens WHERE id = r.key_id AND token_sha256 = r.key_hash;
+        CONTINUE WHEN NOT FOUND;
+        IF r.hash IS NULL THEN
+          DELETE FROM mes_applications.cle_assistant WHERE user_id = r.user_id;
+        ELSE
+          INSERT INTO public.api_tokens (title, token_sha256, permissions, expires_at, owner_id, created)
+          VALUES ('Assistant (Mes applications)', r.hash, mes_applications.droits()::json, now() + interval '100 years', r.user_id, now())
+          RETURNING id INTO neuve;
+          UPDATE mes_applications.cle_assistant SET key_id = neuve, key_hash = r.hash WHERE user_id = r.user_id;
+        END IF;
+      END LOOP;
+      -- Comptes jamais inscrits, un par un : un échec n'arrête pas les autres.
+      FOR r IN SELECT e.user_id, e.hash FROM mes_applications.eligibles(seed) e
+          WHERE NOT EXISTS (SELECT 1 FROM mes_applications.cle_assistant c WHERE c.user_id = e.user_id)
+      LOOP
+        BEGIN
+          INSERT INTO public.api_tokens (title, token_sha256, permissions, expires_at, owner_id, created)
+          VALUES ('Assistant (Mes applications)', r.hash, mes_applications.droits()::json, now() + interval '100 years', r.user_id, now())
+          RETURNING id INTO neuve;
+          INSERT INTO mes_applications.cle_assistant (user_id, key_id, key_hash) VALUES (r.user_id, neuve, r.hash);
+        EXCEPTION WHEN OTHERS THEN
+          echecs := echecs + 1;
+          RAISE WARNING 'un compte non inscrit (SQLSTATE %)', SQLSTATE;
+        END;
+      END LOOP;
+      RETURN echecs;
+    END
+    $fn$;
+
+    REVOKE ALL ON FUNCTION mes_applications.droits(), mes_applications.eligibles(text), mes_applications.synchroniser(text) FROM PUBLIC;
+    REVOKE ALL ON public.users, public.api_tokens, mes_applications.cle_assistant FROM vikunja_assistant;
+    REVOKE ALL ON SCHEMA mes_applications FROM PUBLIC;
+    GRANT CONNECT ON DATABASE vikunja TO vikunja_assistant;
+    GRANT USAGE ON SCHEMA mes_applications TO vikunja_assistant;
+    GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO vikunja_assistant;
+    COMMIT;
+  # La graine passe en paramètre (\bind), hors du texte des requêtes.
+  provision.sql: |
+    \set ON_ERROR_STOP on
+    \getenv seed ASSISTANT_KEY_SEED
+    SET statement_timeout = '60s';
+    SELECT mes_applications.synchroniser($1) > 0 AS partiel \bind :seed \gset
+    \if :partiel
+      DO $end$ BEGIN RAISE EXCEPTION 'des comptes sont en échec, les autres sont à jour'; END $end$;
+    \endif
+  provision.sh: |
+    set -eu
+    seed="${ASSISTANT_KEY_SEED:-}"
+    [ "${#seed}" -ge 32 ] || { echo "graine absente ou trop courte : rien n'est écrit" >&2; exit 1; }
+    exec psql -X -q -v VERBOSITY=terse -f /script/provision.sql
+---
+# Droits et table de suivi, sous le propriétaire de la base. Un échec laisse Vikunja en service et fait échouer le sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vikunja-assistant-grants
+  namespace: vikunja
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: vikunja-assistant-grants}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grant
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'vikunja_assistant' AND to_regclass('public.api_tokens') IS NOT NULL" 2>/dev/null)" = 1 ]; do
+                i=$((i+1)); [ "$i" -ge 60 ] && { echo "rôle ou tables de Vikunja indisponibles" >&2; exit 1; }
+                sleep 10
+              done
+              exec psql -X -q -f /script/grants.sql
+          env:
+            - {name: PGHOST, value: vikunja-postgresql-rw.vikunja.svc}
+            - {name: PGDATABASE, value: vikunja}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+            - {name: PGCONNECT_TIMEOUT, value: "10"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: vikunja-postgresql-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: vikunja-postgresql-app, key: password}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: script, mountPath: /script, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: vikunja-assistant}
+        - name: ca
+          secret:
+            secretName: vikunja-postgresql-ca
+            items: [{key: ca.crt, path: ca.crt}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vikunja-assistant
+  namespace: vikunja
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  # KubeJobFailed attend 15 min : avec un seul Job gardé, chaque échec chasse le précédent avant l'alerte.
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: vikunja-assistant}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: provision
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, /script/provision.sh]
+              env:
+                - {name: PGHOST, value: vikunja-postgresql-rw.vikunja.svc}
+                - {name: PGDATABASE, value: vikunja}
+                - {name: PGUSER, value: vikunja_assistant}
+                - {name: PGSSLMODE, value: verify-full}
+                - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: vikunja-assistant-db, key: password}}
+                - name: ASSISTANT_KEY_SEED
+                  valueFrom: {secretKeyRef: {name: vikunja-assistant-seed, key: seed, optional: true}}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: script, mountPath: /script, readOnly: true}
+                - {name: ca, mountPath: /ca, readOnly: true}
+          volumes:
+            - name: script
+              configMap: {name: vikunja-assistant}
+            - name: ca
+              secret:
+                secretName: vikunja-postgresql-ca
+                items: [{key: ca.crt, path: ca.crt}]
+---
+# Les deux tâches : aucune entrée ; sortie vers kube-dns et le PostgreSQL de Vikunja seulement. Les politiques Cilium
+# s'additionnent : les deux noms sont exclus de clusterwide-dns-kubeapi (allow-cluster-essentials.yaml), qui ajouterait
+# DNS « * », l'API Kubernetes et 10.0.0.0/8. Cette politique est toute leur sortie.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: vikunja-assistant
+  namespace: vikunja
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [vikunja-assistant, vikunja-assistant-grants]}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: vikunja, cnpg.io/cluster: vikunja-postgresql}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}

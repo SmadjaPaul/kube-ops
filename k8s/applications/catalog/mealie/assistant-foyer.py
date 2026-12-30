@@ -31,7 +31,7 @@ UUID = r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 # y ajouter ou y cocher un article, y verser une recette. Ni DELETE, ni compte, ni foyer, ni import d'une adresse.
 WRITES = {
     "POST": re.compile(
-        r"/api/(recipes/create/html-or-json|households/mealplans|households/shopping/(lists|items)"
+        r"/api/(recipes|households/mealplans|households/shopping/(lists|items)"
         rf"|households/shopping/lists/{UUID}/recipe)"
     ),
     "PUT": re.compile(rf"/api/households/shopping/items/{UUID}"),

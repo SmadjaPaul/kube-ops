@@ -136,6 +136,44 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: mcp-gateway-vikunja-seed-slot
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mcp-gateway-vikunja-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mcp-gateway-seed-slot
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-gateway-sure-seed-slot
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mcp-gateway-sure-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mcp-gateway-seed-slot
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: mcp-gateway-rustical-seed-slot
   annotations:
     kube-ops.io/secret-class: T5

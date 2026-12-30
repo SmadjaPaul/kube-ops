@@ -128,9 +128,12 @@ La route `/cuisine/mcp` (client `mcp-cuisine`, portée `cuisine`) ne demande plu
 reprend la clé calculée de « Mes applications » : la passerelle calcule `sha256(graine:mealie:adresse signée)`, le
 traducteur du pod de Mealie la change en jeton d'une minute du compte, et Mealie applique ses droits et son foyer.
 Le traducteur admet, en plus des cinq lectures, sept écritures par une liste fermée de méthodes et de chemins : recette
-(`POST /recipes/create/html-or-json`, `PATCH /recipes/{slug}`), menu (`POST /households/mealplans`), listes de courses
+(`POST /recipes` : nom seul, puis `PATCH /recipes/{slug}` pour le texte ; pas d'import par adresse : Mealie irait chercher une adresse choisie par le modèle), menu (`POST /households/mealplans`), listes de courses
 (`POST` listes, articles, recette versée à une liste ; `PUT` d'un article). Jamais de `DELETE`, de compte, de foyer ni
 d'import d'adresse. Corps JSON de 64 Ko au plus. La base reste ouverte en lecture seule.
 Preuves : `tests/harness/mealie-assistant-test.sh` et `tests/harness/mcp-gateway-contract-test.sh` (STATIC).
 RUNTIME NOT_TESTED : essai à deux comptes (`tests/e2e/essai-deux-comptes.mjs`, cible `cuisine`).
 Retour arrière : revenir sur la fusion ; les jetons collés de l'ancienne route ne servent plus et se suppriment dans Mealie.
+
+Création d'une recette (30/12/2026) : `createRecipe` crée une recette vide à partir de son nom et rend son identifiant ; `updateRecipe` y met ensuite le texte (Mealie attend un nom seul sur `POST /recipes`, pas le corps de l'ancien outil). Pas d'import par adresse.
+Foyer : deux comptes du même foyer Mealie partagent recettes, menu et listes de courses, et leurs assistants aussi. Mettre chaque personne dans son foyer si ce partage n'est pas voulu.

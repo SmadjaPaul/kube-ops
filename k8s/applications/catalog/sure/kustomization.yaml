@@ -14,3 +14,5 @@ resources:
   - service-route.yaml
   - networkpolicy.yaml
   - networkpolicy-data.yaml
+  - assistant.yaml
+  - eso-k8s-reader-rbac.yaml

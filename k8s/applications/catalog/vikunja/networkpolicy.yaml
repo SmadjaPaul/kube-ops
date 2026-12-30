@@ -22,6 +22,15 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "5432" }
+    # Tâches des clés des assistants (assistant.yaml) : leur seule entrée dans la base.
+    - fromEndpoints:
+        - matchExpressions:
+            - {key: app.kubernetes.io/name, operator: In, values: [vikunja-assistant, vikunja-assistant-grants]}
+          matchLabels:
+            k8s:io.kubernetes.pod.namespace: vikunja
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5432" }
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: cnpg-system
