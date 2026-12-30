@@ -121,3 +121,6 @@ PROMTOOL="$promtool" bash tests/harness/orilue-pipeline-alerts-promtool-test.sh
 # Même raison : le test promtool des alertes Authentik n'a pas d'autre étape CI
 # où promtool est installé.
 PROMTOOL="$promtool" bash tests/harness/authentik-alerts-promtool-test.sh
+
+# PRD-237 : meme raison : le test promtool de FantomesMuet.
+PROMTOOL="$promtool" bash tests/harness/fantomes-alertes-promtool-test.sh

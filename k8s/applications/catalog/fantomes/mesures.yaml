@@ -37,12 +37,17 @@ spec:
             description: "Envoi interrompu : la personne doit dire dans l'interface si la lettre est partie."
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/fantomes.md#alertes
         - alert: FantomesMuet
-          expr: absent(fantomes_derniere_passe_secondes{namespace="fantomes"})
+          # La jauge garde le dernier instant tant que le pod répond : juger aussi son âge.
+          # envoi passe chaque minute, releve chaque quart d'heure, relances chaque jour.
+          expr: >-
+            absent(fantomes_derniere_passe_secondes{namespace="fantomes"})
+            or time() - max by (namespace, tache) (fantomes_derniere_passe_secondes{namespace="fantomes", tache!="relances"}) > 3600
+            or time() - max by (namespace, tache) (fantomes_derniere_passe_secondes{namespace="fantomes", tache="relances"}) > 172800
           for: 30m
           labels:
             severity: warning
             automation: investigate
           annotations:
-            summary: "Chasse aux fantômes : plus aucune tâche planifiée"
+            summary: "Chasse aux fantômes : une tâche planifiée ne passe plus"
             description: "Lire le pod fantomes et la collecte."
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/fantomes.md#alertes
