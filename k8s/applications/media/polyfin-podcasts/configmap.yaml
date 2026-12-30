@@ -39,13 +39,33 @@ data:
         .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
         .replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&").trim();
 
+    // Lecture sans RegExp construite : les noms de balises sont des constantes, mais la règle
+    // semgrep l'interdit ; indexOf suffit et reste linéaire.
+    const openAt = (xml, name, from = 0) => {
+      const lower = xml.toLowerCase();
+      const needle = `<${name.toLowerCase()}`;
+      for (let i = lower.indexOf(needle, from); i !== -1; i = lower.indexOf(needle, i + 1)) {
+        const c = lower[i + needle.length];
+        if (c === ">" || c === "/" || c === " " || c === "\n" || c === "\t" || c === "\r") return i;
+      }
+      return -1;
+    };
     const tag = (xml, name) => {
-      const m = xml.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i"));
-      return m ? decodeEntities(m[1]) : "";
+      const i = openAt(xml, name);
+      if (i === -1) return "";
+      const gt = xml.indexOf(">", i);
+      if (gt === -1 || xml[gt - 1] === "/") return "";
+      const end = xml.toLowerCase().indexOf(`</${name.toLowerCase()}>`, gt);
+      return end === -1 ? "" : decodeEntities(xml.slice(gt + 1, end));
     };
     const attr = (xml, name, a) => {
-      const m = xml.match(new RegExp(`<${name}\\b[^>]*\\s${a}="([^"]*)"`, "i"));
-      return m ? decodeEntities(m[1]) : "";
+      const i = openAt(xml, name);
+      if (i === -1) return "";
+      const el = xml.slice(i, xml.indexOf(">", i) + 1);
+      const k = el.indexOf(` ${a}="`);
+      if (k === -1) return "";
+      const v = k + a.length + 3;
+      return decodeEntities(el.slice(v, el.indexOf('"', v)));
     };
 
     export function parseDuration(s) {
