@@ -24,6 +24,7 @@ resources:
   - rakazo-oidc-externalsecret.yaml
   # PLT-1075 : client OIDC Postmill (secret genere dans le cluster).
   - postmill-oidc-externalsecret.yaml
+  - highwater-oidc-externalsecret.yaml
   - oidc-trek.yaml
   - oidc-mcp-gateway--fichiers.yaml
   - oidc-recos.yaml
@@ -98,6 +99,7 @@ configMapGenerator:
       # PLT-988 : OIDC prive Rakazo (secret client genere dans le cluster, envFrom oidc-rakazo).
       - ./blueprints/apps-rakazo.yaml
       - ./blueprints/apps-postmill.yaml
+      - ./blueprints/apps-highwater.yaml
       # PLT-805 : OIDC interne SilverBullet (secret client genere par Authentik).
       - ./blueprints/apps-silverbullet.yaml
       # PLT-825 : OIDC prive Grist (Personal Data Capture) ; le secret client est genere

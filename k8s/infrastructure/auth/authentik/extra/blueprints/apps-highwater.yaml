@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# Highwater (suivi des coûts) : OIDC privé. L'identifiant client est un littéral Git ; le secret client
+# naît dans le cluster (source oidc-highwater, ESO), aucune valeur dans Git.
+# Highwater exige une revendication de domaine (hd) et demande la seule portée `openid email profile` :
+# le mappage ci-dessous rattache `hd` à `profile`, pour ce seul fournisseur (même motif que Grist pour `email`).
+# L'autorisation reste dans la configuration de Highwater (authorized_users).
+version: 1
+metadata:
+  name: Apps - Highwater
+entries:
+  - id: highwater_domain_claim
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "Highwater: domain claim"}
+    attrs:
+      name: "Highwater: domain claim"
+      scope_name: profile
+      description: Domaine du compte, exigé par Highwater
+      expression: 'return {"hd": "smadja.dev"}'
+  - id: highwater_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: k8s.smadja.dev/tools/highwater
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: highwater
+      client_secret: !Env HIGHWATER_OIDC_CLIENT_SECRET
+      redirect_uris:
+        - {url: https://highwater.smadja.dev/auth/callback, matching_mode: strict}
+      sub_mode: hashed_user_id
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "email"]]
+        - !KeyOf highwater_domain_claim
+  - id: highwater_application
+    model: authentik_core.application
+    identifiers: {slug: highwater}
+    attrs:
+      name: Highwater
+      group: Plateforme
+      meta_launch_url: https://highwater.smadja.dev
+      provider: !KeyOf highwater_provider
+      policy_engine_mode: any
+  # Seuls les administrateurs Authentik ouvrent l'application.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf highwater_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 10}
