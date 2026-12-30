@@ -160,8 +160,8 @@ entries:
       scope_name: voyages
       description: >-
         Lire tes voyages dans TREK et les remplir jour par jour (lieux, réservations, budget, bagages, tâches), sans rien
-        supprimer ni partager. Les textes de tes voyages, y compris ceux de tes proches, passent par le fournisseur du
-        modèle de ton assistant (MiniMax).
+        supprimer ni partager. Les textes de tes voyages, y compris ceux de tes proches, sont envoyés au modèle de ton
+        assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic).
       expression: |
         return {"voyages": True}
   # Photos par « Mes photos » (docs/operations/photos-assistant.md). Portée à part : la page de consentement nomme les
