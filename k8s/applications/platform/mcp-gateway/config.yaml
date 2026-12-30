@@ -1850,6 +1850,120 @@ binds:
                             location: {header: {name: x-api-key}}
                         http:
                           requestTimeout: 19s
+          # Ma messagerie (Element, Matrix) of the person (PLT-1107, D-2026-12-29-05): READ ONLY, nothing is sent. Same model as `budget`: the
+          # person puts their own Matrix access key in their own connector (X-Cle-Personnelle); the key names the account and the allow list is the
+          # ceiling. Sending, joining, leaving, inviting, redacting, read receipts and every room or account change are absent from
+          # matrix-perso-openapi.json. A draft is text the assistant shows in the chat; the person sends it from Element. docs/operations/assistants-element-postmill.md.
+          - name: messagerie
+            matches:
+              - path: {exact: /messagerie/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/messagerie/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/messagerie/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-messagerie/
+                audiences: [mcp-messagerie]
+                clientId: mcp-messagerie
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/messagerie/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "messagerie" && mcp.tool.name in ["whoami", "listJoinedRooms", "getRoomName", "getRoomTopic", "listRoomMembers", "listRoomMessages", "getRoomEvent", "getEventContext", "searchMessages"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_.-]{20,200}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé d'accès Matrix seule (voir le guide Element)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: messagerie
+                      openapi:
+                        host: https://matrix.smadja.dev
+                        schema: {file: /config/matrix-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
+          # Mes brouillons (Postmill) of the person (PLT-1107, D-2026-12-29-05): reads, text generation and DRAFTS only. The person puts their own
+          # Postmill key in their own connector (X-Cle-Personnelle). A post is created only with type draft on every post (same guard as
+          # paul-agent-postmill): a draft starts no publishing workflow, the person publishes from Postmill. No image generation, design,
+          # campaign, statistic or upload. docs/operations/assistants-element-postmill.md.
+          - name: brouillons
+            matches:
+              - path: {exact: /brouillons/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/brouillons/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/brouillons/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-brouillons/
+                audiences: [mcp-brouillons]
+                clientId: mcp-brouillons
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/brouillons/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in ["integrationList", "integrationSchema", "listPosts", "getPost", "filesSearch", "brandProfile", "brandMemorySearch"]
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in ["generatePostContent", "integrationSchedulePostTool"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_.-]{16,200}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé Postmill seule (Réglages, API publique)."
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("chedulePostTool") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
+                      size(mcp.params.arguments.socialPost) > 0 &&
+                      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))
+                    reject: only drafts are admitted, set type to draft on every post
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    # Native MCP of Postmill (nginx strips /api). The person's own key; the service key of paul-agent-postmill is never used here.
+                    - name: postmill
+                      mcp:
+                        host: http://postmill.postmill.svc.cluster.local/api/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 50s
           # Photos of the person in Immich, four reads, with no key to create or paste. The gateway computes the key from a seed
           # made in the cluster and the signed subject of the person; only its hash is in Immich, on the account linked to that
           # subject, with three read permissions (k8s/applications/media/immich/assistant.yaml), an administrator's account included. No other
