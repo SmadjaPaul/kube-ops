@@ -30,6 +30,7 @@ La personne ajoute le connecteur personnalisé « Moi uniquement » à l'adresse
 | Jeux | `/jeux/mcp` | RomM, jeton client (portées me, roms, platforms, collections, assets, roms.user) |
 | Cuisine | `/cuisine/mcp` | Mealie, Profil, Jetons d'API |
 | Galerie | `/galerie/mcp` | Immich, Clés d'API : `asset.read`, `album.read`, `person.read`, `asset.update`, `album.create`, `album.update`, `albumAsset.create` |
+| Musique | `/musique/mcp` | Polyfin, Mon compte, Applications de musique, « Créer un mot de passe », bouton Copier (16 caractères, sans espaces) ; voir [assistants-musique.md](assistants-musique.md) |
 
 Chaque personne range sa clé dans son gestionnaire de mots de passe. Aucun outil ne reçoit d'identifiant bancaire (Sure : la personne se connecte elle-même à sa banque).
 

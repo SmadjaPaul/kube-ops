@@ -49,6 +49,7 @@ application	mcp-sante
 application	mcp-budget
 application	mcp-cuisine
 application	mcp-galerie
+application	mcp-musique
 application	mcp-livres
 application	mcp-jeux
 application	mcp-favoris
@@ -132,6 +133,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/budget
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/cuisine
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/galerie
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/musique
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/livres
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/jeux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/favoris
