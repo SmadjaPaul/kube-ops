@@ -1,6 +1,6 @@
 # Inventaire : l'assistant de chaque personne dans les applications auto-hébergées
 
-**Conclusion.** Sur 20 applications personnelles, 6 sont reliées en lecture (kube-ops, certaines avec une écriture bornée). Cinq modules sont préparés en brouillon : Sure (#3394), puis Karakeep, Grist, Vikunja et PinePods (#3396). Aucune application ne demande un fork d'après ce qui est lu à la source. Aucune des applications lues n'accepte le jeton Authentik sur son API (Karakeep, Grist, Vikunja, PinePods, Mealie, Miniflux, Sure, RomM, Immich, Home Assistant : prouvé « non » au tag installé ; seule OpenCloud passe, par échange de jeton). Donc un geste par application pour les clés collées, zéro pour les clés calculées. Niveau de preuve : `STATIC`. Rien n'est déployé : `NOT_TESTED`.
+**Conclusion.** Sur 20 applications personnelles, 6 sont reliées en lecture (kube-ops, certaines avec une écriture bornée). Cinq modules sont préparés en brouillon : Sure (#3394, fusionné), puis Karakeep, Grist, Vikunja et PinePods, fusionnés avec BookOrbit, RomM, Mealie et Immich (#3405). Aucune application ne demande un fork d'après ce qui est lu à la source. Aucune des applications lues n'accepte le jeton Authentik sur son API (Karakeep, Grist, Vikunja, PinePods, Mealie, Miniflux, Sure, RomM, Immich, Home Assistant : prouvé « non » au tag installé ; seule OpenCloud passe, par échange de jeton). Donc un geste par application pour les clés collées, zéro pour les clés calculées. Niveau de preuve : `STATIC`. Rien n'est déployé : `NOT_TESTED`.
 
 Hors de cette liste, volontairement : Vaultwarden (déjà décidé, PRD-231 et D-2026-12-25-06 : collection « Agent » choisie par la personne ; suivi dans le fil « Partager des secrets choisis avec son agent »), outils d'administration (Argo CD, Grafana, Proxmox, UniFi, Authentik, Optio, RHDH, Fleet, Headwind) : voie admin IA, pas assistant personnel.
 
@@ -30,19 +30,19 @@ Légende « Accès par personne » : **calculée** = la passerelle calcule la cl
 | Livres (BookOrbit) | Paul (adaptateur MCP) | à relire | oui | non | module après lecture de l'API |
 | Jeux rétro (RomM) | Paul (adaptateur MCP) | à relire | oui | non | module après lecture de l'API |
 | Notes (SilverBullet) | Paul, Maureen | clé de la passerelle | oui | oui | prêt côté Paul ; par personne à relire |
-| Films et séries (Polyfin) | aucun | à relire | oui | non | module de lecture, faible intérêt |
+| Films et séries (Polyfin) | aucun | à relire | oui | non | module musique avec playlists proposé (#3428, non fusionné) |
 | Mes recommandations (`recos`) | aucun | OIDC, code à nous | oui | oui | module : API à écrire dans l'application |
 | Outils PDF (Stirling), Recherche (SearXNG) | aucun | sans compte | outil | n/a | prêt : outils sans donnée de personne, un module partagé |
-| Messagerie (Element/Matrix) | aucun | jeton = identité complète | oui | envoi | décidé (D-2026-12-29-04) : lecture et brouillons ; envoi seulement après une confirmation technique de la personne, sinon lecture et brouillons |
-| Maison (Home Assistant) | route, compte commun du foyer | commun (D-2026-12-29-04) | oui | oui | prêt ; hors portée : administration ; commandes sensibles (serrures, alarme, caméras) à lister avant mise en service |
-| Publication (Postmill) | Paul | clé de Paul | oui | brouillons | décidé (D-2026-12-29-04) : brouillons ; publication seulement après une confirmation technique de la personne |
+| Messagerie (Element/Matrix) | aucun | jeton = identité complète | oui | envoi | décidé (D-2026-12-29-05) : lecture et brouillons seulement, sans outil d'envoi (#3427) |
+| Maison (Home Assistant) | route, compte commun du foyer | commun (D-2026-12-29-04) | oui | oui | route commune `/maison-agent` dans #3425, non fusionnée ; hors portée : administration ; commandes sensibles (serrures, alarme, caméras) à lister avant mise en service |
+| Publication (Postmill) | Paul | clé de Paul | oui | brouillons | décidé (D-2026-12-29-05) : brouillons seulement, sans outil de publication (#3427) |
 | Notifications (ntfy), Trilium | aucun | à relire | oui | oui | module si usage ; Trilium est mono-utilisateur (une instance par personne) |
 
 ## Pour 9 h : prêt, un geste, pas possible
 
 | Statut | Applications | Gestes restants par personne |
 |---|---|---|
-| **Prêt** (relié, kube-ops) | Paperless, Miniflux, Mealie, Immich, SparkyFitness (lecture ; écritures bornées pour certaines) ; OpenCloud (dossier `Agent`) ; Home Assistant (commun) | 0 (clé calculée) ; OpenCloud : 1 connexion |
+| **Prêt** (relié, kube-ops) | Paperless, Miniflux, Mealie, Immich, SparkyFitness (lecture ; écritures bornées pour certaines) ; OpenCloud (dossier `Agent`) ; Home Assistant (commun, après #3425) | 0 (clé calculée) ; OpenCloud : 1 connexion |
 | **Prêt à activer avec un geste** (PR en brouillon, activation après les travaux et l'essai à deux comptes) | Sure, Karakeep, Grist, Vikunja, PinePods | 1 par application : créer sa clé, la coller dans son connecteur |
 | **À préparer** (API à lire ou écriture à ajouter) | écritures Mealie, SparkyFitness, Immich ; BookOrbit, RomM, TREK par personne, RustiCal, `recos`, Polyfin | 0 à 1 selon l'application |
 | **Brouillons seulement** | Element, Postmill (proches) | confirmation technique de la personne avant tout envoi |
