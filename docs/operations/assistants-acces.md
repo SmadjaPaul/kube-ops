@@ -7,6 +7,8 @@ dans `config.yaml`, comparée par le test de contrat).
 
 Modèle cible et écarts à combler (Sure, TREK, Karakeep, écriture par défaut) : [assistants-modele-acces.md](assistants-modele-acces.md).
 
+Accueil d'un proche, gestes à supprimer et scénario d'essai : [accueil-libre-service.md](accueil-libre-service.md).
+
 ## Chaîne
 
 ```text
