@@ -209,16 +209,18 @@ Mode Cilium : `k8s/infrastructure/network/policies/README.md` annonce `policyAud
 le ConfigMap `cilium-config` a `enable-policy=default` et aucune clé `policy-audit-mode`. Les refus des
 CiliumNetworkPolicy sont donc appliqués.
 
-### Premier lot du navigateur isolé (PLT-1114, D-2026-12-30-02) : préparé, inerte
+### Premier lot du navigateur isolé (PLT-1114, D-2026-12-30-02) : lot inerte puis bascule
 
 Contenu : `k8s/applications/ai/rakazo-sandboxes/` (namespace `baseline`, un pod, droits `rakazo-computer-manager` limités à ce namespace, CiliumNetworkPolicy deny par défaut avec sortie HTTPS vers `www.saucedemo.com` seulement) et la garde d'admission `rakazo-sandboxes-computer-guard` (`k8s/infrastructure/security/policies/rakazo-sandboxes.yaml`, en Audit, liste de bots vide). Rien ne s'exécute : `SANDBOX_PROVIDER` reste `none` et le ServiceAccount `rakazo` n'a pas de jeton. Rendu `STATIC` seulement.
 
-PR de bascule, à part, avec l'accord nommé de Paul, dans cet ordre :
-1. Garde d'admission : `validationActions: [Deny]`, `botsAdmis` = l'identifiant du bot de test ; la politique doit être active avant tout pod.
+La PR de bascule (cette section en décrit le contenu ; elle suit la fusion du lot, avec l'accord nommé de Paul) fait, dans cet ordre :
+1. Garde d'admission : `validationActions: [Deny]`, `botsAdmis` vide au départ (`failurePolicy: Fail`) ; la politique doit être active avant tout pod.
 2. Côté `rakazo` : `automountServiceAccountToken: true` sur l'API et le worker seulement, une règle `toEntities: [kube-apiserver]` sur 6443 pour eux, egress de l'API, du worker et du web vers les pods `app.kubernetes.io/name=rakazo-computer` du namespace `rakazo-sandboxes` (6080, 6100-6199), et l'ingress correspondant dans `rakazo-sandboxes`.
 3. Configuration : `SANDBOX_PROVIDER=kubernetes`, `KUBERNETES_SANDBOX_NAMESPACE=rakazo-sandboxes`, `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME=gvisor`, `KUBERNETES_SANDBOX_COMPUTER_IMAGE` au digest de v0.43.0, limites 2 CPU, 3 Gi, 8 Gi, `COMPUTER_MAX_ACTIVE_UNBILLED_MS` borné.
 4. Réglages d'interface de Rakazo : « Allow Never ask mode » et « Allow permanent approvals » désactivés, plafond de dépense à 0, règles Ask sur la navigation et les actions du navigateur, Block sur le shell et les fichiers.
 5. Preuves `RUNTIME` avec le compte de test : pod sous gVisor, écran distant, site de démonstration joignable, nœud, API Kubernetes, LAN et métadonnées injoignables (Hubble), second bot refusé, identifiant canari absent des journaux, paiement refusé.
+
+Tant que `botsAdmis` est vide, la garde refuse tout ordinateur : la bascule est donc sans effet utilisable jusqu'à la PR d'une ligne qui y inscrit l'identifiant du bot de test (compte fictif, à créer par Paul ou avec son accord).
 
 Retour arrière : remettre `SANDBOX_PROVIDER: none`, supprimer les pods du namespace, retirer le jeton du ServiceAccount.
 
