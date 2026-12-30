@@ -110,15 +110,14 @@ Expected: `200 DeepSeek-Flash`.
 just kubectl -n rakazo exec deploy/rakazo-api -- node -e 'fetch(process.env.RAKAZO_LOCAL_MODELS_URL+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.RAKAZO_LOCAL_MODELS_API_KEY},body:JSON.stringify({model:"personal/famille",max_tokens:64,messages:[{role:"user",content:"Reply OK"}]})}).then(async r=>console.log(r.status,(await r.json()).model))'
 ```
 
-Fallback of `personal/rakazo`, with a bot of the owner:
+Answer of `personal/rakazo`, with a bot of the owner:
 
-1. Send a message. Expected with the query of step 5: `DeepSeek-Flash`.
-2. The owner sets the console spend limit below the amount already used this month. No other consumer of this
-   console may need Claude during the test.
-3. Send a message again. Expected with the same query: `claude-sonnet-5-6` (to force it, exhaust the MiniMax quota or use the drill).
-4. The owner sets the limit back to 50 USD.
-5. Check in Prometheus:
-   `sum by (gen_ai_request_model) (increase(agentgateway_gen_ai_client_token_usage_sum{api_key="rakazo"}[15m]))`.
+1. Send a message, then check in Prometheus (step 2). Expected: `DeepSeek-Flash` only.
+2. `sum by (gen_ai_request_model, gen_ai_response_model, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum{api_key="rakazo"}[15m]))`.
+3. Ask for an action with a tool and an approval: the call must finish with `DeepSeek-Flash` as the answering model.
+
+The fallback to Claude is proved by `scripts/agentgateway-failover-drill.sh` (fake providers), not on the cluster: the
+console limit of Claude no longer forces it, and forcing a real MiniMax quota error would cost the shared plan.
 
 ## Rollback
 

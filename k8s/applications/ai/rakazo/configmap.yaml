@@ -29,7 +29,7 @@ data:
   # Reponse = un quart de la fenetre : moins, et un long echange rend « output limit » (runbook).
   RAKAZO_LOCAL_CONTEXT_WINDOW: "64000"
   RAKAZO_LOCAL_MAX_TOKENS: "16000"
-  # Texte des anciens resultats d'outils rejoue a chaque appel : au-dela de 64 Kio cumules (les plus recents d'abord),
+  # Lu par l'application v0.43.0 (pi-runtime.ts, projectReplayedToolResults ; CHANGELOG « Self-host »). Texte des anciens resultats d'outils rejoue a chaque appel : au-dela de 64 Kio cumules (les plus recents d'abord),
   # un resultat ancien est remplace par une note que l'agent peut rouvrir. Mesure du 30/12/2026 : ~57 000 jetons par
   # appel apres un gros inventaire d'outils. Retirer la ligne pour revenir au comportement d'origine (aucun plafond).
   RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES: "65536"

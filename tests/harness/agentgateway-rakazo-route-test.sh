@@ -7,7 +7,7 @@
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
 #   - PLT-1057 : une cle `rakazo-famille` qui admet autre chose que `personal/famille`, un autre fournisseur que
 #     MiniMax, un autre plafond que 10 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
-#   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
+#   - une cible du repli visible des clients, un ordre autre que DeepSeek-Flash puis Claude ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
 #   - sur une route MCP de Rakazo, toute cible non declaree plus bas ($mine) : la route plateforme ne sert aucun
@@ -126,9 +126,9 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
       "only 429 and 402 may evict the DeepSeek-Flash target"),
     check($claude.visibility == "internal" and $minimax.visibility == "internal"; "both targets must stay internal"),
     check($claude.provider == "anthropic" and $claude.params.apiKey == "${ANTHROPIC_UPSTREAM_API_KEY:-}";
-      "the first target must reuse the existing Anthropic credential"),
+      "the Claude target (second) must reuse the existing Anthropic credential"),
     check($minimax.params.apiKey == "$MINIMAX_API_KEY" and $minimax.params.baseUrl == "https://api.minimax.io/v1";
-      "the second target must reuse the existing MiniMax credential"),
+      "the DeepSeek-Flash target (first) must reuse the existing MiniMax credential"),
     check((($claude.health.unhealthyExpression // "") | gsub("\\s+"; " ") | sub(" $"; ""))
         == "response.code == 429 || response.code == 402 || (\($spent))";
       "only 429, 402 and the two budget messages may evict Claude"),
