@@ -20,7 +20,8 @@ def get(url):
     parts = urllib.parse.urlsplit(url)
     headers = {"Accept": "application/vnd.api+json", "User-Agent": "catalog-generator"}
     for attempt in range(5):
-        connection = http.client.HTTPSConnection("kitsu.io", timeout=60)
+        # Audit rule about Python before 3.4.3: certificates are verified here, and the host is fixed.
+        connection = http.client.HTTPSConnection("kitsu.io", timeout=60)  # nosemgrep: httpsconnection-detected
         try:
             connection.request("GET", f"{parts.path}?{parts.query}", headers=headers)
             response = connection.getresponse()
