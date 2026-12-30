@@ -8,7 +8,7 @@ Un module est quatre choses, toutes déclarées dans Git : une route `/<nom>/mcp
 
 | Module | Route | Application | Clé de la personne | Lectures | Écritures |
 |---|---|---|---|---|---|
-| Favoris | `/favoris/mcp` | Karakeep 0.36.0 | Réglages, Clés d'API (portées `bookmarks`, `lists`, `tags` en lecture et écriture) | 11 | 6 |
+| Favoris | `/favoris/mcp` | Karakeep 0.36.0 | aucune : clé `ak2_…` calculée du sujet signé, inscrite par `cle-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 11 | 6 |
 | Tableaux | `/tableaux/mcp` | Grist 1.7.23 | Paramètres du compte, API Key | 7 (SQL en `SELECT`) | 2 (ajouter, modifier des lignes) |
 | Tâches | `/taches/mcp` | Vikunja 2.8.0 | aucune : jeton calculé par la passerelle, inscrit par `vikunja-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7 | 5 |
 | Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | aucune : clé calculée de l'adresse signée (portée `podcasts`), inscrite par `pinepods-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 10 | 5 |

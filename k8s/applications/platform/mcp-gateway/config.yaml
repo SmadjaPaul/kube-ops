@@ -1471,9 +1471,11 @@ binds:
                             location: {header: {name: x-api-key}}
                         http:
                           requestTimeout: 19s
-          # Mes favoris (Karakeep) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Réglages, Clés d'API, nouvelle clé (portées bookmarks, lists, tags en lecture et écriture)) and puts it in their own connector (X-Cle-Personnelle); the key
-          # names the account. Allow list only; delete and administration are absent from karakeep-perso-openapi.json. docs/operations/assistants-modules.md.
+          # Mes favoris (Karakeep) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes, no delete, and no key to
+          # paste: the gateway computes the key of the person, "ak2_" + 20 + "_" + 32 hex characters of sha256(seed:karakeep:sub), from a seed made in
+          # the cluster and her signed Authentik subject; only its hash is in Karakeep, written by the container cle-assistant of the pod `web`
+          # (k8s/applications/ai/karakeep/cle-assistant.py) on the account linked to that subject, with limited scopes. Allow list only; delete and
+          # administration are absent from karakeep-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: favoris
             matches:
               - path: {exact: /favoris/mcp}
@@ -1496,16 +1498,12 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "favoris" && mcp.tool.name in ["listBookmarks", "searchBookmarks", "getBookmark", "readBookmarkContent", "getBookmarkLists", "listLists", "getList", "listBookmarksOfList", "listTags", "getTag", "listBookmarksOfTag"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${KARAKEEP_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "favoris" && mcp.tool.name in ["createBookmark", "updateBookmark", "addTagsToBookmark", "createList", "updateList", "addBookmarkToList"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^ak2_[A-Za-z0-9]+_[A-Za-z0-9]+$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API, nouvelle clé (portées bookmarks, lists, tags en lecture et écriture))."
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${KARAKEEP_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1521,7 +1519,7 @@ binds:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: '"ak2_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
                         http:
                           requestTimeout: 19s
           # Mes tableaux (Grist) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the

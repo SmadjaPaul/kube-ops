@@ -264,6 +264,24 @@ results:
   kind: ExternalSecret
   policy: eso-k8s-store-guard
   resources:
+  - karakeep-gateway-seed
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - karakeep-seed-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - karakeep-other-secret
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
   - pinepods-gateway-seed
   result: pass
 - isValidatingPolicy: true

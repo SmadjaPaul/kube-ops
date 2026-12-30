@@ -36,7 +36,7 @@ La personne ajoute le connecteur personnalisé « Moi uniquement » à l'adresse
 | Module | Adresse | Où créer la clé |
 |---|---|---|
 | Budget | `/budget/mcp` | aucune clé : calculée et inscrite par `sure-assistant` |
-| Favoris | `/favoris/mcp` | Karakeep, Réglages, Clés d'API (portées `bookmarks`, `lists`, `tags`) |
+| Favoris | `/favoris/mcp` | aucune : clé `ak2_…` calculée du sujet signé, inscrite par le conteneur `cle-assistant` de Karakeep ([assistants-enrolement.md](assistants-enrolement.md)) |
 | Tableaux | `/tableaux/mcp` | Grist, Paramètres du compte, API Key |
 | Tâches | `/taches/mcp` | aucune clé : calculée et inscrite par `vikunja-assistant` |
 | Podcasts | `/podcasts/mcp` | aucune clé : calculée et inscrite par `pinepods-assistant` ; la personne accepte la portée `podcasts` |

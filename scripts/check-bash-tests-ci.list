@@ -345,3 +345,4 @@ tests/harness/recos-test.sh
 tests/harness/finops-collecte-test.sh
 tests/harness/contacts-mcp-test.sh
 tests/harness/rustical-inscription-test.sh
+tests/harness/karakeep-assistant-cle-test.sh
