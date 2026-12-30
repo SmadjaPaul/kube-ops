@@ -20,7 +20,7 @@
 | Grist | clé collée | clé du compte en base, lecture en clair (`NOT_PROVEN`) | tâche d'inscription ; plus simple |
 | Vikunja | clé collée (`tk_`) | jeton haché avec sel en base (`NOT_PROVEN`) | tâche d'inscription possible mais plus lourde (calcul de l'empreinte avec sel) |
 | PinePods, BookOrbit, RomM | clé collée | `NOT_PROVEN` : code de stockage non lu | lecture du code d'abord |
-| Polyfin (module musique, kube-ops#3428) | à relire : `NOT_PROVEN` | Jellyfin : clé d'API globale d'administrateur plus identité d'utilisateur par appel | relire la route `musique` ; sinon identifiant de compte de service par personne |
+| Polyfin (module musique, kube-ops#3428) | clé collée : le mot de passe d'application de la personne (pas une clé admin globale) | jeton propre à la personne, créé dans Polyfin | clé calculée si Polyfin accepte l'inscription d'un jeton par un rôle borné ; `NOT_PROVEN` (stockage non lu) |
 
 ## Plan
 
