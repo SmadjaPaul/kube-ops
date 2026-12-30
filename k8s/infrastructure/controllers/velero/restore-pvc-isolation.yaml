@@ -27,6 +27,7 @@ data:
             - mealie
             - trek
             - recos
+            - fantomes
             - trilium
             - vikunja
             - silverbullet
@@ -56,6 +57,7 @@ data:
             - mealie
             - trek
             - recos
+            - fantomes
             - trilium
             - vikunja
             - silverbullet

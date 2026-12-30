@@ -1,0 +1,10 @@
+# Le port 9090 (santé, mesures) n'est pas dans ce Service : il ne passe jamais par la Gateway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fantomes
+  namespace: fantomes
+spec:
+  selector: { app.kubernetes.io/name: fantomes }
+  ports:
+    - { name: http, port: 80, targetPort: http }

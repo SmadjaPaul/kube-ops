@@ -5,8 +5,8 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 78
-- PVC couverts vers R2 : 52
+- PVC déclarés : 79
+- PVC couverts vers R2 : 53
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -20,6 +20,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | changedetection | changedetection-data | longhorn-fast | 2Gi | changedetection | Velero(velero-daily-changedetection) + Longhorn(persistent-offsite-backup-weekly) | - | USEFUL — Watched pages and their change history, costly to rebuild |
 | databases | pg-shared-homelab-1 | longhorn-fast | 20Gi | database | CNPG(R2) | - | USEFUL — Shared database (Optio, Miniflux) |
 | databases | pg-shared-homelab-1-wal | longhorn-fast | 5Gi | database | CNPG(R2) | - | USEFUL — Shared database WAL |
+| fantomes | fantomes-data | longhorn-fast | 2Gi | fantomes | Velero(velero-daily-fantomes) + Longhorn(persistent-offsite-backup-weekly) | - | USEFUL — Letters and replies sent to data brokers; the originals stay in each mailbox (SQLite) |
 | fleet | data-fleet-mysql-fast-0 | longhorn-fast | 10Gi | fleet | Velero(velero-daily-fleet) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — Fleet device inventory |
 | gpt-researcher | gpt-researcher-logs | longhorn-fast | 5Gi | gpt-researcher | **aucune** | Velero: PVC label velero.io/exclude-from-backup; Longhorn: no default-group backup job | REBUILDABLE — Logs |
 | gpt-researcher | gpt-researcher-my-docs | longhorn-fast | 10Gi | gpt-researcher | Velero(velero-daily-gpt-researcher) + Longhorn(persistent-offsite-backup-default-group) | - | USEFUL — User research documents |

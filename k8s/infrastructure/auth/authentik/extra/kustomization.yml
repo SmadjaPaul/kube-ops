@@ -27,6 +27,7 @@ resources:
   - oidc-trek.yaml
   - oidc-mcp-gateway--fichiers.yaml
   - oidc-recos.yaml
+  - oidc-fantomes.yaml
 
 generatorOptions:
   disableNameSuffixHash: false
@@ -55,6 +56,7 @@ configMapGenerator:
       - ./blueprints/apps-mealie.yaml
       - ./blueprints/apps-trek.yaml
       - ./blueprints/apps-recos.yaml
+      - ./blueprints/apps-fantomes.yaml
       - ./blueprints/apps-vikunja.yaml
       - ./blueprints/apps-paperless.yaml
       - ./blueprints/apps-mcp-gateway.yaml

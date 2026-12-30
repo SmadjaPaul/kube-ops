@@ -18,6 +18,7 @@ rules:
       - oidc-trek
       - oidc-mcp-gateway--fichiers
       - oidc-recos
+      - oidc-fantomes
       # PRD-151 : source T3 du client OIDC Miniflux.
       - oidc-miniflux
       # PLT-988 : source T3 du client OIDC Rakazo.
