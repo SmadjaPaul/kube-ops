@@ -16,13 +16,23 @@
 
 ## Accès par personne, sans clé à coller (D-2026-12-28-03)
 
-**Non fait, et pas faisable à l'aveugle.** Modèle de la clé calculée ([assistants-cle-calculee.md](assistants-cle-calculee.md)) : la passerelle calcule `sha256(graine:contacts:sujet)` depuis le jeton Authentik, un composant inscrit son empreinte dans RustiCal. Lu à la source (v0.20.3) : table `app_tokens (id, principal, token, displayname)`, `token` = hachage PBKDF2-SHA512 au format PHC, `principal` = `principals.id`. L'inscription est donc possible par SQL, comme pour TREK (conteneur dans le pod, volume SQLite).
+**Écrit, inerte tant que Paul ne l'active pas.** Modèle de la clé calculée ([assistants-cle-calculee.md](assistants-cle-calculee.md), comme TREK). Lu sur le pilote par le fil Mac (`RUNTIME`/`STATIC`) : `principals.id` = sujet Authentik (64 caractères hexadécimaux, égal à `jwt.sub`) ; `app_tokens(id, principal, token, displayname, created_at, last_used)` ; le jeton est coupé au premier `_` en identifiant, puis vérifié contre le hachage PHC.
 
-Ce qui manque avant d'écrire le code :
-1. L'identifiant `principals.id` que RustiCal donne à un compte OIDC (sujet, nom d'utilisateur ou e-mail) : `NOT_PROVEN`, à lire sur l'instance pilote avec deux comptes de test.
-2. Le code de vérification d'un jeton (comparaison au hachage) : non lu.
-3. Un adaptateur multi-personnes : celui-ci prend un seul compte par variable d'environnement ; il devra lire le compte et la clé d'une en-tête posée par la passerelle.
-4. FAMILY_GO de RustiCal (restauration réelle prouvée) : sans elle, aucune donnée de proche (D-2026-12-26-01).
-5. Écriture dans la base active de RustiCal : relecture de Paul (réservé). Garde : clé supprimée jamais recréée, administrateurs exclus.
+- **Jeton** : `<id>_<secret>`, `id = "ia" + sha256(graine:contacts-id:sujet)[:16]`, `secret = sha256(graine:contacts:sujet)`.
+- **Tâche d'inscription** : conteneur `inscription` du pod RustiCal pilote (`rustical-pilot/inscription-jetons.py`, modèle TREK). Elle écrit seulement le hachage PBKDF2-SHA512 (1000 tours, sel dérivé de la graine) dans `app_tokens`, pour les sujets listés dans `SUJETS` qui ont déjà un compte. Elle ne lit aucune donnée d'agenda ni de contact. Graine absente, sujets vides ou schéma inattendu : rien n'est écrit, les lignes de l'assistant sont retirées, les jetons de la personne restent.
+- **Adaptateur** : `contacts-mcp` accepte un compte par requête (en-têtes `X-Carddav-User` et `X-Carddav-Token`), sinon le compte du pod.
+- **Test** : `tests/harness/rustical-inscription-test.sh` (base fictive, sujets inventés, `STATIC`).
 
-Prochaine étape quand 1, 2 et 4 sont connus : un conteneur `inscription` dans le pod RustiCal (modèle TREK), une graine `ExternalSecret`, une route `/contacts/mcp` du groupe `family` avec la même liste d'outils.
+### Pour activer (relecture de Paul, dans cet ordre)
+
+1. Preuve de restauration de RustiCal (FAMILY_GO). Sans elle, rien pour un proche. Pour Paul seul, elle n'est pas un préalable.
+2. Graine : un `Password` et un `ExternalSecret` `rustical-assistant-seed` (`CreatedOnce`, `Orphan`) dans `rustical-pilot`, sur le modèle de `catalog/trek/assistant-seed.yaml`. Le store `k8s-rustical`, son Role (`get` sur ce Secret seul) et la règle `eso-k8s-store-guard` sont des chemins réservés : accord de Paul.
+3. Passerelle : variable facultative `RUSTICAL_ASSISTANT_SEED` (Secret `mcp-gateway-rustical-seed`, `optional: true`), puis sur la cible `contacts` : `requestHeaderModifier.set` de `x-carddav-user` = `jwt.sub` et `x-carddav-token` = `ident + "_" + sha256(graine:contacts:sub)` (même calcul que le script). La passerelle doit **écraser** ces deux en-têtes pour que le client n'en choisisse pas.
+4. Renseigner `SUJETS` (le sujet Authentik de la personne, d'abord celui de Paul) dans `inscription.yaml`.
+5. Route `/contacts/mcp` du groupe `family` : seulement après l'essai à deux comptes de test.
+
+### Non prouvé (`NOT_PROVEN`)
+
+- La vérification réelle d'un jeton par RustiCal avec ce format PHC (`pbkdf2-sha512`, `i=1000,l=64`) : à essayer sur le pilote avec un compte de test, avant tout autre geste.
+- Si RustiCal cherche la ligne par `id` seul ou par `id` et `principal` : l'identifiant est unique par personne, donc les deux cas passent.
+- Qu'une personne qui supprime sa ligne ne la voie pas recréée : la tâche la recrée au passage suivant. Pour retirer l'accès, retirer le sujet de `SUJETS`.

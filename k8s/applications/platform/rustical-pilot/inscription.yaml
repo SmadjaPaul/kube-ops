@@ -1,0 +1,45 @@
+# PLT-1155 : inscrit le jeton d'application de l'assistant (inscription-jetons.py). Sans graine (Secret
+# rustical-assistant-seed absent, non listé dans kustomization.yaml tant que Paul n'active pas) ou sans SUJETS : rien
+# n'est écrit et RustiCal démarre quand même.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rustical
+spec:
+  template:
+    spec:
+      containers:
+        - name: inscription
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-I", "/inscription/inscription-jetons.py"]
+          env:
+            - {name: SQLITE_BASE, value: /var/lib/rustical/db.sqlite3}
+            - {name: GRAINE_FICHIER, value: /graine/seed}
+            # Sujets Authentik (64 caractères hexadécimaux) admis, séparés par des virgules. Vide : aucun jeton.
+            - {name: SUJETS, value: ""}
+          readinessProbe:
+            exec:
+              command: ["test", "-r", "/inscription/inscription-jetons.py"]
+            periodSeconds: 60
+          livenessProbe:
+            exec:
+              command: ["test", "-r", "/inscription/inscription-jetons.py"]
+            periodSeconds: 60
+          resources:
+            requests: {cpu: 5m, memory: 24Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: state, mountPath: /var/lib/rustical}
+            - {name: inscription, mountPath: /inscription, readOnly: true}
+            - {name: graine, mountPath: /graine, readOnly: true}
+      volumes:
+        - name: inscription
+          configMap: {name: rustical-inscription}
+        # Facultatif : sans graine, rien n'est inscrit.
+        - name: graine
+          secret: {secretName: rustical-assistant-seed, optional: true, defaultMode: 0440}

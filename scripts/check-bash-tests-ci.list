@@ -339,3 +339,4 @@ tests/harness/recos-test.sh
 # PLT-1133 : relevé des coûts sur réponses fictives (python3, openssl).
 tests/harness/finops-collecte-test.sh
 tests/harness/contacts-mcp-test.sh
+tests/harness/rustical-inscription-test.sh
