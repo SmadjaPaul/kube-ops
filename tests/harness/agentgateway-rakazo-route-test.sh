@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-985 : contrat de l'alias `personal/rakazo` (Claude, puis MiniMax si le quota ou le budget est epuise).
+# PLT-985 : contrat de l'alias `personal/rakazo` (DeepSeek-Flash d'abord, Claude si le quota MiniMax est epuise).
 #
 #   bash tests/harness/agentgateway-rakazo-route-test.sh
 #
@@ -7,7 +7,7 @@
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
 #   - PLT-1057 : une cle `rakazo-famille` qui admet autre chose que `personal/famille`, un autre fournisseur que
 #     MiniMax, un autre plafond que 10 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
-#   - une cible du repli visible des clients, un ordre autre que Claude puis MiniMax ;
+#   - une cible du repli visible des clients, un ordre autre que DeepSeek-Flash puis Claude ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
 #   - sur une route MCP de Rakazo, toute cible non declaree plus bas ($mine) : la route plateforme ne sert aucun
@@ -118,20 +118,23 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
       "the rakazo key must have one blocking budget of 10,000,000 tokens per rolling 24 h"),
     check([$keys[] | select((.allowedModels // []) | any(startswith("personal/rakazo"))) | .metadata.name] == ["rakazo"];
       "personal/rakazo must be admitted by the rakazo key only"),
-    check(($targets | sort_by(.priority) | map(.model)) == ["personal/rakazo-claude", "personal/rakazo-minimax"]
+    check(($targets | sort_by(.priority) | map(.model)) == ["personal/rakazo-minimax", "personal/rakazo-claude"]
         and ($targets | map(.priority) | unique | length) == 2;
-      "personal/rakazo must try Claude first, then MiniMax"),
+      "personal/rakazo must try DeepSeek-Flash (MiniMax subscription) first, then Claude"),
+    check(($minimax.health.unhealthyExpression // "" | gsub("\\s+"; " ") | sub(" $"; ""))
+        == "response.code == 429 || response.code == 402";
+      "only 429 and 402 may evict the DeepSeek-Flash target"),
     check($claude.visibility == "internal" and $minimax.visibility == "internal"; "both targets must stay internal"),
     check($claude.provider == "anthropic" and $claude.params.apiKey == "${ANTHROPIC_UPSTREAM_API_KEY:-}";
-      "the first target must reuse the existing Anthropic credential"),
+      "the Claude target (second) must reuse the existing Anthropic credential"),
     check($minimax.params.apiKey == "$MINIMAX_API_KEY" and $minimax.params.baseUrl == "https://api.minimax.io/v1";
-      "the second target must reuse the existing MiniMax credential"),
+      "the DeepSeek-Flash target (first) must reuse the existing MiniMax credential"),
     check((($claude.health.unhealthyExpression // "") | gsub("\\s+"; " ") | sub(" $"; ""))
         == "response.code == 429 || response.code == 402 || (\($spent))";
       "only 429, 402 and the two budget messages may evict Claude"),
-    check(($retry.codes | sort) == [400, 402, 429] and ($retry | has("condition") | not)
+    check(($retry.codes | sort) == [402, 429] and ($retry | has("condition") | not)
         and $retry.precondition == "apiKey.name == \"rakazo\"";
-      "the retry must use the codes 429, 402 and 400 only, for the rakazo key only"),
+      "the retry must use the codes 429 and 402 only, for the rakazo key only"),
     # A policy on the backend of one model is not shared: only the image backend of Postmill (PLT-1084), which
     # never streams, may read the body. llm.policies applies to every route.
     check([[$c.policies[]? | select(.target != {backend: {backend: {name: "llm:model:postmill-image", namespace: ""}}})],
@@ -178,7 +181,7 @@ jq -e '.data | .PI_DEFAULT_MODEL == "personal/famille" and .RAKAZO_LOCAL_MODELS 
     and .RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS == "agentgateway.agentgateway.svc.cluster.local"' \
   <(yq -o=json '.' k8s/applications/ai/rakazo/configmap.yaml) >/dev/null \
   || { echo "agentgateway personal/famille default: FAIL: Rakazo default model must be personal/famille with image input, private model host the gateway only" >&2; exit 1; }
-echo "agentgateway personal/rakazo contract: PASS (Claude then MiniMax, rakazo key only, quota and budget errors only)"
+echo "agentgateway personal/rakazo contract: PASS (DeepSeek-Flash then Claude, rakazo key only, quota and budget errors only)"
 
 # Les deux cles sur la vraie passerelle : configuration livree, fournisseurs factices, cles jetables.
 pinned="$(sed -nE 's#.*image: cr\.agentgateway\.dev/agentgateway:v([0-9.]+)@.*#\1#p' "$gateway")"

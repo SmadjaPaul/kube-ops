@@ -1,7 +1,10 @@
-# personal/rakazo: Claude, then MiniMax
+# personal/rakazo: DeepSeek-Flash, then Claude
 
-Part of PLT-985. The personal agent Rakazo calls one Agentgateway alias, `personal/rakazo`. Claude
-(`claude-sonnet-5-6`) answers first. MiniMax (`MiniMax-M4`) answers when the Claude quota or budget is exhausted.
+Part of PLT-985. The personal agent Rakazo calls one Agentgateway alias, `personal/rakazo`. DeepSeek-Flash
+(MiniMax subscription) answers first. Claude (`claude-sonnet-5-6`, 50 USD per month, D-2026-12-22-10) answers when the
+MiniMax quota is exhausted (429 or 402). Before the change of 30/12/2026 the order was Claude, then MiniMax; the
+reason for the change is the cost of a conversation with a long context (the token cost of Claude was ~17 times that
+of a cache read on DeepSeek-Flash). The failover drill was rewritten for the new order and not yet run on a gateway binary.
 
 Configuration: `k8s/applications/platform/agentgateway/resources.yaml` (key `rakazo`, models
 `personal/rakazo-claude` and `personal/rakazo-minimax`, virtual model `personal/rakazo`, policy `rakazo-retry`).
@@ -32,41 +35,34 @@ the personal connection of the owner.
 
 ## What triggers the fallback
 
-| Answer of Claude | Result for the client |
+| Answer of DeepSeek-Flash (MiniMax) | Result for the client |
 | --- | --- |
-| 429 | Same request served by MiniMax |
-| 402 | Same request served by MiniMax |
-| 400 with `You have reached your specified API usage limits` (or `workspace API usage limits`) | Same request served by MiniMax |
-| 400 with `credit balance is too low` | Same request served by MiniMax |
-| Any other 400 | Error visible, no fallback. The gateway sends the request twice to Claude |
+| 429 | Same request served by Claude |
+| 402 | Same request served by Claude |
+| Any 400 | Error visible, no fallback |
 | 401, 403 | Error visible, no fallback |
-| 5xx, 529 | Error visible, no fallback |
-| Connection failure | Sent again to Claude once, then error visible, no fallback |
+| 5xx | Error visible, no fallback |
 
-Two native mechanisms work together. The `health` policy evicts Claude, so the next requests go directly to
-MiniMax. The `retry` policy sends the refused request again, so the client does not see the error.
+Two native mechanisms work together. The `health` policy of the DeepSeek-Flash target (429 or 402) evicts it for 60 s,
+so the next requests go directly to Claude. The `retry` policy (codes 429 and 402, key `rakazo` only) sends the refused
+request again, so the client does not see the error.
 
-- The gateway replays request bodies up to 64 KiB. Above this size, the refused request returns the Claude error
-  and the next one goes to MiniMax. This repeats at the end of each eviction, as long as the budget is exhausted:
-  the first long request returns the error again. An agent with tools reaches this size quickly, so its client
-  must retry on these errors.
-- The retry uses status codes only, because its route serves every key. A policy that reads the response body there
+- The gateway replays request bodies up to 64 KiB only. A request of Rakazo with tools and a long history is larger
+  (about 57,000 tokens per call on 30/12/2026): when MiniMax is out of quota, the first long request returns the
+  error, and the following ones go to Claude until the eviction ends. The client must retry on these errors.
+- The retry uses status codes only, because its route serves every key: a policy that reads the response body there
   would hold back the streams of all the keys. The drill measures this.
-- Rakazo alone receives each answer in one block, not as a stream: the `health` policy of its Claude target reads
-  the body to recognize a budget error.
-- The eviction lasts 60 s, multiplied by the number of successive evictions. After a long exhaustion, the return
-  to Claude can take hours. A restart of the gateway resets it.
-- The texts come from the [Claude API errors](https://platform.claude.com/docs/en/api/errors), the
-  [spend limits](https://platform.claude.com/docs/en/api/rate-limits) and the
-  [subscriber credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers).
-  If the provider changes a text, the error becomes visible; it does not become a silent fallback.
+- The eviction lasts 60 s, multiplied by the number of successive evictions. A restart of the gateway resets it.
+- Before 30/12/2026 (D-2026-12-22-10) Claude answered first, and its budget messages (400) triggered the fallback;
+  they no longer matter, because Claude is the second target.
+
 
 ## What each limit guarantees
 
-- **Claude**: the monthly spend limit of the Claude console (50 USD) is the only cap of Claude alone. It covers
+- **Claude** (fallback only): the monthly spend limit of the Claude console (50 USD) is the only cap of Claude alone. It covers
   every use of the same console organization, not Rakazo only. A dedicated workspace with its own limit would
   isolate Rakazo.
-- **Key `rakazo`**: 10,000,000 tokens per 24 h, Claude and MiniMax together. The window is fixed and restarts at
+- **Key `rakazo`**: 10,000,000 tokens per 24 h, DeepSeek-Flash and Claude together. The window is fixed and restarts at
   00:00 UTC. Above the cap, the gateway blocks the key, fallback included. Agentgateway has no budget per provider. The count includes cache reads,
   which cost 20 times less than input on Claude: 5.25 M tokens cost about 4 USD on 2026-12-24.
 - 50 USD buys about 15 M uncached input tokens (30 USD) and 2 M output tokens (20 USD) per month, at 2 and
@@ -74,7 +70,7 @@ MiniMax. The `retry` policy sends the refused request again, so the client does 
   of the key allows a much higher spend than 50 USD per month: the console limit is the one that stops it.
 
 The Agentgateway dashboard shows tokens per `api_key` and the estimated cost per model. The metrics carry the
-provider model (`claude-sonnet-5-6` or `MiniMax-M4`), so each fallback is visible.
+provider model (`DeepSeek-Flash` or `claude-sonnet-5-6`), so each fallback is visible.
 
 ## Connection of Rakazo
 
@@ -114,17 +110,16 @@ Expected: `200 DeepSeek-Flash`.
 just kubectl -n rakazo exec deploy/rakazo-api -- node -e 'fetch(process.env.RAKAZO_LOCAL_MODELS_URL+"/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.RAKAZO_LOCAL_MODELS_API_KEY},body:JSON.stringify({model:"personal/famille",max_tokens:64,messages:[{role:"user",content:"Reply OK"}]})}).then(async r=>console.log(r.status,(await r.json()).model))'
 ```
 
-Fallback of `personal/rakazo`, with a bot of the owner:
+Answer of `personal/rakazo`, with a bot of the owner:
 
-1. Send a message. Expected with the query of step 5: `claude-sonnet-5-6`.
-2. The owner sets the console spend limit below the amount already used this month. No other consumer of this
-   console may need Claude during the test.
-3. Send a message again. Expected with the same query: `MiniMax-M4`.
-4. The owner sets the limit back to 50 USD.
-5. Check in Prometheus:
-   `sum by (gen_ai_request_model) (increase(agentgateway_gen_ai_client_token_usage_sum{api_key="rakazo"}[15m]))`.
+1. Send a message, then check in Prometheus (step 2). Expected: `DeepSeek-Flash` only.
+2. `sum by (gen_ai_request_model, gen_ai_response_model, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum{api_key="rakazo"}[15m]))`.
+3. Ask for an action with a tool and an approval: the call must finish with `DeepSeek-Flash` as the answering model.
+
+The fallback to Claude is proved by `scripts/agentgateway-failover-drill.sh` (fake providers), not on the cluster: the
+console limit of Claude no longer forces it, and forcing a real MiniMax quota error would cost the shared plan.
 
 ## Rollback
 
-Revert the pull request. The other keys and aliases do not depend on it. To stop only the fallback, remove the
-`personal/rakazo-minimax` target and the `rakazo-retry` policy: an exhausted Claude budget is then a visible error.
+Revert the pull request. The other keys and aliases do not depend on it. To go back to Claude first, revert the PR of 30/12/2026 (kube-ops#3412). To stop only the fallback, remove the
+`personal/rakazo-claude` target and the `rakazo-retry` policy: an exhausted MiniMax quota is then a visible error.
