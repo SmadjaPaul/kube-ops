@@ -621,7 +621,8 @@ binds:
                       (type(r[c]) == list && size(r[c]) >= 2 && r[c][0] == "L" && r[c].all(x, (type(x) == string && x.matches(r"[^\s\x{FEFF}]")) || type(x) == int || type(x) == uint || type(x) == double))))))
                     reject: only 1 to 50 rows of a user table, with no value that empties a cell
                   # TREK: no picture by address (arbitrary URL). The picture is added in TREK.
-                  - kind: expression
+                  - &trek_image
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       (mcp.params.name.endsWith("create_place") || mcp.params.name.endsWith("create_and_assign_place") ||
@@ -630,7 +631,8 @@ binds:
                   # TREK renders Markdown, and the browser of every member loads the pictures of it: a picture address
                   # written by the agent would send data out. Looked for in all the strings, nested ones included
                   # (toJson). A plain link stays admitted.
-                  - kind: expression
+                  - &trek_markdown
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       ["create_trip", "update_day", "create_day_note", "create_place", "create_and_assign_place",
@@ -643,7 +645,8 @@ binds:
                       toJson(mcp.params.arguments).matches(r"!\[|\]:|<")
                     reject: 'no picture, HTML or reference definition in a text (no "![", "]:" or "<"); a plain link is fine'
                   # TREK: a change never empties a field of a shared trip.
-                  - kind: expression
+                  - &trek_vide
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       ["update_day", "update_place", "update_assignment_time", "update_transport",
@@ -656,7 +659,8 @@ binds:
                       size(mcp.params.arguments[k]) > 0)))
                     reject: 'a change takes no empty or null value: give the new text, or the person clears the field in TREK'
                   # TREK clears the time that this tool does not name.
-                  - kind: expression
+                  - &trek_heure
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("update_assignment_time") && !(has(mcp.params.arguments) &&
@@ -2938,6 +2942,84 @@ binds:
                             expression: '"sfassistant_" + sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)'
                         http:
                           requestTimeout: 15s
+          # Trips of the person (TREK), a connection of its own (« Mes voyages »): reads and day-by-day writes, off until she adds
+          # it. Her own TREK account, her own computed token (the seed is made in the cluster; TREK holds only its hash,
+          # written by the cle-assistant container of the TREK pod for every account linked to Authentik). No deletion, no
+          # sharing, no update_trip (shorter dates delete days). docs/operations/voyages-assistant.md.
+          - name: voyages
+            matches:
+              - path: {exact: /voyages/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/voyages/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/voyages/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-voyages/
+                audiences: [mcp-voyages]
+                clientId: mcp-voyages
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/voyages/mcp
+                  scopesSupported: [openid, offline_access, voyages]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "trek" && mcp.tool.name in ["list_trips", "get_trip_summary",
+                      "list_trip_members", "list_reservations", "list_upcoming_reservations", "list_places",
+                      "list_accommodations", "list_budget_items", "get_budget_per_person", "list_packing_items",
+                      "list_packing_bags", "list_todos", "list_trip_files", "search_airports", "export_trip_ics"]
+                      && has(jwt.apps) && type(jwt.apps) == list && "trek" in jwt.apps &&
+                      has(jwt.voyages) && jwt.voyages == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32
+                  - allow: >-
+                      mcp.tool.target == "trek" && mcp.tool.name in ["create_trip", "update_day", "create_day_note",
+                      "create_place", "create_and_assign_place", "update_place", "assign_place_to_day",
+                      "update_assignment_time", "create_transport", "update_transport", "create_reservation",
+                      "update_reservation", "create_accommodation", "create_place_accommodation",
+                      "link_hotel_accommodation", "create_budget_item", "update_budget_item", "create_packing_item",
+                      "toggle_packing_item", "create_todo", "toggle_todo", "list_categories", "update_day_note",
+                      "move_assignment", "update_assignment_notes", "update_accommodation"]
+                      && has(jwt.apps) && type(jwt.apps) == list && "trek" in jwt.apps &&
+                      has(jwt.voyages) && jwt.voyages == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32
+              mcpGuardrails:
+                processors:
+                  - *trek_image
+                  - *trek_markdown
+                  - *trek_vide
+                  - *trek_heure
+              localRateLimit:
+                conditional:
+                  - condition: 'request.method != "POST" || json(request.body).method != "tools/call"'
+                    maxTokens: 120
+                    tokensPerFill: 120
+                    fillInterval: 60s
+                    type: requests
+                  - maxTokens: 120
+                    tokensPerFill: 120
+                    fillInterval: 3600s
+                    type: requests
+                    key: jwt.sub
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    # TREK built-in MCP server, through the internal Gateway. The token is computed here, as for the owner's agent.
+                    - name: trek
+                      mcp:
+                        host: https://voyages.smadja.dev/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]
+                        http:
+                          requestTimeout: 6s
+                        backendAuth:
+                          key:
+                            expression: '"trekoa_" + sha256.encode("${TREK_ASSISTANT_SEED:-absent}:trek:" + jwt.sub)'
           # Writes of the person, as a connection of its own (« Modifier mes applications »): off until she adds it. Paperless
           # classification and notes, state of her Miniflux articles; no deletion, no sharing, no web tool. Same computed tokens as
           # « Mes applications », so Paperless and Miniflux apply the rights of her account. Each lot needs its own signed scope.
@@ -4211,7 +4293,7 @@ binds:
                        "matrix": "Discuter en privé ou en groupe.\nAu départ : aucune conversation, c'est normal.\nPremiers pas :\n1. Dans l'application, change de serveur pour smadja.dev, puis connecte-toi.\n2. Écris à un proche qui a aussi un compte.\n3. Enregistre ta clé de récupération dans un endroit sûr.\nÀ savoir : sans cette clé, tu peux perdre tes anciens messages en changeant d'appareil. Ne me l'envoie pas.\nGuide (en anglais) : https://element.io/user-guide",
                        "stirling-pdf": "Fusionner, découper, compresser ou signer un PDF.\nAu départ : rien à préparer, il n'y a pas de compte à créer.\nPremiers pas :\n1. Ouvre ton PDF dans la page.\n2. Choisis un outil, par exemple fusionner ou compresser.\n3. Télécharge le résultat.\nÀ savoir : garde ton fichier d'origine et range le résultat dans Fichiers ou Documents. Le premier affichage peut prendre une minute.\nGuide (en anglais) : https://docs.stirlingpdf.com/Tools/",
                        "searxng": "Chercher sur Internet sans créer de profil à ton nom.\nAu départ : rien à préparer, il n'y a pas de compte à créer.\nPremiers pas :\n1. Tape ta recherche.\n2. Ouvre « Préférences » pour choisir la langue, le thème et les moteurs.\n3. Essaie « !images chat » pour chercher des images.\nÀ savoir : tes préférences restent dans ce navigateur, il faut les refaire sur un autre appareil.\nGuide (en anglais) : https://docs.searxng.org/user/search-syntax.html",
-                       "trek": "Préparer un voyage : jours, lieux, réservations, budget et bagages.\nAu départ : aucun voyage à toi, c'est normal.\nPremiers pas :\n1. Ouvre voyages.smadja.dev et connecte-toi.\n2. Crée un voyage avec ses dates.\n3. Ajoute un lieu à un jour, puis invite un proche si tu veux.\nÀ savoir : je ne peux pas lire ni remplir tes voyages. La recherche de lieux, la météo et les devises sont coupées.\nPrésentation (en anglais) : https://github.com/mauriceboe/TREK",
+                       "trek": "Préparer un voyage : jours, lieux, réservations, budget et bagages.\nAu départ : aucun voyage à toi, c'est normal.\nPremiers pas :\n1. Ouvre voyages.smadja.dev et connecte-toi.\n2. Crée un voyage avec ses dates.\n3. Ajoute un lieu à un jour, puis invite un proche si tu veux.\nÀ savoir : pour que je lise et remplisse tes voyages, ajoute la connexion « Mes voyages » dans tes connecteurs ; rien à créer ni à coller, et je ne supprime ni ne partage rien. La recherche de lieux, la météo et les devises sont coupées.\nPrésentation (en anglais) : https://github.com/mauriceboe/TREK",
                        "karakeep": "Garder des liens et des pages à lire plus tard, et les retrouver.\nAu départ : aucun favori, c'est normal.\nPremiers pas :\n1. Ouvre favoris.smadja.dev et connecte-toi.\n2. Colle l'adresse d'une page pour la garder.\n3. Range tes favoris dans une liste, puis cherche un mot.\nÀ savoir : je ne peux pas lire tes favoris. N'y garde pas de mot de passe.\nGuide (en anglais) : https://docs.karakeep.app/",
                        "recos": "Chaque semaine, des playlists de musique faites pour toi dans Polyfin.\nAu départ : rien n'est activé, c'est normal.\nPremiers pas :\n1. Ouvre recos.smadja.dev et connecte-toi.\n2. Lis ce que tu acceptes, puis active.\n3. Valide le code sur https://tv.smadja.dev/admin/me/quick-connect avec ton compte Polyfin, puis confirme son nom.\nÀ savoir : ne valide jamais un code qu'on t'envoie. Je ne peux pas lire cette page.",
                        "fantomes": "Demander aux sociétés qui revendent tes données de les effacer.\nAu départ : aucune demande, c'est normal.\nPremiers pas :\n1. Ouvre fantomes.smadja.dev et connecte-toi.\n2. Remplis ton profil, puis choisis des sociétés.\n3. Relis chaque lettre et confirme : elle part à ton nom, d'une adresse commune.\nÀ savoir : rien ne part sans ta confirmation. Les réponses arrivent dans la page, Paul peut aussi les lire. Je ne peux pas lire cette page.\nPrésentation : https://github.com/SmadjaPaul/f-ck_data_brokers"

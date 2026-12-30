@@ -1,14 +1,15 @@
-"""Accès de l'assistant du propriétaire à TREK (docs/operations/voyages-assistant.md).
+"""Accès des assistants à TREK (docs/operations/voyages-assistant.md).
 
-La passerelle MCP calcule le jeton "trekoa_" + sha256(graine:trek:sujet Authentik). Cette tâche n'inscrit que son
-empreinte, dans les tables OAuth de TREK 5.3.0, avec des portées sans suppression de voyage ni partage. Un seul compte :
-l'unique administrateur relié à Authentik. Écritures : oauth_clients, oauth_tokens, et le module mcp, activé une
-seule fois (à la première inscription) : un administrateur qui le coupe ensuite reste obéi.
+La passerelle MCP calcule, pour chaque personne, le jeton "trekoa_" + sha256(graine:trek:sujet Authentik). Cette tâche
+n'inscrit que son empreinte, dans les tables OAuth de TREK 5.3.0, avec des portées sans suppression de voyage ni
+partage. Comptes ouverts : tous les comptes reliés à Authentik, un jeton par personne. Écritures : oauth_clients,
+oauth_tokens, et le module mcp, activé une seule fois (à la première inscription) : un administrateur qui le coupe
+ensuite reste obéi.
 
-Une session révoquée le reste, pour tout sujet et toute graine : tant qu'une ligne révoquée existe, rien n'est recréé
-(réouverture : --rouvrir). Schéma inattendu, graine absente ou plusieurs administrateurs : le jeton actif est retiré
-si ses colonnes sont lisibles. La tâche ne s'arrête jamais sur une erreur : un conteneur qui
-sort rendrait le pod indisponible. Elle publie trek_assistant_erreur (1 : accès fermé, voir le journal).
+Une session révoquée le reste, pour ce compte, quelle que soit la graine : tant qu'une ligne révoquée existe, rien n'est
+recréé pour lui (réouverture : --rouvrir). Schéma inattendu ou graine absente : les jetons actifs sont retirés si leurs
+colonnes sont lisibles. Un compte qui n'est plus relié perd son jeton. La tâche ne s'arrête jamais sur une erreur : un
+conteneur qui sort rendrait le pod indisponible. Elle publie trek_assistant_erreur (1 : accès fermé, voir le journal).
 """
 
 import hashlib
@@ -72,15 +73,13 @@ def controler_schema(base):
             raise Refus(f"SCHEMA_INATTENDU table {table} (relu pour TREK {VERSION_RELUE})")
 
 
-def proprietaire(base, emetteur):
-    comptes = [
+def comptes(base, emetteur):
+    """Tous les comptes reliés à Authentik (administrateur ou non), hors invités. L'accès à TREK lui-même est borné par
+    les liaisons de l'application Authentik (groupes authentik-admins et family)."""
+    return sorted(
         (compte, sujet) for compte, sujet, iss in base.execute(
-            "select id, oidc_sub, oidc_issuer from users where role = 'admin' and is_guest = 0")
-        if sujet and re.fullmatch("[0-9a-f]{64}", sujet) and (iss or "").rstrip("/") == emetteur.rstrip("/")
-    ]
-    if len(comptes) > 1:
-        raise Refus(f"PLUSIEURS_ADMINISTRATEURS {len(comptes)} comptes : aucun n'est ouvert")
-    return comptes[0] if comptes else None
+            "select id, oidc_sub, oidc_issuer from users where is_guest = 0")
+        if sujet and re.fullmatch("[0-9a-f]{64}", sujet) and (iss or "").rstrip("/") == emetteur.rstrip("/"))
 
 
 def voulu(base, graine, emetteur):
@@ -89,17 +88,17 @@ def voulu(base, graine, emetteur):
         controler_schema(base)
         if len(graine) < 32:
             raise Refus("GRAINE_ABSENTE")
-        compte = proprietaire(base, emetteur)
+        ouverts = comptes(base, emetteur)
     except Refus as refus:
-        refus.ecritures = retirer(base, None, None)
+        refus.ecritures = retirer(base, set())
         raise
-    if compte is None:
-        return retirer(base, None, None), 0
-    if base.execute("select 1 from oauth_tokens where client_id = ? and revoked_at is not null", (CLIENT,)).fetchone():
-        return retirer(base, None, None), 0
-    uid, sujet = compte
-    attendu = empreinte(jeton(graine, sujet))
-    ecritures = retirer(base, uid, attendu)
+    # Une session révoquée par la personne le reste, pour elle seule : rien n'est recréé pour ce compte.
+    revoques = {uid for (uid,) in base.execute(
+        "select distinct user_id from oauth_tokens where client_id = ? and revoked_at is not null", (CLIENT,))}
+    voulus = {uid: empreinte(jeton(graine, sujet)) for uid, sujet in ouverts if uid not in revoques}
+    ecritures = retirer(base, {(uid, hache) for uid, hache in voulus.items()})
+    if not voulus:
+        return ecritures, 0
     portees = json.dumps(PORTEES)
     client = base.execute("select allowed_scopes from oauth_clients where client_id = ?", (CLIENT,)).fetchone()
     if client is None:
@@ -111,23 +110,24 @@ def voulu(base, graine, emetteur):
         ecritures.append(("update addons set enabled = 1 where id = 'mcp' and enabled = 0", ()))
     elif client[0] != portees:
         ecritures.append(("update oauth_clients set allowed_scopes = ? where client_id = ?", (portees, CLIENT)))
-    ligne = base.execute(
-        "select user_id, scopes, audience from oauth_tokens where access_token_hash = ?", (attendu,)).fetchone()
     audience = os.environ["APP_URL"].rstrip("/") + "/mcp"
-    if ligne is None:
-        ecritures.append((
-            "insert into oauth_tokens(client_id, user_id, access_token_hash, refresh_token_hash, scopes, "
-            "access_token_expires_at, refresh_token_expires_at, audience) values (?, ?, ?, ?, ?, ?, ?, ?)",
-            (CLIENT, uid, attendu, empreinte(secrets.token_hex(32)), portees, ECHEANCE, ECHEANCE, audience)))
-    elif (ligne[1], ligne[2]) != (portees, audience):
-        ecritures.append(("update oauth_tokens set scopes = ?, audience = ? where access_token_hash = ?",
-                          (portees, audience, attendu)))
-    return ecritures, 1
+    for uid, attendu in sorted(voulus.items()):
+        ligne = base.execute(
+            "select user_id, scopes, audience from oauth_tokens where access_token_hash = ?", (attendu,)).fetchone()
+        if ligne is None:
+            ecritures.append((
+                "insert into oauth_tokens(client_id, user_id, access_token_hash, refresh_token_hash, scopes, "
+                "access_token_expires_at, refresh_token_expires_at, audience) values (?, ?, ?, ?, ?, ?, ?, ?)",
+                (CLIENT, uid, attendu, empreinte(secrets.token_hex(32)), portees, ECHEANCE, ECHEANCE, audience)))
+        elif (ligne[1], ligne[2]) != (portees, audience):
+            ecritures.append(("update oauth_tokens set scopes = ?, audience = ? where access_token_hash = ?",
+                              (portees, audience, attendu)))
+    return ecritures, len(voulus)
 
 
-def retirer(base, uid, attendu):
-    """Retire les jetons actifs de ce client qui ne sont pas celui attendu. Une ligne révoquée reste.
-    Sur un schéma inattendu, ne demande que les colonnes lues ici ; si elles manquent, rien."""
+def retirer(base, gardes):
+    """Retire les jetons actifs de ce client qui ne sont pas un des jetons attendus (compte, empreinte). Une ligne
+    révoquée reste. Sur un schéma inattendu, ne demande que les colonnes lues ici ; si elles manquent, rien."""
     colonnes = {ligne[1] for ligne in base.execute("pragma table_info(oauth_tokens)")}
     if not {"id", "client_id", "user_id", "access_token_hash", "revoked_at"} <= colonnes:
         return []
@@ -136,7 +136,7 @@ def retirer(base, uid, attendu):
         for ident, compte, hache in base.execute(
             "select id, user_id, access_token_hash from oauth_tokens where client_id = ? and revoked_at is null",
             (CLIENT,))
-        if (compte, hache) != (uid, attendu)
+        if (compte, hache) not in gardes
     ]
 
 
