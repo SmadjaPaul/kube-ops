@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Traducteur des lectures de Mealie (catalog/mealie/assistant-foyer.py) : une clé ne désigne qu'un compte, tout le reste
+# Traducteur des lectures et écritures ordinaires de Mealie (catalog/mealie/assistant-foyer.py) : une clé ne désigne qu'un compte, tout le reste
 # est refusé sans rien envoyer à Mealie. Le cloisonnement par foyer est celui de Mealie : recette sur Mealie réel dans
 # docs/operations/recettes-assistant.md ; la passerelle réelle est jouée par mcp-gateway-contract-test.sh.
 set -euo pipefail
@@ -35,18 +35,24 @@ def free_port():
 
 
 seen = []
+methods = []
 
 
 class Mealie(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def do_GET(self):
+    def handle_any(self):
+        length = int(self.headers.get("content-length") or 0)
+        sent = self.rfile.read(length) if length else None
         seen.append((self.path, self.headers.get("authorization")))
+        methods.append((self.command, sent, self.headers.get("content-type")))
         self.send_response(200)
         self.send_header("content-length", "2")
         self.end_headers()
         self.wfile.write(b"{}")
+
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_any
 
 
 upstream = ThreadingHTTPServer(("127.0.0.1", 0), Mealie)
@@ -85,8 +91,10 @@ def key(email, graine=seed):
     return hashlib.sha256(f"{graine}:mealie:{email}".encode()).hexdigest()
 
 
-def ask(port, path, bearer, method="GET"):
-    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method)
+def ask(port, path, bearer, method="GET", body=None):
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method, data=body)
+    if body is not None:
+        request.add_header("content-type", "application/json")
     if bearer is not None:
         request.add_header("authorization", f"Bearer {bearer}")
     try:
@@ -129,17 +137,47 @@ for path in ("/api/users/self", "/api/admin/users", "/api/households/self", "/ap
              "/api/recipes/%2e%2e/users", "/api/households/shopping/items", f"{LIST}/x"):
     if ask(port, path, key("alice@exemple.test")) != 404:
         errors.append(f"chemin non refusé : {path}")
-for method in ("POST", "PUT", "PATCH", "DELETE", "HEAD"):
-    if ask(port, LIST, key("alice@exemple.test"), method) < 400:
-        errors.append(f"méthode non refusée : {method}")
+for method in ("DELETE", "HEAD", "OPTIONS"):
+    for path in (LIST, f"{LIST}/11111111-2222-3333-4444-555555555555", "/api/recipes/tarte", "/api/households/shopping/items/11111111-2222-3333-4444-555555555555"):
+        if ask(port, path, key("alice@exemple.test"), method) < 400:
+            errors.append(f"méthode non refusée : {method} {path}")
+ITEM = "/api/households/shopping/items/11111111-2222-3333-4444-555555555555"
+# Écritures : liste fermée de méthodes et de chemins ; rien d'autre n'atteint Mealie.
+for method, path in (("POST", "/api/users"), ("POST", "/api/recipes"), ("POST", "/api/recipes/create/url"),
+                     ("POST", "/api/admin/users"), ("POST", "/api/households/self"), ("POST", f"{LIST}/x/recipe"),
+                     ("PUT", "/api/recipes/tarte"), ("PUT", "/api/users/self"), ("PUT", LIST), ("PATCH", ITEM),
+                     ("PATCH", "/api/users/self"), ("POST", "/api/recipes/../users/self"), ("PUT", "/api/households/shopping/items")):
+    if ask(port, path, key("alice@exemple.test"), method, b"{}") != 404:
+        errors.append(f"écriture non refusée : {method} {path}")
+for method, path, body in (("POST", LIST, b"x"), ("POST", LIST, b"1"), ("POST", LIST, b""),
+                           ("POST", LIST, b"{" + b" " * 70000 + b"}")):
+    if ask(port, path, key("alice@exemple.test"), method, body) < 400:
+        errors.append(f"corps non refusé : {method} {body[:10]!r}")
 if seen:
     errors.append(f"un refus a atteint Mealie : {seen}")
+for method, path in (("POST", "/api/recipes/create/html-or-json"), ("POST", "/api/households/mealplans"), ("POST", LIST),
+                     ("POST", "/api/households/shopping/items"), ("PUT", ITEM), ("PATCH", "/api/recipes/tarte"),
+                     ("POST", f"{LIST}/11111111-2222-3333-4444-555555555555/recipe")):
+    for email, sent in (("alice@exemple.test", "alice@exemple.test"), ("Bob@exemple.test", "bob@exemple.test")):
+        seen.clear()
+        methods.clear()
+        body = json.dumps({"name": "essai"}).encode()
+        if ask(port, path, key(sent), method, body) != 200 or [(p, subject(t)) for p, t in seen] != [(path, ids[email])] \
+                or methods != [(method, body, "application/json")]:
+            errors.append(f"{sent} {method} {path} : refusé, mal transmis, ou écrit avec le compte d'un autre")
+    seen.clear()
+    for bearer in (None, "0" * 64, key("dan@exemple.test"), key("eve@exemple.test")):
+        if ask(port, path, bearer, method, b"{}") != 401:
+            errors.append(f"écriture sans clé valide : {method} {path}")
+    if seen:
+        errors.append(f"une écriture refusée a atteint Mealie : {seen}")
 process.terminate()
 for label, more in (("graine absente", {"ASSISTANT_KEY_SEED": ""}), ("graine courte", {"ASSISTANT_KEY_SEED": "x" * 31}),
                     ("foyer d'attente non dit", {"ASSISTANT_NEUTRAL_HOUSEHOLD": ""})):
     process, port = start(**more)
-    if ask(port, LIST, key("alice@exemple.test", more.get("ASSISTANT_KEY_SEED", seed))) != 401 or seen:
-        errors.append(f"{label} : lecture ouverte")
+    if ask(port, LIST, key("alice@exemple.test", more.get("ASSISTANT_KEY_SEED", seed))) != 401 or \
+            ask(port, LIST, key("alice@exemple.test", more.get("ASSISTANT_KEY_SEED", seed)), "POST", b"{}") != 401 or seen:
+        errors.append(f"{label} : lecture ou écriture ouverte")
     process.terminate()
 if open(f"{work.name}/mealie.db", "rb").read() != before:
     errors.append("la base de Mealie a été écrite")

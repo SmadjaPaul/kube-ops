@@ -114,6 +114,28 @@ entries:
             return {}
         except Exception:
             return {}
+  - id: mcp_cuisine_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: kitchen of the person"}
+    attrs:
+      name: "MCP gateway: kitchen of the person"
+      scope_name: cuisine
+      description: >-
+        Lire et modifier tes recettes, ton plan de repas et tes listes de courses (créer, ajouter, cocher), sans rien
+        supprimer ; ce que ton assistant lit est envoyé au fournisseur de son modèle (MiniMax)
+      expression: |
+        try:
+            from authentik.admin.utils import get_system_settings
+            from authentik.core.models import USER_ATTRIBUTE_CHANGE_EMAIL, User
+
+            email = user.email
+            changeable = user.group_attributes(request.http_request).get(
+                USER_ATTRIBUTE_CHANGE_EMAIL, get_system_settings().default_user_change_email)
+            if email and email == email.strip() and not changeable and User.objects.filter(email__iexact=email).count() == 1:
+                return {"courriel_recettes": email, "cuisine": True}
+            return {}
+        except Exception:
+            return {}
   # Lecture des actualités par « Mes applications » (docs/operations/actualites-assistant.md) : portée `actualites`, à
   # elle seule, comme `documents` : la page de consentement la nomme et une connexion faite avant ne la reçoit pas. Le
   # compte Miniflux est désigné par le sujet du jeton, que la personne ne peut pas changer.
@@ -841,6 +863,8 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_cuisine_scope
   - id: mcp_cuisine_application
     model: authentik_core.application
     identifiers: {slug: mcp-cuisine}

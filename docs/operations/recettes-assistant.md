@@ -121,3 +121,16 @@ L'exception à la règle « aucun jeton de service chez l'agent » est écrite d
    les libellés de la fiche dans Mealie et l'assistant.
 
 Retour arrière : retirer la route, puis chaque personne supprime son jeton dans Mealie.
+
+## Écritures : « Ma cuisine » (30/12/2026)
+
+La route `/cuisine/mcp` (client `mcp-cuisine`, portée `cuisine`) ne demande plus de clé collée (D-2026-12-28-03). Elle
+reprend la clé calculée de « Mes applications » : la passerelle calcule `sha256(graine:mealie:adresse signée)`, le
+traducteur du pod de Mealie la change en jeton d'une minute du compte, et Mealie applique ses droits et son foyer.
+Le traducteur admet, en plus des cinq lectures, sept écritures par une liste fermée de méthodes et de chemins : recette
+(`POST /recipes/create/html-or-json`, `PATCH /recipes/{slug}`), menu (`POST /households/mealplans`), listes de courses
+(`POST` listes, articles, recette versée à une liste ; `PUT` d'un article). Jamais de `DELETE`, de compte, de foyer ni
+d'import d'adresse. Corps JSON de 64 Ko au plus. La base reste ouverte en lecture seule.
+Preuves : `tests/harness/mealie-assistant-test.sh` et `tests/harness/mcp-gateway-contract-test.sh` (STATIC).
+RUNTIME NOT_TESTED : essai à deux comptes (`tests/e2e/essai-deux-comptes.mjs`, cible `cuisine`).
+Retour arrière : revenir sur la fusion ; les jetons collés de l'ancienne route ne servent plus et se suppriment dans Mealie.
