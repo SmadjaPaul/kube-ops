@@ -1,9 +1,7 @@
 // Addon Eclipse « podcasts » pour Polyfin : sans dépendance, Node >= 20.
 // Catalogue : liste d'émissions (shows.json, RSS) ; recherche : API publique Apple Podcasts.
 // Les fichiers audio ne passent jamais par ce service : streamURL pointe l'hébergeur de l'émission.
-import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 const ITUNES = "https://itunes.apple.com";
 const TTL_MS = 30 * 60 * 1000;
@@ -204,10 +202,4 @@ export function createHandler(svc) {
       return send(res, 502, { error: "amont", detail: String(e.message).slice(0, 120) });
     }
   };
-}
-
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
-  const shows = JSON.parse(readFileSync(process.env.SHOWS_FILE ?? "/config/shows.json", "utf8"));
-  const port = Number(process.env.PORT ?? 8080);
-  createServer(createHandler(createService({ shows }))).listen(port, () => console.log(`podcasts :${port}`));
 }
