@@ -47,3 +47,34 @@ Deux comptes de test ; clé calculée jamais écrite en clair hors graine ; la p
 - **PinePods** : PinePods ne stocke aucun sujet Authentik (`oidc_subject` n'est jamais écrit) ; il relie une connexion à un compte **par l'adresse**. La clé suit donc l'adresse : nouvelle portée Authentik `podcasts` (revendication `courriel_podcasts`, mêmes gardes que `documents` et `recettes` : adresse unique, non modifiable par la personne), clé = sha256(graine:pinepods:adresse), en clair dans `APIKeys` comme toute clé PinePods. Deux formes quand l'adresse a des majuscules (comme Mealie). Jamais pour `background_tasks`, une adresse vide, avec espaces ou portée par deux comptes. La clé propre de la personne n'est jamais touchée. Une clé supprimée par la personne n'est jamais recréée, même après un changement de graine. Reste : la personne peut changer l'adresse de son compte PinePods ; si elle prend celle d'une personne sans compte PinePods, l'assistant de cette dernière agirait sur le compte de la première (aucune lecture de données de l'autre ; PinePods a déjà ce défaut pour la connexion Authentik). `NOT_PROVEN` en service.
 - Les personnes déjà connectées à `/podcasts/mcp` doivent se reconnecter une fois (consentement à la portée `podcasts`).
 - Pour les deux : même plomberie que Vikunja (graine faite dans le cluster, stores `k8s-romm` et `k8s-pinepods`, rôle sans droit de table, fonction `SECURITY DEFINER`, sortie réseau limitée à DNS et à la base). La garde `X-Cle-Personnelle` est retirée des routes `jeux` et `podcasts`. Preuve : `tests/harness/romm-assistant-test.sh` et `pinepods-assistant-test.sh` (PostgreSQL 16 jetable). `RUNTIME` : `NOT_TESTED` (rien n'est déployé ; essai à deux comptes à faire). RomM dort à zéro réplique : la tâche des droits attend ses tables (10 min au plus).
+
+## Compte d'avance : zéro geste après la connexion Authentik (30/12/2026, conception)
+
+**Conclusion.** Une personne qui arrive dans Authentik garde aujourd'hui un geste par application : **la première connexion**. Les tâches d'inscription ci-dessus ne lisent que les comptes qui existent déjà dans l'application (Immich : `eligibles` part de `public."user"`). Tant que la personne n'a pas ouvert l'application une fois, elle n'a ni compte ni clé, et son assistant répond « aucun compte ». Les connecteurs génériques ne suffisent donc pas seuls ; il manque la création du compte. Statut : `STATIC`, conception ; rien n'est déployé (`NOT_TESTED`). Pas d'essai d'isolation : les modules sont déjà essayés un à un ; seule une application neuve en demande un.
+
+### Voie retenue : une liste de personnes, un adaptateur par application
+
+1. **Liste des personnes** (`personnes-accueil`) : un CronJob lit dans Authentik les comptes actifs du groupe `family` (champs `uid` = sujet signé, `email`, `name`) avec un compte de service **en lecture seule sur les utilisateurs** (blueprint ; jeton dans Doppler). Sortie : un Secret par application (même modèle que les graines et leurs stores `k8s-<app>`), sans nom ni e-mail dans Git.
+2. **Adaptateur par application** : la tâche d'inscription existante (rôle SQL borné, fonction `SECURITY DEFINER`) crée d'abord la ligne de compte absente, avec le sujet et l'e-mail de la liste, puis inscrit la clé comme aujourd'hui. L'application relie la première connexion réelle à cette ligne (par sujet ou par e-mail, selon l'application). Mêmes gardes : schéma vérifié colonne par colonne, graine absente = rien d'écrit, compte supprimé par la personne jamais recréé, administrateurs et robots exclus.
+3. **Retrait** : une personne retirée du groupe sort de la liste ; la tâche retire la clé, jamais le compte ni ses données.
+
+### Voies écartées
+
+- **Première connexion simulée** (la tâche joue le parcours OIDC au nom de la personne) : exige l'usurpation d'identité d'Authentik, donc un droit capable de devenir Paul. Refusé.
+- **SCIM sortant d'Authentik** : aucune des applications étudiées n'accepte SCIM en entrée.
+- **Un CronJob unique pour toutes les bases** : réunirait tous les accès (voir `assistants-cle-calculee.md`).
+
+### Par application
+
+| Application | Compte créé à la première connexion | Création d'avance | Reste à lire |
+|---|---|---|---|
+| Immich | oui (`autoRegister`) | ligne `user` : `email`, `name`, `oauthId` ; Immich relie par `oauthId` | colonnes obligatoires de `user` (3.4.3) |
+| Mealie | oui (`OIDC_SIGNUP_ENABLED`) | utilisateur + foyer ; la clé suit l'e-mail | création du foyer |
+| Vikunja, RomM, PinePods | à lire | ligne de compte + lien (sujet ou e-mail) | schéma |
+| Paperless, Miniflux, Sure, Karakeep, Grist, BookOrbit, Polyfin, TREK | à lire | à lire ; Sure et Karakeep créent un foyer ou un espace | schéma, règle de rattachement |
+
+Ordre : liste des personnes et pilote Immich (une PR), puis une application par PR dans l'ordre du tableau, chacune avec son test PostgreSQL jetable. Une application dont le compte ne peut pas être créé sans fork garde la première connexion, consignée ici.
+
+### Avant fusion
+
+Accord nommé de po (numéro de PR) : nouveau droit de lecture des utilisateurs Authentik, jeton Doppler, écriture de comptes dans les bases des applications.
