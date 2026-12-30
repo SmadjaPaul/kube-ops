@@ -31,7 +31,7 @@ const ROUTES = {
   podcasts:     ['/podcasts/mcp', 'mcp-podcasts', K, [], { tool: 'listPodcasts', args: {} }],
   livres:       ['/livres/mcp', 'mcp-livres', K, [], { tool: 'searchBooks', args: { query: { q: 'ESSAI' } } }],
   jeux:         ['/jeux/mcp', 'mcp-jeux', K, [], { tool: 'listRoms', args: {} }],
-  cuisine:      ['/cuisine/mcp', 'mcp-cuisine', K, [], { tool: 'searchRecipes', args: { query: { search: 'ESSAI' } } }],
+  cuisine:      ['/cuisine/mcp', 'mcp-cuisine', C, ['cuisine'], { tool: 'searchRecipes', args: { query: { search: 'ESSAI' } } }],
   galerie:      ['/galerie/mcp', 'mcp-galerie', K, [], { tool: 'listAlbums', args: {} }],
   recettes:     ['/recettes/mcp', 'mcp-recettes', K, ['recettes'], { tool: 'listShoppingLists', args: {} }, 'x-recettes-key'],
   photos:       ['/photos/mcp', 'mcp-photos', C, ['photos'], { tool: 'listAlbums', args: {} }],

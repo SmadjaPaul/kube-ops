@@ -1,9 +1,11 @@
-"""Lectures de Mealie par l'assistant, au nom de la personne : son foyer, et lui seul.
+"""Lectures et écritures ordinaires de Mealie par l'assistant, au nom de la personne : son foyer, et lui seul.
 
 Mealie n'accepte que des jetons signés par son secret. Ce conteneur, dans le pod de Mealie, traduit donc la clé que la
 passerelle calcule, sha256(graine:mealie:adresse signée), en un jeton de session d'une minute du compte de cette
-adresse (la règle de la connexion OIDC de Mealie). Mealie applique alors son propre cloisonnement par foyer. Rien n'est écrit (base ouverte en lecture seule),
-cinq lectures seulement, et ni clé, ni jeton, ni adresse dans le journal. docs/operations/recettes-assistant.md.
+adresse (la règle de la connexion OIDC de Mealie). Mealie applique alors son propre cloisonnement par foyer. Ce conteneur n'écrit jamais dans la base (ouverte en lecture
+seule) : les écritures passent par l'API de Mealie, avec les droits du compte, sur une liste fermée de chemins
+(WRITES : recette, menu, listes de courses). Jamais de suppression. Ni clé, ni jeton, ni adresse dans le journal.
+docs/operations/recettes-assistant.md.
 """
 
 import base64
@@ -24,6 +26,18 @@ PATHS = re.compile(
     r"|households/mealplans"
     r"|households/shopping/lists(/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})?)"
 )
+UUID = r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+# Écritures ordinaires, par méthode : créer une recette ou la corriger, poser un repas au menu, créer une liste de courses,
+# y ajouter ou y cocher un article, y verser une recette. Ni DELETE, ni compte, ni foyer, ni import d'une adresse.
+WRITES = {
+    "POST": re.compile(
+        r"/api/(recipes/create/html-or-json|households/mealplans|households/shopping/(lists|items)"
+        rf"|households/shopping/lists/{UUID}/recipe)"
+    ),
+    "PUT": re.compile(rf"/api/households/shopping/items/{UUID}"),
+    "PATCH": re.compile(r"/api/recipes/[A-Za-z0-9][A-Za-z0-9_-]{0,199}"),
+}
+BODY_MAX = 65536
 PARAMS = {"search", "page", "perPage", "start_date", "end_date"}
 KEY = re.compile(r"Bearer ([0-9a-f]{64})")
 
@@ -90,8 +104,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        self.forward("GET")
+
+    def do_POST(self):
+        self.forward("POST")
+
+    def do_PUT(self):
+        self.forward("PUT")
+
+    def do_PATCH(self):
+        self.forward("PATCH")
+
+    def forward(self, method):
         path, _, query = self.path.partition("?")
-        if not PATHS.fullmatch(path):
+        if method == "GET":
+            allowed, data = PATHS.fullmatch(path), None
+        else:
+            allowed = WRITES[method].fullmatch(path)
+            try:
+                size = int(self.headers.get("content-length", ""))
+            except ValueError:
+                size = -1
+            if allowed and not 2 <= size <= BODY_MAX:
+                return self.answer(411 if size < 0 else 413)
+            data = self.rfile.read(size) if allowed else None
+            if allowed:
+                try:
+                    if not isinstance(json.loads(data), (dict, list)):
+                        raise ValueError
+                except ValueError:
+                    return self.answer(400)
+        if not allowed:
             return self.answer(404)
         key = KEY.fullmatch(self.headers.get("authorization", ""))
         if len(SEED) < 32 or not key:
@@ -102,15 +145,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.answer(401)
             token = session_token(user_id)
             kept = urllib.parse.urlencode([p for p in urllib.parse.parse_qsl(query) if p[0] in PARAMS])
+            headers = {"authorization": "Bearer " + token}
+            if data is not None:
+                headers["content-type"] = "application/json"
             upstream = http.client.HTTPConnection(UPSTREAM, timeout=15)
             try:
-                upstream.request("GET", path + ("?" + kept if kept else ""), headers={"authorization": "Bearer " + token})
+                upstream.request(method, path + ("?" + kept if kept else ""), body=data, headers=headers)
                 response = upstream.getresponse()
                 body = response.read()
             finally:
                 upstream.close()
         except (OSError, sqlite3.Error, ValueError, http.client.HTTPException) as error:
-            print(f"lecture en échec : {type(error).__name__}", flush=True)
+            print(f"requête en échec : {type(error).__name__}", flush=True)
             return self.answer(502)
         self.answer(response.status, body)
 

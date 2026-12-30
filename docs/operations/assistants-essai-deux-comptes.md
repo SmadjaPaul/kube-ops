@@ -60,7 +60,7 @@ Le script prend le code OAuth de chaque compte dans le navigateur (PKCE S256, ra
 | `podcasts` | `/podcasts/mcp` | collée (PinePods) | `listPodcasts` | abonnements de B absents |
 | `livres` | `/livres/mcp` | collée (BookOrbit) | `searchBooks` | livre de B introuvable par identifiant |
 | `jeux` | `/jeux/mcp` | collée (RomM) | `listRoms` | collection de B absente |
-| `cuisine` | `/cuisine/mcp` | collée (Mealie) | `searchRecipes` | liste de courses et menu de B absents |
+| `cuisine` | `/cuisine/mcp` | calculée (Mealie) | `searchRecipes` | liste de courses et menu de B absents |
 | `galerie` | `/galerie/mcp` | collée (Immich) | `listAlbums` | album de B refusé par identifiant ; position GPS absente (voir `assistants-mise-en-service.md`, point 4) |
 | `recettes` | `/recettes/mcp` | collée, en-tête `X-Recettes-Key` | `listShoppingLists` | foyer de B absent |
 | `photos`, `photos-albums` | `/photos/mcp`, `/photos-albums/mcp` | calculée (Immich, deux clés) | `listAlbums` ; `photos-albums` : aucune sonde, fournir `E2E_PROBE_PHOTOS_ALBUMS` | album partagé de B visible seulement si B l'a partagé avec A ; créer un album avec une photo de B refusé |

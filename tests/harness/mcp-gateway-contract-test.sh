@@ -1021,8 +1021,8 @@ MEALIE_TARGET = {"http": {"requestTimeout": "19s"}, "backendAuth": {"key": {
     "expression": 'sha256.encode("${MEALIE_ASSISTANT_SEED:-}:mealie:" + jwt.courriel_recettes)'}}}
 RAKAZO["recettes"] = ("recettes", "mcp-recettes", {"recettes": (RECETTES_TOOLS, MEALIE_URL, None)})
 if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
-        if "MEALIE_ASSISTANT_SEED" in json.dumps(t)] != [MEALIE_TARGET]:
-    errors.append("recettes: cle differente de celle revue, ou calculee ailleurs que sur cette cible")
+        if "MEALIE_ASSISTANT_SEED" in json.dumps(t)] != [MEALIE_TARGET] * 2:
+    errors.append("recettes: cle differente de celle revue, ou calculee ailleurs que sur les cibles de « Mes applications » et de « Ma cuisine »")
 # Documents (documents-assistant.md) : deux lectures de Paperless, jeton calcule par la passerelle pour la personne.
 RAKAZO["famille-demandes"][2]["documents"] = ("query_documents get_document_content",
                                              "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp", None)
@@ -1172,8 +1172,16 @@ MODULES['livres'] = ('bookorbit-perso-openapi.json', '/api/v1', ['getMe', 'listL
 RAKAZO['livres'] = ('livres', 'mcp-livres', {'livres': (' '.join(MODULES['livres'][2] + MODULES['livres'][3]), 'openapi https://livres.smadja.dev /config/bookorbit-perso-openapi.json', None)})
 MODULES['jeux'] = ('romm-perso-openapi.json', '/api', ['getMe', 'getStats', 'listPlatforms', 'getPlatform', 'listRoms', 'getRom', 'getSimilarRoms', 'getRomNotes', 'getRecommendations', 'listCollections', 'getCollection', 'listSmartCollections', 'listVirtualCollections', 'listSaves', 'getSave', 'listStates', 'getState', 'listPlaySessions', 'listFirmware'], ['updateRomUser', 'setSaveFavorite', 'setStateFavorite', 'addRomsToCollection'], '^rmm_[A-Za-z0-9_-]+$', None)
 RAKAZO['jeux'] = ('jeux', 'mcp-jeux', {'jeux': (' '.join(MODULES['jeux'][2] + MODULES['jeux'][3]), 'openapi https://jeux.smadja.dev /config/romm-perso-openapi.json', None)})
-MODULES['cuisine'] = ('mealie-ecriture-openapi.json', '/api', ['searchRecipes', 'readRecipe', 'listMealPlan', 'listShoppingLists', 'readShoppingList'], ['createRecipe', 'updateRecipe', 'addMealPlanEntry', 'createShoppingList', 'addShoppingItem', 'checkShoppingItem', 'addRecipeToShoppingList'], '^eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$', None)
-RAKAZO['cuisine'] = ('cuisine', 'mcp-cuisine', {'cuisine': (' '.join(MODULES['cuisine'][2] + MODULES['cuisine'][3]), 'openapi https://mealie.smadja.dev /config/mealie-ecriture-openapi.json', None)})
+# « Ma cuisine » : Mealie, lectures et ecritures ordinaires, cle calculee pour la personne (plus de cle collee, D-2026-12-28-03).
+CUISINE_READS = "searchRecipes readRecipe listMealPlan listShoppingLists readShoppingList"
+CUISINE_WRITES = "createRecipe updateRecipe addMealPlanEntry createShoppingList addShoppingItem checkShoppingItem addRecipeToShoppingList"
+RAKAZO['cuisine'] = ('cuisine', 'mcp-cuisine', {'cuisine': (f"{CUISINE_READS} {CUISINE_WRITES}", 'openapi http://mealie-assistant.mealie.svc.cluster.local:8080 /config/mealie-ecriture-openapi.json', None)})
+_cuisine_api = json.load(open(f"{app}/mealie-ecriture-openapi.json"))
+if {op["operationId"] for item in _cuisine_api["paths"].values() for op in item.values() if isinstance(op, dict) and "operationId" in op} != set((CUISINE_READS + " " + CUISINE_WRITES).split()) \
+        or {m for item in _cuisine_api["paths"].values() for m in item} & {"delete", "head", "options"} or _cuisine_api["servers"] != [{"url": "/api"}]:
+    errors.append("cuisine: le fichier OpenAPI doit porter les operations revues, sans suppression, et rien d'autre")
+CUISINE_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps && has(jwt.cuisine) && jwt.cuisine == true && '
+                 'has(jwt.courriel_recettes) && size("${MEALIE_ASSISTANT_SEED:-}") >= 32')
 MODULES['galerie'] = ('immich-edition-openapi.json', '/api', ['searchPhotos', 'searchPhotosByText', 'listAlbums', 'getAlbum', 'listPeople', 'findPerson', 'listPlaces', 'getPhoto'], ['createAlbum', 'updateAlbum', 'addToAlbum', 'updateAsset'], '^[A-Za-z0-9_-]{20,}$', 'x-api-key')
 RAKAZO['galerie'] = ('galerie', 'mcp-galerie', {'galerie': (' '.join(MODULES['galerie'][2] + MODULES['galerie'][3]), 'openapi https://photos.smadja.dev /config/immich-edition-openapi.json', None)})
 # Element (D-2026-12-29-05) : lecture seule, aucun envoi ; la cle est la cle d'acces Matrix de la personne.
@@ -1216,8 +1224,6 @@ CLES_POLITIQUES = {
     "livres": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "X-Api-Key"}}}}},
     "jeux": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
-    "cuisine": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "galerie": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}},
@@ -1339,6 +1345,10 @@ for route in routes:
             if not text.endswith(TREK_FAMILY_GUARD):
                 errors.append(f"{name}: voyages ouverts sans application, accord, sujet signe ou graine")
             text = text.removesuffix(TREK_FAMILY_GUARD) + TREK_GUARD  # la garde du jeton est relue plus bas
+        if name == "cuisine":
+            if not text.endswith(CUISINE_GUARD):
+                errors.append(f"{name}: cuisine ouverte sans application, accord, adresse signee ou graine")
+            text = text.removesuffix(CUISINE_GUARD)
         if name == "sante" and text.startswith('mcp.tool.target == "sante"'):
             if not text.endswith(SANTE_GUARD):
                 errors.append(f"{name}: sante ouverte sans application, sujet signe ou graine")
@@ -1524,7 +1534,7 @@ for route in routes:
                        else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
                        else [applications_guard, ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-runner"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "cuisine") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1650,11 +1660,11 @@ for route in routes:
             errors.append(f"{name}: un amont absent ne doit pas fermer les autres")
         if set(claims) != {"exp", "sub", "aud", "iss"}:
             errors.append(f"{name}: claims exp, sub, aud et iss exiges sur chaque appel")
-        if pol.get("localRateLimit") != (FAMILLE_LIMITS if name == "famille-demandes" else SANTE_LIMITS if name in ("sante", "voyages") else MODIFIER_LIMITS if name == "modifier" else [
+        if pol.get("localRateLimit") != (FAMILLE_LIMITS if name == "famille-demandes" else SANTE_LIMITS if name in ("sante", "voyages", "cuisine") else MODIFIER_LIMITS if name == "modifier" else [
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1733,6 +1743,8 @@ for route in routes:
             continue  # memes jeton et cle calcules : compares a DOCUMENTS_TARGET et ACTUALITES_TARGET
         if name == "famille-demandes" and target["name"] == "recettes" and value is None:
             continue  # cle calculee pour la personne : comparee a MEALIE_TARGET
+        if name == "cuisine" and target["name"] == "cuisine" and value is None:
+            continue  # cle calculee pour la personne : comparee a CUISINE_TARGET
         if name == "voyages" and target["name"] == "trek" and value is None:
             continue  # jeton calcule pour la personne : compare a TREK_TARGET
         if name == "sante" and target["name"] == "sante" and value is None:
@@ -1822,7 +1834,7 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
         errors.append(f"{client}: lie au seul groupe attendu")
 
 # « Mes applications » (PLT-1112) : la liste `apps` va aux deux clients qui la lisent, et a eux seuls.
-APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-voyages", "mcp-modifier", "mcp-photos", "mcp-photos-albums"}
+APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-voyages", "mcp-cuisine", "mcp-modifier", "mcp-photos", "mcp-photos-albums"}
 default_openid = [["authentik_providers_oauth2.scopemapping", ["scope_name", "openid"]], "mcp_offline_access_scope"]
 for e in entries:
     if e["model"].endswith("oauth2provider"):
@@ -1835,6 +1847,8 @@ for e in entries:
             wanted = wanted + ["mcp_sante_scope"]
         if client == "mcp-voyages":  # la portee voyages a cette connexion seule
             wanted = wanted + ["mcp_voyages_scope"]
+        if client == "mcp-cuisine":  # la portee cuisine (ecriture, adresse signee) a cette connexion seule
+            wanted = wanted + ["mcp_cuisine_scope"]
         if client == "mcp-photos":  # la portee photos a cette connexion seule
             wanted = wanted + ["mcp_photos_scope"]
         if client == "mcp-photos-albums":

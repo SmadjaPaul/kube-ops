@@ -1833,9 +1833,9 @@ binds:
                             expression: request.headers["x-cle-personnelle"]
                         http:
                           requestTimeout: 19s
-          # Ma cuisine (Mealie) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Profil, Jetons d'API) and puts it in their own connector (X-Cle-Personnelle). The
-          # rights of the key are chosen by the person in the application; the allow list is the ceiling. docs/operations/assistants-modules.md.
+          # Ma cuisine (Mealie) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes (recipes, meal plan,
+          # shopping lists), no delete, and no key to paste: the key is computed here from the signed address, as on « Mes applications ».
+          # She agrees on the consent page (scope `cuisine`). Mealie applies the rights of her account. docs/operations/recettes-assistant.md.
           - name: cuisine
             matches:
               - path: {exact: /cuisine/mcp}
@@ -1852,38 +1852,47 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/cuisine/mcp
-                  scopesSupported: [openid, offline_access]
+                  scopesSupported: [openid, offline_access, cuisine]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
                   - allow: >-
                       mcp.tool.target == "cuisine" && mcp.tool.name in ["searchRecipes", "readRecipe", "listMealPlan", "listShoppingLists", "readShoppingList"]
+                      && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps &&
+                      has(jwt.cuisine) && jwt.cuisine == true && has(jwt.courriel_recettes) && size("${MEALIE_ASSISTANT_SEED:-}") >= 32
                   - allow: >-
                       mcp.tool.target == "cuisine" && mcp.tool.name in ["createRecipe", "updateRecipe", "addMealPlanEntry", "createShoppingList", "addShoppingItem", "checkShoppingItem", "addRecipeToShoppingList"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Profil, Jetons d'API)."
-              localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+                      && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps &&
+                      has(jwt.cuisine) && jwt.cuisine == true && has(jwt.courriel_recettes) && size("${MEALIE_ASSISTANT_SEED:-}") >= 32
+              localRateLimit:
+                conditional:
+                  - condition: 'request.method != "POST" || json(request.body).method != "tools/call"'
+                    maxTokens: 120
+                    tokensPerFill: 120
+                    fillInterval: 60s
+                    type: requests
+                  - maxTokens: 120
+                    tokensPerFill: 120
+                    fillInterval: 3600s
+                    type: requests
+                    key: jwt.sub
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
                   targets:
+                    # Mealie of the person, writes included: key computed here from the seed and her signed address, translated in the
+                    # pod of Mealie into a token of her account (catalog/mealie/assistant-foyer.py: closed list of paths, no DELETE).
                     - name: cuisine
                       openapi:
-                        host: https://mealie.smadja.dev
+                        host: http://mealie-assistant.mealie.svc.cluster.local:8080
                         schema: {file: /config/mealie-ecriture-openapi.json}
                       policies:
-                        requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${MEALIE_ASSISTANT_SEED:-}:mealie:" + jwt.courriel_recettes)'
                         http:
                           requestTimeout: 19s
           # Mes photos, édition (Immich) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
