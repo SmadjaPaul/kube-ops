@@ -3,7 +3,7 @@
 La passerelle MCP calcule, pour une personne, le jeton `<id>_<secret>` depuis la graine et son sujet Authentik
 (`principals.id` de RustiCal = `jwt.sub`). Cette tâche n'inscrit que le hachage PBKDF2-SHA512 de ce jeton, au format
 PHC, dans `app_tokens` (v0.20.3 : `id`, `principal`, `token`, `displayname`). Elle n'écrit rien d'autre, ne lit aucune
-donnée d'agenda ou de contact, et ne touche que les sujets listés dans SUJETS (vide : aucun). Graine absente ou courte,
+donnée d'agenda ou de contact, et ne touche que les sujets listés dans SUJETS (vide : aucun ; `*` : toute personne ayant un compte RustiCal). Graine absente ou courte,
 schéma inattendu : les jetons de l'assistant sont retirés, rien n'est ajouté. Elle ne sort jamais sur une erreur : un
 conteneur qui sort rendrait le pod indisponible. Rien n'est écrit dans le journal que des nombres.
 """
@@ -20,6 +20,7 @@ NOM = "Assistant (agent personnel)"
 COLONNES = {"app_tokens": {"id", "principal", "token", "displayname", "created_at", "last_used"},
             "principals": {"id"}}
 SUJET = re.compile("[0-9a-f]{64}")
+LONGUEUR = 32
 TOURS = 1000  # comme RustiCal (v0.20.3) : jeton à forte entropie
 
 
@@ -38,11 +39,15 @@ def jeton(graine, sujet):
 
 
 def phc(graine, sujet, complet):
-    """PBKDF2-SHA512, sel dérivé de la graine : même entrée, même ligne, aucune réécriture à chaque passage."""
+    """PBKDF2-SHA512, sel dérivé de la graine : même entrée, même ligne, aucune réécriture à chaque passage.
+
+    RustiCal (v0.20.3, `validate_app_token`) coupe le mot de passe au premier `_` : la partie avant sert à choisir la
+    ligne (préfixe de `app_tokens.id`), et seule la partie après est vérifiée contre le hachage. On hache donc le
+    secret seul. Longueur de sortie 32 octets, comme les hachages que RustiCal écrit lui-même."""
     sel = hashlib.sha256(f"{graine}:contacts-sel:{sujet}".encode()).digest()[:16]
-    haché = hashlib.pbkdf2_hmac("sha512", complet.encode(), sel, TOURS, 64)
+    haché = hashlib.pbkdf2_hmac("sha512", complet.split("_", 1)[1].encode(), sel, TOURS, LONGUEUR)
     b64 = lambda octets: base64.b64encode(octets).decode().rstrip("=")
-    return f"$pbkdf2-sha512$i={TOURS},l=64${b64(sel)}${b64(haché)}"
+    return f"$pbkdf2-sha512$i={TOURS},l={LONGUEUR}${b64(sel)}${b64(haché)}"
 
 
 def controler(base):
@@ -58,7 +63,7 @@ def voulu(base, graine, sujets):
     existants = {ident for (ident,) in base.execute("select id from principals")}
     attendus = {}
     if len(graine) >= 32:
-        for sujet in sujets:
+        for sujet in (sorted(e for e in existants if SUJET.fullmatch(e)) if "*" in sujets else sujets):
             if sujet in existants:
                 ident, complet = jeton(graine, sujet)
                 attendus[ident] = (sujet, phc(graine, sujet, complet))
@@ -109,7 +114,7 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: arret.set())
     dernier = None
     while not arret.is_set():
-        sujets = [s for s in re.split(r"[\s,]+", os.environ.get("SUJETS", "")) if SUJET.fullmatch(s)]
+        sujets = [s for s in re.split(r"[\s,]+", os.environ.get("SUJETS", "")) if s == "*" or SUJET.fullmatch(s)]
         try:
             message = f"inscription assistant : jetons ouverts : {passage(os.environ['SQLITE_BASE'], lire(os.environ['GRAINE_FICHIER']), sujets)}"
         except Refus as refus:

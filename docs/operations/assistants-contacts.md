@@ -16,7 +16,7 @@
 
 ## Accès par personne, sans clé à coller (D-2026-12-28-03)
 
-**Écrit, inerte tant que Paul ne l'active pas.** Modèle de la clé calculée ([assistants-cle-calculee.md](assistants-cle-calculee.md), comme TREK). Lu sur le pilote par le fil Mac (`RUNTIME`/`STATIC`) : `principals.id` = sujet Authentik (64 caractères hexadécimaux, égal à `jwt.sub`) ; `app_tokens(id, principal, token, displayname, created_at, last_used)` ; le jeton est coupé au premier `_` en identifiant, puis vérifié contre le hachage PHC.
+**Écrit, inerte tant que Paul ne l'active pas.** Modèle de la clé calculée ([assistants-cle-calculee.md](assistants-cle-calculee.md), comme TREK). Lu sur le pilote par le fil Mac (`RUNTIME`/`STATIC`) : `principals.id` = sujet Authentik (64 caractères hexadécimaux, égal à `jwt.sub`) ; `app_tokens(id, principal, token, displayname, created_at, last_used)` ; le jeton est coupé au premier `_` en identifiant, puis **seule la partie après le `_`** est vérifiée contre le hachage PHC (`validate_app_token`, v0.20.3 : l'essai du 30/12 a échoué parce que le jeton complet était haché).
 
 - **Jeton** : `<id>_<secret>`, `id = "ia" + sha256(graine:contacts-id:sujet)[:16]`, `secret = sha256(graine:contacts:sujet)`.
 - **Tâche d'inscription** : conteneur `inscription` du pod RustiCal pilote (`rustical-pilot/inscription-jetons.py`, modèle TREK). Elle écrit seulement le hachage PBKDF2-SHA512 (1000 tours, sel dérivé de la graine) dans `app_tokens`, pour les sujets listés dans `SUJETS` qui ont déjà un compte. Elle ne lit aucune donnée d'agenda ni de contact. Graine absente, sujets vides ou schéma inattendu : rien n'est écrit, les lignes de l'assistant sont retirées, les jetons de la personne restent.
@@ -33,6 +33,18 @@
 
 ### Non prouvé (`NOT_PROVEN`)
 
-- La vérification réelle d'un jeton par RustiCal avec ce format PHC (`pbkdf2-sha512`, `i=1000,l=64`) : à essayer sur le pilote avec un compte de test, avant tout autre geste.
+- La vérification réelle d'un jeton par RustiCal avec ce format PHC (`pbkdf2-sha512`, `i=1000,l=32`, secret seul) : à essayer sur le pilote avec un compte de test, avant tout autre geste.
 - Si RustiCal cherche la ligne par `id` seul ou par `id` et `principal` : l'identifiant est unique par personne, donc les deux cas passent.
 - Qu'une personne qui supprime sa ligne ne la voie pas recréée : la tâche la recrée au passage suivant. Pour retirer l'accès, retirer le sujet de `SUJETS`.
+
+## Activation générique, pour chaque personne (PLT-1155, à relire)
+
+Pas de pilote (po, 30/12). Cette PR active : la graine `rustical-assistant-seed` (namespace `rustical-pilot`), le store `k8s-rustical` et son Role (`get` sur ce Secret seul), la garde Kyverno, la copie `mcp-gateway-rustical-seed`, la variable facultative `RUSTICAL_ASSISTANT_SEED` de la passerelle, et `SUJETS` = `*` : la tâche inscrit un jeton pour chaque personne qui a un compte RustiCal (créé à sa première connexion). Une personne sans compte n'a pas de jeton. Le jeton est calculé, jamais collé ni affiché, et ne donne que l'accès aux données de sa propriétaire.
+
+**Pas encore branché** : les en-têtes de la passerelle (`x-carddav-user`, `x-carddav-token`) et la route par personne (modèle : route `photos`, claim `jwt.apps`). Ils viennent dans une PR suivante, après la preuve réelle ci-dessous.
+
+Preuve réelle, sans la passerelle : le fil Mac lit la graine du Secret sans l'afficher, calcule `id_secret` (voir plus haut), puis interroge CardDAV sur `calendar.smadja.dev/carddav` avec un sujet existant comme nom et le jeton complet `id_secret` comme mot de passe. Attendu : `207` pour cette personne ; `401` avec le jeton d'une autre sur ce compte. Sinon : le format PHC ou la recherche de ligne est faux, et rien d'autre n'est activé.
+
+Garde-fou : aucune donnée de proche n'est lue par l'assistant tant que la sauvegarde et une restauration de RustiCal ne sont pas prouvées (`rustical-copie-sqlite`, restauration réelle). Avant cette preuve, la route par personne reste fermée.
+
+Retour arrière : passer `SUJETS` à vide (la tâche supprime alors tous les jetons), puis revert de la PR.

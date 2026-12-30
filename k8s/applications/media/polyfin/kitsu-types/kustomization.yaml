@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: media
+resources:
+  - deployment.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: kitsu-types
+    files:
+      - data/manifest.json
+      - data/series-shonen.json
+      - data/movie-shonen.json
+      - data/series-shojo.json
+      - data/movie-shojo.json
+      - data/series-seinen.json
+      - data/movie-seinen.json
+      - data/series-josei.json
+      - data/movie-josei.json
+  # Its own ConfigMap: one object holds 1 MiB at most.
+  - name: kitsu-types-drama
+    files:
+      - data/series-drama.json
+generatorOptions:
+  annotations:
+    # The catalogs exceed the size a client-side apply can annotate.
+    argocd.argoproj.io/sync-options: ServerSideApply=true

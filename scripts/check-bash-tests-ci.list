@@ -326,6 +326,8 @@ tests/harness/sparkyfitness-assistant-test.sh
 tests/harness/immich-assistant-test.sh
 tests/harness/vikunja-assistant-test.sh
 tests/harness/sure-assistant-test.sh
+tests/harness/romm-assistant-test.sh
+tests/harness/pinepods-assistant-test.sh
 tests/harness/sparkyfitness-proxy-guard-test.sh
 tests/harness/rustical-route-contract-test.sh
 # PRD-232 : agenda RustiCal, connexion unique seulement sur la page web.

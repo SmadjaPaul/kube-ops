@@ -114,6 +114,30 @@ entries:
             return {}
         except Exception:
             return {}
+  # Podcasts par « Mes applications » (docs/operations/assistants-enrolement.md) : l'adresse de la personne, qui désigne son
+  # compte PinePods (qui ne garde aucun sujet Authentik et relie lui-même un compte par l'adresse). Revendication à part :
+  # `courriel_podcasts` n'ouvre ni les documents ni les recettes. Mêmes gardes.
+  - id: mcp_podcasts_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: podcasts of the person"}
+    attrs:
+      name: "MCP gateway: podcasts of the person"
+      scope_name: podcasts
+      description: >-
+        Lire tes podcasts, abonnements et épisodes, et en ajouter, sans rien supprimer ; ce que ton assistant lit est envoyé au modèle de ton assistant
+      expression: |
+        try:
+            from authentik.admin.utils import get_system_settings
+            from authentik.core.models import USER_ATTRIBUTE_CHANGE_EMAIL, User
+
+            email = user.email
+            changeable = user.group_attributes(request.http_request).get(
+                USER_ATTRIBUTE_CHANGE_EMAIL, get_system_settings().default_user_change_email)
+            if email and email == email.strip() and not changeable and User.objects.filter(email__iexact=email).count() == 1:
+                return {"courriel_podcasts": email}
+            return {}
+        except Exception:
+            return {}
   - id: mcp_cuisine_scope
     model: authentik_providers_oauth2.scopemapping
     identifiers: {name: "MCP gateway: kitchen of the person"}
@@ -121,8 +145,10 @@ entries:
       name: "MCP gateway: kitchen of the person"
       scope_name: cuisine
       description: >-
-        Lire et modifier tes recettes, ton plan de repas et tes listes de courses (créer, ajouter, cocher), sans rien
-        supprimer ; ce que ton assistant lit est envoyé au fournisseur de son modèle (MiniMax)
+        Lire et modifier les recettes communes à toute la famille, et le plan de repas et les listes de courses de ton
+        foyer (créer, ajouter, cocher), sans rien supprimer. Ce que ton
+        assistant lit est envoyé au modèle de ton assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce
+        modèle échoue, Claude (Anthropic).
       expression: |
         try:
             from authentik.admin.utils import get_system_settings
@@ -770,6 +796,7 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_podcasts_scope
   - id: mcp_podcasts_application
     model: authentik_core.application
     identifiers: {slug: mcp-podcasts}

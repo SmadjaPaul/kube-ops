@@ -48,8 +48,11 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-trek": ("trek", "trek-", r"^trek-assistant-seed$"),
           "k8s-mealie": ("mealie", "mealie-", r"^mealie-assistant-seed$"),
           "k8s-immich": ("immich", "immich-", r"^immich-assistant-seed$"),
+          "k8s-rustical": ("rustical-pilot", "rustical-", r"^rustical-assistant-seed$"),
           "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-assistant-seed$"),
-          "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$")}
+          "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$"),
+          "k8s-romm": ("romm", "romm-", r"^romm-assistant-seed$"),
+          "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -322,11 +325,26 @@ def world():
         "rb-vikunja": binding("k8s-vikunja", "vikunja"),
         "src-vikunja": source("vikunja-assistant-seed", "vikunja", "T5", "seed"),
         "copy-vikunja": copy_es("mcp-gateway-vikunja", "mcp-gateway", "k8s-vikunja", "vikunja-assistant-seed"),
+        "store-rustical": store("k8s-rustical", "rustical-pilot"),
+        "role-rustical": role("k8s-rustical", "rustical-pilot", ["rustical-assistant-seed"]),
+        "rb-rustical": binding("k8s-rustical", "rustical-pilot"),
+        "src-rustical": source("rustical-assistant-seed", "rustical-pilot", "T5", "seed"),
+        "copy-rustical": copy_es("mcp-gateway-rustical", "mcp-gateway", "k8s-rustical", "rustical-assistant-seed"),
         "store-sure": store("k8s-sure", "sure"),
         "role-sure": role("k8s-sure", "sure", ["sure-assistant-seed"]),
         "rb-sure": binding("k8s-sure", "sure"),
         "src-sure": source("sure-assistant-seed", "sure", "T5", "seed"),
         "copy-sure": copy_es("mcp-gateway-sure", "mcp-gateway", "k8s-sure", "sure-assistant-seed"),
+        "store-romm": store("k8s-romm", "romm"),
+        "role-romm": role("k8s-romm", "romm", ["romm-assistant-seed"]),
+        "rb-romm": binding("k8s-romm", "romm"),
+        "src-romm": source("romm-assistant-seed", "romm", "T5", "seed"),
+        "copy-romm": copy_es("mcp-gateway-romm", "mcp-gateway", "k8s-romm", "romm-assistant-seed"),
+        "store-pinepods": store("k8s-pinepods", "pinepods"),
+        "role-pinepods": role("k8s-pinepods", "pinepods", ["pinepods-assistant-seed"]),
+        "rb-pinepods": binding("k8s-pinepods", "pinepods"),
+        "src-pinepods": source("pinepods-assistant-seed", "pinepods", "T5", "seed"),
+        "copy-pinepods": copy_es("mcp-gateway-pinepods", "mcp-gateway", "k8s-pinepods", "pinepods-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),
@@ -371,6 +389,7 @@ add("bad-wellness-other-secret", "role-name-not-allowed", lambda w: w["role-well
 add("bad-trek-other-secret", "role-name-not-allowed", lambda w: w["role-trek"]["rules"][0]["resourceNames"].append("trek-oidc"))
 add("bad-mealie-other-secret", "role-name-not-allowed", lambda w: w["role-mealie"]["rules"][0]["resourceNames"].append("mealie-runtime"))
 add("bad-immich-other-secret", "role-name-not-allowed", lambda w: w["role-immich"]["rules"][0]["resourceNames"].append("immich-postgresql-app"))
+add("bad-rustical-other-secret", "role-name-not-allowed", lambda w: w["role-rustical"]["rules"][0]["resourceNames"].append("rustical-oidc"))
 # rule 1
 add("bad-generator-periodic", "generator-not-createdonce", lambda w: w["src-auth"]["spec"].update(refreshPolicy="Periodic"))
 add("bad-generator-no-refreshpolicy", "generator-not-createdonce", lambda w: w["grafana"]["spec"].pop("refreshPolicy"))

@@ -32,6 +32,11 @@ spec:
           - vikunja-assistant-grants
           - sure-assistant
           - sure-assistant-grants
+          # RomM and PinePods: same key tasks, same guard (tests/harness/romm-assistant-test.sh, pinepods-assistant-test.sh).
+          - romm-assistant
+          - romm-assistant-grants
+          - pinepods-assistant
+          - pinepods-assistant-grants
       # PLT-390: preview namespaces get only their own minimal policy, never the
       # 10.0.0.0/8 allowance below (Cilium exposes namespace labels as selectors).
       - key: k8s:io.cilium.k8s.namespace.labels.smadja.dev/preview

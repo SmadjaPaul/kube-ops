@@ -11,6 +11,7 @@ resources:
   - networkpolicy.yaml
   - ../../../optional/polyfin-nebula
   - tv-http-route.yaml
+  - kitsu-types
 # PLT-394 : Polyfin est une Application Argo dediee (app-polyfin). L'ExternalSecret
 # Nebula et les deux patches ci-dessous (Deployment et CiliumNetworkPolicy polyfin) etaient portes par
 # l'agregat du domaine media ; ils forment un seul rendu avec l'app.

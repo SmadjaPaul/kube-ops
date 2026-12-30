@@ -1149,8 +1149,15 @@ CALCULEES = {
     "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                            "backendAuth": {"key": {"expression": 'sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)',
                                                    "location": {"header": {"name": "authorization", "prefix": "Bearer tk_"}}}}}),
+    "jeux": ("ROMM", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                      "backendAuth": {"key": {"expression": '"rmm_" + sha256.encode("${ROMM_ASSISTANT_SEED:-absent}:romm:" + jwt.sub)'}}}),
+    # PinePods ne garde aucun sujet Authentik : la cle suit l'adresse signee (portee `podcasts`), pas le sujet.
+    "podcasts": ("PINEPODS", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                              "backendAuth": {"key": {"expression": 'sha256.encode("${PINEPODS_ASSISTANT_SEED:-absent}:pinepods:" + jwt.courriel_podcasts)',
+                                                      "location": {"header": {"name": "Api-Key"}}}}}),
 }
-SEED_GUARD = lambda v: (' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32')
+SEED_GUARD = lambda v, route="": (' && has(jwt.courriel_podcasts) && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32' if route == "podcasts"
+                                  else ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32')
 if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade", BUDGET_READS + " " + BUDGET_WRITES, re.I):
     errors.append("budget: suppression, remise a zero, import ou compte admis")
 
@@ -1224,12 +1231,8 @@ CLES_POLITIQUES = {
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "tableaux": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
-    "podcasts": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "Api-Key"}}}}},
     "livres": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "X-Api-Key"}}}}},
-    "jeux": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "galerie": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}},
     "musique": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
@@ -1377,7 +1380,7 @@ for route in routes:
                 errors.append(f"{name}: albums ouverts sans application, accord, sujet signe ou graine")
             text = text.removesuffix(ALBUMS_GUARD)
         if name in CALCULEES:
-            guard = SEED_GUARD(CALCULEES[name][0])
+            guard = SEED_GUARD(CALCULEES[name][0], name)
             if not text.endswith(guard):
                 errors.append(f"{name}: ouvert sans sujet signe ou graine")
             text = text.removesuffix(guard)
@@ -1679,7 +1682,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["podcasts"] if name == "podcasts" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1870,13 +1873,20 @@ for e in entries:
             wanted = wanted + ["mcp_photos_scope"]
         if client == "mcp-photos-albums":
             wanted = wanted + ["mcp_photos_albums_scope"]
-        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers" else default_openid) \
+        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers"
+                                               else default_openid + ["mcp_podcasts_scope"] if client == "mcp-podcasts" else default_openid) \
                 or e["attrs"].get("include_claims_in_id_token", True) is not True:
             errors.append(f"{client}: correspondances du jeton differentes de celles admises")
 elsewhere = [f for f in glob.glob("k8s/infrastructure/auth/authentik/**/*.yaml", recursive=True)
              if not f.endswith("apps-mcp-gateway.yaml") and re.search("mcp_apps_scope|applications of the person", open(f).read())]
 if elsewhere:
     errors.append(f"correspondance « applications » reprise hors de la passerelle : {elsewhere}")
+# Podcasts : l'adresse signee n'est donnee que si elle est unique et que la personne ne peut pas la changer, comme pour documents et recettes.
+PODCASTS_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_podcasts_scope"]
+if len(PODCASTS_SCOPE) != 1 or PODCASTS_SCOPE[0].get("scope_name") != "podcasts" or not all(
+        x in PODCASTS_SCOPE[0]["expression"] for x in ('return {"courriel_podcasts": email}', "not changeable", "User.objects.filter(email__iexact=email).count() == 1",
+                                                       "email == email.strip()", "except Exception:")):
+    errors.append("podcasts: portee absente, ou adresse donnee sans les gardes de documents et recettes")
 # Photos : portée à part, dont la page de consentement nomme l'envoi au fournisseur du modèle.
 PHOTOS_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_photos_scope"]
 if len(PHOTOS_SCOPE) != 1 or PHOTOS_SCOPE[0].get("scope_name") != "photos" \

@@ -39,9 +39,9 @@ La personne ajoute le connecteur personnalisé « Moi uniquement » à l'adresse
 | Favoris | `/favoris/mcp` | Karakeep, Réglages, Clés d'API (portées `bookmarks`, `lists`, `tags`) |
 | Tableaux | `/tableaux/mcp` | Grist, Paramètres du compte, API Key |
 | Tâches | `/taches/mcp` | aucune clé : calculée et inscrite par `vikunja-assistant` |
-| Podcasts | `/podcasts/mcp` | PinePods, Paramètres, clés d'API |
+| Podcasts | `/podcasts/mcp` | aucune clé : calculée et inscrite par `pinepods-assistant` ; la personne accepte la portée `podcasts` |
 | Livres | `/livres/mcp` | BookOrbit, Vous, Clés d'API, lecture et écriture |
-| Jeux | `/jeux/mcp` | RomM, jeton client (portées me, roms, platforms, collections, assets, roms.user) |
+| Jeux | `/jeux/mcp` | aucune clé : calculée et inscrite par `romm-assistant` |
 | Cuisine | `/cuisine/mcp` | aucune : la personne ajoute la connexion et accepte la page de consentement |
 | Galerie | `/galerie/mcp` | Immich, Clés d'API : `asset.read`, `album.read`, `person.read`, `asset.update`, `album.create`, `album.update`, `albumAsset.create` |
 | Musique | `/musique/mcp` | Polyfin, Mon compte, Applications de musique, « Créer un mot de passe », bouton Copier (16 caractères, sans espaces) ; voir [assistants-musique.md](assistants-musique.md) |

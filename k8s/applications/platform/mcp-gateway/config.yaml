@@ -1670,9 +1670,12 @@ binds:
                             location: {header: {name: authorization, prefix: "Bearer tk_"}}
                         http:
                           requestTimeout: 19s
-          # Mes podcasts (PinePods) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Paramètres, clés d'API) and puts it in their own connector (X-Cle-Personnelle); the key
-          # names the account. Allow list only; delete and administration are absent from pinepods-perso-openapi.json. docs/operations/assistants-modules.md.
+          # Mes podcasts (PinePods) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or
+          # paste (D-2026-12-28-03): PinePods keeps no Authentik subject (it links an account by its address), so the gateway computes the key
+          # of the person, sha256(seed:pinepods:address), from a seed made in the cluster and her address signed by Authentik after she
+          # consented to the scope `podcasts`; the task of k8s/applications/web/pinepods/assistant.yaml writes it into the PinePods
+          # database, on the account that holds that address. Allow list only; delete and administration are absent from
+          # pinepods-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: podcasts
             matches:
               - path: {exact: /podcasts/mcp}
@@ -1689,22 +1692,18 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/podcasts/mcp
-                  scopesSupported: [openid, offline_access]
+                  scopesSupported: [openid, offline_access, podcasts]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
                   - allow: >-
                       mcp.tool.target == "podcasts" && mcp.tool.name in ["getMyUserId", "listPodcasts", "listRecentEpisodes", "listPodcastEpisodes", "listHistory", "listQueue", "listSaved", "homeOverview", "searchSubscribed", "searchNewPodcasts"]
+                      && has(jwt.courriel_podcasts) && size("${PINEPODS_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "podcasts" && mcp.tool.name in ["subscribePodcast", "queueEpisode", "saveEpisode", "markEpisodeCompleted", "markEpisodeUncompleted"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9]{16,128}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Paramètres, clés d'API)."
+                      && has(jwt.courriel_podcasts) && size("${PINEPODS_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1720,7 +1719,7 @@ binds:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${PINEPODS_ASSISTANT_SEED:-absent}:pinepods:" + jwt.courriel_podcasts)'
                             location: {header: {name: Api-Key}}
                         http:
                           requestTimeout: 19s
@@ -1778,8 +1777,10 @@ binds:
                             location: {header: {name: X-Api-Key}}
                         http:
                           requestTimeout: 19s
-          # Mes jeux (RomM) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (jeton client avec portées me, roms, platforms, collections, assets, roms.user) and puts it in their own connector (X-Cle-Personnelle).
+          # Mes jeux (RomM) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or paste
+          # (D-2026-12-28-03): the gateway computes the client token of the person, "rmm_" + sha256(seed:romm:sub), from a seed made in
+          # the cluster and her signed Authentik subject; only its hash is in RomM, written by the task of
+          # k8s/applications/games/romm/assistant.yaml on the account linked to that subject, with the scopes listed there.
           # Allow list only; delete and administration are absent from romm-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: jeux
             matches:
@@ -1803,16 +1804,12 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "jeux" && mcp.tool.name in ["getMe", "getStats", "listPlatforms", "getPlatform", "listRoms", "getRom", "getSimilarRoms", "getRomNotes", "getRecommendations", "listCollections", "getCollection", "listSmartCollections", "listVirtualCollections", "listSaves", "getSave", "listStates", "getState", "listPlaySessions", "listFirmware"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${ROMM_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "jeux" && mcp.tool.name in ["updateRomUser", "setSaveFavorite", "setStateFavorite", "addRomsToCollection"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^rmm_[A-Za-z0-9_-]+$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (jeton client avec portées me, roms, platforms, collections, assets, roms.user)."
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${ROMM_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1828,7 +1825,7 @@ binds:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: '"rmm_" + sha256.encode("${ROMM_ASSISTANT_SEED:-absent}:romm:" + jwt.sub)'
                         http:
                           requestTimeout: 19s
           # Ma cuisine (Mealie) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes (recipes, meal plan,
