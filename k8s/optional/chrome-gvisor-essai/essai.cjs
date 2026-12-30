@@ -14,7 +14,11 @@ const serveur = http.createServer((req, res) => {
   if (req.method === "POST") {
     let corps = "";
     req.on("data", (d) => (corps += d));
-    req.on("end", () => res.end(`<!doctype html><h1 id="recu">recu:${new URLSearchParams(corps).get("id")}</h1>`));
+    req.on("end", () => {
+      // Valeur renvoyée dans la page : échappée pour ne jamais interpréter du HTML.
+      const id = String(new URLSearchParams(corps).get("id")).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+      res.end("<!doctype html><h1 id=\"recu\">recu:" + id + "</h1>");
+    });
     return;
   }
   res.end(FORMULAIRE);

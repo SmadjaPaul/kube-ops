@@ -63,7 +63,11 @@ test("une personne ne voit que sa collection, meme si le compte de lecture en vo
     if (args[0] === "sync") return "";
     if (args[0] === "list" && args[1] === "collections")
       return JSON.stringify([{ id: "CA", name: "Agent/alice" }, { id: "CB", name: "Agent/bob" }, { id: "CF", name: "Famille" }]);
-    if (args[0] === "list" && args[1] === "items") return JSON.stringify([item({ collectionIds: [args[3]], name: `de ${args[3]}` })]);
+    if (args[0] === "list" && args[1] === "items") {
+      const collection = args[3];
+      const elements = [item({ collectionIds: [collection], name: "de " + collection })];
+      return JSON.stringify(elements);
+    }
     throw new Error("commande inattendue");
   };
   const lire = inventaire(run);
