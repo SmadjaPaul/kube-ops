@@ -1,5 +1,6 @@
-# Essai jetable : Chrome sous gVisor (PLT-1114). Une fois, après les travaux du 30/12,
-# avec l'accord de po. Aucun volume, aucune sortie réseau, aucun secret.
+# Essai jetable : Chrome sous gVisor (PLT-1114) et Job témoin identique sans gVisor.
+# Les deux Jobs sont identiques sauf runtimeClassName et RUNTIME_ESSAI. Un seul passage tranche.
+# Aucun volume, aucune sortie réseau, aucun secret, 300 s maximum.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -31,6 +32,56 @@ spec:
           command: ["sh", "/essai/essai.sh"]
           env:
             - {name: HOME, value: /tmp}
+            - {name: RUNTIME_ESSAI, value: gvisor}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {cpu: "2", memory: 3Gi}
+          volumeMounts:
+            - {name: essai, mountPath: /essai, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: essai
+          configMap: {name: chrome-gvisor-essai}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 512Mi}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: chrome-temoin-essai
+  namespace: chrome-gvisor-essai
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: chrome
+          image: mcr.microsoft.com/playwright:v1.55.0-noble@sha256:b27e719ecbfef153e13fd24e8341736733bf2658b229677eb21ff57ff5d7fb29
+          command: ["sh", "/essai/essai.sh"]
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: RUNTIME_ESSAI, value: runc-temoin}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

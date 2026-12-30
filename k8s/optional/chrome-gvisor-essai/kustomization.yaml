@@ -1,5 +1,5 @@
 # PLT-1114 / PRD-231 : essai jetable de Chrome sous gVisor, hors Argo CD.
-# Lancer : kubectl apply -k (Paul ou agent admin mandaté), après les travaux du 30/12.
+# Lancer : kubectl apply -k, puis kubectl logs sur les deux Jobs (chrome-gvisor-essai, chrome-temoin-essai).
 # Retirer : supprimer le namespace. Voir docs/operations/vaultwarden-agents-achats.md.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

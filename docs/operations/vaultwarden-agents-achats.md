@@ -83,7 +83,16 @@ L'accord avant chaque paiement reste en place dans tous les cas.
 
 ## Essai Chrome sous gVisor (brouillon, à lancer après le 30/12)
 
-Fichiers : `k8s/optional/chrome-gvisor-essai/` (hors Argo CD). Un Job unique, `runtimeClassName: gvisor`, page fictive en `data:`, faux identifiant, aucun secret, aucun volume, aucune sortie réseau (CiliumNetworkPolicy deny-all), 300 s maximum, pod conforme aux règles de `k8s/CLAUDE.md`. Résultat attendu dans les logs : `CHROME_GVISOR=PASS` ou `FAIL`.
+Fichiers : `k8s/optional/chrome-gvisor-essai/` (hors Argo CD). Deux Jobs identiques, l'un sous `runtimeClassName: gvisor` (`chrome-gvisor-essai`), l'autre sans (`chrome-temoin-essai`). Page fictive en `data:`, faux identifiant, aucun secret, aucun volume, aucune sortie réseau (CiliumNetworkPolicy deny-all), 300 s maximum chacun. Le script affiche, pour trois variantes (V0 version, V1 `headless_shell --dump-dom`, V2 Chrome complet avec capture), le code de sortie, la sortie et les erreurs.
+
+Lecture d'un seul passage (premier essai : `FAIL (rendu absent)` en 1 s, sans détail, cause probable : `--dump-dom` n'est pas fiable avec le Chrome complet en nouveau mode headless) :
+
+| Témoin | gVisor | Conclusion |
+|---|---|---|
+| V1 ou V2 PASS | même variante PASS | Chrome tourne sous gVisor : `PASS`. |
+| V1 ou V2 PASS | même variante FAIL | gVisor est en cause, le détail est dans les erreurs. |
+| tout FAIL | tout FAIL | l'essai ou l'image est en cause, rien n'est prouvé sur gVisor. |
+| V0 FAIL dans les deux | | le binaire ne démarre pas dans cette image : changer d'image.
 
 Ce que l'essai demande sur le nœud :
 
