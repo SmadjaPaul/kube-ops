@@ -4,7 +4,8 @@ namespace: fantomes
 resources:
   - namespace.yaml
   - storage.yaml
-  - cle-externalsecret.yaml
+  - cle.yaml
+  - messagerie-externalsecret.yaml
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml

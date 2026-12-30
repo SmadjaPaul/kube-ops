@@ -1,0 +1,22 @@
+# T3 : signe les sessions, née dans le cluster (aucune clé Doppler). La perdre oblige seulement à se reconnecter,
+# tant que TRANSPORT reste expediteur_unique : avec des boîtes personnelles, elle chiffrerait leurs mots de passe.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: { name: fantomes-cle, namespace: fantomes }
+spec: { length: 48, digits: 12, symbols: 0, allowRepeat: true }
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: fantomes-cle
+  namespace: fantomes
+  annotations: { kube-ops.io/secret-class: T3 }
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: fantomes-cle
+    creationPolicy: Orphan
+    template: { engineVersion: v2, data: { CLE: "{{ .password }}" } }
+  dataFrom:
+    - sourceRef:
+        generatorRef: { apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: fantomes-cle }

@@ -1,5 +1,5 @@
 # Toute la politique du namespace (exclu de clusterwide-dns-kubeapi). Sortie : DNS, Authentik, la liste publique
-# des fuites, et la messagerie de chacun (n'importe quel fournisseur, donc par port). Jamais le LAN ni l'API.
+# des fuites et la boîte commune chez Migadu. Rien d'autre : ni Internet, ni le LAN, ni l'API.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: { name: fantomes, namespace: fantomes }
@@ -47,11 +47,13 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "443" }
-    - toCIDRSet:
-        - cidr: 0.0.0.0/0
-          except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+    - toFQDNs:
+        - matchName: smtp.migadu.com
       toPorts:
         - ports:
             - { protocol: TCP, port: "465" }
-            - { protocol: TCP, port: "587" }
+    - toFQDNs:
+        - matchName: imap.migadu.com
+      toPorts:
+        - ports:
             - { protocol: TCP, port: "993" }

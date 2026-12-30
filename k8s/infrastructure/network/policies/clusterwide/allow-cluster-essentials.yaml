@@ -72,7 +72,7 @@ spec:
           - trek
           # Recommandations musicales : liste de sortie exacte dans son propre namespace.
           - recos
-          # Chasse aux fantômes : messagerie choisie par chacun. Sa propre politique est toute sa sortie.
+          # Chasse aux fantômes : boîte commune. Sa propre politique est toute sa sortie.
           - fantomes
           # PLT-1085: the video workshop holds Postmill keys. Its own policy is its whole egress.
           - atelier-video

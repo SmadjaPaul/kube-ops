@@ -5,7 +5,7 @@ metadata:
   name: fantomes
   namespace: fantomes
   annotations:
-    secret.reloader.stakater.com/reload: "fantomes-oidc,fantomes-cle"
+    secret.reloader.stakater.com/reload: "fantomes-oidc,fantomes-cle,fantomes-messagerie"
 spec:
   # Une seule copie, toujours : la file d'envoi vit dans un seul processus.
   replicas: 1
@@ -40,13 +40,20 @@ spec:
           envFrom:
             - secretRef: { name: fantomes-oidc }
             - secretRef: { name: fantomes-cle }
+            - secretRef: { name: fantomes-messagerie }
           env:
             - { name: URL_PUBLIQUE, value: "https://fantomes.smadja.dev" }
             - { name: OIDC_EMETTEUR, value: "https://auth.smadja.dev/application/o/fantomes/" }
             # Mêmes groupes que les liaisons de blueprints/apps-fantomes.yaml.
             - { name: OIDC_GROUPES, value: "family,authentik-admins" }
             - { name: OIDC_GROUPES_ADMIN, value: "authentik-admins" }
-            - { name: TRANSPORT, value: boite_personnelle }
+            # Une boîte pour tous ; chaque lettre porte le mandat de la personne (D-2026-12-30-01).
+            - { name: TRANSPORT, value: expediteur_unique }
+            - { name: EXPEDITEUR, value: demandes@smadja.dev }
+            - { name: MANDATAIRE, value: "Paul Smadja" }
+            - { name: SMTP_HOTE, value: smtp.migadu.com }
+            - { name: SMTP_PORT, value: "465" }
+            - { name: IMAP_HOTE, value: imap.migadu.com }
             - { name: MCP_ACTIF, value: "1" }
           ports:
             - { name: http, containerPort: 8080 }

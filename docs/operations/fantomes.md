@@ -2,9 +2,11 @@
 
 Service familial de retrait des données chez les courtiers. Code et guide : [f-ck_data_brokers](https://github.com/SmadjaPaul/f-ck_data_brokers). Manifestes : `k8s/applications/catalog/fantomes`.
 
-- Accès : LAN et NetBird, groupes `family` et `authentik-admins`. Aucune route Internet.
-- Chaque lettre part de la boîte de la personne, après sa confirmation dans l'interface. Un agent prépare, il ne confirme jamais.
-- `APP_FANTOMES_DONNEES_KEY` (Doppler, créée par homelab-infra) chiffre les mots de passe de messagerie : ne jamais la régénérer.
+- Accès : groupes `family` et `authentik-admins`. Depuis Internet, derrière Cloudflare Access puis Authentik en une seule connexion (D-2026-12-30-01) ; la route est posée par une PR à part, après l'application Access.
+- Chaque lettre part de `demandes@smadja.dev`, avec le mandat de la personne, après sa confirmation dans l'interface. Un agent prépare, il ne confirme jamais.
+- Les réponses de toute la famille arrivent dans cette boîte : qui en a le mot de passe peut les lire. Il est créé par homelab-infra (`terraform/migadu-lechaplais`), sous `APP_FANTOMES_MAIL_*`.
+- Le connecteur MCP (`/mcp`) ne répond que depuis le réseau local ou NetBird : Cloudflare Access arrête un agent extérieur.
+- `fantomes-cle` naît dans le cluster. Avant de passer un jour à des boîtes personnelles, mettre une clé sauvegardée à sa place.
 
 ## Retirer une personne
 
