@@ -1133,15 +1133,23 @@ if [t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targ
             "expression": 'sha256.encode("${IMMICH_ASSISTANT_SEED:-absent}:immich-album:" + jwt.sub)',
             "location": {"header": {"name": "x-api-key"}}}}}]:
     errors.append("photos: cle differente de celle revue, ou calculee ailleurs que sur cette cible")
-# Budget (Sure, budget-assistant.md) : lectures et ecritures courantes, aucune suppression ; la cle de la personne est collee
-# dans son connecteur (X-Cle-Personnelle) et part en x-api-key vers Sure, qui filtre par foyer.
+# Budget (Sure, budget-assistant.md) : lectures et ecritures courantes, aucune suppression ; la cle de la personne est calculee
+# par la passerelle (graine du cluster + sujet signe, D-2026-12-28-03), inscrite dans Sure par sure-assistant, et part en x-api-key.
 BUDGET_READS = ("listAccounts getAccount listTransactions getTransaction listCategories getCategory listTags getTag listMerchants "
                 "getMerchant listRecurringTransactions getRecurringTransaction listHoldings getBalanceSheet getCashFlow listBudgets "
                 "listTransfers listValuations")
 BUDGET_WRITES = ("createTransaction updateTransaction createCategory createTag updateTag createRecurringTransaction "
                  "updateRecurringTransaction createValuation updateValuation")
 RAKAZO["budget"] = ("budget", "mcp-budget", {"budget": (BUDGET_READS + " " + BUDGET_WRITES, "openapi https://sure.smadja.dev /config/sure-openapi.json", None)})
-BUDGET_GUARDS = ['!default(request.headers["x-cle-personnelle"], "").matches(r"^[0-9a-f]{64}$")']
+# Budget (Sure) et Taches (Vikunja) : cle calculee du sujet signe, aucune cle a coller, aucune garde de cle collee.
+CALCULEES = {
+    "budget": ("SURE", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                        "backendAuth": {"key": {"expression": 'sha256.encode("${SURE_ASSISTANT_SEED:-absent}:sure:" + jwt.sub)',
+                                                "location": {"header": {"name": "x-api-key"}}}}}),
+    "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                           "backendAuth": {"key": {"expression": '"tk_" + sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)'}}}),
+}
+SEED_GUARD = lambda v: (' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32')
 if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade", BUDGET_READS + " " + BUDGET_WRITES, re.I):
     errors.append("budget: suppression, remise a zero, import ou compte admis")
 
@@ -1207,8 +1215,6 @@ for _n, (_f, _srv, _r, _w, _rx, _loc) in MODULES.items():
 MUSIQUE_ARG_GUARDS = ['(mcp.params.name.endsWith("createPlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "name", "songId"]))) || (mcp.params.name.endsWith("updatePlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "playlistId", "name", "comment", "songIdToAdd"])))']
 CLES_ENTETES = ["x-recettes-key", "x-cle-personnelle"]
 CLES_POLITIQUES = {
-    "budget": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}},
     "messagerie": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "brouillons": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "50s"},
@@ -1216,8 +1222,6 @@ CLES_POLITIQUES = {
     "favoris": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "tableaux": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
-    "taches": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "podcasts": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "Api-Key"}}}}},
@@ -1234,11 +1238,16 @@ CLES_POLITIQUES = {
 if config["config"].get("sensitiveHeaders") != CLES_ENTETES:
     errors.append("cles personnelles: les en-tetes doivent etre masques dans les journaux")
 if {r["name"]: t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
-        if any(h in json.dumps(t) for h in CLES_ENTETES)} != CLES_POLITIQUES:
+        if any(h in json.dumps(t) for h in CLES_ENTETES) and r["name"] not in CALCULEES} != CLES_POLITIQUES:
     errors.append("cles personnelles: cle non convertie, non retiree avant l'amont, ou lue par une autre route")
 for r in routes:  # toute route d'une personne retire ces en-tetes ; la route qui en lit un les retire avant l'amont
     if r["name"] in RAKAZO and (set(CLES_ENTETES) <= set(r["policies"].get("requestHeaderModifier", {}).get("remove", []))) == (r["name"] in CLES_POLITIQUES):
         errors.append(f"{r['name']}: cle personnelle retiree au mauvais endroit")
+if {r["name"]: t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if r["name"] in CALCULEES} != {n: v[1] for n, v in CALCULEES.items()} or any(
+        "x-cle-personnelle" in json.dumps(t["policies"].get("backendAuth", {})) for r in routes if r["name"] in CALCULEES
+        for b in r["backends"] for t in b["mcp"]["targets"]):
+    errors.append("budget, taches: cle differente de celle revue (graine:application:sujet signe), ou lue d'un en-tete colle")
 photos_api = json.load(open(f"{app}/immich-openapi.json"))
 if {(p, m, op["operationId"]) for p, item in photos_api["paths"].items() for m, op in item.items()} != {
         ("/search/metadata", "post", "searchPhotos"), ("/search/smart", "post", "searchPhotosByText"),
@@ -1366,6 +1375,11 @@ for route in routes:
             if not text.endswith(ALBUMS_GUARD):
                 errors.append(f"{name}: albums ouverts sans application, accord, sujet signe ou graine")
             text = text.removesuffix(ALBUMS_GUARD)
+        if name in CALCULEES:
+            guard = SEED_GUARD(CALCULEES[name][0])
+            if not text.endswith(guard):
+                errors.append(f"{name}: ouvert sans sujet signe ou graine")
+            text = text.removesuffix(guard)
         if name == "fichiers":
             if not text.endswith(" && jwt.fichiers == true"):
                 errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers")
@@ -1528,7 +1542,7 @@ for route in routes:
                        else [x for g in PLATFORM_GUARDS for x in {"LIST_APPLICATIONS": [applications_guard], "LINEAR_READS": LINEAR_READ_GUARDS}.get(g, [g])]
                        + (ADMIN_IA_GUARDS if name == "plateforme-admin-ia" else [])
                        if name in PLATEFORME
-                       else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else BUDGET_GUARDS if name == "budget"
+                       else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else [] if name in CALCULEES
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] + MUSIQUE_ARG_GUARDS if name == "musique"
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] if name in MODULES
                        else BROUILLONS_GUARDS if name == "brouillons"
@@ -1753,6 +1767,8 @@ for route in routes:
             continue  # cle calculee pour la personne : comparee a PHOTOS_TARGET
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
+        if name in CALCULEES and value is None:
+            continue  # cle calculee pour la personne : comparee a CALCULEES
         if target["name"] in ACCUEIL and value is None:
             continue
         if value is not None and value == ENV_KEYS.get((name, target["name"])):

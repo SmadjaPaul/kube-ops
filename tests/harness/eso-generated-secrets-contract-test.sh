@@ -47,7 +47,9 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-wellness": ("wellness", "sparkyfitness-", r"^sparkyfitness-assistant-seed$"),
           "k8s-trek": ("trek", "trek-", r"^trek-assistant-seed$"),
           "k8s-mealie": ("mealie", "mealie-", r"^mealie-assistant-seed$"),
-          "k8s-immich": ("immich", "immich-", r"^immich-assistant-seed$")}
+          "k8s-immich": ("immich", "immich-", r"^immich-assistant-seed$"),
+          "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-assistant-seed$"),
+          "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -315,6 +317,16 @@ def world():
         "rb-immich": binding("k8s-immich", "immich"),
         "src-immich": source("immich-assistant-seed", "immich", "T5", "seed"),
         "copy-immich": copy_es("mcp-gateway-immich", "mcp-gateway", "k8s-immich", "immich-assistant-seed"),
+        "store-vikunja": store("k8s-vikunja", "vikunja"),
+        "role-vikunja": role("k8s-vikunja", "vikunja", ["vikunja-assistant-seed"]),
+        "rb-vikunja": binding("k8s-vikunja", "vikunja"),
+        "src-vikunja": source("vikunja-assistant-seed", "vikunja", "T5", "seed"),
+        "copy-vikunja": copy_es("mcp-gateway-vikunja", "mcp-gateway", "k8s-vikunja", "vikunja-assistant-seed"),
+        "store-sure": store("k8s-sure", "sure"),
+        "role-sure": role("k8s-sure", "sure", ["sure-assistant-seed"]),
+        "rb-sure": binding("k8s-sure", "sure"),
+        "src-sure": source("sure-assistant-seed", "sure", "T5", "seed"),
+        "copy-sure": copy_es("mcp-gateway-sure", "mcp-gateway", "k8s-sure", "sure-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),

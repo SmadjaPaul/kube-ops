@@ -27,6 +27,11 @@ spec:
           # Guarded by tests/harness/immich-assistant-test.sh.
           - immich-assistant
           - immich-assistant-grants
+          # Vikunja and Sure: same key tasks, same guard (tests/harness/vikunja-assistant-test.sh, sure-assistant-test.sh).
+          - vikunja-assistant
+          - vikunja-assistant-grants
+          - sure-assistant
+          - sure-assistant-grants
       # PLT-390: preview namespaces get only their own minimal policy, never the
       # 10.0.0.0/8 allowance below (Cilium exposes namespace labels as selectors).
       - key: k8s:io.cilium.k8s.namespace.labels.smadja.dev/preview

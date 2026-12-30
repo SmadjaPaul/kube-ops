@@ -35,10 +35,10 @@ La personne ajoute le connecteur personnalisé « Moi uniquement » à l'adresse
 
 | Module | Adresse | Où créer la clé |
 |---|---|---|
-| Budget | `/budget/mcp` | Sure, Réglages, Clé d'API, lecture et écriture |
+| Budget | `/budget/mcp` | aucune clé : calculée et inscrite par `sure-assistant` |
 | Favoris | `/favoris/mcp` | Karakeep, Réglages, Clés d'API (portées `bookmarks`, `lists`, `tags`) |
 | Tableaux | `/tableaux/mcp` | Grist, Paramètres du compte, API Key |
-| Tâches | `/taches/mcp` | Vikunja, Réglages, Jetons d'API (ne pas cocher « supprimer ») |
+| Tâches | `/taches/mcp` | aucune clé : calculée et inscrite par `vikunja-assistant` |
 | Podcasts | `/podcasts/mcp` | PinePods, Paramètres, clés d'API |
 | Livres | `/livres/mcp` | BookOrbit, Vous, Clés d'API, lecture et écriture |
 | Jeux | `/jeux/mcp` | RomM, jeton client (portées me, roms, platforms, collections, assets, roms.user) |
