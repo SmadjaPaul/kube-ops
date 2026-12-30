@@ -48,7 +48,7 @@ spec:
     creationPolicy: Owner
   data:
     - secretKey: token
-      remoteRef: {key: oidc-accueil-lecture, property: ACCUEIL_LECTURE_AUTHENTIK_TOKEN}
+      remoteRef: {key: oidc-immich--accueil, property: ACCUEIL_LECTURE_IMMICH_TOKEN}
 ---
 # Mot de passe du rôle borné immich_assistant (spec.managed.roles de database.yaml).
 apiVersion: generators.external-secrets.io/v1alpha1

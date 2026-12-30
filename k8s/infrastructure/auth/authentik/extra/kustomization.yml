@@ -29,7 +29,7 @@ resources:
   - oidc-mcp-gateway--fichiers.yaml
   - oidc-recos.yaml
   - oidc-fantomes.yaml
-  - oidc-accueil-lecture.yaml
+  - oidc-immich--accueil.yaml
 
 generatorOptions:
   disableNameSuffixHash: false

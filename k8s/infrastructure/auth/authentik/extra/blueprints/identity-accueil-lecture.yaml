@@ -4,7 +4,7 @@
 # Compte de service `accueil-lecture` : lit les personnes (liste des utilisateurs) pour que chaque application crée d'avance
 # le compte d'une personne arrivée dans Authentik. Rôle : lecture des utilisateurs seulement ; aucun droit d'écriture, de
 # groupe, de jeton, de flux ni d'usurpation. Jamais superuser. Couper : supprimer le jeton ou désactiver le compte.
-# Jeton généré dans le cluster (extra/oidc-accueil-lecture.yaml), sans expiration, révocable.
+# Jeton généré dans le cluster (extra/oidc-immich--accueil.yaml), sans expiration, révocable.
 version: 1
 metadata:
   name: Identity - Accueil lecture
@@ -31,14 +31,14 @@ entries:
       path: goauthentik.io/service-accounts
       roles:
         - !KeyOf accueil-lecture-role
-  - id: accueil-lecture-token
+  - id: accueil-lecture-immich-token
     model: authentik_core.token
     state: present
     identifiers:
-      identifier: accueil-lecture
+      identifier: accueil-lecture-immich
     attrs:
-      identifier: accueil-lecture
+      identifier: accueil-lecture-immich
       intent: app_password
       user: !KeyOf accueil-lecture
       expiring: false
-      key: !Env ACCUEIL_LECTURE_AUTHENTIK_TOKEN
+      key: !Env ACCUEIL_LECTURE_IMMICH_TOKEN

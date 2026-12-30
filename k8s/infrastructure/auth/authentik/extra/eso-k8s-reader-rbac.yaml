@@ -28,7 +28,7 @@ rules:
       # Highwater : source T3 du client OIDC.
       - oidc-highwater
       # Compte d'avance des proches : jeton de lecture des personnes.
-      - oidc-accueil-lecture
+      - oidc-immich--accueil
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

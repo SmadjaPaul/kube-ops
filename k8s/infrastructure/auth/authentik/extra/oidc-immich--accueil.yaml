@@ -1,27 +1,27 @@
-# Jeton de lecture des personnes (docs/operations/assistants-enrolement.md, « Compte d'avance »). Généré dans le cluster,
+# Jeton d'Immich pour la lecture des personnes (un jeton par application : la garde eso-k8s-store-guard n'admet que `oidc-<ns>--…`) (docs/operations/assistants-enrolement.md, « Compte d'avance »). Généré dans le cluster,
 # jamais dans Doppler ni dans Git. Le blueprint identity-accueil-lecture.yaml le donne au compte de service `accueil-lecture` ;
 # les tâches d'enrôlement des applications le lisent par le store k8s-auth.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
-metadata: {name: oidc-accueil-lecture, namespace: auth}
+metadata: {name: oidc-immich--accueil, namespace: auth}
 spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: oidc-accueil-lecture  # rotation: rename to oidc-accueil-lecture-r2, same target.name
+  name: oidc-immich--accueil  # rotation: rename to oidc-immich--accueil-r2, same target.name
   namespace: auth
   annotations:
     kube-ops.io/secret-class: T3
 spec:
   refreshPolicy: CreatedOnce
   target:
-    name: oidc-accueil-lecture
+    name: oidc-immich--accueil
     creationPolicy: Orphan
     template:
       engineVersion: v2
       data:
-        ACCUEIL_LECTURE_AUTHENTIK_TOKEN: "{{ .password }}"
+        ACCUEIL_LECTURE_IMMICH_TOKEN: "{{ .password }}"
   dataFrom:
     - sourceRef:
-        generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: oidc-accueil-lecture}
+        generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: oidc-immich--accueil}
