@@ -1,0 +1,39 @@
+# PRD-231, lot A (dormant). Entrée : la passerelle MCP des agents, une seule route de lecture. Sortie : DNS et le coffre.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: vaultwarden-agent
+  namespace: vaultwarden-agent
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: vaultwarden-agent
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports:
+            - port: "8791"
+              protocol: TCP
+          rules:
+            http:
+              - {method: GET, path: "/v1/inventaire"}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toFQDNs:
+        - matchName: coffre.smadja.dev
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
