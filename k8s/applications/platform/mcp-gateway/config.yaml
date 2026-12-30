@@ -1303,6 +1303,39 @@ binds:
                   prefixMode: always
                   failureMode: failOpen
                   targets: [*ha_target]
+          # Home of the household (D-2026-12-29-04, po 29/12): Home Assistant only, the shared household account, open to the
+          # group `family` (not one owner per person). Same rules and guards as the owner's agent: no lock, alarm, cover,
+          # camera or script other than the music ones. Another person joins by being in `family`: no route to copy.
+          - name: maison-agent
+            matches:
+              - path: {exact: /maison-agent/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/maison-agent/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/maison-agent/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-maison-agent/
+                audiences: [mcp-maison-agent]
+                clientId: mcp-maison-agent
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/maison-agent/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules: [*ha_read, *ha_write]
+              mcpGuardrails: *paul_guardrails
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets: [*ha_target]
           # Recipes of the person in Mealie, five reads. Mealie knows no Authentik token, so each person puts their own
           # Mealie key in their own connector (X-Recettes-Key): the key names the account. Exception to « no service token at
           # the agent », agreed by the owner on 26/12 for the recipes and the photos. Kept until famille-demandes is proven. docs/operations/recettes-assistant.md.
@@ -3958,7 +3991,7 @@ binds:
                       "mot_accueil": {"consigne": "Au premier accueil : `pourquoi` puis `etranger`, mot pour mot, puis suis `parcours`. Installation : suis `installer`. Voyage : suis `voyage`.", "pourquoi": "Si tu oublies quelque chose, ce n'est pas grave : je connais cet espace, redemande-moi. Un petit mot de Paul : « J'ai monté cet espace pour que tu aies moins de comptes chez les géants du web, et que tes photos et tes documents soient gardés sur mon serveur, chez moi. Pour la sécurité, j'ai mis la barre très haut, et mon but, à terme, est de m'approcher du niveau de Google. Rien n'est infaillible, mais j'y veille. » Si le sujet t'intéresse, parles-en avec moi. Paul veut passer plus tard à un service d'intelligence artificielle plus respectueux de l'anonymat.", "etranger": "Par sécurité, presque tous les services marchent seulement en France. Tu pars à l'étranger ? Dis-le-moi avant de partir : de là-bas, je ne pourrai sans doute pas te répondre. Je transmets ta demande à Paul, et c'est lui qui décide.", "voyage": "Demande pays, départ, retour, applications. Montre le récapitulatif et attends un oui. Transmets par l'outil des demandes : dates en lettres, sans nom ni e-mail. Dis « transmise » ; ne promets pas l'ouverture. Sans outil, la personne prévient Paul.", "installer": "Demande d'abord quel appareil. Donne un seul lien à la fois. Serveur : `installer.adresse`, sinon https:// et `adresse`, seul sur une ligne pour le copier. Sur téléphone, c'est la personne qui installe ; s'il y a un lien dans `prereglage`, donne-le après l'installation : il remplit le serveur. Ordinateur Windows, application présente dans `windows` : il faut le réglage « Autoriser les bots à utiliser cet ordinateur » (Let bots use this computer), dans Paramètres (Settings), Ordinateurs (Computers). S'il est éteint, ne le propose qu'après avoir dit : « Ce réglage me permet de lancer des commandes, de lire et changer tes fichiers, d'ouvrir des applications et de piloter l'écran de cet ordinateur. Ce que je lis part à MiniMax. » Attends un oui. Sinon, donne le lien. Réglage allumé : dis que la commande accepte aussi les conditions de winget et de l'application, montre-la, attends son accord, lance exactement celle-là, puis vérifie avec `winget list --id` et le même identifiant. Si elle échoue, donne le lien, sans autre commande. Après l'installation, propose d'éteindre le réglage. N'invente aucune commande. Ne contourne ni une demande de Windows ni un avertissement. Mots de passe : lis aussi son guide et suis `coffre`. Autre application sans `installer` : navigateur. Rien sur un appareil sans son accord. Ne demande jamais un mot de passe.",
                       "windows": {"vaultwarden": "winget install --id Bitwarden.Bitwarden --exact --source winget --scope user --accept-package-agreements --accept-source-agreements", "opencloud": "winget install --id 9PBX43HCMLDQ --exact --source msstore --accept-package-agreements --accept-source-agreements", "matrix": "winget install --id Element.Element --exact --source winget --scope user --accept-package-agreements --accept-source-agreements"},
                       "prereglage": {"matrix": "https://mobile.element.io/element?account_provider=smadja.dev"},
-                      "parcours": {"consigne": "Une question à la fois. Lis « mes applications » et ne propose que ce qui y figure. Demande le besoin, pas un produit : pose `question`, avec quelques exemples tirés de `besoins`. Puis `donnees`, puis `acces`, puis propose `installer`. Pour ajouter ou retirer une application : dis `changements`, puis, après son oui, transmets la demande à Paul. Termine par `fin`.",
+                      "parcours": {"consigne": "Une question à la fois, un seul lien à la fois : attends que la personne dise avoir fini avant de donner la suite, et ne lui fais jamais recopier une adresse à la main (lien seul sur une ligne, à copier). Lis « mes applications » et ne propose que ce qui y figure ; si l'outil ne répond pas ou ne renvoie rien, dis-le et ne passe pas à l'étape suivante. Au départ, une seule connexion : « Mes applications », en lecture. N'ajoute une autre connexion (modifier, photos, albums, fichiers, santé) que si la personne demande à changer ou à relier quelque chose. Demande le besoin, pas un produit : pose `question`, avec quelques exemples tirés de `besoins`. Puis `donnees`, puis `acces`, puis propose `installer`. Pour ajouter ou retirer une application : dis `changements`, puis, après son oui, transmets la demande à Paul. Termine par `fin`.",
                       "question": "Qu'est-ce qui te serait utile en premier ? Une seule réponse suffit : tu pourras voir le reste plus tard.",
                       "besoins": [
                        {"id": "immich", "nom": "Photos (Immich)", "question": "Garder les photos de ton téléphone et les retrouver ?"},
