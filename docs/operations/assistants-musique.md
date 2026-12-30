@@ -32,7 +32,7 @@ Cycle de vie : un lien supprimé par la personne (« Révoquer » dans Polyfin) 
 supprimer ses liens par Polyfin ; rendu, il est réinscrit à la passerelle suivante. Une graine changée remplace le lien.
 
 Côté personne : ajouter le connecteur `https://mcp.smadja.dev/musique/mcp`, « Connecter OAuth », accepter (portée `musique`,
-qui nomme l'envoi des titres et noms à MiniMax). Aucune clé. Les anciennes connexions à mot de passe collé perdent l'accès
+qui nomme l'envoi des titres et noms au modèle (DeepSeek-Flash par MiniMax, puis Claude en repli)). Aucune clé. Les anciennes connexions à mot de passe collé perdent l'accès
 (portée absente) ; la personne les supprime et révoque son ancien mot de passe d'application « Assistant ».
 
 Couper : retirer le connecteur, ou « Révoquer » le lien « Assistant (Mes applications) » dans Polyfin (effet à la requête
