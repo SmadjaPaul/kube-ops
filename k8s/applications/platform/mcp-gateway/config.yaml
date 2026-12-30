@@ -1542,6 +1542,44 @@ binds:
                     methods: {"tools/call": request}
                     condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[0-9a-fA-F]{20,64}$")'
                     reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Paramètres du compte, API Key, Créer)."
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("addRecords") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["docId", "tableId", "body"]) &&
+                      has(mcp.params.arguments.docId) && type(mcp.params.arguments.docId) == string && mcp.params.arguments.docId.matches(r"^[A-Za-z0-9_-]{1,100}$") &&
+                      has(mcp.params.arguments.tableId) && type(mcp.params.arguments.tableId) == string && mcp.params.arguments.tableId.matches(r"^[A-Z][A-Za-z0-9_]{0,99}$") &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k == "records") &&
+                      has(mcp.params.arguments.body.records) && type(mcp.params.arguments.body.records) == list &&
+                      size(mcp.params.arguments.body.records) >= 1 && size(mcp.params.arguments.body.records) <= 50 &&
+                      mcp.params.arguments.body.records.all(r, type(r) == map && r.all(k, k in ["fields"]) && has(r.fields) && type(r.fields) == map && size(r.fields) >= 1 &&
+                      r.fields.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" &&
+                      (r.fields[c] == null || type(r.fields[c]) == string || type(r.fields[c]) == bool || type(r.fields[c]) == int || type(r.fields[c]) == uint || type(r.fields[c]) == double))))
+                    reject: only 1 to 50 rows of plain values in a user table, never a _grist_ table
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("modifyRecords") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["docId", "tableId", "body"]) &&
+                      has(mcp.params.arguments.docId) && type(mcp.params.arguments.docId) == string && mcp.params.arguments.docId.matches(r"^[A-Za-z0-9_-]{1,100}$") &&
+                      has(mcp.params.arguments.tableId) && type(mcp.params.arguments.tableId) == string && mcp.params.arguments.tableId.matches(r"^[A-Z][A-Za-z0-9_]{0,99}$") &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k == "records") &&
+                      has(mcp.params.arguments.body.records) && type(mcp.params.arguments.body.records) == list &&
+                      size(mcp.params.arguments.body.records) >= 1 && size(mcp.params.arguments.body.records) <= 50 &&
+                      mcp.params.arguments.body.records.all(r, type(r) == map && r.all(k, k in ["id", "fields"]) && has(r.fields) && type(r.fields) == map && size(r.fields) >= 1 && has(r.id) && (type(r.id) == int || type(r.id) == uint) && double(r.id) >= 1.0 &&
+                      r.fields.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" &&
+                      ((type(r.fields[c]) == string && r.fields[c].matches(r'[^\s\x{FEFF},"\[\]]') && !r.fields[c].matches(r"^[\s\x{FEFF}]*\[")) || type(r.fields[c]) == bool || type(r.fields[c]) == int || type(r.fields[c]) == uint || type(r.fields[c]) == double))))
+                    reject: only 1 to 50 rows of a user table, with no value that empties a cell
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("runSql") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["docId", "body"]) &&
+                      has(mcp.params.arguments.docId) && type(mcp.params.arguments.docId) == string && mcp.params.arguments.docId.matches(r"^[A-Za-z0-9_-]{1,100}$") &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["sql", "args", "timeout"]) &&
+                      has(mcp.params.arguments.body.sql) && type(mcp.params.arguments.body.sql) == string &&
+                      mcp.params.arguments.body.sql.matches(r"^\s*(?i:select)\s") && !mcp.params.arguments.body.sql.matches(r"(?i)_grist|;|attach|pragma"))
+                    reject: only one SELECT on a user table, never a _grist_ table
               localRateLimit: *limits
               requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
               timeout: *timeouts
@@ -1862,6 +1900,48 @@ binds:
                     methods: {"tools/call": request}
                     condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_-]{20,}$")'
                     reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create)."
+                  # Galerie, answers by allow list: no coordinate, path, file name, checksum, thumbnail, owner or e-mail leaves the gateway
+                  # (the key of the person sees the full EXIF, GPS included). EXIF is asked for the city and country only.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: 'mcp.params.name.endsWith("searchPhotos") || mcp.params.name.endsWith("searchPhotosByText")'
+                    transform: >-
+                      mcp.params.merge({"arguments": {"body": mcp.params.arguments.body.merge({"withExif": true})}})
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name in ["searchPhotos", "searchPhotosByText"]'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).assets.items.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text).assets].map(r, {
+                      "photos": r.items.map(a, {"id": a.id, "date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id,
+                      "favori": default(a.isFavorite, false) == true,
+                      "description": default(a.exifInfo.description, null) == null ? null : string(a.exifInfo.description),
+                      "ville": default(a.exifInfo.city, null) == null ? null : string(a.exifInfo.city),
+                      "pays": default(a.exifInfo.country, null) == null ? null : string(a.exifInfo.country)}),
+                      "suite": r.nextPage == null || int(r.nextPage) > 100 ? null : int(r.nextPage)})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "getPhoto"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).id.matches(r"^[0-9a-f-]{36}$"), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(a, {
+                      "id": a.id, "date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id,
+                      "favori": default(a.isFavorite, false) == true,
+                      "description": default(a.exifInfo.description, null) == null ? null : string(a.exifInfo.description),
+                      "note": default(a.exifInfo.rating, null) == null ? null : int(a.exifInfo.rating),
+                      "ville": default(a.exifInfo.city, null) == null ? null : string(a.exifInfo.city),
+                      "pays": default(a.exifInfo.country, null) == null ? null : string(a.exifInfo.country)})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "getAlbum"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).id.matches(r"^[0-9a-f-]{36}$") && json(mcp.result.content[0].text).assets.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(r, {
+                      "id": r.id, "nom": string(r.albumName), "nombre": int(r.assetCount), "lien": "https://photos.smadja.dev/albums/" + r.id,
+                      "photos": r.assets.map(a, {"id": a.id, "date": string(a.localDateTime), "type": string(a.type)})})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
               localRateLimit: *limits
               requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
               timeout: *timeouts

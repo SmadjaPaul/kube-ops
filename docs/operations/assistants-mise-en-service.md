@@ -47,8 +47,8 @@ Chaque personne range sa clé dans son gestionnaire de mots de passe. Aucun outi
 
 ## 4. Avant d'ouvrir à une deuxième personne
 
-- Immich : filtre de réponse pour la position GPS (`getPhoto`, `searchPhotos`).
-- Grist : garde des tables `_grist_` et des cellules vides, reprise de la cible `grist`.
+- Immich : filtre de réponse GPS ajouté le 30/12 ; à vérifier en réel (une photo géolocalisée ne rend ni latitude ni longitude).
+- Grist : gardes ajoutées le 30/12 ; à vérifier en réel (refus d'une table `_grist_`, refus d'une valeur vide).
 - Mealie : essai de `updateRecipe` (le PATCH remplace-t-il les listes ?).
 - Sure : montée en 0.7.6 seulement pour partager un foyer ; sauvegarde récente de sa base avant.
 - Home Assistant : commandes sensibles listées dans [maison-assistant.md](maison-assistant.md) ; reste à relire la liste exposée à Assist. Element et Postmill : confirmation technique de la personne avant envoi ou publication ; sans elle, lecture et brouillons.

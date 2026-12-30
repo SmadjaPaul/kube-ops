@@ -1135,6 +1135,19 @@ if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade
     errors.append("budget: suppression, remise a zero, import ou compte admis")
 
 # Modules par personne (assistants-modules.md) : meme modele que `budget`, cle collee dans X-Cle-Personnelle, lectures et ecritures courantes, aucune suppression.
+MODULE_EXTRAS = {
+    "tableaux": [
+        ("request", ['endsWith("addRecords")', '^[A-Z][A-Za-z0-9_]{0,99}$', '<= 50', 'c != "id"']),
+        ("request", ['endsWith("modifyRecords")', '^[A-Z][A-Za-z0-9_]{0,99}$', '<= 50', 'x{FEFF}']),
+        ("request", ['endsWith("runSql")', '(?i)_grist', '(?i:select)']),
+    ],
+    "galerie": [
+        ("request", ['"withExif": true']),
+        ("response", ['"searchPhotos", "searchPhotosByText"', '"ville"', 'a.exifInfo.city']),
+        ("response", ['"getPhoto"', '"ville"', 'a.exifInfo.city']),
+        ("response", ['"getAlbum"', 'assets.map(a']),
+    ],
+}
 MODULES = {}
 MODULES['favoris'] = ('karakeep-perso-openapi.json', '/api/v1', ['listBookmarks', 'searchBookmarks', 'getBookmark', 'readBookmarkContent', 'getBookmarkLists', 'listLists', 'getList', 'listBookmarksOfList', 'listTags', 'getTag', 'listBookmarksOfTag'], ['createBookmark', 'updateBookmark', 'addTagsToBookmark', 'createList', 'updateList', 'addBookmarkToList'], '^ak2_[A-Za-z0-9]+_[A-Za-z0-9]+$', None)
 RAKAZO['favoris'] = ('favoris', 'mcp-favoris', {'favoris': (' '.join(MODULES['favoris'][2] + MODULES['favoris'][3]), 'openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-perso-openapi.json', None)})
@@ -1454,6 +1467,17 @@ for route in routes:
             errors.append(f"{name}: filtre de la liste des notes absent ou modifie")
     if "jwtAuth" in pol:
         errors.append(f"{name}: mcpAuthentication est la seule authentification OAuth admise")
+    # Modules a cle collee avec garde ou filtre de reponse en plus de la garde de cle (D-2026-12-29-03) : la cle reste en tete,
+    # les autres processeurs sont verifies sur des elements exiges (le CEL n'est pas evalue ici).
+    if name in MODULE_EXTRAS:
+        extras = processors[1:]
+        processors = processors[:1]
+        wanted = MODULE_EXTRAS[name]
+        if len(extras) != len(wanted) or any(
+                g.get("kind") != "expression" or not all(w in " ".join((g.get("condition", "") + " " + g.get("transform", "")).split()) for w in req)
+                or not (g.get("reject") or g.get("transform")) or (g.get("methods") or {}).get("tools/call") != kind
+                for g, (kind, req) in zip(extras, wanted)):
+            errors.append(f"{name}: gardes et filtres de reponse du module absents ou modifies")
     applications_guard = "mcp.params.name.endsWith(\"list_applications\") && !(has(mcp.params.arguments) && has(mcp.params.arguments.limit) && type(mcp.params.arguments.limit) == uint && mcp.params.arguments.limit >= 1u && mcp.params.arguments.limit <= 10u)"
     expected_guards = (ENGINEERING_WRITE_GUARDS + [applications_guard] + LINEAR_READ_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "engineering"
                        else [x for g in PLATFORM_GUARDS for x in {"LIST_APPLICATIONS": [applications_guard], "LINEAR_READS": LINEAR_READ_GUARDS}.get(g, [g])]
