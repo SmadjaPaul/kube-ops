@@ -162,7 +162,11 @@ CREATE FUNCTION immich_uuid_v7(p_timestamp timestamp with time zone DEFAULT cloc
     placing substring(int8send(floor(extract(epoch from p_timestamp) * 1000)::bigint) from 3) from 1 for 6), 52, 1), 53, 1), 'hex')::uuid $$;
 CREATE FUNCTION updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ DECLARE clock_timestamp TIMESTAMP := clock_timestamp();
 BEGIN new."updatedAt" = clock_timestamp; new."updateId" = immich_uuid_v7(clock_timestamp); RETURN new; END $$;
+CREATE TABLE "cluster_group" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "name" character varying,
+  "createdAt" timestamp with time zone NOT NULL DEFAULT now(), "updatedAt" timestamp with time zone NOT NULL DEFAULT now(),
+  "updateId" uuid NOT NULL DEFAULT immich_uuid_v7());
 CREATE TABLE "user" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "email" character varying NOT NULL UNIQUE,
+  "clusterGroupId" uuid NOT NULL REFERENCES "cluster_group" ("id") ON UPDATE CASCADE,
   "name" character varying NOT NULL DEFAULT '',
   "password" character varying, "isAdmin" boolean NOT NULL DEFAULT false, "deletedAt" timestamp with time zone,
   "oauthId" character varying, "updatedAt" timestamp with time zone NOT NULL DEFAULT now(),
@@ -173,10 +177,12 @@ CREATE TABLE "api_key" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "name" 
   "permissions" character varying[] NOT NULL, "updateId" uuid NOT NULL DEFAULT immich_uuid_v7());
 CREATE TRIGGER "api_key_updatedAt" BEFORE UPDATE ON "api_key" FOR EACH ROW EXECUTE FUNCTION updated_at();
 CREATE TABLE "asset" ("id" uuid PRIMARY KEY);
-INSERT INTO "user"("email", "isAdmin", "deletedAt", "oauthId")
+INSERT INTO "cluster_group" DEFAULT VALUES;
+INSERT INTO "user"("email", "isAdmin", "deletedAt", "oauthId", "clusterGroupId")
 SELECT name || '@exemple.test', name = 'chef', CASE WHEN name = 'parti' THEN now() END,
   CASE WHEN name = 'local' THEN NULL WHEN name ~ '^jumeau' THEN repeat('a', 64) WHEN name = 'court' THEN 'court'
-    ELSE encode(sha256(convert_to(name || '@exemple.test', 'UTF8')), 'hex') END
+    ELSE encode(sha256(convert_to(name || '@exemple.test', 'UTF8')), 'hex') END,
+  (SELECT id FROM cluster_group LIMIT 1)
 FROM unnest(ARRAY['alice', 'bob', 'carol', 'chef', 'parti', 'local', 'court', 'jumeau1', 'jumeau2']) AS name;
 INSERT INTO "api_key" ("name", "key", "userId", "permissions")
   SELECT 'Assistant (Mes applications)', sha256('cle-de-la-personne'), id, ARRAY['all'] FROM "user" WHERE email ~ '^alice';
@@ -371,7 +377,7 @@ done
 
 # Course : la personne supprime une clé et en renouvelle une autre pendant que la tâche remplace ces clés. La transaction
 # de la personne n'est validée qu'une fois la tâche bloquée sur sa ligne (pg_locks), sinon le test échoue.
-sql -c "INSERT INTO \"user\"(email, \"oauthId\") SELECT n || '@exemple.test', encode(sha256(convert_to(n || '@exemple.test', 'UTF8')), 'hex')
+sql -c "INSERT INTO \"user\"(email, \"oauthId\", \"clusterGroupId\") SELECT n || '@exemple.test', encode(sha256(convert_to(n || '@exemple.test', 'UTF8')), 'hex'), (SELECT id FROM cluster_group LIMIT 1)
   FROM unnest(ARRAY['course1', 'course2', 'course3']) n"
 job "$s3" >/dev/null || fail "inscription avant la course"
 sql >/dev/null <<'SQL' &
@@ -425,6 +431,8 @@ jobp "$s3" >/dev/null || fail "tache avec liste des personnes"
 [ "$(sql -c 'SELECT count(*) FROM "user"')" = "$((n_users + 1))" ] || fail "comptes d'avance inattendus"
 [ "$(sql -c "SELECT email || ' ' || name || ' ' || \"oauthId\" FROM \"user\" WHERE email ~ '^dana'")" = "dana@exemple.test Dana $(uid dana)" ] || fail "compte de dana"
 [ "$(rows | grep '^dana')" = "$(want "$s3" dana)" ] || fail "cle de dana non inscrite par la meme tache"
+[ "$(sql -c "SELECT count(*) FROM \"user\" u JOIN cluster_group g ON g.id = u.\"clusterGroupId\" WHERE u.email ~ '^dana' AND NOT EXISTS (SELECT 1 FROM \"user\" o WHERE o.\"clusterGroupId\" = g.id AND o.id <> u.id)")" = 1 ] ||
+  fail "dana sans groupe a elle"
 [ "$(sql -c 'SELECT count(*) FROM mes_applications.compte_accueil')" = 1 ] || fail "suivi des comptes d'avance"
 # Rejeu : rien de plus. Compte supprimé par la personne : jamais recréé.
 jobp "$s3" >/dev/null || fail "rejeu des comptes d'avance"
