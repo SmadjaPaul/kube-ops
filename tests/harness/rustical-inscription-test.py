@@ -33,6 +33,7 @@ with tempfile.TemporaryDirectory() as d:
     avant = rows(p); m.passage(p, GRAINE, [A]); check(rows(p) == avant, "idempotent")
     check(m.passage(p, GRAINE, [A, C]) == 1 and len(rows(p)) == len(avant), "sujet sans compte : pas de jeton")
     m.passage(p, GRAINE, [A, B]); check(len([x for x in rows(p) if x[3] == m.NOM]) == 2, "deux sujets listes, deux jetons")
+    check(m.passage(p, GRAINE, ["*"]) == 2 and len([x for x in rows(p) if x[3] == m.NOM]) == 2, "joker : toute personne ayant un compte")
     m.passage(p, GRAINE, [A]); check(len([x for x in rows(p) if x[3] == m.NOM]) == 1, "sujet retire de la liste : jeton retire")
     m.passage(p, "court", [A]); check([x for x in rows(p) if x[3] == m.NOM] == [] and any(x[0] == "autre" for x in rows(p)), "graine courte : jetons de l'assistant retires, le reste intact")
     m.passage(p, GRAINE, []); check([x for x in rows(p) if x[3] == m.NOM] == [], "liste vide : aucun jeton")
