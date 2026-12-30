@@ -16,6 +16,10 @@ configMapGenerator:
       - data/movie-seinen.json
       - data/series-josei.json
       - data/movie-josei.json
+  # Its own ConfigMap: one object holds 1 MiB at most.
+  - name: kitsu-types-drama
+    files:
+      - data/series-drama.json
 generatorOptions:
   annotations:
     # The catalogs exceed the size a client-side apply can annotate.

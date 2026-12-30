@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Regenerate the static Stremio catalogs of anime by demographic (PLT-1164).
+"""Regenerate the static Stremio catalogs of Polyfin (PLT-1164): anime by demographic, and dramas.
 
 Kitsu files anime under shounen, shoujo, seinen and josei, but its Stremio addon
 offers no such filter. This reads Kitsu's public API (no key) and writes one
-whole catalog per demographic and type. Run by hand to refresh:
+whole catalog per demographic and type.
+
+Dramas: a Polyfin list asks a catalog for one language only, so the Korean and
+Japanese live-action series rated 6.5 or more are merged here, from a public
+TMDB addon (no key). Run by hand to refresh:
     python3 scripts/kitsu-types-catalogs.py
 """
 import http.client
@@ -15,13 +19,17 @@ OUT = pathlib.Path(__file__).resolve().parent.parent / "k8s/applications/media/p
 TYPES = {"shonen": "shounen", "shojo": "shoujo", "seinen": "seinen", "josei": "josei"}
 
 
-def get(url):
-    """Read one page of the Kitsu API. Only kitsu.io is ever contacted, whatever the next link says."""
+DRAMA_HOST = "tmdb.elfhosted.com"
+NOT_DRAMA = {"Animation", "Reality", "Talk", "News", "Documentaire"}
+
+
+def get(url, host="kitsu.io"):
+    """Read one JSON page. Only the given fixed host is contacted, whatever the next link says."""
     parts = urllib.parse.urlsplit(url)
     headers = {"Accept": "application/vnd.api+json", "User-Agent": "catalog-generator"}
     for attempt in range(5):
         # Audit rule about Python before 3.4.3: certificates are verified here, and the host is fixed.
-        connection = http.client.HTTPSConnection("kitsu.io", timeout=60)  # nosemgrep: httpsconnection-detected
+        connection = http.client.HTTPSConnection(host, timeout=60)  # nosemgrep: httpsconnection-detected
         try:
             connection.request("GET", f"{parts.path}?{parts.query}", headers=headers)
             response = connection.getresponse()
@@ -29,7 +37,7 @@ def get(url):
             if response.status == 200:
                 return json.loads(body)
             if attempt == 4:
-                raise RuntimeError(f"Kitsu answered {response.status}")
+                raise RuntimeError(f"{host} answered {response.status}")
         except OSError:
             if attempt == 4:
                 raise
@@ -68,6 +76,26 @@ def read(category):
     return list(found.values())
 
 
+def dramas():
+    found = {}
+    base = "/%7B%22language%22%3A%22fr-FR%22%7D/catalog/series/tmdb.language/genre="
+    for language in ("Korean", "Japanese"):
+        skip = 0
+        while True:
+            metas = get(f"https://{DRAMA_HOST}{base}{language}&skip={skip}.json", DRAMA_HOST)["metas"]
+            if not metas:
+                break
+            for m in metas:
+                genres = m.get("genre") or []
+                if NOT_DRAMA & set(genres) or not m.get("poster") or float(m.get("imdbRating") or 0) < 6.5:
+                    continue
+                found[m["id"]] = {"id": m["id"], "type": "series", "name": m["name"], "poster": m["poster"],
+                                  "releaseInfo": (m.get("releaseInfo") or "")[:4], "imdbRating": m["imdbRating"], "genres": genres}
+            skip += len(metas)
+        print(f"after {language}: {len(found)}")
+    return list(found.values())
+
+
 def write(name, value):
     (OUT / name).write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
 
@@ -82,11 +110,13 @@ def main():
             write(f"{kind}-{name}.json", {"metas": kept})
             catalogs.append({"type": kind, "id": name, "name": name.capitalize()})
             print(f"{name} {kind}: {len(kept)}")
+    write("series-drama.json", {"metas": dramas()})
+    catalogs.append({"type": "series", "id": "drama", "name": "Drama"})
     write("manifest.json", {
         "id": "dev.smadja.kitsu-types",
         "version": "1.0.0",
         "name": "Kitsu par type",
-        "description": "Anime by demographic, from Kitsu",
+        "description": "Anime by demographic (Kitsu) and Asian dramas (TMDB)",
         "resources": ["catalog"],
         "types": ["series", "movie"],
         "catalogs": catalogs,

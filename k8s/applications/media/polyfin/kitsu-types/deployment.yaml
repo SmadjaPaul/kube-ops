@@ -60,27 +60,34 @@ spec:
               mountPath: /tmp
       volumes:
         - name: catalogs
-          configMap:
-            name: kitsu-types
-            items:
-              - key: manifest.json
-                path: manifest.json
-              - key: series-shonen.json
-                path: catalog/series/shonen.json
-              - key: movie-shonen.json
-                path: catalog/movie/shonen.json
-              - key: series-shojo.json
-                path: catalog/series/shojo.json
-              - key: movie-shojo.json
-                path: catalog/movie/shojo.json
-              - key: series-seinen.json
-                path: catalog/series/seinen.json
-              - key: movie-seinen.json
-                path: catalog/movie/seinen.json
-              - key: series-josei.json
-                path: catalog/series/josei.json
-              - key: movie-josei.json
-                path: catalog/movie/josei.json
+          projected:
+            sources:
+              - configMap:
+                  name: kitsu-types
+                  items:
+                    - key: manifest.json
+                      path: manifest.json
+                    - key: series-shonen.json
+                      path: catalog/series/shonen.json
+                    - key: movie-shonen.json
+                      path: catalog/movie/shonen.json
+                    - key: series-shojo.json
+                      path: catalog/series/shojo.json
+                    - key: movie-shojo.json
+                      path: catalog/movie/shojo.json
+                    - key: series-seinen.json
+                      path: catalog/series/seinen.json
+                    - key: movie-seinen.json
+                      path: catalog/movie/seinen.json
+                    - key: series-josei.json
+                      path: catalog/series/josei.json
+                    - key: movie-josei.json
+                      path: catalog/movie/josei.json
+              - configMap:
+                  name: kitsu-types-drama
+                  items:
+                    - key: series-drama.json
+                      path: catalog/series/drama.json
         - name: tmp
           emptyDir:
             sizeLimit: 32Mi
