@@ -100,7 +100,6 @@ spec:
                 - secretRef: {name: highwater-oidc}
                 - secretRef: {name: highwater-session}
                 - secretRef: {name: highwater-sources}
-            - secretRef: {name: highwater-sources}
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
