@@ -218,6 +218,9 @@ tests/harness/plt-664-alert-noise-contract-test.sh
 # PLT-665 : l'OTLP de l'API Optio vers Alloy (4318) doit etre admis par une politique
 # Cilium qui selectionne les pods Alloy ; le contrat refuse toute autre source sur 4318.
 tests/harness/alloy-otlp-ingress-contract-test.sh
+# Syslog UniFi (UDP 1514) vers Alloy : une regle `ingress` admet 10.0.20.1/32 seul ; un
+# `ingressDeny` seul n'autorise rien (constat Hubble du 30/12).
+tests/harness/alloy-unifi-syslog-ingress-test.sh
 tests/harness/kro-each-ns-test.sh
 tests/harness/factory-cost-report-test.sh
 # PRD-155 : aucun mot de passe e2e dans un runner de PR (depot public).
