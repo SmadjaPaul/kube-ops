@@ -27,6 +27,8 @@ Les routes existantes de Mealie et d'Immich (clé calculée) restent en lecture 
 - **Immich.** `getPhoto` et `searchPhotos` rendent l'exif complet, position GPS comprise : filtre de réponse à ajouter avant d'ouvrir à d'autres personnes (`NOT_PROVEN`). `album.update` ne permet pas de partager (`NOT_PROVEN`).
 - **SparkyFitness.** Non fait : MCP natif, sans OpenAPI. Écritures possibles (`log_food`, `log_meal`, `log_water`, `log_exercise`, `log_workout`, `log_biometrics`), mais la clé « lecture » les bloque : une deuxième clé dans `k8s/optional/sparkyfitness/assistant-keys.yaml` (manifeste réservé, accord de po) ; contradiction à lever avec `sante-assistant.md`.
 
+Element (lecture) et Postmill (brouillons) : [assistants-element-postmill.md](assistants-element-postmill.md).
+
 Musique (Polyfin, playlists) : module à part, [assistants-musique.md](assistants-musique.md).
 
 Étude de la clé calculée générique, pour supprimer le geste de clé : [assistants-cle-calculee.md](assistants-cle-calculee.md).

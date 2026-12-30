@@ -218,6 +218,14 @@ spec:
             app.kubernetes.io/name: server
       toPorts:
         - ports: [{port: "2283", protocol: TCP}]
+    # Element messages of each person (route /messagerie/mcp, docs/operations/assistants-element-postmill.md): Gateway backend leg
+    # (cilium/cilium#47617) of matrix.smadja.dev, the Synapse main process only, client API port.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: matrix
+            app.kubernetes.io/name: synapse-main
+      toPorts:
+        - ports: [{port: "8008", protocol: TCP}]
     # Tasks and podcasts of each person (routes /taches/mcp and /podcasts/mcp, docs/operations/assistants-modules.md): Gateway
     # backend leg (cilium/cilium#47617) of tasks.smadja.dev and podcasts.smadja.dev, the Vikunja and PinePods servers only.
     - toEndpoints:

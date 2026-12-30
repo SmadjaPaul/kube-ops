@@ -187,6 +187,7 @@ RHDH_TOOLS = {"software-catalog-mcp-extras.query-catalog-entities", "techdocs-mc
 RHDH_TARGET = ("http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1", {"file": "/secrets/rhdh/token"})
 # Agents des proches (D-2026-12-25-02) : un nom par personne ; client, groupe, route et cas en decoulent.
 PROCHES = ["maureen"]
+COMMUNS = ["maison"]  # Home Assistant seul, ouvert au groupe `family` : pas de groupe proprietaire
 REDIRECTS = {
     "mcp-recettes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-budget": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
@@ -199,6 +200,8 @@ REDIRECTS = {
     "mcp-tableaux": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-taches": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-podcasts": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-messagerie": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-brouillons": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-photos": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-fichiers": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-sante": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
@@ -223,7 +226,7 @@ REDIRECTS = {
     "mcp-famille-demandes": [
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
-    **{f"mcp-{p}-agent": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}] for p in PROCHES},
+    **{f"mcp-{p}-agent": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}] for p in PROCHES + COMMUNS},
     "mcp-paul-claude-code": [
         {"matching_mode": "strict", "url": "http://localhost:8456/callback"},
     ],
@@ -279,7 +282,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. vikunja : Access abandonne, application proposee a l'assistant par le module `taches` (assistants-modules.md). ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "ntfy", "invoice-ninja"}
+SANS_FICHE = {"cloudflare", "vikunja", "mcp-maison-agent", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", "ntfy", "invoice-ninja"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -448,7 +451,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES]
+IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante"] + [f"{p}-agent" for p in PROCHES + COMMUNS]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -979,7 +982,7 @@ FAMILLE_ANSWER = (
     'has(mcp.result.content) && size(mcp.result.content) > 0 && !(has(mcp.result.isError) && mcp.result.isError) ? '
     '{"isError": false, "content": [{"type": "text", "text": "Demande transmise à Paul."}]} : '
     '{"isError": true, "content": [{"type": "text", "text": "Envoi non confirmé. Ne pas renvoyer : prévenir Paul directement."}]}')
-for person in PROCHES:  # Home Assistant seul ; ni agenda, ni service d'une autre personne.
+for person in PROCHES + COMMUNS:  # Home Assistant seul ; ni agenda, ni service d'une autre personne.
     RAKAZO[f"{person}-agent"] = (f"{person}-agent", f"mcp-{person}-agent", {
         "ha": (" ".join(sorted(PAUL_AGENT_HA - {"calendar__get_events"})), "http://10.0.20.60:8123/api/mcp/assist",
                "/secrets/ha/token")})
@@ -1037,7 +1040,7 @@ MODIFIER_GUARDS = {
 # Rakazo (action-approval.ts, v0.43.0) prend pour une lecture un nom qui porte un de ces mots entre `_` ou `-`.
 RAKAZO_READ = re.compile(r"(^|[_-])(get|list|search|find|read)([_-]|$)", re.I)
 RELATIVE_WRITES = [f"documents_{t}" for t in MODIFIER_WRITES.split()] + ["actualites_updateEntries", "demandes_CreateIssue", "demandes_save_issue"]
-RELATIVE_WRITES += [f"ha_{t}" for p in PROCHES for t in RAKAZO[f"{p}-agent"][2]["ha"][0].split()
+RELATIVE_WRITES += [f"ha_{t}" for p in PROCHES + COMMUNS for t in RAKAZO[f"{p}-agent"][2]["ha"][0].split()
                     if not re.search(r"GetLiveContext|GetDateTime|get_items|search_media", t)]
 if [t for t in RELATIVE_WRITES if RAKAZO_READ.search(t)]:
     errors.append("modifier: un outil d'ecriture d'un proche porte un nom que Rakazo prend pour une lecture")
@@ -1152,6 +1155,16 @@ MODULES['cuisine'] = ('mealie-ecriture-openapi.json', '/api', ['searchRecipes', 
 RAKAZO['cuisine'] = ('cuisine', 'mcp-cuisine', {'cuisine': (' '.join(MODULES['cuisine'][2] + MODULES['cuisine'][3]), 'openapi https://mealie.smadja.dev /config/mealie-ecriture-openapi.json', None)})
 MODULES['galerie'] = ('immich-edition-openapi.json', '/api', ['searchPhotos', 'searchPhotosByText', 'listAlbums', 'getAlbum', 'listPeople', 'findPerson', 'listPlaces', 'getPhoto'], ['createAlbum', 'updateAlbum', 'addToAlbum', 'updateAsset'], '^[A-Za-z0-9_-]{20,}$', 'x-api-key')
 RAKAZO['galerie'] = ('galerie', 'mcp-galerie', {'galerie': (' '.join(MODULES['galerie'][2] + MODULES['galerie'][3]), 'openapi https://photos.smadja.dev /config/immich-edition-openapi.json', None)})
+# Element (D-2026-12-29-05) : lecture seule, aucun envoi ; la cle est la cle d'acces Matrix de la personne.
+MODULES['messagerie'] = ('matrix-perso-openapi.json', '/_matrix/client/v3', ['whoami', 'listJoinedRooms', 'getRoomName', 'getRoomTopic', 'listRoomMembers', 'listRoomMessages', 'getRoomEvent', 'getEventContext', 'searchMessages'], [], '^[A-Za-z0-9_.-]{20,200}$', None)
+RAKAZO['messagerie'] = ('messagerie', 'mcp-messagerie', {'messagerie': (' '.join(MODULES['messagerie'][2]), 'openapi https://matrix.smadja.dev /config/matrix-perso-openapi.json', None)})
+# Postmill (D-2026-12-29-05) : brouillons seulement, cle Postmill de la personne, MCP natif ; hors MODULES (pas de fichier OpenAPI).
+BROUILLONS_READS = ['integrationList', 'integrationSchema', 'listPosts', 'getPost', 'filesSearch', 'brandProfile', 'brandMemorySearch']
+BROUILLONS_WRITES = ['generatePostContent', 'integrationSchedulePostTool']
+RAKAZO['brouillons'] = ('brouillons', 'mcp-brouillons', {'postmill': (' '.join(BROUILLONS_READS + BROUILLONS_WRITES), 'http://postmill.postmill.svc.cluster.local/api/mcp', None)})
+BROUILLONS_GUARDS = ['!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_.-]{16,200}$")', POSTMILL_GUARDS[0]]
+if re.search("delete|approve|reschedule|upload|design|campaign|stock|image|trigger|ask_|analytics|comment", " ".join(BROUILLONS_READS + BROUILLONS_WRITES), re.I):
+    errors.append("brouillons: outil de publication, de suppression, de visuel ou de statistique admis")
 MODULES['musique'] = ('polyfin-musique-openapi.json', '/rest', ['getPlaylists', 'getPlaylist', 'search3', 'getArtists', 'getArtist', 'getAlbum', 'getSong', 'getGenres', 'getAlbumList2', 'getSongsByGenre', 'getRandomSongs', 'getStarred2'], ['createPlaylist', 'updatePlaylist'], '^[A-Za-z0-9]{16}$', None)
 RAKAZO['musique'] = ('musique', 'mcp-musique', {'musique': (' '.join(MODULES['musique'][2] + MODULES['musique'][3]), 'openapi https://tv.smadja.dev /config/polyfin-musique-openapi.json', None)})
 for _n, (_f, _srv, _r, _w, _rx, _loc) in MODULES.items():
@@ -1167,6 +1180,10 @@ CLES_ENTETES = ["x-recettes-key", "x-cle-personnelle"]
 CLES_POLITIQUES = {
     "budget": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "x-api-key"}}}}},
+    "messagerie": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
+    "brouillons": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "50s"},
+               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "favoris": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "tableaux": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
@@ -1392,7 +1409,7 @@ for route in routes:
         if (note.get("kind"), note.get("methods"), " ".join(note.get("condition", "").split()),
                 " ".join(note.get("transform", "").split()), bool(note.get("reject"))) != PIPELINE_NOTE:
             errors.append(f"{name}: avertissement de runContentPipeline absent ou modifie")
-    if name in ("paul-claude-code", "paul-agent", "famille-demandes", *(f"{p}-agent" for p in PROCHES)):
+    if name in ("paul-claude-code", "paul-agent", "famille-demandes", *(f"{p}-agent" for p in PROCHES + COMMUNS)):
         processors, accueil = processors[:-len(ACCUEIL_STEPS)], processors[-len(ACCUEIL_STEPS):]
         if [(g.get("methods"), " ".join(g.get("condition", "").split()), bool(g.get("reject"))) for g in accueil] != ACCUEIL_STEPS:
             errors.append(f"{name}: gardes de « mes applications » absentes ou modifiees")
@@ -1445,7 +1462,7 @@ for route in routes:
                 or steps[8][4] != FAMILLE_ANSWER or not steps[1][4].startswith(FAMILLE_QUERY) or steps[9][4].count(FAMILLE_OWN) != 1:
             errors.append(f"{name}: champs bornes, ticket ecrit par la passerelle, reponse fixe et lecture limitee a la personne exiges")
         processors = []
-    if name in ("paul-claude-code", "paul-agent", *(f"{p}-agent" for p in PROCHES)):
+    if name in ("paul-claude-code", "paul-agent", *(f"{p}-agent" for p in PROCHES + COMMUNS)):
         *processors, recipe = processors
         if (recipe.get("kind"), recipe.get("methods"), " ".join(recipe.get("condition", "").split()),
                 " ".join(recipe.get("transform", "").split()), bool(recipe.get("reject"))) != MEALIE_RECIPE:
@@ -1468,6 +1485,7 @@ for route in routes:
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else BUDGET_GUARDS if name == "budget"
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] + MUSIQUE_ARG_GUARDS if name == "musique"
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] if name in MODULES
+                       else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
                        else [applications_guard, ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-runner"
                        else POSTMILL_GUARDS if name == "paul-agent-postmill" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante") else GUARDRAILS)
@@ -1656,8 +1674,12 @@ for route in routes:
             "optio": ("http://optio-api.optio.svc.cluster.local:4000/api/mcp", {"file": "/secrets/engineering-optio/token"}),
             "rhdh": RHDH_TARGET}:
         errors.append("claude-runner: seuls Argo CD, Optio et RHDH en lecture")
-    if name not in ("claude-cloud", "paul-agent-postmill") and any(t["name"] == "postmill" or "postmill" in upstream_of(t) for t in targets):
-        errors.append(f"{name}: Postmill reserve aux routes claude-cloud et paul-agent-postmill")
+    if name not in ("claude-cloud", "paul-agent-postmill", "brouillons") and any(t["name"] == "postmill" or "postmill" in upstream_of(t) for t in targets):
+        errors.append(f"{name}: Postmill reserve aux routes claude-cloud, paul-agent-postmill et brouillons")
+    if name == "brouillons" and [(t["name"], upstream_of(t), t["policies"]["backendAuth"]["key"], t["policies"]["requestHeaderModifier"]) for t in targets] != [
+            ("postmill", "http://postmill.postmill.svc.cluster.local/api/mcp", {"expression": 'request.headers["x-cle-personnelle"]'},
+             {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]})]:
+        errors.append("brouillons: seul Postmill, avec la cle de la personne et sans la cle de service")
     if name != "claude-cloud" and any(t["name"] == "video" or "atelier-video" in upstream_of(t) for t in targets):
         errors.append(f"{name}: atelier video reserve a la route claude-cloud")
     if name not in MEMOIRE_ROUTES and ("memoire" in allowed or any(
@@ -1756,7 +1778,7 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       if client == "mcp-engineering" else
                       # Demandes, fichiers, photos, recettes et sante : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique") else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", *(f"mcp-{p}-agent" for p in COMMUNS)) else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")

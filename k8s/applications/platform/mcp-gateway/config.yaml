@@ -1303,6 +1303,39 @@ binds:
                   prefixMode: always
                   failureMode: failOpen
                   targets: [*ha_target]
+          # Home of the household (D-2026-12-29-04, po 29/12): Home Assistant only, the shared household account, open to the
+          # group `family` (not one owner per person). Same rules and guards as the owner's agent: no lock, alarm, cover,
+          # camera or script other than the music ones. Another person joins by being in `family`: no route to copy.
+          - name: maison-agent
+            matches:
+              - path: {exact: /maison-agent/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/maison-agent/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/maison-agent/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-maison-agent/
+                audiences: [mcp-maison-agent]
+                clientId: mcp-maison-agent
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/maison-agent/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules: [*ha_read, *ha_write]
+              mcpGuardrails: *paul_guardrails
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets: [*ha_target]
           # Recipes of the person in Mealie, five reads. Mealie knows no Authentik token, so each person puts their own
           # Mealie key in their own connector (X-Recettes-Key): the key names the account. Exception to « no service token at
           # the agent », agreed by the owner on 26/12 for the recipes and the photos. Kept until famille-demandes is proven. docs/operations/recettes-assistant.md.
@@ -1850,6 +1883,120 @@ binds:
                             location: {header: {name: x-api-key}}
                         http:
                           requestTimeout: 19s
+          # Ma messagerie (Element, Matrix) of the person (PLT-1107, D-2026-12-29-05): READ ONLY, nothing is sent. Same model as `budget`: the
+          # person puts their own Matrix access key in their own connector (X-Cle-Personnelle); the key names the account and the allow list is the
+          # ceiling. Sending, joining, leaving, inviting, redacting, read receipts and every room or account change are absent from
+          # matrix-perso-openapi.json. A draft is text the assistant shows in the chat; the person sends it from Element. docs/operations/assistants-element-postmill.md.
+          - name: messagerie
+            matches:
+              - path: {exact: /messagerie/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/messagerie/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/messagerie/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-messagerie/
+                audiences: [mcp-messagerie]
+                clientId: mcp-messagerie
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/messagerie/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "messagerie" && mcp.tool.name in ["whoami", "listJoinedRooms", "getRoomName", "getRoomTopic", "listRoomMembers", "listRoomMessages", "getRoomEvent", "getEventContext", "searchMessages"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_.-]{20,200}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé d'accès Matrix seule (voir le guide Element)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: messagerie
+                      openapi:
+                        host: https://matrix.smadja.dev
+                        schema: {file: /config/matrix-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 19s
+          # Mes brouillons (Postmill) of the person (PLT-1107, D-2026-12-29-05): reads, text generation and DRAFTS only. The person puts their own
+          # Postmill key in their own connector (X-Cle-Personnelle). A post is created only with type draft on every post (same guard as
+          # paul-agent-postmill): a draft starts no publishing workflow, the person publishes from Postmill. No image generation, design,
+          # campaign, statistic or upload. docs/operations/assistants-element-postmill.md.
+          - name: brouillons
+            matches:
+              - path: {exact: /brouillons/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/brouillons/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/brouillons/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-brouillons/
+                audiences: [mcp-brouillons]
+                clientId: mcp-brouillons
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/brouillons/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in ["integrationList", "integrationSchema", "listPosts", "getPost", "filesSearch", "brandProfile", "brandMemorySearch"]
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in ["generatePostContent", "integrationSchedulePostTool"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_.-]{16,200}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé Postmill seule (Réglages, API publique)."
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("chedulePostTool") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
+                      size(mcp.params.arguments.socialPost) > 0 &&
+                      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))
+                    reject: only drafts are admitted, set type to draft on every post
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    # Native MCP of Postmill (nginx strips /api). The person's own key; the service key of paul-agent-postmill is never used here.
+                    - name: postmill
+                      mcp:
+                        host: http://postmill.postmill.svc.cluster.local/api/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 50s
           # Ma musique (Polyfin) of the person: library reads and playlists (create, add songs, rename), no delete and no removal. Polyfin
           # speaks the Subsonic API: the person makes an app password once (My account, Music apps) and puts it in their own connector
           # (X-Cle-Personnelle). The gateway sends it as `apiKey` in the query; the model never sees it. Polyfin refuses the account
@@ -4019,7 +4166,7 @@ binds:
                       "mot_accueil": {"consigne": "Au premier accueil : `pourquoi` puis `etranger`, mot pour mot, puis suis `parcours`. Installation : suis `installer`. Voyage : suis `voyage`.", "pourquoi": "Si tu oublies quelque chose, ce n'est pas grave : je connais cet espace, redemande-moi. Un petit mot de Paul : « J'ai monté cet espace pour que tu aies moins de comptes chez les géants du web, et que tes photos et tes documents soient gardés sur mon serveur, chez moi. Pour la sécurité, j'ai mis la barre très haut, et mon but, à terme, est de m'approcher du niveau de Google. Rien n'est infaillible, mais j'y veille. » Si le sujet t'intéresse, parles-en avec moi. Paul veut passer plus tard à un service d'intelligence artificielle plus respectueux de l'anonymat.", "etranger": "Par sécurité, presque tous les services marchent seulement en France. Tu pars à l'étranger ? Dis-le-moi avant de partir : de là-bas, je ne pourrai sans doute pas te répondre. Je transmets ta demande à Paul, et c'est lui qui décide.", "voyage": "Demande pays, départ, retour, applications. Montre le récapitulatif et attends un oui. Transmets par l'outil des demandes : dates en lettres, sans nom ni e-mail. Dis « transmise » ; ne promets pas l'ouverture. Sans outil, la personne prévient Paul.", "installer": "Demande d'abord quel appareil. Donne un seul lien à la fois. Serveur : `installer.adresse`, sinon https:// et `adresse`, seul sur une ligne pour le copier. Sur téléphone, c'est la personne qui installe ; s'il y a un lien dans `prereglage`, donne-le après l'installation : il remplit le serveur. Ordinateur Windows, application présente dans `windows` : il faut le réglage « Autoriser les bots à utiliser cet ordinateur » (Let bots use this computer), dans Paramètres (Settings), Ordinateurs (Computers). S'il est éteint, ne le propose qu'après avoir dit : « Ce réglage me permet de lancer des commandes, de lire et changer tes fichiers, d'ouvrir des applications et de piloter l'écran de cet ordinateur. Ce que je lis part à MiniMax. » Attends un oui. Sinon, donne le lien. Réglage allumé : dis que la commande accepte aussi les conditions de winget et de l'application, montre-la, attends son accord, lance exactement celle-là, puis vérifie avec `winget list --id` et le même identifiant. Si elle échoue, donne le lien, sans autre commande. Après l'installation, propose d'éteindre le réglage. N'invente aucune commande. Ne contourne ni une demande de Windows ni un avertissement. Mots de passe : lis aussi son guide et suis `coffre`. Autre application sans `installer` : navigateur. Rien sur un appareil sans son accord. Ne demande jamais un mot de passe.",
                       "windows": {"vaultwarden": "winget install --id Bitwarden.Bitwarden --exact --source winget --scope user --accept-package-agreements --accept-source-agreements", "opencloud": "winget install --id 9PBX43HCMLDQ --exact --source msstore --accept-package-agreements --accept-source-agreements", "matrix": "winget install --id Element.Element --exact --source winget --scope user --accept-package-agreements --accept-source-agreements"},
                       "prereglage": {"matrix": "https://mobile.element.io/element?account_provider=smadja.dev"},
-                      "parcours": {"consigne": "Une question à la fois. Lis « mes applications » et ne propose que ce qui y figure. Demande le besoin, pas un produit : pose `question`, avec quelques exemples tirés de `besoins`. Puis `donnees`, puis `acces`, puis propose `installer`. Pour ajouter ou retirer une application : dis `changements`, puis, après son oui, transmets la demande à Paul. Termine par `fin`.",
+                      "parcours": {"consigne": "Une question à la fois, un seul lien à la fois : attends que la personne dise avoir fini avant de donner la suite, et ne lui fais jamais recopier une adresse à la main (lien seul sur une ligne, à copier). Lis « mes applications » et ne propose que ce qui y figure ; si l'outil ne répond pas ou ne renvoie rien, dis-le et ne passe pas à l'étape suivante. Au départ, une seule connexion : « Mes applications », en lecture. N'ajoute une autre connexion (modifier, photos, albums, fichiers, santé) que si la personne demande à changer ou à relier quelque chose. Demande le besoin, pas un produit : pose `question`, avec quelques exemples tirés de `besoins`. Puis `donnees`, puis `acces`, puis propose `installer`. Pour ajouter ou retirer une application : dis `changements`, puis, après son oui, transmets la demande à Paul. Termine par `fin`.",
                       "question": "Qu'est-ce qui te serait utile en premier ? Une seule réponse suffit : tu pourras voir le reste plus tard.",
                       "besoins": [
                        {"id": "immich", "nom": "Photos (Immich)", "question": "Garder les photos de ton téléphone et les retrouver ?"},

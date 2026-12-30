@@ -40,6 +40,7 @@ configMapGenerator:
       - grist-perso-openapi.json
       - vikunja-perso-openapi.json
       - pinepods-perso-openapi.json
+      - matrix-perso-openapi.json
       - polyfin-musique-openapi.json
       - unifi-openapi.json
       - unifi-ca-certificate.txt

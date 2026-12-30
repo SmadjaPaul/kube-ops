@@ -57,6 +57,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["accueil", "http://127.0.0.1:3001"], ["etat", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"]]},
      # Agents of the relatives (D-2026-12-25-02): Home Assistant only.
      "maureen-agent": {client: "mcp-maureen-agent", targets: [$ha]},
+     "maison-agent": {client: "mcp-maison-agent", targets: [$ha]},
      "plateforme-rakazo": {client: "mcp-plateforme-rakazo", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
@@ -87,6 +88,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
      "tableaux": {client: "mcp-tableaux", targets: [["tableaux", "https://grist.smadja.dev"]]},
      "taches": {client: "mcp-taches", targets: [["taches", "https://tasks.smadja.dev"]]},
      "podcasts": {client: "mcp-podcasts", targets: [["podcasts", "https://podcasts.smadja.dev"]]},
+     "messagerie": {client: "mcp-messagerie", targets: [["messagerie", "https://matrix.smadja.dev"]]},
+     "brouillons": {client: "mcp-brouillons", targets: [["postmill", "http://postmill.postmill.svc.cluster.local/api/mcp"]]},
      "photos": {client: "mcp-photos", targets: [["photos", "https://photos.smadja.dev"]]},
      "photos-albums": {client: "mcp-photos-albums", targets: [["albums", "https://photos.smadja.dev"]]},
      # PLT-1075 (D-2026-12-22-09): Postmill drafts for the personal agent, its own client.

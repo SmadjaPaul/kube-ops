@@ -31,7 +31,7 @@
 | TREK | lecture, écriture | aucun | clé calculée (administrateur seul) | clés des proches, route `family` |
 | Karakeep | 4 lectures | aucun | clé fixe de Paul | une clé par personne |
 | Sure | lecture | aucun | jeton global + e-mail de Paul | clé par personne (API `/api/v1`), écriture |
-| Home Assistant | lecture, écriture | route par personne (Maureen) | compte commun `agent-maison` | à garder tel quel |
+| Home Assistant | lecture, écriture | route commune `/maison-agent` (groupe `family`) ; route de Maureen à retirer après essai | compte commun `agent-maison` | [maison-assistant.md](maison-assistant.md) |
 | Grist, agenda, courriel, SilverBullet, recos | Paul | aucun | clés de Paul | hors périmètre : aucune demande d'usage |
 
 ## Modèle unique
