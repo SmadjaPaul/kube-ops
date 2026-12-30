@@ -41,6 +41,10 @@ spec:
               value: Europe/Paris
             - name: PORT
               value: "3000"
+            # PLT-1164: Polyfin builds its libraries from many catalog pages at once;
+            # the default of 30 requests per 5 s answered it with error entries.
+            - name: STREMIO_CATALOG_RATE_LIMIT_MAX_REQUESTS
+              value: "150"
             - name: BASE_URL
               value: https://aiostreams.smadja.dev
             - name: SECRET_KEY

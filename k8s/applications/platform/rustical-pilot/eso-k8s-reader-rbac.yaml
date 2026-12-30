@@ -1,0 +1,27 @@
+# Read access of the store k8s-rustical: `get` on the named Secret only. The sentinel MUST stay (empty = all Secrets).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eso-k8s-rustical-reader
+  namespace: rustical-pilot
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    resourceNames:
+      - eso-k8s-sentinel-none   # never remove
+      - rustical-assistant-seed
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eso-k8s-rustical-reader
+  namespace: rustical-pilot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eso-k8s-rustical-reader
+subjects:
+  - kind: ServiceAccount
+    name: eso-k8s-rustical-reader
+    namespace: external-secrets

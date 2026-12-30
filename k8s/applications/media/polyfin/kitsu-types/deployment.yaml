@@ -1,0 +1,109 @@
+# PLT-1164: static Stremio addon, the anime catalogs by demographic that Polyfin
+# reads. Files only: no secret, no storage, no outbound traffic.
+# Regenerate with scripts/kitsu-types-catalogs.py.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kitsu-types
+  namespace: media
+  labels:
+    app.kubernetes.io/name: kitsu-types
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kitsu-types
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kitsu-types
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: "1"
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: catalogs
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: catalogs
+          projected:
+            sources:
+              - configMap:
+                  name: kitsu-types
+                  items:
+                    - key: manifest.json
+                      path: manifest.json
+                    - key: series-shonen.json
+                      path: catalog/series/shonen.json
+                    - key: movie-shonen.json
+                      path: catalog/movie/shonen.json
+                    - key: series-shojo.json
+                      path: catalog/series/shojo.json
+                    - key: movie-shojo.json
+                      path: catalog/movie/shojo.json
+                    - key: series-seinen.json
+                      path: catalog/series/seinen.json
+                    - key: movie-seinen.json
+                      path: catalog/movie/seinen.json
+                    - key: series-josei.json
+                      path: catalog/series/josei.json
+                    - key: movie-josei.json
+                      path: catalog/movie/josei.json
+              - configMap:
+                  name: kitsu-types-drama
+                  items:
+                    - key: series-drama.json
+                      path: catalog/series/drama.json
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kitsu-types
+  namespace: media
+  labels:
+    app.kubernetes.io/name: kitsu-types
+spec:
+  selector:
+    app.kubernetes.io/name: kitsu-types
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
