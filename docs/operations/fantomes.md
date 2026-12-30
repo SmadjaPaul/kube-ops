@@ -21,6 +21,8 @@ La retirer du groupe Authentik, **et** suspendre son compte dans la page « Admi
 
 ## Restaurer
 
+> **Démarrer le service sur une base restaurée peut envoyer de vraies lettres.** Même dans un namespace d'essai : ne pas lancer `velero-restore-drill.sh` sur fantomes sans avoir d'abord mis `PLANIFICATEUR=0` au pod restauré.
+
 Velero rend tout le volume, y compris `/data/repere` et la copie cohérente `/data/sauvegarde/service.db`.
 
 1. Mettre le Deployment à zéro, restaurer, puis remplacer `/data/service.db` par la copie cohérente et supprimer `service.db-wal` et `service.db-shm`.
