@@ -1146,8 +1146,9 @@ CALCULEES = {
     "budget": ("SURE", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                         "backendAuth": {"key": {"expression": 'sha256.encode("${SURE_ASSISTANT_SEED:-absent}:sure:" + jwt.sub)',
                                                 "location": {"header": {"name": "x-api-key"}}}}}),
-    "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-                           "backendAuth": {"key": {"expression": '"tk_" + sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)'}}}),
+    "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                           "backendAuth": {"key": {"expression": 'sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)',
+                                                   "location": {"header": {"name": "authorization", "prefix": "Bearer tk_"}}}}}),
 }
 SEED_GUARD = lambda v: (' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32')
 if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade", BUDGET_READS + " " + BUDGET_WRITES, re.I):
