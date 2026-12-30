@@ -173,6 +173,34 @@ patches:
       kind: ServiceAccount
       metadata:
         name: eso-k8s-sure-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-romm}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-romm
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-romm-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-romm-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-pinepods}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-pinepods
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-pinepods-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-pinepods-reader
   - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-rustical}
     patch: |-
       $patch: delete

@@ -14,6 +14,17 @@ spec:
       recurring-job-group.longhorn.io/offsite: disabled
       recurring-job-group.longhorn.io/offsite-weekly: enabled
   instances: 1
+  # Rôle borné de la tâche des clés des assistants (assistant.yaml). Ses droits sont posés par le propriétaire de la base ; mot de passe fait dans le cluster.
+  managed:
+    roles:
+      - name: romm_assistant
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: romm-assistant-db
   imageName: ghcr.io/cloudnative-pg/postgresql:17.7
   bootstrap:
     initdb:
