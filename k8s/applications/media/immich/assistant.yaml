@@ -220,7 +220,7 @@ data:
     CREATE OR REPLACE FUNCTION mes_applications.accueillir(liste text) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '10s' AS $fn$
     DECLARE
-      manque text; personnes jsonb; r record; neuf uuid; echecs integer := 0;
+      manque text; personnes jsonb; r record; neuf uuid; groupe uuid; echecs integer := 0;
     BEGIN
       -- Texte illisible ou vide : aucune personne, jamais d'échec de la tâche.
       BEGIN
@@ -235,11 +235,19 @@ data:
         RAISE EXCEPTION 'schéma public ouvert en écriture (restauration ?), rien n''est écrit : synchroniser immich';
       END IF;
       SELECT string_agg(w.col, ', ') INTO manque FROM (VALUES ('id', 'uuid'), ('email', 'character varying'),
-          ('name', 'character varying'), ('oauthId', 'character varying'), ('deletedAt', 'timestamp with time zone')) AS w(col, type)
+          ('name', 'character varying'), ('oauthId', 'character varying'), ('deletedAt', 'timestamp with time zone'),
+          ('clusterGroupId', 'uuid')) AS w(col, type)
       WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public."user"') AND a.attname = w.col
         AND NOT a.attisdropped AND format_type(a.atttypid, a.atttypmod) = w.type);
       IF manque IS NOT NULL THEN
         RAISE EXCEPTION 'schéma de user changé, rien n''est écrit : %', manque;
+      END IF;
+      -- Immich 4 : chaque compte appartient à un groupe (cluster_group, clusterGroupId NOT NULL) ; un nouveau compte a le sien.
+      SELECT string_agg(w.col, ', ') INTO manque FROM (VALUES ('id', 'uuid')) AS w(col, type)
+      WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass('public.cluster_group') AND a.attname = w.col
+        AND NOT a.attisdropped AND format_type(a.atttypid, a.atttypmod) = w.type);
+      IF manque IS NOT NULL THEN
+        RAISE EXCEPTION 'schéma de cluster_group changé, rien n''est écrit : %', manque;
       END IF;
       FOR r IN SELECT p ->> 'uid' AS uid, lower(p ->> 'email') AS email, left(coalesce(p ->> 'name', ''), 100) AS nom
           FROM jsonb_array_elements(personnes -> 'results') p
@@ -250,7 +258,8 @@ data:
         CONTINUE WHEN EXISTS (SELECT 1 FROM mes_applications.compte_accueil c WHERE c.oauth_id = r.uid)
           OR EXISTS (SELECT 1 FROM public."user" u WHERE u."oauthId" = r.uid OR lower(u.email) = r.email);
         BEGIN
-          INSERT INTO public."user" (email, name, "oauthId") VALUES (r.email, r.nom, r.uid) RETURNING id INTO neuf;
+          INSERT INTO public.cluster_group DEFAULT VALUES RETURNING id INTO groupe;
+          INSERT INTO public."user" (email, name, "oauthId", "clusterGroupId") VALUES (r.email, r.nom, r.uid, groupe) RETURNING id INTO neuf;
           INSERT INTO mes_applications.compte_accueil (oauth_id, user_id) VALUES (r.uid, neuf);
         EXCEPTION WHEN OTHERS THEN
           echecs := echecs + 1;
