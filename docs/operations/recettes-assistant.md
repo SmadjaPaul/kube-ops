@@ -136,4 +136,4 @@ RUNTIME NOT_TESTED : essai à deux comptes (`tests/e2e/essai-deux-comptes.mjs`, 
 Retour arrière : revenir sur la fusion ; les jetons collés de l'ancienne route ne servent plus et se suppriment dans Mealie.
 
 Création d'une recette (30/12/2026) : `createRecipe` crée une recette vide à partir de son nom et rend son identifiant ; `updateRecipe` y met ensuite le texte (Mealie attend un nom seul sur `POST /recipes`, pas le corps de l'ancien outil). Pas d'import par adresse.
-Foyer : deux comptes du même foyer Mealie partagent recettes, menu et listes de courses, et leurs assistants aussi. Mettre chaque personne dans son foyer si ce partage n'est pas voulu.
+Partage (RUNTIME, fil Mac, 30/12) : les recettes sont communes à tout le groupe Mealie, donc l'assistant de chacun lit et change les recettes de tous ; le menu et les listes de courses sont propres au foyer, et deux comptes d'un même foyer les partagent. Séparer les foyers si ce partage n'est pas voulu. Les arguments des outils sont imbriqués (`path`, `query`, `body`) ; leurs descriptions le disent.

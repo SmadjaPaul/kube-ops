@@ -121,8 +121,8 @@ entries:
       name: "MCP gateway: kitchen of the person"
       scope_name: cuisine
       description: >-
-        Lire et modifier tes recettes, ton plan de repas et tes listes de courses (créer, ajouter, cocher), sans rien
-        supprimer ; ce que ton assistant lit est envoyé au fournisseur de son modèle (MiniMax)
+        Lire et modifier les recettes communes à toute la famille, et le plan de repas et les listes de courses de ton
+        foyer (créer, ajouter, cocher), sans rien supprimer ; ce que ton assistant lit est envoyé au fournisseur de son modèle (MiniMax)
       expression: |
         try:
             from authentik.admin.utils import get_system_settings
