@@ -1,0 +1,93 @@
+# Console UniFi (UCG Fiber) derrière Gateway/internal, avec le certificat *.smadja.dev valide.
+# Le nom unifi.smadja.dev passe par la passerelle ; https://10.0.20.1 reste l'accès de secours si le
+# cluster tombe. Le certificat d'UniFi n'est pas modifié : la passerelle le vérifie contre son
+# empreinte (autorité = le certificat auto-signé lui-même, SHA-256 321f7878…80b4a3, valable jusqu'au
+# 02/02/2028, SAN unifi.local). Rotation : remplacer le ConfigMap si UniFi régénère son certificat.
+apiVersion: v1
+kind: Service
+metadata:
+  name: unifi-console
+  namespace: gateway
+spec:
+  ports:
+    - name: https
+      port: 443
+      targetPort: 443
+      protocol: TCP
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: unifi-console
+  namespace: gateway
+  labels:
+    kubernetes.io/service-name: unifi-console
+addressType: IPv4
+ports:
+  - name: https
+    port: 443
+    protocol: TCP
+endpoints:
+  - addresses:
+      - 10.0.20.1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: unifi-console-ca
+  namespace: gateway
+data:
+  ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIDNTCCAh2gAwIBAgIJc3y5Pw0/kBoKMA0GCSqGSIb3DQEBCwUAMBYxFDASBgNV
+    BAMTC3VuaWZpLmxvY2FsMB4XDTI1MTAzMDA4MDUzMloXDTI4MDIwMjA4MDUzMlow
+    FjEUMBIGA1UEAxMLdW5pZmkubG9jYWwwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAw
+    ggEKAoIBAQDGrrNnU/ZqDK0P4QslWDHDdkXzzH1c2cHdoptqrV7qlcFa+ItuturX
+    cz3oamwwevhB1SC9WcfadHIsRQoekEZqtbqZfcnBjjcHt0RwbkKqcczND7zRJoVd
+    9QBfZA5fh9fWv5A2r59UN75VPqDuvsZb4atbb7g/1DoPrzwyr9/AoYy208L/g4mN
+    1E8S25X286dSpob76EBD+3ZFQLWPQ8tEhJxZxbpMhvsS5XIBi5fE9IxCZFIj1Vc7
+    Rx3j1sOjpuN6O9NzEy23W12w87WzHn9u56Ygy1OTOdz8mcTtclIewpyAGaobAq1Q
+    /pqymK9HA1Ek1KHrPcaVoIbDieIh3e6pAgMBAAGjgYUwgYIwCwYDVR0PBAQDAgL0
+    MDEGA1UdJQQqMCgGCCsGAQUFBwMBBggrBgEFBQcDAgYIKwYBBQUHAwMGCCsGAQUF
+    BwMIMEAGA1UdEQQ5MDeCC3VuaWZpLmxvY2Fsgglsb2NhbGhvc3SCBVs6OjFdhwR/
+    AAABhxD+gAAAAAAAAAAAAAAAAAABMA0GCSqGSIb3DQEBCwUAA4IBAQBWC8QuvBP+
+    +Qd6gt9S/fQgRddQhVwExjBBWjNjjkrt2lncTcW9CrCr3BaPzG2GI8cuOfOq/P3P
+    ZfdtlryCJ78s6XlmenBpVo+N3aS5MBMYjQ1BjIW47wWhEeY1rE8F28qHUztv5vht
+    BmmkUpxWQsQTfCu7nT479u2tVVty/J1F/Fsd5B/EuG4vl3zPLU8GTmCllB4lQeZz
+    0c5QNIDiLHh9k04lr8QN3U/akyzgW9TTLFY1Buyh0aDuaeu1jwM6eIU+odKZvDZv
+    WSvDlT85q4f9DydQQrxI7OVG5en1Zr6bNNuAw3vhT0TTEiO9yYKy/fDpvdcj4FL+
+    hvYC7nuved6o
+    -----END CERTIFICATE-----
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: unifi-console
+  namespace: gateway
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: unifi-console
+  validation:
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: unifi-console-ca
+    hostname: unifi.local
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: unifi-console
+  namespace: gateway
+spec:
+  parentRefs:
+    - name: internal
+      namespace: gateway
+  hostnames:
+    - unifi.smadja.dev
+  rules:
+    - backendRefs:
+        - name: unifi-console
+          port: 443

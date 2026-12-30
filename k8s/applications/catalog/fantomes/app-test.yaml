@@ -1,2 +1,2 @@
-# Chasse aux fantômes : OIDC natif (Authentik). Route interne seulement (LAN et NetBird).
+# Chasse aux fantômes : OIDC natif (Authentik). Route interne et Internet (derrière Cloudflare Access).
 auth: oidc

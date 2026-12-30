@@ -4,3 +4,4 @@ resources:
   - platform-baseline.yaml
   - eso-k8s-store-guard.yaml
   - trivy-scan-tmp-scratch.yaml
+  - rakazo-sandboxes.yaml

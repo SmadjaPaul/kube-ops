@@ -1,0 +1,4 @@
+name: rakazo-sandboxes
+namespace: rakazo-sandboxes
+postMerge: notify
+preview: false

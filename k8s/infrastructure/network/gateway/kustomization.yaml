@@ -6,3 +6,4 @@ resources:
   - cert-smadja.yaml
   - gw-external.yaml
   - gw-internal.yaml
+  - unifi-console.yaml

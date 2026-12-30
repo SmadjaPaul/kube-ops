@@ -1,0 +1,25 @@
+# D-2026-12-25-07 : un seul ordinateur a la fois (250m/1.5Gi demandes, 2 CPU/3Gi en limite).
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: rakazo-sandboxes, namespace: rakazo-sandboxes}
+spec:
+  hard:
+    pods: "1"
+    requests.cpu: 500m
+    requests.memory: 2Gi
+    limits.cpu: "2"
+    limits.memory: 3Gi
+    requests.ephemeral-storage: 10Gi
+    limits.ephemeral-storage: 10Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: rakazo-sandboxes, namespace: rakazo-sandboxes}
+spec:
+  limits:
+    - type: Container
+      default: {cpu: "2", memory: 3Gi, ephemeral-storage: 8Gi}
+      # Une demande, pas une limite : 250m, comme D-2026-12-25-07.
+      # nosemgrep: home.runner.work._temp.semgrep-rules.yaml.kubernetes.best-practice.no-fractional-cpu-limits
+      defaultRequest: {cpu: 250m, memory: 1536Mi, ephemeral-storage: 1Gi}
+      max: {cpu: "2", memory: 3Gi, ephemeral-storage: 8Gi}
