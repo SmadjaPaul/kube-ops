@@ -118,6 +118,14 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-postmill--inngest}
+      # Highwater (suivi des couts, namespace highwater).
+      - name: highwater
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-highwater}
       - name: freelance
         ensure: present
         login: true

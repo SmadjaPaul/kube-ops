@@ -1,0 +1,73 @@
+# Default deny ingress et egress. Web : entrée depuis la Gateway ; collect : aucune entrée.
+# Sortie commune : DNS, base CNPG, API HTTPS publiques des fournisseurs (plages privées refusées).
+# Web : Authentik, par la VIP de la Gateway interne et le service serveur, pour la connexion OIDC.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: highwater-web, namespace: highwater}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: highwater, app.kubernetes.io/component: web}
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "8080"}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik, app.kubernetes.io/component: server}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "9000"}
+    - toFQDNs:
+        - matchName: auth.smadja.dev
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: highwater-collect, namespace: highwater}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: highwater, app.kubernetes.io/component: collect}
+  ingressDeny:
+    - fromEntities: [all]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
+    - toFQDNs:
+        - matchName: api.cloudflare.com
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "443"}
