@@ -220,16 +220,25 @@ La PR de bascule (cette section en décrit le contenu ; elle suit la fusion du l
 4. Réglages d'interface de Rakazo : « Allow Never ask mode » et « Allow permanent approvals » désactivés, plafond de dépense à 0, règles Ask sur la navigation et les actions du navigateur, Block sur le shell et les fichiers.
 5. Preuves `RUNTIME` avec le compte de test : pod sous gVisor, écran distant, site de démonstration joignable, nœud, API Kubernetes, LAN et métadonnées injoignables (Hubble), second bot refusé, identifiant canari absent des journaux, paiement refusé.
 
-Tant que `botsAdmis` est vide, la garde refuse tout ordinateur : la bascule est donc sans effet utilisable jusqu'à la PR d'une ligne qui y inscrit l'identifiant du bot de test (compte fictif, à créer par Paul ou avec son accord).
+`botsAdmis` contient la seule clé d'ordinateur de l'espace d'essai : la garde refuse tout autre ordinateur.
 
 Retour arrière : remettre `SANDBOX_PROVIDER: none`, supprimer les pods du namespace, retirer le jeton du ServiceAccount.
 
 **En pause depuis le 31/12/2026** (`SANDBOX_PROVIDER: none`). Le fournisseur vaut pour toute l'instance : Rakazo proposait
 l'ordinateur à chaque bot, et la garde le refusait hors de l'organisation d'essai. Un outil d'ordinateur refusé fait
 échouer tout le tour. Le 31/12 à 14:40 UTC, une création d'image d'un proche a échoué ainsi : « The computer did not
-start », 8 refus de la garde dans le journal de l'API Kubernetes. Condition de reprise : chaque organisation qui a un bot
-est dans `botsAdmis`, ou l'amont permet de couper l'ordinateur par organisation (absent en v0.43.0). La garde, le
-namespace, les règles réseau et le jeton du ServiceAccount restent en place.
+start », 8 refus de la garde dans le journal de l'API Kubernetes.
+La garde, le namespace, les règles réseau et le jeton du ServiceAccount restent en place.
+
+Avant de remettre `SANDBOX_PROVIDER: kubernetes`, chaque bot de l'instance est dans un de ces deux cas :
+
+1. **Admis** : la clé de son ordinateur est dans `botsAdmis`, et le quota de `rakazo-sandboxes` (un pod) couvre les
+   ordinateurs admis en même temps. La clé est la valeur de l'étiquette `rakazo-bot-id` : elle désigne un ordinateur
+   (`team-…` pour celui d'un espace), pas une organisation. Un autre espace ou un ordinateur « Private » a sa propre clé.
+2. **Sans ordinateur** : ses outils d'ordinateur sont retirés dans ses réglages (`disabledBuiltinTools`). À refaire pour
+   chaque nouveau bot. Ses routines de type `command` ou `files` sont aussi retirées : elles démarrent l'ordinateur.
+
+La v0.43.0 n'a pas d'interrupteur par organisation.
 
 ## Premier déploiement
 
