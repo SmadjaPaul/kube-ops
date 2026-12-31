@@ -12,6 +12,7 @@ resources:
 - immich
 - polyfin
 - polyfin-podcasts
+- polyfin-radio
 - qbittorrent-mam
 
 # Intentionally disabled from V1:
