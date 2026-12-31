@@ -6,4 +6,4 @@ import { createHandler, createService } from "./server.mjs";
 
 const shows = JSON.parse(readFileSync(process.env.SHOWS_FILE ?? new URL("./shows.json", import.meta.url), "utf8"));
 const port = Number(process.env.PORT ?? 8080);
-createServer(createHandler(createService({ shows }))).listen(port, () => console.log(`podcasts :${port}`));
+createServer(createHandler(createService({ shows, log: (l) => console.log(l) }))).listen(port, () => console.log(`podcasts :${port}`));
