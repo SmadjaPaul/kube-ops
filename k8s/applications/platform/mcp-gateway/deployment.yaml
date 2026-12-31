@@ -160,6 +160,7 @@ spec:
             - {name: rhdh, mountPath: /secrets/rhdh, readOnly: true}
             - {name: calendar, mountPath: /secrets/calendar, readOnly: true}
             - {name: contacts, mountPath: /secrets/contacts, readOnly: true}
+            - {name: essai-cartes, mountPath: /secrets/essai-cartes, readOnly: true}
             - {name: grafana, mountPath: /secrets/grafana, readOnly: true}
             - {name: memoire, mountPath: /secrets/memoire, readOnly: true}
             - {name: tmp, mountPath: /tmp}
@@ -205,6 +206,9 @@ spec:
         # (contacts-mcp.yaml, sync wave -1). Without the file, only the contacts backend fails, on first use.
         - name: contacts
           secret: {secretName: contacts-mcp-bearer, defaultMode: 0440, optional: true}
+        # Optional, as contacts: test server with invented data (essai-cartes-mcp.yaml, PLT-1190).
+        - name: essai-cartes
+          secret: {secretName: essai-cartes-mcp-bearer, defaultMode: 0440, optional: true}
         # Never optional: the gateway does not start when a key file is absent. The new pod waits, the old one serves.
         - name: grafana
           secret: {secretName: mcp-gateway-grafana, defaultMode: 0440}

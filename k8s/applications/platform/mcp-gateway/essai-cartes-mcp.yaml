@@ -1,0 +1,109 @@
+# PLT-1190 : essai d'une question a choix dans la conversation (elicitation MCP). Donnees fictives, un seul outil,
+# aucune ecriture, aucune sortie reseau. Source : essai-cartes/essai_cartes_mcp.py (bibliotheque standard).
+# Appele par la passerelle MCP seulement, route /essai-cartes/mcp. A retirer a la fin de l'essai.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: essai-cartes-mcp-bearer
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [token]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: essai-cartes-mcp-bearer
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: essai-cartes-mcp-bearer
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: essai-cartes-mcp-bearer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: essai-cartes-mcp
+  annotations:
+    secret.reloader.stakater.com/reload: "essai-cartes-mcp-bearer"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: essai-cartes-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: essai-cartes-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: essai-cartes-mcp
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: ["python3", "-I", "/app/essai_cartes_mcp.py"]
+          env:
+            - {name: MCP_PORT, value: "3000"}
+            - name: MCP_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: {name: essai-cartes-mcp-bearer, key: token}
+          ports: [{name: mcp, containerPort: 3000}]
+          readinessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: app, mountPath: /app, readOnly: true}
+          resources:
+            requests: {cpu: 5m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      volumes:
+        - name: app
+          configMap: {name: essai-cartes-mcp-script}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: essai-cartes-mcp}
+spec:
+  selector: {app.kubernetes.io/name: essai-cartes-mcp}
+  ports: [{name: mcp, port: 3000, targetPort: mcp}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: essai-cartes-mcp
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: essai-cartes-mcp}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+  egress:
+    - {}  # une regle vide : tout trafic sortant est refuse

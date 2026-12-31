@@ -38,6 +38,7 @@ application	mcp-maison-agent
 application	mcp-modifier
 application	mcp-paul-agent
 application	mcp-paul-agent-postmill
+application	mcp-essai-cartes
 application	mcp-paul-claude-code
 application	mcp-paul-hermes
 application	mcp-photos
@@ -155,6 +156,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers-echange
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent-postmill
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/essai-cartes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/photos

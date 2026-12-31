@@ -951,6 +951,46 @@ binds:
                             value: {file: /secrets/postmill/api-key}
                         http:
                           requestTimeout: 170s
+          # PLT-1190 : essai d'une question a choix (elicitation MCP), donnees inventees. Une seule cible : avec plusieurs
+          # cibles, la passerelle n'annonce pas la version 2026-07-28 et la question devient du texte. Identite a part, pour Paul seul.
+          - name: essai-cartes
+            matches:
+              - path: {exact: /essai-cartes/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/essai-cartes/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/essai-cartes/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-essai-cartes/
+                audiences: [mcp-essai-cartes]
+                clientId: mcp-essai-cartes
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/essai-cartes/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: 'mcp.tool.target == "essai" && mcp.tool.name in ["proposer_creneau"]'
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: {requestTimeout: 20s}
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: essai
+                      mcp:
+                        host: http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/essai-cartes/token}
+                        http:
+                          requestTimeout: 15s
           # PLT-796 (D-2026-12-22-09, D-2026-12-23-05): Paul's personal agent, its own identity. It
           # receives the owner's personal services, in read and routine write as accepted there, and no
           # platform tool. Same rules, guards and upstreams

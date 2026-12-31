@@ -12,6 +12,7 @@ resources:
   - calendar-mcp.yaml
   - mail-mcp.yaml
   - contacts-mcp.yaml
+  - essai-cartes-mcp.yaml
   - famille-demandes-secret.yaml
   - fichiers-secret.yaml
 # The name hash restarts the pod on every config change.
@@ -48,3 +49,6 @@ configMapGenerator:
   - name: contacts-mcp-script
     files:
       - contacts_mcp.py=contacts-mcp/contacts_mcp.py
+  - name: essai-cartes-mcp-script
+    files:
+      - essai_cartes_mcp.py=essai-cartes/essai_cartes_mcp.py
