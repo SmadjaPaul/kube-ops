@@ -1207,6 +1207,15 @@ CALCULEES = {
                               "backendAuth": {"key": {"expression": 'sha256.encode("${PINEPODS_ASSISTANT_SEED:-absent}:pinepods:" + jwt.courriel_podcasts)',
                                                       "location": {"header": {"name": "Api-Key"}}}}}),
 }
+# Vie courante (PRD-243 a 246) : deux calculs en lecture seule, ajoutes a des routes existantes. `abonnements` lit Sure avec la meme
+# cle calculee que `budget` ; `echeances` ne recoit aucune cle.
+VIE_URL = "http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000"
+VIE_COURANTE = {
+    "abonnements": ("budget", CALCULEES["budget"][1]),
+    "echeances": ("taches", {"requestHeaderModifier": {"remove": ["authorization", "x-api-key", "x-cle-personnelle", "x-recettes-key"]},
+                             "http": {"requestTimeout": "10s"}}),
+}
+RAKAZO["budget"][2]["abonnements"] = ("analyser_abonnements", f"{VIE_URL}/abonnements/mcp", None)
 SEED_GUARD = lambda v, route="": (' && has(jwt.courriel_podcasts) && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32' if route == "podcasts"
                                   else ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32')
 if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade", BUDGET_READS + " " + BUDGET_WRITES, re.I):
@@ -1237,6 +1246,7 @@ MODULES['tableaux'] = ('grist-perso-openapi.json', '/api', ['listOrgs', 'listWor
 RAKAZO['tableaux'] = ('tableaux', 'mcp-tableaux', {'tableaux': (' '.join(MODULES['tableaux'][2] + MODULES['tableaux'][3]), 'openapi https://grist.smadja.dev /config/grist-perso-openapi.json', None)})
 MODULES['taches'] = ('vikunja-perso-openapi.json', '/api', ['listProjects', 'getProject', 'listTasks', 'getTask', 'listLabels', 'listTaskLabels', 'listTaskComments'], ['createProject', 'createTask', 'createLabel', 'addLabelToTask', 'createTaskComment', 'updateTask'], '^tk_[0-9a-f]{20,}$', None)
 RAKAZO['taches'] = ('taches', 'mcp-taches', {'taches': (' '.join(MODULES['taches'][2] + MODULES['taches'][3]), 'openapi https://tasks.smadja.dev /config/vikunja-perso-openapi.json', None)})
+RAKAZO['taches'][2]['echeances'] = ('calculer_echeances', f"{VIE_URL}/echeances/mcp", None)
 MODULES['podcasts'] = ('pinepods-perso-openapi.json', '/api/data', ['getMyUserId', 'listPodcasts', 'listRecentEpisodes', 'listPodcastEpisodes', 'listHistory', 'listQueue', 'listSaved', 'homeOverview', 'searchSubscribed', 'searchNewPodcasts'], ['subscribePodcast', 'queueEpisode', 'saveEpisode', 'markEpisodeCompleted', 'markEpisodeUncompleted'], '^[A-Za-z0-9]{16,128}$', 'Api-Key')
 RAKAZO['podcasts'] = ('podcasts', 'mcp-podcasts', {'podcasts': (' '.join(MODULES['podcasts'][2] + MODULES['podcasts'][3]), 'openapi https://podcasts.smadja.dev /config/pinepods-perso-openapi.json', None)})
 MODULES['livres'] = ('bookorbit-perso-openapi.json', '/api/v1', ['getMe', 'listLibraries', 'getLibrary', 'searchBooks', 'searchAll', 'queryBooks', 'getBook', 'getBookProgress', 'getBookRecommendations', 'getReadingAttempts', 'getBookAnnotations', 'listReadingProgress', 'listReadingHistory', 'getReadingHistorySummary', 'listCollections', 'getCollection', 'listCollectionBooks', 'listSeries', 'getSeriesBooks', 'listAuthors', 'getAuthor', 'getAuthorBooks'], ['setReadStatus', 'setRating', 'saveFileProgress', 'createCollection', 'updateCollection', 'addBooksToCollection'], '^bok_[A-Za-z0-9_-]{20,}$', 'X-Api-Key')
@@ -1293,10 +1303,14 @@ for r in routes:  # toute route d'une personne retire ces en-tetes ; la route qu
     if r["name"] in RAKAZO and (set(CLES_ENTETES) <= set(r["policies"].get("requestHeaderModifier", {}).get("remove", []))) == (r["name"] in CLES_POLITIQUES):
         errors.append(f"{r['name']}: cle personnelle retiree au mauvais endroit")
 if {r["name"]: t["policies"] for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
-        if r["name"] in CALCULEES} != {n: v[1] for n, v in CALCULEES.items()} or any(
+        if r["name"] in CALCULEES and t["name"] not in VIE_COURANTE} != {n: v[1] for n, v in CALCULEES.items()} or any(
         "x-cle-personnelle" in json.dumps(t["policies"].get("backendAuth", {})) for r in routes if r["name"] in CALCULEES
         for b in r["backends"] for t in b["mcp"]["targets"]):
     errors.append("budget, taches: cle differente de celle revue (graine:application:sujet signe), ou lue d'un en-tete colle")
+if [(r["name"], t["name"], t["policies"]) for r in routes for b in r["backends"] for t in b["mcp"]["targets"] if t["name"] in VIE_COURANTE] \
+        != [(route, cible, politiques) for cible, (route, politiques) in VIE_COURANTE.items()] or any(
+        b["mcp"].get("failureMode") != "failOpen" for r in routes if r["name"] in ("budget", "taches") for b in r["backends"]):
+    errors.append("vie courante: route, cle ou en-tetes differents de ceux revus, ou calcul en panne qui ferme Sure ou Vikunja")
 photos_api = json.load(open(f"{app}/immich-openapi.json"))
 if {(p, m, op["operationId"]) for p, item in photos_api["paths"].items() for m, op in item.items()} != {
         ("/search/metadata", "post", "searchPhotos"), ("/search/smart", "post", "searchPhotosByText"),

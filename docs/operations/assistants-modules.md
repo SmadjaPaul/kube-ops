@@ -10,7 +10,7 @@ Un module est quatre choses, toutes déclarées dans Git : une route `/<nom>/mcp
 |---|---|---|---|---|---|
 | Favoris | `/favoris/mcp` | Karakeep 0.36.0 | aucune : clé `ak2_…` calculée du sujet signé, inscrite par `cle-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 11 | 6 |
 | Tableaux | `/tableaux/mcp` | Grist 1.7.23 | aucune : clé calculée du sujet signé, inscrite par `cle-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7 (SQL en `SELECT`) | 2 (ajouter, modifier des lignes) |
-| Tâches | `/taches/mcp` | Vikunja 2.8.0 | aucune : jeton calculé par la passerelle, inscrit par `vikunja-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7 | 6 |
+| Tâches | `/taches/mcp` | Vikunja 2.8.0 | aucune : jeton calculé par la passerelle, inscrit par `vikunja-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7, plus [calculer_echeances](vie-courante-assistant.md) | 6 |
 | Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | aucune : clé calculée de l'adresse signée (portée `podcasts`), inscrite par `pinepods-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 10 | 5 |
 | Livres | `/livres/mcp` | BookOrbit 3.13.0 | aucune : clé calculée du sujet signé, inscrite par `bookorbit-assistant`, convertie par `bookorbit-traducteur` ([assistants-enrolement.md](assistants-enrolement.md)) | 22 | 6 (statut, note, position, collections) |
 | Jeux | `/jeux/mcp` | RomM 5.5.2 | aucune : jeton `rmm_…` calculé du sujet signé, inscrit par `romm-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 19 | 4 (état de jeu, favoris, collection) |

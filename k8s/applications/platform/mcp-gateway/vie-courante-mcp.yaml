@@ -1,0 +1,88 @@
+# PRD-243 à PRD-246 : deux calculs de la vie courante pour les assistants, en lecture seule. Source : vie-courante/ (bibliothèque
+# standard). Appelé par la passerelle MCP seulement : cible `abonnements` de /budget/mcp, cible `echeances` de /taches/mcp.
+# Aucun secret ici : la passerelle calcule la clé Sure de la personne à chaque appel. Aucune écriture, aucun journal.
+# docs/operations/vie-courante-assistant.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vie-courante-mcp
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: vie-courante-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: vie-courante-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostAliases:
+        - ip: 10.0.20.192
+          hostnames: [sure.smadja.dev]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: vie-courante-mcp
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: ["python3", "-I", "/app/vie_courante_mcp.py"]
+          env:
+            - {name: MCP_PORT, value: "3000"}
+            - {name: SURE_URL, value: "https://sure.smadja.dev"}
+          ports: [{name: mcp, containerPort: 3000}]
+          readinessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: app, mountPath: /app, readOnly: true}
+          resources:
+            requests: {cpu: 5m, memory: 32Mi}
+            limits: {cpu: "1", memory: 256Mi}
+      volumes:
+        - name: app
+          configMap: {name: vie-courante-mcp-script}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: vie-courante-mcp}
+spec:
+  selector: {app.kubernetes.io/name: vie-courante-mcp}
+  ports: [{name: mcp, port: 3000, targetPort: mcp}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: vie-courante-mcp
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: vie-courante-mcp}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+  egress:
+    # Sure seulement : l'adresse de la Gateway interne, et l'intercepteur KEDA derrière elle (cilium/cilium#47617).
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: keda
+            app.kubernetes.io/name: http-add-on
+            app.kubernetes.io/component: interceptor
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
