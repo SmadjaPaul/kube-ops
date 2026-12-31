@@ -14,8 +14,8 @@ Légende « Accès par personne » : **calculée** = la passerelle calcule la cl
 
 | Application | Aujourd'hui | Accès par personne | Lecture | Écriture | Verdict |
 |---|---|---|---|---|---|
-| Documents (Paperless) | proches : lecture ; écriture bornée | calculée | oui | classement, notes (pas de suppression) | prêt ; étendre la liste des écritures |
-| Actualités (Miniflux) | proches : lecture ; écriture bornée | calculée | oui | lu, favori | prêt |
+| Documents (Paperless) | proches : lecture (route `famille-demandes`, portée `documents`, #3328) ; écriture bornée (route `modifier`, #3335) | calculée | oui | classement, notes (pas de suppression) | sans geste ; étendre la liste des écritures |
+| Actualités (Miniflux) | proches : lecture (route `famille-demandes`, portée `actualites`, #3329) ; écriture bornée (route `modifier`, #3335) | calculée | oui | lu, favori | sans geste |
 | Recettes (Mealie) | proches : lecture | calculée | oui | non | module : écriture (recettes, menus, courses) |
 | Photos (Immich) | proches : lecture ; créer un album | calculée | oui | album seulement | module : modifier albums et métadonnées |
 | Forme (SparkyFitness) | proches : lecture | calculée | oui | non | module : écriture (repas, sport, poids) |
@@ -23,7 +23,7 @@ Légende « Accès par personne » : **calculée** = la passerelle calcule la cl
 | Budget (Sure) | brouillon kube-ops#3394 | collée | oui | oui, sans suppression | module en brouillon (#3394) |
 | Favoris (Karakeep) | Paul : quatre lectures | clé fixe de Paul | oui | non | module en brouillon (#3396) |
 | Tableaux (Grist) | Paul | clé de Paul | oui | oui (lignes) | module en brouillon (#3396) |
-| Voyages (TREK) | Paul | calculée (administrateur seul) | oui | oui | geste : comptes des proches côté TREK |
+| Voyages (TREK) | Paul (`paul-agent`) et proches (route `voyages`, kube-ops#3438, fusionnée 30/12) | calculée par compte (`trekoa_`, conteneur `cle-assistant`) | oui | oui, jours et notes, sans suppression | sans geste ; essai à deux comptes `NOT_TESTED` |
 | Calendrier (RustiCal) | Paul (CalDAV) | à relire | oui | oui | geste : identifiant CalDAV par personne |
 | Tâches (Vikunja) | aucun | collée (jetons à droits fins natifs) | oui | oui | module en brouillon (#3396) ; règle réseau à ajouter |
 | Podcasts (PinePods) | aucun | collée | oui | oui | module en brouillon (#3396) ; règle réseau à ajouter |
@@ -34,7 +34,7 @@ Légende « Accès par personne » : **calculée** = la passerelle calcule la cl
 | Mes recommandations (`recos`) | aucun | OIDC, code à nous | oui | oui | module : API à écrire dans l'application |
 | Outils PDF (Stirling), Recherche (SearXNG) | aucun | sans compte | outil | n/a | prêt : outils sans donnée de personne, un module partagé |
 | Messagerie (Element/Matrix) | aucun | jeton = identité complète | oui | envoi | décidé (D-2026-12-29-05) : lecture et brouillons seulement, sans outil d'envoi (#3427) |
-| Maison (Home Assistant) | route, compte commun du foyer | commun (D-2026-12-29-04) | oui | oui | route commune `/maison-agent` dans #3425, non fusionnée ; hors portée : administration ; commandes sensibles (serrures, alarme, caméras) à lister avant mise en service |
+| Maison (Home Assistant) | route, compte commun du foyer | commun (D-2026-12-29-04) | oui | oui | route commune `/maison-agent` (kube-ops#3425, fusionnée) ; hors portée : administration ; commandes sensibles (serrures, alarme, caméras) à lister avant mise en service |
 | Publication (Postmill) | Paul | clé de Paul | oui | brouillons | décidé (D-2026-12-29-05) : brouillons seulement, sans outil de publication (#3427) |
 | Notifications (ntfy), Trilium | aucun | à relire | oui | oui | module si usage ; Trilium est mono-utilisateur (une instance par personne) |
 
@@ -42,7 +42,7 @@ Légende « Accès par personne » : **calculée** = la passerelle calcule la cl
 
 | Statut | Applications | Gestes restants par personne |
 |---|---|---|
-| **Prêt** (relié, kube-ops) | Paperless, Miniflux, Mealie, Immich, SparkyFitness (lecture ; écritures bornées pour certaines) ; OpenCloud (dossier `Agent`) ; Home Assistant (commun, après #3425) | 0 (clé calculée) ; OpenCloud : 1 connexion |
+| **Prêt** (relié, kube-ops) | Paperless, Miniflux, Mealie, Immich, SparkyFitness (lecture ; écritures bornées pour certaines) ; OpenCloud (dossier `Agent`) ; Home Assistant (commun, #3425 fusionnée) | 0 (clé calculée) ; OpenCloud : 1 connexion |
 | **Prêt à activer avec un geste** (PR en brouillon, activation après les travaux et l'essai à deux comptes) | Sure, Karakeep, Grist, Vikunja, PinePods | 1 par application : créer sa clé, la coller dans son connecteur |
 | **À préparer** (API à lire ou écriture à ajouter) | écritures Mealie, SparkyFitness, Immich ; BookOrbit, RomM, TREK par personne, RustiCal, `recos`, Polyfin | 0 à 1 selon l'application |
 | **Brouillons seulement** | Element, Postmill (proches) | confirmation technique de la personne avant tout envoi |
@@ -63,3 +63,5 @@ Aller à **un seul geste par personne** pour tout : seule la clé calculée par 
 - Une clé « collée » demande 2 minutes par personne et par application. C'est le compromis tant qu'une clé calculée n'est pas possible sans écrire dans la base de l'application.
 - La clé d'une application reste chez le connecteur de la personne (exception déjà acceptée pour `recettes`). Une fuite se règle en supprimant la clé dans l'application.
 - La liste des opérations est un plafond posé par la passerelle. La portée de la clé de la personne est un second plafond, côté application.
+
+**Relu le 31/12/2026 (config.yaml de `main`, Argo `Synced` à `92840fac6`).** Aucune route, clé calculée ni client Authentik de Paperless, Miniflux, TREK ou Home Assistant n'a été retirée depuis leur fusion ; les lignes ci-dessus étaient seulement périmées. Preuve de service réel : `NOT_TESTED`.
