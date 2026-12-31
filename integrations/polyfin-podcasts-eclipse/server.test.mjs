@@ -176,7 +176,7 @@ test("rangées par genre : manifeste et classement France, id invalides ignorés
 });
 
 test("gros flux (17 Mo) : lecture coupée, épisodes récents gardés, trace du troncage, pas d'écartement muet", async () => {
-  const item = (i) => `<item><title>E${i}</title><guid>g${i}</guid><enclosure url="https://cdn/e${i}.mp3" type="audio/mpeg"/><description>${"x".repeat(2000)}</description></item>`;
+  const item = (i) => ["<item><title>E", i, "</title><guid>g", i, '</guid><enclosure url="https://cdn/e', i, '.mp3" type="audio/mpeg"/><description>', "x".repeat(2000), "</description></item>"].join("");
   let pulled = 0;
   const body = new ReadableStream({
     pull(ctrl) {
