@@ -454,7 +454,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["essai-cartes", "famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante", "voyages", "fantomes"] + [f"{p}-agent" for p in PROCHES + COMMUNS]
+IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante", "voyages", "fantomes"] + [f"{p}-agent" for p in PROCHES + COMMUNS]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
