@@ -225,6 +225,14 @@ spec:
             app.kubernetes.io/name: developer-hub
       toPorts:
         - ports: [{port: "7007", protocol: TCP}]
+    # Highwater MCP (cost tracking, read scope), routes plateforme: the web pod only; the allowlist is in the routes.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: highwater
+            app.kubernetes.io/name: highwater
+            app.kubernetes.io/component: web
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
     # Files of each person (route /fichiers/mcp): the OpenCloud server only.
     - toEndpoints:
         - matchLabels:

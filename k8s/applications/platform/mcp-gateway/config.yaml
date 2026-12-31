@@ -4089,6 +4089,13 @@ binds:
                       "search_dashboards", "search_folders", "get_dashboard_by_uid", "get_dashboard_summary",
                       "get_dashboard_property", "get_dashboard_panel_queries", "list_dashboard_versions",
                       "get_annotations", "get_annotation_tags", "generate_deeplink"]
+                  # Highwater (cost tracking): the read tools of the read scope. Not request_collect or acknowledge_alert
+                  # (operate scope), and not the admin-only tools: the grant of this route holds `highwater:read` only.
+                  - &pfr13
+                    allow: >-
+                      mcp.tool.target == "highwater" && mcp.tool.name in [
+                      "spend_summary", "forecast", "budget_status", "service_spend", "subscription_spend",
+                      "list_alerts", "data_freshness"]
               mcpGuardrails:
                 processors:
                   # One memory is added, never replaced: no document_id (it would overwrite a document), no metadata,
@@ -4260,6 +4267,21 @@ binds:
                             value: {file: /secrets/grafana/token}
                         http:
                           requestTimeout: 15s
+                    # Highwater MCP (cost tracking). Highwater has its own OAuth server; this route does not use it: the
+                    # token is computed from a seed and written, as a hash, into Highwater by its task highwater-mcp-enrol
+                    # (grant `highwater:read` of Paul, 8 days, renewed every 6 hours). Same computation as that task.
+                    - &pf_highwater
+                      name: highwater
+                      mcp:
+                        host: http://highwater.highwater.svc.cluster.local/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            expression: '"hwat_" + sha256.encode("${HIGHWATER_MCP_SEED:-absent}:highwater:plateforme")'
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
+                        http:
+                          requestTimeout: 15s
           # Admin IA (D-2026-12-29-02, PLT-705): the external harnesses of Paul's Mac (Claude Code, Codex, Pi) share this
           # route and its own Authentik client, so the gateway log (`agent: jwt.aud`) tells them from Rakazo, which keeps
           # /plateforme/rakazo/mcp unchanged. Same reads and guards as Rakazo (anchors pfr*/pfg*), plus bounded Optio writes.
@@ -4296,6 +4318,7 @@ binds:
                   - *memoire_read
                   - *pfr11
                   - *pfr12
+                  - *pfr13
                   # Optio, bounded writes for external harnesses only (never Rakazo): pause or resume a definition, start
                   # one run of an existing definition, retry a run. Names read in optio v0.30.0 apps/api/src/services/controller-mcp.ts.
                   - allow: >-
@@ -4414,6 +4437,7 @@ binds:
                     - *rhdh_target
                     - *memoire_target
                     - *pf_graf
+                    - *pf_highwater
                     # UniFi Network (PLT-705, read only): six GET operations, key of a read-only local user. TLS is verified
                     # with the controller certificate in /config/unifi-ca-certificate.txt (self-signed, unifi.local, SHA-256 321f7878bb4f4e29fa90436b6aa57ca2f33a7c61224c826585aeabeae180b4a3, read on the LAN by the Mac, 29/12/2026).
                     - name: unifi

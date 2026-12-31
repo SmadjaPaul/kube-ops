@@ -139,6 +139,14 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-highwater}
+      # Highwater, MCP : n'écrit que les tables mcp_* (droits donnés par la tâche highwater-mcp-grants).
+      - name: highwater_mcp
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-highwater--mcp}
       - name: freelance
         ensure: present
         login: true

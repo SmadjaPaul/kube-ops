@@ -69,7 +69,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["optio", "http://optio-api.optio.svc.cluster.local:4000/api/mcp"],
        ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
        ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
-       ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"]]},
+       ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"],
+       ["highwater", "http://highwater.highwater.svc.cluster.local/mcp"]]},
      "plateforme-admin-ia": {client: "mcp-plateforme-admin-ia", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
@@ -79,6 +80,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
        ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
        ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"],
+       ["highwater", "http://highwater.highwater.svc.cluster.local/mcp"],
        ["unifi", "https://10.0.20.1"]]},
      "recettes": {client: "mcp-recettes", targets: [["recettes", "https://mealie.smadja.dev"]]},
      "budget": {client: "mcp-budget", targets: [["budget", "https://sure.smadja.dev"]]},

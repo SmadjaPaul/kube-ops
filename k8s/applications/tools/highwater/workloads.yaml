@@ -5,7 +5,7 @@ metadata:
   name: highwater-web
   namespace: highwater
   annotations:
-    secret.reloader.stakater.com/reload: "highwater-db,highwater-oidc,highwater-session,highwater-config,highwater-sources"
+    secret.reloader.stakater.com/reload: "highwater-db,highwater-oidc,highwater-session,highwater-config,highwater-sources,highwater-mcp-db"
 spec:
   replicas: 1
   selector:
@@ -39,6 +39,7 @@ spec:
             - secretRef: {name: highwater-oidc}
             - secretRef: {name: highwater-session}
             - secretRef: {name: highwater-sources}
+            - secretRef: {name: highwater-mcp-db}
           ports:
             - {name: http, containerPort: 8080}
           livenessProbe: {httpGet: {path: /livez, port: http}, periodSeconds: 30}
@@ -115,3 +116,140 @@ spec:
               secret: {secretName: highwater-config}
             - name: tmp
               emptyDir: {sizeLimit: 64Mi}
+---
+# MCP des agents de la plateforme : droits du rôle highwater_mcp, puis grant en lecture de la passerelle.
+# Le jeton est « hwat_ » + sha256(graine:highwater:plateforme) en hexadécimal ; la passerelle calcule le même. Seul son
+# sha256 est écrit dans mcp_token. Le grant expire en 8 jours et la tâche le renouvelle toutes les 6 heures.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: highwater-mcp-enrol, namespace: highwater}
+data:
+  grants.sql: |
+    \set ON_ERROR_STOP on
+    SELECT to_regclass('public.mcp_token') IS NOT NULL AS pret \gset
+    \if :pret
+    \else
+      DO $e$ BEGIN RAISE EXCEPTION 'tables mcp_* absentes : la collecte ne les a pas encore migrées'; END $e$;
+    \endif
+    GRANT CONNECT ON DATABASE highwater TO highwater_mcp;
+    GRANT USAGE ON SCHEMA public TO highwater_mcp;
+    GRANT SELECT, INSERT, UPDATE ON mcp_client, mcp_auth_code, mcp_device_code, mcp_grant, mcp_token, mcp_action_request TO highwater_mcp;
+    GRANT INSERT ON mcp_audit TO highwater_mcp;
+    REVOKE UPDATE, DELETE, SELECT ON mcp_audit FROM highwater_mcp;
+    GRANT USAGE ON SEQUENCE mcp_grant_id_seq, mcp_audit_id_seq, mcp_action_request_id_seq TO highwater_mcp;
+  enrol.sql: |
+    \set ON_ERROR_STOP on
+    \getenv seed MCP_SEED
+    \getenv person MCP_PERSON
+    \set resource 'https://highwater.smadja.dev/mcp'
+    -- Empreinte du jeton, calculée dans la base : le jeton n'est jamais écrit.
+    SELECT encode(sha256(convert_to('hwat_' || encode(sha256(convert_to($1 || ':highwater:plateforme', 'UTF8')), 'hex'), 'UTF8')), 'hex') AS th \bind :seed \gset
+    SELECT lower(:'person') AS personne, split_part(lower(:'person'), '@', 2) AS domaine \gset
+    BEGIN;
+    INSERT INTO mcp_client (client_id, name, redirect_uris, grant_types, created_at)
+      VALUES ('passerelle-plateforme', 'Passerelle MCP plateforme', '{}', '{}', now()) ON CONFLICT (client_id) DO NOTHING;
+    UPDATE mcp_grant SET expires_at = now() + interval '8 days', scopes = ARRAY['highwater:read'], resource = :'resource', domain = :'domaine'
+      WHERE client_id = 'passerelle-plateforme' AND person = :'personne' AND revoked_at IS NULL;
+    INSERT INTO mcp_grant (client_id, person, domain, scopes, resource, created_at, expires_at, last_used_at)
+      SELECT 'passerelle-plateforme', :'personne', :'domaine', ARRAY['highwater:read'], :'resource', now(), now() + interval '8 days', now()
+      WHERE NOT EXISTS (SELECT 1 FROM mcp_grant WHERE client_id = 'passerelle-plateforme' AND person = :'personne' AND revoked_at IS NULL);
+    -- Jetons d'une ancienne graine : fermés.
+    UPDATE mcp_token SET expires_at = now() WHERE kind = 'access' AND hash <> decode(:'th', 'hex') AND expires_at > now()
+      AND grant_id IN (SELECT id FROM mcp_grant WHERE client_id = 'passerelle-plateforme' AND person = :'personne');
+    INSERT INTO mcp_token (hash, grant_id, kind, expires_at)
+      SELECT decode(:'th', 'hex'), id, 'access', now() + interval '8 days' FROM mcp_grant
+      WHERE client_id = 'passerelle-plateforme' AND person = :'personne' AND revoked_at IS NULL
+      ON CONFLICT (hash) DO UPDATE SET expires_at = EXCLUDED.expires_at, grant_id = EXCLUDED.grant_id;
+    COMMIT;
+  enrol.sh: |
+    set -eu
+    [ "${#MCP_SEED}" -ge 32 ] || { echo "graine absente ou trop courte : rien n'est écrit" >&2; exit 1; }
+    [ -n "${MCP_PERSON:-}" ] || { echo "personne absente : rien n'est écrit" >&2; exit 1; }
+    exec psql -X -q -v VERBOSITY=terse -f /script/enrol.sql
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: highwater-mcp-enrol, namespace: highwater}
+spec:
+  schedule: "7 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: highwater, app.kubernetes.io/component: mcp-enrol}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            - name: grants
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, -ec]
+              args:
+                - |
+                  i=0
+                  until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'highwater_mcp'" 2>/dev/null)" = 1 ]; do
+                    i=$((i+1)); [ "$i" -ge 30 ] && { echo "rôle highwater_mcp absent" >&2; exit 1; }
+                    sleep 10
+                  done
+                  exec psql -X -q -f /script/grants.sql
+              env:
+                - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+                - {name: PGDATABASE, value: highwater}
+                - {name: PGUSER, value: highwater}
+                - {name: PGSSLMODE, value: require}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: highwater-owner-pg, key: PGPASSWORD}}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: script, mountPath: /script, readOnly: true}
+          containers:
+            - name: enrol
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, /script/enrol.sh]
+              env:
+                - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+                - {name: PGDATABASE, value: highwater}
+                - {name: PGUSER, value: highwater_mcp}
+                - {name: PGSSLMODE, value: require}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: highwater-mcp-db, key: PGPASSWORD}}
+                - name: MCP_SEED
+                  valueFrom: {secretKeyRef: {name: highwater-mcp-seed, key: seed}}
+                - name: MCP_PERSON
+                  valueFrom: {secretKeyRef: {name: highwater-config, key: admin-email}}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: script, mountPath: /script, readOnly: true}
+          volumes:
+            - name: script
+              configMap: {name: highwater-mcp-enrol}
