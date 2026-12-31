@@ -34,8 +34,8 @@ data:
   # appel apres un gros inventaire d'outils. Retirer la ligne pour revenir au comportement d'origine (aucun plafond).
   RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES: "65536"
   # Outil natif generate_image, pour tous les bots de l instance : image neuve ou retouche d une photo jointe. Alias
-  # images/rakazo de la passerelle (cle famille, 40 demandes par 24 h en tout). Rakazo demande un accord avant chaque
-  # image par defaut. MEDIA_GENERATION_API_KEY : api.yaml et worker.yaml. Retour arriere : disabled (les deux ensemble).
+  # images/rakazo de la passerelle (cle famille, 40 demandes par 24 h en tout). Mode Auto (defaut) : le modele
+  # d approbation peut accepter une image seul. MEDIA_GENERATION_API_KEY : api.yaml et worker.yaml. Retour arriere : disabled (les deux ensemble).
   MEDIA_GENERATION_PROVIDER: openai
   MEDIA_GENERATION_BASE_URL: http://agentgateway.agentgateway.svc.cluster.local:4000/v1
   MEDIA_GENERATION_IMAGE_MODEL: images/rakazo

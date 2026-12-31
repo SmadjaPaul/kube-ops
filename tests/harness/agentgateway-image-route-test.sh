@@ -118,9 +118,9 @@ def start(limit=None):
              + subprocess.run(["docker", "logs", "--tail", "15", name], capture_output=True, text=True).stderr)
 
 
-def post(port, path, body, key="postmill"):
+def post(port, path, body, key="postmill", kind="application/json"):
     request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode(),
-                                     {"authorization": f"Bearer {run}-{key}", "content-type": "application/json"})
+                                     {"authorization": f"Bearer {run}-{key}", "content-type": kind})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             return response.status, json.loads(response.read() or b"null")
@@ -181,7 +181,8 @@ try:
     for what, change in [(f"clé {k['metadata']['name']}", {"key": k["metadata"]["name"]})
                          for k in delivered["llm"]["policies"]["apiKey"]["keys"] if k["metadata"]["name"] != "rakazo-famille"] + [
             ("n=2", {"n": 2}), ("area 4K", {"area": "4K"}), ("size", {"size": "4096x4096"}), ("stream", {"stream": True}),
-            ("génération avec images", {"images": [PHOTO]}), ("retouche sans image", {"path": "/v1/images/edits"}),
+            ("génération avec images", {"images": [PHOTO]}), ("retouche sans image", {"path": "/v1/images/edits"}), ("retouche, liste vide", {"edit": True, "images": []}),
+            ("retouche, champ en plus", {"edit": True, "images": [dict(PHOTO, url="https://example.com/a.jpg")]}),
             ("retouche par URL", {"edit": True, "images": [{"image_url": "https://example.com/a.jpg"}]}),
             ("retouche, une URL parmi des photos", {"edit": True, "images": [PHOTO, {"image_url": "https://example.com/a.jpg"}]}),
             ("retouche de 5 photos", {"edit": True, "images": [PHOTO] * 5})]:
@@ -189,6 +190,8 @@ try:
         check(status == 403, f"rakazo, {what} : {status} au lieu de 403")
     status, _ = post(port, "/v1/images/edits", {"model": "chatgpt-image-latest", "prompt": JPEG, "size": "1024x1024"})
     check(status == 403, f"postmill sur la retouche : {status} au lieu de 403")
+    status, _ = post(port, "/v1/images/generations", {"model": "images/rakazo", "prompt": JPEG, "n": 1}, "rakazo-famille", "text/plain")
+    check(status != 200, f"rakazo, corps non JSON (1K non imposé) : {status}")
     check(len(calls) == before, f"rakazo, un refus a appelé l'amont : {calls[before:]}")
     # Ciblage du seul backend image : réponse texte inchangée, flux non retenu.
     status, answer = post(port, "/v1/chat/completions", TEXT)

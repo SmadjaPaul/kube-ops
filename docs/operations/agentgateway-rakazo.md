@@ -35,9 +35,11 @@ the personal connection of the owner.
 
 ## Images: images/rakazo
 
-The native tool `generate_image` of Rakazo makes a new picture, or edits up to 4 pictures attached to the chat. It is
+The native tool `generate_image` of Rakazo makes a new picture, or edits up to 4 pictures: attached to the
+chat, made earlier by the bot, or files of the bot's computer. It is
 set for the whole instance (`MEDIA_GENERATION_*`, API and worker), so every bot of every account has it: no key to
-paste. Rakazo asks for an approval before each picture by default, and a person can disable the tool for one bot.
+paste. In Auto mode (default), the approval model (`personal/famille`) can accept a picture alone; a person confirms each
+picture only in Ask mode or with an Ask rule on `generate_image`. A person can disable the tool for one bot.
 
 | Limit | Value |
 | --- | --- |
@@ -47,7 +49,7 @@ paste. Rakazo asks for an approval before each picture by default, and a person 
 | Cap | 40 requests per 24 h for the whole instance, in memory (a restart resets it); tokens count in the daily budget |
 
 Postmill keeps its own model (`chatgpt-image-latest`): it needs a `size` and a `data:` prefix that Rakazo refuses.
-A picture attached to the chat goes to MiniMax when a person asks for its edit. `NOT_TESTED`: a real picture from
+The pictures given for an edit go to MiniMax. `NOT_TESTED`: a real picture from
 MiniMax through this alias, and the quality of an edit.
 
 ## What triggers the fallback

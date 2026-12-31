@@ -309,8 +309,10 @@ d'écran que son assistant regarde. L'approbation automatique de son compte util
 Photo jointe par un proche, et texte piégé avec DeepSeek-Flash : NOT_TESTED.
 
 **Images créées ou retouchées** : l'outil natif `generate_image` est réglé pour toute l'instance (`MEDIA_GENERATION_*`),
-sans clé à coller. Il crée une image, ou retouche jusqu'à 4 photos jointes au chat. Rakazo demande une confirmation
-avant chaque image. Il est absent des tâches de fond. Plafond : 40 demandes par 24 h pour tous les comptes. Retour
+sans clé à coller. Il crée une image, ou retouche jusqu'à 4 photos (jointes au chat, déjà créées, ou fichiers
+de l'ordinateur du bot). En mode Auto (défaut), le modèle d'approbation, DeepSeek-Flash, peut accepter seul ; une
+confirmation humaine à chaque image exige le mode Ask ou une règle Ask sur `generate_image`. L'outil est absent des
+tickets du tableau, présent dans les routines et les webhooks. Plafond : 40 demandes par 24 h pour tous les comptes. Retour
 arrière : `MEDIA_GENERATION_PROVIDER: disabled`. Limites et modèle :
 [agentgateway-rakazo.md](agentgateway-rakazo.md#images-imagesrakazo). Image réelle et retouche : NOT_TESTED.
 

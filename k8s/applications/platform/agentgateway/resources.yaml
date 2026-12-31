@@ -464,7 +464,7 @@ data:
             baseUrl: https://api.minimax.io/v1
             model: MiniMax-H3-Image
             apiKey: "$MINIMAX_API_KEY"
-          # `area` is imposed: without it, MiniMax renders 4K. The client cannot send it (closed list below).
+          # `area` is imposed: without it, MiniMax renders 4K. A body that is not JSON skips it, so the rule refuses it. The client cannot send it (closed list below).
           transformation:
             model: '"MiniMax-H3-Image"'
             response_format: '"b64_json"'
@@ -475,12 +475,13 @@ data:
             rules:
               - require: >-
                   apiKey.name == "rakazo-famille" &&
+                  request.headers["content-type"].startsWith("application/json") &&
                   json(request.body).all(k, k in ["model", "prompt", "n", "images"]) &&
                   has(json(request.body).n) && json(request.body).n == 1 &&
                   (request.path == "/v1/images/generations" ? !has(json(request.body).images) :
                   request.path == "/v1/images/edits" && has(json(request.body).images) &&
-                  size(json(request.body).images) <= 4 &&
-                  json(request.body).images.all(i, i.image_url.startsWith("data:image/")))
+                  size(json(request.body).images) >= 1 && size(json(request.body).images) <= 4 &&
+                  json(request.body).images.all(i, i.all(k, k == "image_url") && i.image_url.startsWith("data:image/")))
       virtualModels:
         - name: personal/rakazo
           routing:
