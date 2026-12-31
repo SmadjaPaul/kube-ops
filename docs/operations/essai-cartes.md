@@ -1,7 +1,8 @@
 # Essai : une question à choix dans la conversation (PLT-1190)
 
 **Conclusion.** Un serveur MCP peut poser une question à choix et recevoir la réponse, sans texte à taper. Prouvé en local avec
-agentgateway 1.8.1 et le client MCP de Rakazo v0.43.0 (`STATIC`). Dans l'interface de Rakazo et dans Claude : `NOT_TESTED`.
+agentgateway 1.8.1 et le client MCP de Rakazo v0.43.0 (`STATIC`), puis validé par Paul dans Rakazo le 31/12/2026 (`USER`).
+Dans Claude Code : `NOT_TESTED`.
 
 ## Ce qui est déployé
 
@@ -30,6 +31,14 @@ Raison : [Ordre et démarrage](mcp-ajouter.md#ordre-et-démarrage-plt-1160).
 1. Dans Rakazo, ajouter la connexion `https://mcp.smadja.dev/essai-cartes/mcp` et se connecter avec Authentik.
 2. Demander : « Propose-moi un créneau d'essai ». Attendu : quatre choix à cliquer, puis une phrase qui reprend le choix.
 3. Refuser une fois. Attendu : l'agent ne repose pas la question.
+
+Dans Claude Code (v2.1.323 ou plus, terminal du Mac, réseau local ou NetBird), avec le même client Authentik :
+
+```sh
+claude mcp add --transport http --client-id mcp-essai-cartes --callback-port 8461 essai-cartes https://mcp.smadja.dev/essai-cartes/mcp
+```
+
+Puis `/mcp` pour se connecter, et la même demande. claude.ai et l'application mobile ne joignent pas la passerelle : elle reste interne.
 
 La carte dessinée par le serveur (MCP Apps) attend Rakazo v0.50.0 (PLT-1191).
 

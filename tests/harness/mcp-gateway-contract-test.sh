@@ -236,7 +236,7 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "http://127.0.0.1:8460/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
-    "mcp-essai-cartes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-essai-cartes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}, {"matching_mode": "strict", "url": "http://localhost:8461/callback"}],
     "mcp-engineering": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
     ],
