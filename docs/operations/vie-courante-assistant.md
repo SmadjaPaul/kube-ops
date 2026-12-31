@@ -7,11 +7,11 @@ Rakazo n'exécute pas de code. Ces deux calculs lui arrivent donc comme outils d
 | `analyser_abonnements` | `/budget/mcp` | les dépenses de la personne dans Sure, 25 mois par défaut | rien |
 | `calculer_echeances` | `/taches/mcp` | la seule fiche donnée par l'assistant (santé, voiture ou objet) | rien |
 
-- **Service** `vie-courante-mcp` (espace `mcp-gateway`), bibliothèque standard, aucun secret, aucun journal, joignable par la passerelle seule. Sa seule sortie est Sure.
+- **Service** `vie-courante-mcp` (espace `mcp-gateway`), bibliothèque standard, aucun secret, aucun journal, joignable par la passerelle seule. Sa sortie réseau est la Gateway interne et l'intercepteur KEDA ; le code n'y appelle que Sure et refuse les redirections.
 - **Clé Sure** : celle que la passerelle calcule déjà pour la personne. La clé permet d'écrire dans Sure ; le service ne sait faire que `GET /api/v1/transactions`.
-- **Vie privée** : les opérations bancaires ne passent plus dans la conversation, seul le résultat y entre. Une date de naissance donnée pour la santé traverse le service sans être gardée.
-- **Panne** : `failureMode: failOpen`. Sans ce service, Sure et Vikunja continuent.
-- **Limites** : plus de 60 pages de dépenses (6 000 opérations) donne un refus, jamais un résultat partiel. Un prélèvement « tous les 30 jours » dérive dans le mois : l'historique se coupe en deux lignes, le total par an reste juste.
+- **Vie privée** : le calcul rend un résultat, pas la liste des opérations. Seules celles à vérifier y figurent (double prélèvement, ligne à confirmer). `listTransactions` reste offert à part. Une date de naissance donnée pour la santé traverse le service sans être gardée.
+- **Panne** : `failureMode: failOpen`. Service arrêté : Sure et Vikunja continuent. Service bloqué (connexion acceptée, aucune réponse) : la liste des outils peut dépasser les 20 s de Rakazo, jusqu'au redémarrage par la sonde.
+- **Limites** : plus de 60 pages de dépenses (6 000 opérations) donne un refus, jamais un résultat partiel. Au-delà de 15 s de lecture, un refus demande moins de mois. Un prélèvement « tous les 30 jours » dérive dans le mois : l'historique se coupe en deux lignes, le total par an reste juste.
 - **Source du calcul** : `abonnements.py` et `echeances.py` sont une copie du plugin `vie-courante` d'agent-harness. Un correctif se fait ici d'abord ; le plugin prendra l'outil de la passerelle après l'essai réel.
 
 ## Rappel quotidien (à créer dans Rakazo par la personne)

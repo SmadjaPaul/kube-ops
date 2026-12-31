@@ -74,7 +74,7 @@ spec:
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
   egress:
-    # Sure seulement : l'adresse de la Gateway interne, et l'intercepteur KEDA derrière elle (cilium/cilium#47617).
+    # Pour Sure : l'adresse de la Gateway interne, et l'intercepteur KEDA derrière elle (cilium/cilium#47617).
     - toCIDRSet:
         - cidr: 10.0.20.192/32
       toPorts:

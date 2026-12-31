@@ -87,6 +87,7 @@ for code in (401, 500, 302):
     etat["code"] = code; vues.clear(); s, r = abo()
     check(s == "REFUS" and CLE not in r and {x[0] for x in vues} == {"/api/v1/transactions"}, f"Sure {code}")
 etat["code"] = 200
+v.DELAI, vues[:] = 0, []; check("moins de mois" in abo()[1] and not vues, "délai global"); v.DELAI = 15
 check("ne répond pas" in v.rpc(v.OUTILS["/abonnements/mcp"], v.Sure("http://127.0.0.1:1"), CLE, {"id": 1, "method": "tools/call", "params": {
     "name": "analyser_abonnements"}}, AUJ)["result"]["content"][0]["text"], "Sure éteint")
 
@@ -105,7 +106,7 @@ for args in ({}, {"genre": "sante"}, {"genre": "autre"}, {"genre": "objet", "obj
              {"genre": "objet", "objet": {"nom": "x", "entretiens": [{"titre": "a", "tous_les_jours": 0}]}}):
     check(ech(args)[0] == "REFUS", f"fiche refusée : {args}")
 s, r = ech({"genre": "sante", "sante": {"naissance": "1990-01-01", "depistages": ["col"], "dernieres": {"col": "2025-01-01"}}})
-check((s, r) == ("REFUS", "Calcul impossible avec ces données."), "erreur interne sans détail")
+check(s == "REFUS" and "HPV" in r, "examen du col demandé")
 check(not vues, "les échéances ne lisent pas Sure")
 print("VIE_COURANTE_MCP=" + ("FAIL " + "; ".join(fails) if fails else "PASS"))
 sys.exit(bool(fails))

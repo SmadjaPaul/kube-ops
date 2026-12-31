@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +23,7 @@ import abonnements  # noqa: E402
 import echeances  # noqa: E402
 
 MOIS, PAGES_MAX, PAGE_OCTETS = 25, 60, 4 * 1024 * 1024
+DELAI = 15  # secondes pour toutes les pages : la passerelle coupe à 19 s
 CLE = re.compile(r"[0-9a-f]{64}")
 
 
@@ -39,11 +41,14 @@ class Sure:
         self.base = base.rstrip("/")
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), SansRedirection())
 
-    def page(self, cle, debut, numero):
+    def page(self, cle, debut, numero, fin):
+        reste = fin - time.monotonic()
+        if reste <= 0:
+            raise Refus("Sure est trop lent pour cet historique : demander moins de mois.")
         q = urllib.parse.urlencode({"type": "expense", "start_date": debut, "per_page": 100, "page": numero})
         req = urllib.request.Request(f"{self.base}/api/v1/transactions?{q}", headers={"X-Api-Key": cle, "Accept": "application/json"})
         try:
-            with self.opener.open(req, timeout=6) as r:
+            with self.opener.open(req, timeout=min(6, reste)) as r:
                 brut = r.read(PAGE_OCTETS + 1)
         except urllib.error.HTTPError as e:
             raise Refus("Sure refuse la clé : la personne doit ouvrir Sure une fois avec son compte, puis attendre quelques minutes."
@@ -55,12 +60,13 @@ class Sure:
         return json.loads(brut)
 
     def depenses(self, cle, debut):
-        premiere = self.page(cle, debut, 1)
+        fin = time.monotonic() + DELAI
+        premiere = self.page(cle, debut, 1, fin)
         total = int(premiere["pagination"]["total_pages"])
         if total > PAGES_MAX:
             raise Refus(f"Trop d'opérations ({total} pages, {PAGES_MAX} au plus) : demander moins de mois.")
         with ThreadPoolExecutor(4) as pool:
-            return [premiere, *pool.map(lambda n: self.page(cle, debut, n), range(2, total + 1))]
+            return [premiere, *pool.map(lambda n: self.page(cle, debut, n, fin), range(2, total + 1))]
 
 
 DATE = {"type": "string", "format": "date"}
@@ -166,6 +172,9 @@ def calculer(args, aujourdhui):
     genre = args["genre"]
     if set(args) - {"genre", "jour", genre} or genre not in args:
         raise Refus(f"Donner la fiche `{genre}`, et elle seule.")
+    fiche = args[genre]
+    if genre == "sante" and "col" in fiche.get("depistages", []) and fiche.get("dernieres", {}).get("col") and "col_examen" not in fiche:
+        raise Refus("sante.col_examen est obligatoire avec une date de dépistage du col : demander « test HPV ou cytologie ? ».")
     return echeances.calculer(genre, args[genre], echeances.jour(args["jour"]) if "jour" in args else aujourdhui)
 
 
