@@ -7,4 +7,4 @@ Eight free-to-air channels (France 24 FR/EN, Euronews FR/EN, Africanews FR/EN, A
 - No programme guide: no verified source. A date-aware catalog (native EPG) can be added later.
 - Registration and egress notes: `k8s/applications/media/polyfin/README.md`, section Live TV.
 - Runtime behaviour in Polyfin 0.174 (static Stremio paths, stream playback) is NOT_PROVEN until tested after merge.
-- Test: `node --test integrations/polyfin-tv-stremio/static.test.mjs`.
+- Test: `node --test integrations/polyfin-radio-eclipse/static.test.mjs (the TV checks live in that file, already played in CI)`.
