@@ -133,7 +133,7 @@ spec:
         superuser: false
         createdb: false
         createrole: false
-        passwordSecret: {name: pg-highwater-mcp}
+        passwordSecret: {name: pg-highwater--mcp}
       - name: freelance
         ensure: present
         login: true

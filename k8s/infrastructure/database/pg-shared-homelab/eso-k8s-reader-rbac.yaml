@@ -20,7 +20,7 @@ rules:
       - pg-postmill   # PLT-1075
       - pg-postmill--inngest   # PLT-1075
       - pg-highwater   # Highwater
-      - pg-highwater-mcp   # Highwater, rôle MCP
+      - pg-highwater--mcp   # Highwater, rôle MCP
       - pg-orilue   # PLT-821: base analytique Orilue
       - pg-orilue--src   # PLT-821: role source Orilue (SELECT seul)
       - pg-freelance   # PLT-835: role dedie de la base freelance (journal PRD-186)
