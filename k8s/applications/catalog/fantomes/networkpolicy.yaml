@@ -10,6 +10,13 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "8080" }
+    # La passerelle MCP : clé calculée par personne, seul /mcp existe pour elle.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
     # Sondes du kubelet.
     - fromEntities: [host]
       toPorts:

@@ -12,6 +12,8 @@ resources:
   - networkpolicy.yaml
   - mesures.yaml
   - fantomes-oidc-externalsecret.yaml
+  - assistant-seed.yaml
+  - eso-k8s-reader-rbac.yaml
 components:
   - ../../../components/sqlite-copie
 patches:

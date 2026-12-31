@@ -55,6 +55,9 @@ spec:
             - { name: SMTP_PORT, value: "465" }
             - { name: IMAP_HOTE, value: imap.migadu.com }
             - { name: MCP_ACTIF, value: "1" }
+            # Graine commune avec la passerelle MCP : elle en calcule la clé de chaque personne (docs/operations/fantomes.md).
+            - name: PASSERELLE_GRAINE
+              valueFrom: { secretKeyRef: { name: fantomes-assistant-seed, key: seed, optional: true } }
           ports:
             - { name: http, containerPort: 8080 }
             - { name: mesures, containerPort: 9090 }

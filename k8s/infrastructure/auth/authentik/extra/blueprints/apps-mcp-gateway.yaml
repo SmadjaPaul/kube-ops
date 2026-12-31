@@ -240,6 +240,20 @@ entries:
         assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic).
       expression: |
         return {"voyages": True}
+  - id: mcp_fantomes_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: ghosts hunt of the person"}
+    attrs:
+      name: "MCP gateway: ghosts hunt of the person"
+      scope_name: fantomes
+      description: >-
+        Lire ta Chasse aux fantômes (sociétés, demandes, traces, protection, adresses que tu as déclarées) et préparer le
+        travail : jamais confirmer ni envoyer une lettre, jamais ajouter une adresse à chercher. Les textes de tes lettres,
+        des réponses reçues et des traces sont envoyés au modèle de ton assistant : d'abord DeepSeek-Flash, servi par
+        l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic). Une recherche lancée envoie l'adresse complète à un
+        moteur qui interroge des sites tiers.
+      expression: |
+        return {"fantomes": True}
   # Photos par « Mes photos » (docs/operations/photos-assistant.md). Portée à part : la page de consentement nomme les
   # photos, et une connexion faite avant ne lit plus tant que la personne n'a pas relié de nouveau et accepté.
   - id: mcp_photos_scope
@@ -608,6 +622,42 @@ entries:
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_voyages_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  # « Ma chasse aux fantômes » (/fantomes/mcp, docs/operations/fantomes.md) : connexion à part, ouverte au groupe `family`.
+  # La refuser ne retire rien d'autre.
+  - id: mcp_fantomes_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/fantomes}
+    attrs:
+      authorization_flow: !KeyOf mcp_autorisation_flow
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-fantomes
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      # Même sujet que le client de l'application (apps-fantomes.yaml, hashed_user_id) : c'est la clé du compte.
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_fantomes_scope
+  - id: mcp_fantomes_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-fantomes}
+    attrs:
+      name: Ma chasse aux fantômes
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_fantomes_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_fantomes_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
   # « Modifier mes applications » (/modifier/mcp) : écritures, connexion à part ouverte au groupe `family`, éteinte tant que
   # la personne ne l'ajoute pas.

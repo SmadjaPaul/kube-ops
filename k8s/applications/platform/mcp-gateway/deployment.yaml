@@ -84,6 +84,9 @@ spec:
             # Optional: without the seed only the TREK tools of the owner's agent are closed.
             - name: TREK_ASSISTANT_SEED
               valueFrom: {secretKeyRef: {name: mcp-gateway-trek-seed, key: seed, optional: true}}
+            # Optional: without the seed only the route « fantomes » gives nothing.
+            - name: FANTOMES_ASSISTANT_SEED
+              valueFrom: {secretKeyRef: {name: mcp-gateway-fantomes-seed, key: seed, optional: true}}
             # Optional: without the seed only the route « Mes photos » gives nothing.
             # Optional: without the seed the RustiCal token of the persons is not computed (contacts, PLT-1155).
             - name: RUSTICAL_ASSISTANT_SEED

@@ -48,6 +48,7 @@ application	mcp-plateforme-rakazo
 application	mcp-recettes
 application	mcp-sante
 application	mcp-voyages
+application	mcp-fantomes
 application	mcp-budget
 application	mcp-cuisine
 application	mcp-galerie
@@ -165,6 +166,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/recettes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/modifier
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/sante
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/voyages
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fantomes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/polyfin
