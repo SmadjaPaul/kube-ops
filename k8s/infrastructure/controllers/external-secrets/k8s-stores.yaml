@@ -322,6 +322,7 @@ metadata:
   name: eso-k8s-trek-reader
   namespace: external-secrets
 automountServiceAccountToken: false
+---
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
 metadata:
