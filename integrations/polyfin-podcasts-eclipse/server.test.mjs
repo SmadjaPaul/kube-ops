@@ -174,3 +174,31 @@ test("rangées par genre : manifeste et classement France, id invalides ignorés
     assert.equal((await get("/catalog/top-1303")).status, 502, "classement indisponible : erreur amont, pas de crash");
   });
 });
+
+test("gros flux (17 Mo) : lecture coupée, épisodes récents gardés, trace du troncage, pas d'écartement muet", async () => {
+  const item = (i) => ["<item><title>E", i, "</title><guid>g", i, '</guid><enclosure url="https://cdn/e', i, '.mp3" type="audio/mpeg"/><description>', "x".repeat(2000), "</description></item>"].join("");
+  let pulled = 0;
+  const body = new ReadableStream({
+    pull(ctrl) {
+      if (pulled === 0) ctrl.enqueue(new TextEncoder().encode("<rss><channel><title>Gros</title>"));
+      for (let k = 0; k < 20; k++) ctrl.enqueue(new TextEncoder().encode(item(pulled++)));
+      if (pulled > 9000) ctrl.close(); // ~18 Mo si on lisait tout
+    },
+  });
+  const logs = [];
+  const svc = createService({ fetchImpl: async () => ({ ok: true, status: 200, body, text: async () => { throw new Error("lu en entier"); } }), shows: [{ feed: "https://big.example/f.xml" }], log: (l) => logs.push(l) });
+  const cat = await svc.catalog("emissions");
+  assert.equal(cat.items.length, 1, "le gros flux n'est plus écarté");
+  const alb = await svc.album(cat.items[0].id);
+  assert.equal(alb.tracks.length, 100);
+  assert.equal(alb.tracks[0].title, "E0");
+  assert.ok(pulled < 1000, `lecture coupée tôt (${pulled} items tirés)`);
+  assert.ok(logs.some((l) => l.startsWith("flux tronqué: big.example")), logs.join("|"));
+});
+
+test("flux en échec : écarté avec une trace", async () => {
+  const logs = [];
+  const svc = createService({ fetchImpl: async () => ({ ok: false, status: 500, text: async () => "" }), shows: [{ feed: "https://down.example/f.xml" }], log: (l) => logs.push(l) });
+  assert.equal((await svc.catalog("emissions")).items.length, 0);
+  assert.ok(logs.some((l) => l.includes("émission écartée") && l.includes("HTTP 500")));
+});

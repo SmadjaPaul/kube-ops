@@ -6,7 +6,9 @@ import { createHash } from "node:crypto";
 const ITUNES = "https://itunes.apple.com";
 const TTL_MS = 30 * 60 * 1000;
 const MAX_EPISODES = 100;
-const MAX_FEED_BYTES = 8 * 1024 * 1024;
+// Lecture bornée d'un flux : les épisodes récents sont en tête, on s'arrête après MAX_EPISODES items
+// ou MAX_FEED_BYTES (un flux d'émission quotidienne peut dépasser 17 Mo ; on n'en garde pas plus de 6 Mio en mémoire).
+const MAX_FEED_BYTES = 6 * 1024 * 1024;
 
 // Classements Apple Podcasts France par genre (identifiants des genres Apple) : une rangée par genre.
 export const GENRES = [
@@ -104,7 +106,7 @@ export function parseFeed(xml) {
   return { show, episodes };
 }
 
-export function createService({ fetchImpl = fetch, shows = [], now = Date.now } = {}) {
+export function createService({ fetchImpl = fetch, shows = [], now = Date.now, log = () => {} } = {}) {
   const cache = new Map(); // feedUrl -> { at, data }
   // shows.json : { feed } (RSS direct) ou { apple } (identifiant Apple Podcasts, flux retrouvé par lookup)
   const curated = new Map(shows.filter((s) => s.feed).map((s) => [`s-${sha(s.feed)}`, s.feed]));
@@ -112,18 +114,46 @@ export function createService({ fetchImpl = fetch, shows = [], now = Date.now } 
   const episodes = new Map(); // "e-<trackId>" -> { url, format }, rempli par la recherche
   const seen = new Map(); // "i-<id>" -> flux, rempli par la recherche (le lookup Apple dépend du pays)
 
-  async function getText(url) {
-    const r = await fetchImpl(url, { redirect: "follow", signal: AbortSignal.timeout(10000), headers: { "user-agent": "polyfin-podcasts/0.1" } });
+  async function request(url) {
+    const r = await fetchImpl(url, { redirect: "follow", signal: AbortSignal.timeout(15000), headers: { "user-agent": "polyfin-podcasts/0.1" } });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const t = await r.text();
-    if (t.length > MAX_FEED_BYTES) throw new Error("flux trop gros");
+    return r;
+  }
+
+  // Réponses JSON (Apple) : petites, lues en entier.
+  async function getText(url) {
+    const t = await (await request(url)).text();
+    if (t.length > MAX_FEED_BYTES) throw new Error("réponse trop grosse");
     return t;
+  }
+
+  // Flux RSS : lecture en continu, coupée après MAX_EPISODES items ou MAX_FEED_BYTES, puis fermée proprement.
+  async function getFeedText(url) {
+    const r = await request(url);
+    if (!r.body?.getReader) return (await r.text()).slice(0, MAX_FEED_BYTES);
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let text = "", items = 0, truncated = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = dec.decode(value, { stream: true });
+      items += chunk.split("</item>").length - 1;
+      text += chunk;
+      if (items >= MAX_EPISODES || text.length >= MAX_FEED_BYTES) { truncated = true; await reader.cancel(); break; }
+    }
+    if (truncated) {
+      const end = text.lastIndexOf("</item>");
+      if (end !== -1) text = text.slice(0, end + 7) + "</channel></rss>";
+      log(`flux tronqué: ${new URL(url).host} après ${Math.min(items, MAX_EPISODES)} épisodes, ${Math.round(text.length / 1024)} Kio gardés`);
+    }
+    return text;
   }
 
   async function loadFeed(feedUrl) {
     const hit = cache.get(feedUrl);
     if (hit && now() - hit.at < TTL_MS) return hit.data;
-    const data = parseFeed(await getText(feedUrl));
+    const data = parseFeed(await getFeedText(feedUrl));
     cache.set(feedUrl, { at: now(), data });
     return data;
   }
@@ -184,7 +214,7 @@ export function createService({ fetchImpl = fetch, shows = [], now = Date.now } 
       try {
         const feed = await feedFor(aid);
         return feed ? albumItem(aid, (await loadFeed(feed)).show, { type: "album" }) : null;
-      } catch { return null; }
+      } catch (e) { log(`émission écartée ${aid}: ${String(e.message).slice(0, 100)}`); return null; }
     }));
     return { items: items.filter(Boolean) };
   }
