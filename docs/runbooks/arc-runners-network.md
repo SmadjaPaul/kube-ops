@@ -87,6 +87,10 @@ Même manifeste que pour `kube-ops-pr-ci-arc`, avec `namespace: arc-runners-devi
 
 Les deux scale sets partagent le namespace `arc-runners-agent-harness` : une seule exclusion. Même manifeste que pour `kube-ops-pr-ci-arc`, avec `namespace: arc-runners-agent-harness`. Le supprimer après le revert Git : `just kubectl -n arc-runners-agent-harness delete ciliumnetworkpolicy rollback-common-egress`.
 
+### ICMP type 3 vers CoreDNS : abandon voulu
+
+Un scale set exclu de la politique commune perd les messages ICMP type 3 (destination injoignable) vers CoreDNS (`10.96.0.10`). Relevé du 31/12 sur `arc-runners-atlas` après l'exclusion : 132 flux DNS autorisés par la politique propre, un seul `DROPPED`, cet ICMP, sans effet sur un job (RUNTIME). Même constat après fusion sur `arc-runners-agent-harness` : 1028 flux DNS autorisés par la règle propre, 7 ICMP type 3 en `DROPPED`, job vert (RUNTIME, 31/12). Ce sont des erreurs liées à une requête DNS déjà close : aucune règle n'est ajoutée. Un `DROPPED` ICMP type 3 vers `10.96.0.10` sur un scale set exclu est donc attendu et ne bloque pas une PR d'exclusion.
+
 ## API Talos et SSH Proxmox
 
 Les politiques des scale sets ne déclarent ni l'API Talos (TCP 50000) ni SSH (TCP 22) vers l'hôte Proxmox. Un `plan` de `terraform/proxmox` ne s'en sert pas. Un `apply` Talos depuis la CI est interdit (D-2026-11-24) et `tests/harness/arc-runners-no-talos-egress-test.sh` refuse toute règle vers cette API. Un `apply` Proxmox peut se servir de SSH, par exemple pour créer un disque de VM depuis une image : ajouter d'abord une règle précise au scale set et la déclarer dans le test.
