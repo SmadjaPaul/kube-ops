@@ -1,5 +1,5 @@
 """Serveur MCP « vie courante » : calculs, clé, pages et refus, contre un Sure fictif. PASS = contrat respecté."""
-import datetime as dt, importlib.util, json, sys, threading, urllib.error, urllib.request
+import datetime as dt, importlib.util, json, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -7,7 +7,7 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("v", "k8s/applications/platform/mcp-gateway/vie-courante/vie_courante_mcp.py")
 v = importlib.util.module_from_spec(spec); spec.loader.exec_module(v)
 CLE, AUJ = "a" * 64, dt.date.today()
-fails, vues, etat = [], [], {"code": 200, "mois": 24, "pages": None}
+fails, vues, etat = [], [], {"code": 200, "mois": 24, "pages": None, "lent": 0}
 
 
 def check(ok, msg):
@@ -25,6 +25,7 @@ class Sure(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlsplit(self.path); q = {k: x[0] for k, x in parse_qs(u.query).items()}
         vues.append((u.path, q, self.headers.get("X-Api-Key")))
+        time.sleep(etat["lent"])
         ops, n = depenses(), int(q["page"])
         corps = json.dumps({"transactions": ops[(n - 1) * 10:n * 10], "pagination": {
             "page": n, "per_page": 10, "total_count": len(ops), "total_pages": etat["pages"] or -(-len(ops) // 10)}}).encode()
@@ -87,7 +88,8 @@ for code in (401, 500, 302):
     etat["code"] = code; vues.clear(); s, r = abo()
     check(s == "REFUS" and CLE not in r and {x[0] for x in vues} == {"/api/v1/transactions"}, f"Sure {code}")
 etat["code"] = 200
-v.DELAI, vues[:] = 0, []; check("moins de mois" in abo()[1] and not vues, "délai global"); v.DELAI = 15
+v.DELAI, vues[:] = 0, []; check("moins de mois" in abo()[1] and not vues, "délai global")
+v.DELAI, etat["lent"] = 0.2, 0.5; check("moins de mois" in abo()[1], "page coupée par le délai"); v.DELAI, etat["lent"] = 15, 0
 check("ne répond pas" in v.rpc(v.OUTILS["/abonnements/mcp"], v.Sure("http://127.0.0.1:1"), CLE, {"id": 1, "method": "tools/call", "params": {
     "name": "analyser_abonnements"}}, AUJ)["result"]["content"][0]["text"], "Sure éteint")
 

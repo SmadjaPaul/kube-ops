@@ -24,6 +24,7 @@ import echeances  # noqa: E402
 
 MOIS, PAGES_MAX, PAGE_OCTETS = 25, 60, 4 * 1024 * 1024
 DELAI = 15  # secondes pour toutes les pages : la passerelle coupe à 19 s
+LENT = "Sure est trop lent pour cet historique : demander moins de mois."
 CLE = re.compile(r"[0-9a-f]{64}")
 
 
@@ -44,7 +45,7 @@ class Sure:
     def page(self, cle, debut, numero, fin):
         reste = fin - time.monotonic()
         if reste <= 0:
-            raise Refus("Sure est trop lent pour cet historique : demander moins de mois.")
+            raise Refus(LENT)
         q = urllib.parse.urlencode({"type": "expense", "start_date": debut, "per_page": 100, "page": numero})
         req = urllib.request.Request(f"{self.base}/api/v1/transactions?{q}", headers={"X-Api-Key": cle, "Accept": "application/json"})
         try:
@@ -54,7 +55,7 @@ class Sure:
             raise Refus("Sure refuse la clé : la personne doit ouvrir Sure une fois avec son compte, puis attendre quelques minutes."
                         if e.code in (401, 403) else f"Sure répond {e.code}.") from None
         except OSError:
-            raise Refus("Sure ne répond pas. Réessayer plus tard.") from None
+            raise Refus(LENT if time.monotonic() >= fin else "Sure ne répond pas. Réessayer plus tard.") from None
         if len(brut) > PAGE_OCTETS:
             raise Refus("Réponse de Sure trop grande.")
         return json.loads(brut)
