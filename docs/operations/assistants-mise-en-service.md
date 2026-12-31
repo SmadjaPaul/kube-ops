@@ -40,7 +40,7 @@ La personne ajoute le connecteur personnalisé « Moi uniquement » à l'adresse
 | Tableaux | `/tableaux/mcp` | aucune : clé calculée du sujet signé, inscrite par le conteneur `cle-assistant` de Grist ([assistants-enrolement.md](assistants-enrolement.md)) |
 | Tâches | `/taches/mcp` | aucune clé : calculée et inscrite par `vikunja-assistant` |
 | Podcasts | `/podcasts/mcp` | aucune clé : calculée et inscrite par `pinepods-assistant` ; la personne accepte la portée `podcasts` |
-| Livres | `/livres/mcp` | BookOrbit, Vous, Clés d'API, lecture et écriture |
+| Livres | `/livres/mcp` | aucune : clé calculée, inscrite par `bookorbit-assistant` et convertie par `bookorbit-traducteur` |
 | Jeux | `/jeux/mcp` | aucune clé : calculée et inscrite par `romm-assistant` |
 | Cuisine | `/cuisine/mcp` | aucune : la personne ajoute la connexion et accepte la page de consentement |
 | Galerie | `/galerie/mcp` | aucune : « Connecter OAuth » et consentement (portée `photos_edition`) ; clé « Assistant édition (Mes applications) » inscrite dans Photos par la tâche |

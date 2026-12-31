@@ -1729,8 +1729,10 @@ binds:
                             location: {header: {name: Api-Key}}
                         http:
                           requestTimeout: 19s
-          # Mes livres (BookOrbit) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Vous, Clés d'API, accès lecture et écriture) and puts it in their own connector (X-Cle-Personnelle).
+          # Mes livres (BookOrbit) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or paste
+          # (D-2026-12-28-03): the gateway computes sha256(seed:bookorbit:sub) from a seed made in the cluster and her signed Authentik subject; the
+          # translator of the bookorbit namespace turns it into the "bok_" token with its CRC32 that BookOrbit checks, and the task
+          # k8s/applications/media/bookorbit/assistant/ writes its hash on the account linked to that subject.
           # Allow list only; delete and administration are absent from bookorbit-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: livres
             matches:
@@ -1753,17 +1755,11 @@ binds:
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "livres" && mcp.tool.name in ["getMe", "listLibraries", "getLibrary", "searchBooks", "searchAll", "queryBooks", "getBook", "getBookProgress", "getBookRecommendations", "getReadingAttempts", "getBookAnnotations", "listReadingProgress", "listReadingHistory", "getReadingHistorySummary", "listCollections", "getCollection", "listCollectionBooks", "listSeries", "getSeriesBooks", "listAuthors", "getAuthor", "getAuthorBooks"]
+                      mcp.tool.target == "livres" && mcp.tool.name in ["getMe", "listLibraries", "getLibrary", "searchBooks", "searchAll", "queryBooks", "getBook", "getBookProgress", "getBookRecommendations", "getReadingAttempts", "getBookAnnotations", "listReadingProgress", "listReadingHistory", "getReadingHistorySummary", "listCollections", "getCollection", "listCollectionBooks", "listSeries", "getSeriesBooks", "listAuthors", "getAuthor", "getAuthorBooks"] && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${BOOKORBIT_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
-                      mcp.tool.target == "livres" && mcp.tool.name in ["setReadStatus", "setRating", "saveFileProgress", "createCollection", "updateCollection", "addBooksToCollection"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^bok_[A-Za-z0-9_-]{20,}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Vous, Clés d'API, accès lecture et écriture)."
+                      mcp.tool.target == "livres" && mcp.tool.name in ["setReadStatus", "setRating", "saveFileProgress", "createCollection", "updateCollection", "addBooksToCollection"] && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${BOOKORBIT_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1772,14 +1768,14 @@ binds:
                   targets:
                     - name: livres
                       openapi:
-                        host: https://livres.smadja.dev
+                        host: http://bookorbit-traducteur.media.svc.cluster.local:8080
                         schema: {file: /config/bookorbit-perso-openapi.json}
                       policies:
                         requestHeaderModifier:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${BOOKORBIT_ASSISTANT_SEED:-absent}:bookorbit:" + jwt.sub)'
                             location: {header: {name: X-Api-Key}}
                         http:
                           requestTimeout: 19s

@@ -48,8 +48,9 @@ NEVER_DATA = re.compile(r'\b(polyfin-(data|cache|db)|bookorbit-(data|postgresql)
 # The key tasks of the assistants write one row per person in the Polyfin database over PostgreSQL (role without table
 # right, k8s/applications/media/polyfin/assistant.yaml). They copy nothing: a name from this list passes only without a
 # volume, a dump, a snapshot or a backup tool in its text.
-KEY_TASKS = {'polyfin-assistant', 'polyfin-assistant-grants'}
-BOOKORBIT = re.compile(r'bookorbit', re.I)  # l'exception ne couvre que la base de Polyfin
+# The same holds for BookOrbit (k8s/applications/media/bookorbit/assistant.yaml). Each name covers its own database only.
+KEY_TASKS = {'polyfin-assistant': 'bookorbit', 'polyfin-assistant-grants': 'bookorbit',
+             'bookorbit-assistant': 'polyfin', 'bookorbit-assistant-grants': 'polyfin'}
 COPY_WORDS = re.compile(r'persistentVolumeClaim|pg_dump|pg_basebackup|barman|restic|kopia|velero|snapshot|rclone', re.I)
 CNPG_BACKUP = re.compile(r'isWALArchiver|barman|ScheduledBackup|kind"?: *"?(Backup|ObjectStore|VolumeSnapshot)\b')
 # Rebuildable, still copied by Velero on purpose. Never a volume of NEVER.
@@ -302,7 +303,7 @@ def check_never_apps(docs, errors):
         elif kind == 'ObjectStore' and meta['namespace'] == 'media' and NEVER_APPS.search(text):
             errors.append(f'{name}: backup store of an application that is never backed up (PLT-1099)')
         elif kind in ('Job', 'CronJob', 'VolumeSnapshot') and meta['namespace'] == 'media' and NEVER_DATA.search(text) \
-                and not (kind in ('Job', 'CronJob') and meta.get('name') in KEY_TASKS and not COPY_WORDS.search(text) and not BOOKORBIT.search(text)):
+                and not (kind in ('Job', 'CronJob') and meta.get('name') in KEY_TASKS and not COPY_WORDS.search(text) and not re.search(KEY_TASKS[meta.get('name')], text, re.I)):
             errors.append(f'{name}: reads data that is never backed up (PLT-1099)')
 
 
