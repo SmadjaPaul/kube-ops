@@ -224,6 +224,13 @@ Tant que `botsAdmis` est vide, la garde refuse tout ordinateur : la bascule est 
 
 Retour arrière : remettre `SANDBOX_PROVIDER: none`, supprimer les pods du namespace, retirer le jeton du ServiceAccount.
 
+**En pause depuis le 31/12/2026** (`SANDBOX_PROVIDER: none`). Le fournisseur vaut pour toute l'instance : Rakazo proposait
+l'ordinateur à chaque bot, et la garde le refusait hors de l'organisation d'essai. Un outil d'ordinateur refusé fait
+échouer tout le tour. Le 31/12 à 14:40 UTC, une création d'image d'un proche a échoué ainsi : « The computer did not
+start », 8 refus de la garde dans le journal de l'API Kubernetes. Condition de reprise : chaque organisation qui a un bot
+est dans `botsAdmis`, ou l'amont permet de couper l'ordinateur par organisation (absent en v0.43.0). La garde, le
+namespace, les règles réseau et le jeton du ServiceAccount restent en place.
+
 ## Premier déploiement
 
 Chaque pod du Job de migration attend la base et les rôles 10 min, deux pods au plus. Il n'attend pas les
