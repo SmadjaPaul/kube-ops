@@ -111,22 +111,61 @@ CREATE ROLE orilue_src_miniflux NOLOGIN;
 CREATE ROLE miniflux_assistant NOLOGIN;
 ```
 
-Pour `orilue`, en superutilisateur dans la base `orilue` :
-
-```sql
-CREATE EXTENSION postgres_fdw;
-GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO orilue;
-```
-
-Puis restaurer sous le rôle applicatif, propriétaire de la base cible (ici `orilue`) :
+Puis restaurer sous le rôle applicatif, propriétaire de la base cible (toutes les bases sauf `orilue`) :
 
 ```
 pg_restore --no-owner --no-comments --role=<rôle applicatif> -d <base> <fichier.dump>
 ```
 
-Piège : lancé par le superutilisateur sans `--role`, `pg_restore` rend 0, mais les objets
-appartiennent à `postgres` et l'application reçoit `permission denied for schema landing`. Un code 0
+Piège : avec `--no-owner` mais sans `--role`, `pg_restore` lancé par le superutilisateur rend 0, mais les
+objets appartiennent à `postgres` et l'application reçoit `permission denied for schema`. Un code 0
 ne suffit donc pas : lire une table avec le rôle applicatif.
+
+### Cas de `orilue` : deux propriétaires (PLT-1179)
+
+Depuis les migrations du 31/12/2026, le schéma `orilue` appartient à `orilue_owner` et le reste à `orilue`.
+La commande ci-dessus ne convient plus : `--no-owner --role=orilue` donne au pipeline les tables protégées
+de l'API et s'arrête en code 1. Il faut garder les propriétaires du dump.
+
+1. Les rôles d'abord. Sur un cluster rendu par Git, `managed.roles` (`cluster.yaml`) les crée. Sinon, en
+   superutilisateur :
+
+   ```sql
+   CREATE ROLE orilue NOLOGIN;
+   CREATE ROLE orilue_owner NOLOGIN;
+   CREATE ROLE orilue_runtime NOLOGIN;
+   CREATE ROLE orilue_ingestion NOLOGIN;
+   CREATE ROLE orilue_api NOLOGIN;
+   ```
+
+2. La base, neuve et vide, propriété de `orilue`. Garder l'API à `replicas: 0`.
+3. En superutilisateur, sans `--no-owner` ni `--role` :
+
+   ```
+   pg_restore --exit-on-error -d orilue orilue.dump
+   ```
+
+   Le dump pose lui-même l'extension `postgres_fdw`, son droit d'usage, les propriétaires, les droits et la RLS.
+4. Remettre ce qu'un dump d'une seule base ne contient pas, puis contrôler :
+
+   ```sql
+   REVOKE CONNECT ON DATABASE orilue FROM PUBLIC;
+   GRANT CONNECT ON DATABASE orilue TO orilue_api;
+   GRANT orilue_runtime TO orilue_api;
+   SELECT relname, relowner::regrole, relforcerowsecurity FROM pg_class
+   WHERE relnamespace = 'orilue'::regnamespace AND relkind = 'r' ORDER BY 1;
+   ```
+
+   Attendu : cinq tables, toutes à `orilue_owner` ; `private_record`, `share_grant` et `agent_delegation` à `t`.
+   L'appartenance à `orilue_runtime` vient aussi de `inRoles` sur un cluster rendu par Git.
+5. Remettre `replicas: 1` : l'API refuse de démarrer si ses droits sont faux.
+
+Preuve, `STATIC` : le 31/12/2026, neuf migrations d'Orilue (`6346374`) et données fictives sur deux PostgreSQL 16
+locaux jetables ; code 0 et `pg_dump --schema-only` identique avant et après. L'ancienne commande y échoue. `NOT_TESTED` :
+un vrai dump quotidien et PostgreSQL 18.
+
+Le mode `dump` du script ne convient pas à `orilue` : il lit la base avec le rôle `orilue`, qui n'a aucun droit
+sur le schéma `orilue`, et échoue. Utiliser le mode `pitr` ou cette procédure.
 
 Le rôle `orilue_src_miniflux` reste sans connexion tant que la configuration GitOps (`managed.roles` de `cluster.yaml`)
 ne l'a pas repris. Les droits sur la base (`GRANT CONNECT ON DATABASE`) ne sont pas restaurés
@@ -232,7 +271,7 @@ derrière `R2_CNPG_RESTORE_RO_*` dans Doppler (déduit du nom ; aucune valeur lu
 
 Elle restaure `pg-shared-homelab` depuis R2 dans le namespace `orilue-restore-drill`, puis le Job
 `orilue-restore-verify` fait `pg_dump -Fc` de la copie, `pg_restore` dans la base `orilue_relu` de
-la même copie et compare les comptes par table. La copie active le superutilisateur
+la même copie et compare les comptes et le propriétaire de chaque table. La copie active le superutilisateur
 (`enableSuperuserAccess`) et le Job s'y connecte avec le Secret `orilue-restore-superuser`. Aucune
 écriture sur la base vivante ni dans R2.
 
@@ -291,7 +330,7 @@ Supprimer l'Application ne supprime rien : l'ApplicationSet `apps` porte
 3. **PR 2** : retirer le dossier de l'application et sa ligne dans la kustomization `platform`.
 4. Le namespace vide reste ; sa suppression est un geste de Paul.
 
-Verdicts : `PASS` (comptes égaux, copie relue par le rôle `orilue`), `FAIL`, ou `NOT_PROVEN
+Verdicts : `PASS` (comptes et propriétaires égaux), `FAIL`, ou `NOT_PROVEN
 reason=no_table` si `orilue` n'a aucune table (attendu tant que le pipeline n'a jamais tourné).
 
 ## Essai Postmill (PLT-1088)

@@ -91,7 +91,7 @@ run_case() {
       start >/dev/null
   )
   sql() { "$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$case_dir/sock" -U postgres "$@"; }
-  sql -c 'create role orilue login' -c 'create database orilue owner orilue'
+  sql -c 'create role orilue login' -c 'create role orilue_owner nologin' -c 'create database orilue owner orilue'
   sql -d orilue >/dev/null <<SQL
 create extension postgres_fdw;
 grant usage on foreign data wrapper postgres_fdw to orilue;
@@ -101,6 +101,14 @@ create server miniflux foreign data wrapper postgres_fdw options (host 'base.inv
 create user mapping for orilue server miniflux options (user 'lecteur_fictif', password '$secret');
 create table articles (id int primary key);
 insert into articles values (1), (2), (3);
+reset role;
+-- Second propriétaire et RLS forcée, comme le schéma de l'API (PLT-1179).
+create schema orilue authorization orilue_owner;
+set role orilue_owner;
+create table orilue.private_record (id int primary key);
+insert into orilue.private_record values (1), (2);
+alter table orilue.private_record enable row level security;
+alter table orilue.private_record force row level security;
 SQL
   if [ "$override" = 1 ]; then
     for setting in "log_min_error_statement = 'error'" "log_statement = 'all'" "log_min_duration_statement = 0" \
@@ -112,6 +120,8 @@ SQL
     cat >"$case_dir/shim/pg_restore" <<SHIM
 #!/usr/bin/env bash
 "$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$case_dir/sock" -U postgres -d orilue_relu >/dev/null <<SQL
+create extension postgres_fdw;
+grant usage on foreign data wrapper postgres_fdw to orilue;
 set role orilue;
 create server miniflux foreign data wrapper postgres_fdw;
 create user mapping for orilue server miniflux;
@@ -143,7 +153,7 @@ if cmp -s "$work/job.sh" "$work/job.no-options.sh"; then fail "reason=options_mu
 # --- cas nominal avec réglages de rôle hostiles : PASS, les comptes sortent, aucun mot de passe
 run_case ok 0 "$work/parameters" "$work/job.sh" 1
 { [ "$(rc_of ok)" = 0 ] && grep -qx "ORILUE_RESTORE=PASS" "$work/ok/out" &&
-  grep -qx "public.articles=3" "$work/ok/out"; } || fail "reason=nominal $(tail -1 "$work/ok/out")"
+  grep -qx "public.articles=3" "$work/ok/out" && grep -qx "orilue.private_record=2" "$work/ok/out"; } || fail "reason=nominal $(tail -1 "$work/ok/out")"
 if leaks "$work/ok/server.all"; then fail "reason=password_in_server_log_on_success"; fi
 
 # Chaque réglage de durée ou d'échantillonnage, retiré de PGOPTIONS, fait fuir une restauration réussie.
