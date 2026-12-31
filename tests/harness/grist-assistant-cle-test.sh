@@ -27,6 +27,9 @@ check(image and image[1] == ns["VERSION_RELUE"], "version de Grist differente de
 manifest = open(f"{app}/app.yaml").read()
 check("GRIST_IDP_EXTRA_PROPS" in manifest and "value: sub}" in manifest, "Grist ne garde pas le sujet Authentik")
 
+kust = open(f"{app}/kustomization.yaml").read()
+check("name: grist-cle-assistant\n    namespace: grist" in kust, "generateur grist-cle-assistant sans namespace : la reference du volume n'est pas renommee et le pod ne demarre pas")
+
 SCHEMA = "create table users(id integer primary key, name text, api_key text, options text, type text, first_login_at text)"
 sa, sb = "a" * 64, "b" * 64
 graine = "g" * 48
