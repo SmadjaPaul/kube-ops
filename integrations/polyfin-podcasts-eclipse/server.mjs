@@ -96,6 +96,7 @@ export function parseFeed(xml) {
 export function createService({ fetchImpl = fetch, shows = [], now = Date.now } = {}) {
   const cache = new Map(); // feedUrl -> { at, data }
   const curated = new Map(shows.map((s) => [`s-${sha(s.feed)}`, s.feed]));
+  const seen = new Map(); // "i-<id>" -> flux, rempli par la recherche (le lookup Apple dépend du pays)
 
   async function getText(url) {
     const r = await fetchImpl(url, { redirect: "follow", signal: AbortSignal.timeout(10000), headers: { "user-agent": "polyfin-podcasts/0.1" } });
@@ -118,9 +119,14 @@ export function createService({ fetchImpl = fetch, shows = [], now = Date.now } 
     if (curated.has(albumId)) return curated.get(albumId);
     const m = albumId.match(/^i-(\d{1,12})$/);
     if (!m) return null;
-    const j = JSON.parse(await getText(`${ITUNES}/lookup?id=${m[1]}&entity=podcast`));
-    const feed = j.results?.[0]?.feedUrl;
-    return feed ? httpsOnly(feed) : null;
+    if (seen.has(albumId)) return seen.get(albumId);
+    // Le catalogue Apple est par pays : une émission française est absente du lookup américain.
+    for (const country of ["FR", "US"]) {
+      const j = JSON.parse(await getText(`${ITUNES}/lookup?id=${m[1]}&entity=podcast&country=${country}`));
+      const feed = j.results?.find((r) => r.feedUrl)?.feedUrl;
+      if (feed) { seen.set(albumId, httpsOnly(feed)); return seen.get(albumId); }
+    }
+    return null;
   }
 
   const albumItem = (id, show, extra = {}) => ({
@@ -152,7 +158,9 @@ export function createService({ fetchImpl = fetch, shows = [], now = Date.now } 
     if (!q) return { albums: [], tracks: [] };
     const u = `${ITUNES}/search?media=podcast&entity=podcast&country=FR&limit=25&term=${encodeURIComponent(q)}`;
     const j = JSON.parse(await getText(u));
-    const albums = (j.results ?? []).filter((r) => r.collectionId && r.feedUrl).map((r) => ({
+    const found = (j.results ?? []).filter((r) => r.collectionId && r.feedUrl);
+    for (const r of found) seen.set(`i-${r.collectionId}`, httpsOnly(r.feedUrl));
+    const albums = found.map((r) => ({
       id: `i-${r.collectionId}`, title: r.collectionName, artist: r.artistName,
       artworkURL: httpsOnly(r.artworkUrl600 || r.artworkUrl100), trackCount: r.trackCount,
     }));
@@ -169,7 +177,7 @@ export function createService({ fetchImpl = fetch, shows = [], now = Date.now } 
   return { album, catalog, search, stream };
 }
 
-export function createHandler(svc) {
+export function createHandler(svc, log = (l) => console.log(l)) {
   const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
   const send = (res, code, body) => {
     res.writeHead(code, { ...CORS, "content-type": "application/json; charset=utf-8" });
@@ -179,6 +187,9 @@ export function createHandler(svc) {
     if (req.method === "OPTIONS") { res.writeHead(204, CORS); return res.end(); }
     if (req.method !== "GET") return send(res, 405, { error: "method" });
     const url = new URL(req.url, "http://x");
+    // Trace minimale : méthode, chemin, code, durée. Jamais d'en-tête ni de paramètre de requête.
+    const t0 = Date.now();
+    res.on("finish", () => log(`${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - t0}ms`));
     const seg = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     try {
       if (url.pathname === "/healthz") return send(res, 200, { ok: true });

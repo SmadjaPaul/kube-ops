@@ -17,28 +17,32 @@ const RSS = `<?xml version="1.0"?><rss xmlns:itunes="x"><channel><title>Mon &amp
 <enclosure url="https://cdn/e1.m4a" type="audio/mp4"/></item></channel></rss>`;
 const FEED = "https://feeds.example/show.xml";
 const ITUNES_SEARCH = JSON.stringify({ results: [
-  { collectionId: 42, collectionName: "Hugo", artistName: "H", feedUrl: "http://f/x.xml", artworkUrl600: "https://a/600.jpg" },
-  { collectionId: 43, collectionName: "SansFlux", artistName: "S" }] });
+  { collectionId: 42, collectionName: "Hugo", artistName: "H", feedUrl: "http://feeds.example/show.xml", artworkUrl600: "https://a/600.jpg" },
+  { collectionId: 43, collectionName: "SansFlux", artistName: "S" },
+  { collectionId: 1724311426, collectionName: "Francais", artistName: "F", feedUrl: "https://feeds.example/show.xml" }] });
 
 const fakeFetch = async (url) => {
   const ok = (body) => ({ ok: true, status: 200, text: async () => body });
   if (url === FEED) return ok(RSS);
   if (url.includes("/search?")) return ok(ITUNES_SEARCH);
   if (url.includes("/lookup?id=42")) return ok(JSON.stringify({ results: [{ feedUrl: FEED }] }));
+  if (url.includes("/lookup?id=77&") && url.includes("country=FR")) return ok(JSON.stringify({ results: [{ kind: "podcast", feedUrl: FEED }] }));
+  if (url.includes("/lookup?id=77&")) return ok(JSON.stringify({ resultCount: 0, results: [] }));
   return { ok: false, status: 404, text: async () => "" };
 };
 
 async function run(fn) {
   const svc = createService({ fetchImpl: fakeFetch, shows: [{ feed: FEED }] });
-  const srv = createServer(createHandler(svc));
+  const logs = [];
+  const srv = createServer(createHandler(svc, (l) => logs.push(l)));
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${srv.address().port}`;
-  try { await fn(async (p) => { const r = await fetch(base + p); return { status: r.status, cors: r.headers.get("access-control-allow-origin"), body: await r.json() }; }); }
+  try { await fn(logs, async (p) => { const r = await fetch(base + p); return { status: r.status, cors: r.headers.get("access-control-allow-origin"), body: await r.json() }; }); }
   finally { srv.close(); }
 }
 
 test("manifest : contentType podcast, catalogue d'albums, ressources supportées", async () => {
-  await run(async (get) => {
+  await run(async (logs, get) => {
     const r = await get("/manifest.json");
     assert.equal(r.body.contentType, "podcast");
     assert.deepEqual(r.body, manifest);
@@ -48,7 +52,7 @@ test("manifest : contentType podcast, catalogue d'albums, ressources supportées
 });
 
 test("catalogue, album, stream de bout en bout", async () => {
-  await run(async (get) => {
+  await run(async (logs, get) => {
     const cat = (await get("/catalog/emissions")).body.items;
     assert.equal(cat.length, 1);
     assert.equal(cat[0].title, "Mon & show");
@@ -64,16 +68,16 @@ test("catalogue, album, stream de bout en bout", async () => {
 });
 
 test("recherche Apple : albums avec flux uniquement, album résolu par lookup", async () => {
-  await run(async (get) => {
+  await run(async (logs, get) => {
     const s = (await get("/search?q=hugo")).body;
-    assert.deepEqual(s.albums.map((a) => a.id), ["i-42"]);
+    assert.deepEqual(s.albums.map((a) => a.id), ["i-42", "i-1724311426"]);
     assert.equal((await get("/album/i-42")).body.tracks.length, 2);
     assert.equal((await get("/search?q=")).body.albums.length, 0);
   });
 });
 
 test("erreurs : inconnu 404, id invalide 404, amont en échec 502", async () => {
-  await run(async (get) => {
+  await run(async (logs, get) => {
     assert.equal((await get("/album/zzz")).status, 404);
     assert.equal((await get("/stream/s-x~y")).status, 404);
     assert.equal((await get("/album/i-999")).status, 502);
@@ -109,4 +113,30 @@ test("main.mjs démarre quand il est lancé par un lien symbolique (ConfigMap Ku
     }
     assert.ok(ok, `le serveur ne répond pas (sortie ${child.exitCode})`);
   } finally { child.kill(); }
+});
+
+test("un id issu de la recherche se résout, même si le lookup Apple ne le connaît pas (régression 404)", async () => {
+  await run(async (logs, get) => {
+    const id = (await get("/search?q=francais")).body.albums.find((a) => a.title === "Francais").id;
+    const r = await get(`/album/${id}`);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.tracks.length, 2);
+  });
+});
+
+test("lookup : réessaie par pays (FR puis US)", async () => {
+  await run(async (logs, get) => {
+    assert.equal((await get("/album/i-77")).status, 200);
+  });
+});
+
+test("trace de requêtes : méthode, chemin, code, sans paramètres", async () => {
+  await run(async (logs, get) => {
+    await get("/search?q=secret-terme");
+    await get("/album/zzz");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(logs.some((l) => /^GET \/search 200 \d+ms$/.test(l)), logs.join("|"));
+    assert.ok(logs.some((l) => /^GET \/album\/zzz 404 /.test(l)));
+    assert.ok(!logs.join("").includes("secret-terme"));
+  });
 });
