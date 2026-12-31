@@ -1043,11 +1043,14 @@ binds:
                       mcp.tool.target == "grist" && mcp.tool.name in ["grist_help", "grist_list_docs",
                       "grist_get_doc_info", "grist_get_tables", "grist_get_table_columns", "grist_list_records",
                       "grist_query_document", "grist_add_records", "grist_update_records"]
-                  # Karakeep, read (PLT-806). The reduced OpenAPI file holds these four GET operations only,
-                  # and the key of the owner is created with the read scopes only.
+                  # Karakeep, reads and ordinary writes, no delete (D-2026-12-29-03). Same file and same computed key as the
+                  # route `favoris`: the key follows the signed subject of the person, so no stored key (D-2026-12-28-03).
                   - allow: >-
-                      mcp.tool.target == "karakeep" && mcp.tool.name in ["searchBookmarks", "listLists",
-                      "listBookmarksOfList", "readBookmarkContent"]
+                      mcp.tool.target == "karakeep" && mcp.tool.name in ["listBookmarks", "searchBookmarks", "getBookmark",
+                      "readBookmarkContent", "getBookmarkLists", "listLists", "getList", "listBookmarksOfList", "listTags",
+                      "getTag", "listBookmarksOfTag", "createBookmark", "updateBookmark", "addTagsToBookmark", "createList",
+                      "updateList", "addBookmarkToList"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${KARAKEEP_ASSISTANT_SEED:-absent}") >= 32
                   # SilverBullet (PLT-806): create and read in the folder Agent/. No replace, edit or delete.
                   - allow: >-
                       mcp.tool.target == "notes" && mcp.tool.name in ["createNote", "readNote", "listNotes"]
@@ -1190,15 +1193,16 @@ binds:
                             value: "${GRIST_MCP_TOKEN:-absent}"
                         http:
                           requestTimeout: 6s  # as sure: Grist stays up too
-                    # Karakeep (PLT-806): REST API, turned into tools by the gateway itself. No adapter.
+                    # Karakeep (PLT-806): REST API, turned into tools by the gateway itself. No adapter. Key computed from the
+                    # signed subject, as the route `favoris`.
                     - name: karakeep
                       openapi:
                         host: http://web.karakeep.svc.cluster.local:3000
-                        schema: {file: /config/karakeep-openapi.json}
+                        schema: {file: /config/karakeep-perso-openapi.json}
                       policies:
                         backendAuth:
                           key:
-                            value: "${KARAKEEP_MCP_TOKEN:-absent}"
+                            expression: '"ak2_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
                         http:
                           requestTimeout: 15s
                     # SilverBullet (PLT-806): file API, turned into tools by the gateway itself. No adapter.

@@ -43,7 +43,7 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/engineering`,
 `/maureen-agent`, et trois routes à clé fixe (`/optio`, `/claude-cloud`, `/claude-runner`). Elles tiennent des clés du propriétaire ou de la
 plateforme. Aucun proche n'y entre : un client et un groupe par route. TREK ([voyages](voyages-assistant.md)) et
-Karakeep (quatre lectures, [rakazo](rakazo-plt-985.md)) ne servent que `paul-agent`.
+Karakeep sur `paul-agent` : lectures et écritures ordinaires, sans suppression, avec la clé calculée du sujet signé comme la route `favoris` ([rakazo](rakazo-plt-985.md)).
 
 ### Un seul MCP pour les agents techniques
 
