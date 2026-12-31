@@ -230,15 +230,18 @@ l'ordinateur à chaque bot, et la garde le refusait hors de l'organisation d'ess
 start », 8 refus de la garde dans le journal de l'API Kubernetes.
 La garde, le namespace, les règles réseau et le jeton du ServiceAccount restent en place.
 
-Avant de remettre `SANDBOX_PROVIDER: kubernetes`, chaque bot de l'instance est dans un de ces deux cas :
+Condition pour remettre `SANDBOX_PROVIDER: kubernetes` sur cette instance : **l'ordinateur de chaque bot est admis**.
 
-1. **Admis** : la clé de son ordinateur est dans `botsAdmis`, et le quota de `rakazo-sandboxes` (un pod) couvre les
-   ordinateurs admis en même temps. La clé est la valeur de l'étiquette `rakazo-bot-id` : elle désigne un ordinateur
-   (`team-…` pour celui d'un espace), pas une organisation. Un autre espace ou un ordinateur « Private » a sa propre clé.
-2. **Sans ordinateur** : ses outils d'ordinateur sont retirés dans ses réglages (`disabledBuiltinTools`). À refaire pour
-   chaque nouveau bot. Ses routines de type `command` ou `files` sont aussi retirées : elles démarrent l'ordinateur.
+- `botsAdmis` contient la clé de chaque ordinateur, c'est-à-dire la valeur de l'étiquette `rakazo-bot-id`. Elle désigne un
+  ordinateur, pas une organisation : `team-…` pour celui d'un espace, l'identifiant du bot pour un ordinateur « Private »,
+  `member-…` (aléatoire, inconnu avant sa création) pour un bot utilisé en chat privé par un membre.
+- Le quota de `rakazo-sandboxes` (un pod, 2 CPU, 3 Gi) couvre les ordinateurs ouverts en même temps, mémoire et stockage
+  éphémère compris.
 
-La v0.43.0 n'a pas d'interrupteur par organisation.
+Retirer les outils d'ordinateur d'un bot (`disabledBuiltinTools`) ne suffit pas en v0.43.0 : `skill_read` sur un skill à
+scripts, `message_bot` et `message_group` avec un fichier, un connecteur qui reçoit un fichier et les routines `command` ou
+`files` démarrent encore l'ordinateur, et un refus fait échouer le tour. Aucun interrupteur par organisation n'a été trouvé
+dans cette version. Sinon, l'ordinateur attend un interrupteur amont par bot ou une instance de Rakazo séparée.
 
 ## Premier déploiement
 
