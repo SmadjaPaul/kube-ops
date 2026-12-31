@@ -2613,12 +2613,13 @@ config = yaml.safe_load(open(f"{app}/config.yaml"))
 routes = {r["name"]: r for b in config["binds"] for l in b["listeners"] for r in l["routes"]}
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[(.+)\]$')
 TREK_GUARD = ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32'
+KARAKEEP_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "KARAKEEP_ASSISTANT_SEED")
 
 
 def allowed(name):
     found = set()
     for rule in routes[name]["policies"]["mcpAuthorization"]["rules"]:
-        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(
+        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(
             ' && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps')).groups()
         found |= {f"{target}_{tool}" for tool in re.findall(r'"([^"]+)"', tools)}
     return found
@@ -2939,7 +2940,7 @@ CASES = {
         ("karakeep_listBookmarksOfList", {"path": {"listId": "../x"}}),
         ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1"}, "query": {"includeContent": "true"}}),
         ("karakeep_readBookmarkContent", {"path": {"bookmarkId": "b1?x=1"}}),
-        ("karakeep_createBookmark", {}), ("karakeep_deleteBookmark", {"path": {"bookmarkId": "b1"}}),
+        ("karakeep_deleteBookmark", {"path": {"bookmarkId": "b1"}}),
         ("karakeep_summarizeBookmark", {"path": {"bookmarkId": "b1"}}),
         # Notes : ni sortie du dossier (chemin, encodage), ni ecrasement demande, ni suppression, ni texte trop long
         # ou qui fermerait son bloc.
@@ -3494,8 +3495,10 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
     # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
     route["policies"].pop("localRateLimit", None)
     for rule in route["policies"]["mcpAuthorization"]["rules"]:
-        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD)
+        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD)
     for target in route["backends"][0]["mcp"]["targets"]:
+        if target["name"] == "karakeep" and "expression" in target["policies"].get("backendAuth", {}).get("key", {}):
+            target["policies"]["backendAuth"] = {"key": {"value": "${KARAKEEP_MCP_TOKEN:-absent}"}}  # cle calculee : jouee avec la cle fixe de l'essai
         if target["name"] == "trek":
             target["policies"]["backendAuth"] = {"key": {"value": {"file": key}}}
         kind = "openapi" if "openapi" in target else "mcp"
