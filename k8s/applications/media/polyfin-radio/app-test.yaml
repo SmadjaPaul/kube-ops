@@ -1,0 +1,8 @@
+# Addon Eclipse de radios pour Polyfin : service interne, sans authentification propre ni donnée.
+# Joignable seulement par Polyfin (hostAlias vers Gateway/internal) ; aucune route publique.
+auth: none
+backup: none
+exceptions:
+  auth: "addon Eclipse appelé par Polyfin ; annuaire public de radios, aucune donnée de personne ; route Gateway/internal seulement"
+  backup: "sans état : tout est un cache mémoire de l'annuaire radio-browser.info"
+  observability: "sans endpoint /metrics ; surveillance par la couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"
