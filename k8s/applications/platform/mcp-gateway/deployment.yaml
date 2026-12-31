@@ -206,9 +206,10 @@ spec:
         # (contacts-mcp.yaml, sync wave -1). Without the file, only the contacts backend fails, on first use.
         - name: contacts
           secret: {secretName: contacts-mcp-bearer, defaultMode: 0440, optional: true}
-        # Optional, as contacts: test server with invented data (essai-cartes-mcp.yaml, PLT-1190).
+        # Test server with invented data (essai-cartes-mcp.yaml, sync wave -1, PLT-1190). Never optional: the gateway does
+        # not start without the key file. The new pod waits, the old one serves.
         - name: essai-cartes
-          secret: {secretName: essai-cartes-mcp-bearer, defaultMode: 0440, optional: true}
+          secret: {secretName: essai-cartes-mcp-bearer, defaultMode: 0440}
         # Never optional: the gateway does not start when a key file is absent. The new pod waits, the old one serves.
         - name: grafana
           secret: {secretName: mcp-gateway-grafana, defaultMode: 0440}

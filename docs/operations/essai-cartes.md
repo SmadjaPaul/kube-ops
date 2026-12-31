@@ -9,6 +9,7 @@ agentgateway 1.8.1 et le client MCP de Rakazo v0.43.0 (`STATIC`). Dans l'interfa
 - Route `/essai-cartes/mcp`, client Authentik `mcp-essai-cartes`, ouvert à Paul seul.
 - La question suit la version MCP `2026-07-28` : réponse `input_required`, puis second appel avec le choix. L'état est signé et expire en 30 min.
 - Application sans cette fonction : le même outil rend la liste en texte.
+- Écart accepté pour l'essai : le serveur ne contrôle pas les en-têtes `MCP-Protocol-Version`, `Mcp-Method` et `Mcp-Name`. Seule la passerelle le joint.
 
 ## Ce que l'essai a montré
 
@@ -18,6 +19,11 @@ agentgateway 1.8.1 et le client MCP de Rakazo v0.43.0 (`STATIC`). Dans l'interfa
 | Route à plusieurs cibles, dont une plus ancienne | question absente, repli en texte |
 
 Conséquence : un service qui pose des questions a besoin de sa propre route. `/paul-agent/mcp` ne convient pas aujourd'hui.
+
+## Ordre de fusion
+
+Le client Authentik d'abord (kube-ops#3493). Quand `https://auth.smadja.dev/application/o/mcp-essai-cartes/jwks/` répond 200, la route.
+Raison : [Ordre et démarrage](mcp-ajouter.md#ordre-et-démarrage-plt-1160).
 
 ## Essai à faire
 
@@ -29,4 +35,7 @@ La carte dessinée par le serveur (MCP Apps) attend Rakazo v0.50.0 (PLT-1191).
 
 ## Retrait
 
-Retirer la route, `essai-cartes-mcp.yaml`, le script, la règle réseau et le volume, puis passer les objets Authentik à `state: absent`.
+1. PR 1 : annuler le commit de la route. Il porte la route, le serveur, le réseau, le volume, `kustomization.yaml`, les tests et leurs listes.
+2. Vérifier que la passerelle est prête et que le pod `essai-cartes-mcp` a disparu.
+3. PR 2 : passer l'application et le provider à `state: absent`, retirer les deux lignes d'inventaire.
+4. Supprimer le Secret `essai-cartes-mcp-bearer` du namespace `mcp-gateway` : `creationPolicy: Orphan` le garde.
