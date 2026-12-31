@@ -78,6 +78,13 @@ spec:
             app: karakeep-web
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Chasse aux fantômes, serveur MCP de l'application : clé calculée par personne (route fantomes).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: fantomes
+            app.kubernetes.io/name: fantomes
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
     # SilverBullet file API, notes of the personal agent (PLT-806).
     - toEndpoints:
         - matchLabels:
