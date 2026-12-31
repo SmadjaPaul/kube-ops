@@ -23,7 +23,7 @@ observation of the platform and no personal service. The same test refuses an up
 
 ## Family share: personal/famille
 
-The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` only: `DeepSeek-Flash`, served
+The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` and `images/rakazo` (next section). `personal/famille` is `DeepSeek-Flash`, served
 by the MiniMax subscription (text and images; it weighs less than M4 on the weekly quota, see `minimax-quota.md`), no
 fallback, 10,000,000 tokens per 24 h. The `rolling` window of Agentgateway is fixed and restarts at 00:00 UTC; it does
 not slide (this applies to every key). Cached tokens count in the cap. Reason (measured 25/12/2026): a call takes
@@ -32,6 +32,25 @@ limit: the Factory shares the MiniMax plan. The namespace `rakazo` holds its cop
 The API and the worker mount it: `personal/famille` is the default model of the instance, for every account
 without a connection of its own. Only the PostSync Job `rakazo-owner-model` mounts the key `rakazo`, to copy it into
 the personal connection of the owner.
+
+## Images: images/rakazo
+
+The native tool `generate_image` of Rakazo makes a new picture, or edits up to 4 pictures: attached to the
+chat, made earlier by the bot, or files of the bot's computer. It is
+set for the whole instance (`MEDIA_GENERATION_*`, API and worker), so every bot of every account has it: no key to
+paste. In Auto mode (default), the approval model (`personal/famille`) can accept a picture alone; a person confirms each
+picture only in Ask mode or with an Ask rule on `generate_image`. A person can disable the tool for one bot.
+
+| Limit | Value |
+| --- | --- |
+| Model | `MiniMax-H3-Image`, MiniMax subscription shared with the Factory |
+| Paths | `/v1/images/generations` (text only), `/v1/images/edits` (pictures sent inline; a URL is refused) |
+| Size | `1K`, imposed by the gateway (the MiniMax default is 4K) |
+| Cap | 40 requests per 24 h for the whole instance, in memory (a restart resets it); tokens count in the daily budget |
+
+Postmill keeps its own model (`chatgpt-image-latest`): it needs a `size` and a `data:` prefix that Rakazo refuses.
+The pictures given for an edit go to MiniMax. `NOT_TESTED`: a real picture from
+MiniMax through this alias, and the quality of an edit.
 
 ## What triggers the fallback
 
@@ -85,6 +104,10 @@ RAKAZO_LOCAL_MODELS_API_KEY=<from the Secret rakazo-llm-famille>
 PI_DEFAULT_PROVIDER=local
 PI_DEFAULT_MODEL=personal/famille
 PI_DEFAULT_CREDENTIALS=host
+MEDIA_GENERATION_PROVIDER=openai
+MEDIA_GENERATION_BASE_URL=http://agentgateway.agentgateway.svc.cluster.local:4000/v1
+MEDIA_GENERATION_IMAGE_MODEL=images/rakazo
+MEDIA_GENERATION_API_KEY=<same Secret and key as above>
 ```
 
 The owner reaches `personal/rakazo` through a personal model connection (`rakazo-plt-985.md`, « Modèle »).
