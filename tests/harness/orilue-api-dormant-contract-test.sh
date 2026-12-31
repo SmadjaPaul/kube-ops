@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-1021 : contrat de l'API de lecture Orilue, preparee mais dormante (docs/operations/orilue-api.md).
+# PLT-1021 : contrat de l'API de lecture Orilue, activation en cours (PLT-1179) (docs/operations/orilue-api.md).
 # 1. Image epinglee par digest, toujours. Import par une racine, replica ou client Authentik charge : refuse.
 # 2. Client Authentik et reglages de l'API coherents (emetteur, audience, azp, portee, duree).
 # 3. Pod durci, reseau ferme, aucune route ni secret en clair.
@@ -15,8 +15,8 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/orilue-api.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 api=k8s/optional/orilue-api
 clusterwide=k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml
-# 1 = dormante. Seule la PR d'activation decidee par Paul met 0 ; les autres regles restent.
-dormant=1
+# 1 = dormante. Activation decidee par Paul le 31/12/2026 (PLT-1179) ; les autres regles restent.
+dormant=0
 loaded=k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml
 
 violation() { echo "VIOLATION $1" >>"$tmp/violations.txt"; }
