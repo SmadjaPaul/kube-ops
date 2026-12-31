@@ -72,6 +72,9 @@ data:
   KUBERNETES_SANDBOX_MEMORY_LIMIT: 3Gi
   KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT: 8Gi
   COMPUTER_MAX_ACTIVE_UNBILLED_MS: "1800000"
+  # Defauts de v0.43.0 gardes : v0.50.0 passe a 250 Mio par piece jointe et 20 Gio par sauvegarde d espace ; rakazo-data fait 30 Gi.
+  MAX_UPLOAD_SIZE_MB: "10"
+  WORKSPACE_SAVE_MAX_GB: "5"
   DB_POOL_MAX: "10"
   RUN_DRAIN_ENABLED: "true"
   HOME: /tmp

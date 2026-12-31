@@ -825,24 +825,39 @@ que le retour en v0.43.0 doit rester possible.
 | `…320000003_retire_tasks` | table `tasks`, recopiée dans `runs` |
 | `…325000000_drop_computer_allowance_grants` | crédits d'ordinateur |
 
-Les autres ajoutent des colonnes, des tables, des index et la sécurité par ligne sur 15 tables. Trois s'arrêtent d'elles-mêmes
-sur des données incohérentes. **Contrôle avant la fusion**, en lecture seule, sur la base `rakazo` : chaque ligne doit rendre 0.
+Les autres ne retirent aucune table ni colonne lue par v0.43.0. L'une, `…319000000_ai_data_decisions`, efface la ligne perdante quand un
+accord et un refus d'envoi de données à un modèle coexistent. Elles ajoutent des colonnes, des tables, des index et la sécurité par ligne sur 15 tables. Trois s'arrêtent d'elles-mêmes
+sur des données incohérentes. **Contrôle avant la fusion**, sur la base `rakazo`, avec le rôle propriétaire ou un superutilisateur :
+chaque ligne doit rendre 0. `rakazo_app` ne convient pas : la sécurité par ligne lui cache les données.
 
 ```sql
+SET row_security = off;  -- un rôle filtré échoue au lieu de rendre un faux 0
 SELECT 'taches orphelines', count(*) FROM tasks t LEFT JOIN runs r ON r."taskId" = t.id
  WHERE r.id IS NULL OR (r."spaceId", r."threadId", r."botId", r."userId")
    IS DISTINCT FROM (t."spaceId", t."threadId", t."botId", t."userId")
 UNION ALL
 SELECT 'taches en double', count(*) FROM (SELECT 1 FROM runs GROUP BY "taskId" HAVING count(*) > 1) d
 UNION ALL
-SELECT 'declencheurs inconnus', count(*) FROM routines r, jsonb_array_elements(r.subscriptions) s
- WHERE coalesce(s->>'kind', '') NOT IN ('webhook', 'git', 'email', 'chat', 'event', 'app')
+SELECT 'declencheurs invalides', count(*) FROM routines r
+ WHERE jsonb_array_length(r.subscriptions) > 16
+   OR r."emailSenders" NOT IN ('owner', 'domain')
+   OR r."messageProvider" !~ '^[a-zA-Z0-9._-]{1,50}$'
+   OR EXISTS (SELECT FROM jsonb_array_elements(r.subscriptions) s
+     WHERE coalesce(s->>'kind', '') NOT IN ('webhook', 'git', 'email', 'chat', 'event', 'app'))
+   OR EXISTS (SELECT FROM jsonb_array_elements(r.subscriptions) s WHERE s->>'kind' IN ('event', 'app')
+     GROUP BY s->>'kind', s->>'topic', s->>'provider', s->>'app', s->>'event', s->>'accountId',
+       coalesce(s->'config', '{}') HAVING count(*) > 1)
 UNION ALL
-SELECT 'filtres invalides', count(*) FROM routines WHERE jsonb_typeof("eventFilters") <> 'object';
+SELECT 'filtres invalides', count(*) FROM routines r
+ WHERE CASE WHEN jsonb_typeof(r."eventFilters") <> 'object' THEN true ELSE EXISTS (
+   SELECT FROM jsonb_each(r."eventFilters") f
+    WHERE f.key NOT IN ('webhook', 'git', 'email', 'chat', 'watch') OR f.value = '{}'::jsonb
+      OR CASE WHEN jsonb_typeof(f.value) <> 'object' THEN true
+              ELSE f.value - 'where' - 'contains' <> '{}'::jsonb END) END;
 ```
 
-Ces quatre lignes ne couvrent pas tous les refus de `…319010000_routine_trigger_storage`. Si le Job échoue, l'ancienne version
-continue de servir : lire son journal, ne pas relancer à l'aveugle (voir « Verrou » ci-dessous).
+La limite de 16 abonnements est plus stricte que la migration (20, déclencheurs simples compris). Si le Job échoue, l'ancienne version
+continue de servir. Un échec sur l'index `runs_taskId_key` laisse un index invalide, à supprimer avant de relancer : lire son journal, ne pas relancer à l'aveugle (voir « Verrou » ci-dessous).
 
 ### Essai local
 
@@ -863,15 +878,31 @@ Code de v0.43.0 puis de v0.50.0, réglages de `rakazo-config`, modèle factice, 
 | Sujet | Effet |
 |---|---|
 | Accords, plus de demandes | une lecture de connecteur **avec arguments** et l'ouverture d'une adresse comptent désormais comme des actions : en « Ask » elles demandent, en « Auto » le modèle d'approbation les juge (appels de modèle en plus). Une routine peut s'arrêter sur une demande |
-| Accords, protections retirées | l'amont supprime la règle « contenu extérieur lu » : en « Auto », une sauvegarde en mémoire ou dans une compétence n'est plus revue après la lecture d'une page ou d'un message. Changer les instructions d'un bot, ou une routine qui surveille un site, ne demande plus toujours une carte : le mode et les règles décident |
+| Accords, protections retirées | l'amont supprime la règle « contenu extérieur lu ou reçu ». Effets ci-dessous |
 | Accords, protections ajoutées | commandes shell analysées une par une, commandes destructrices toujours bloquées, mode distinct « When you're away » pour les routines et les messages reçus |
 | Garde de la passerelle | l'heuristique `READ_ONLY_CONNECTOR_PATTERN` est identique en v0.43.0 et v0.50.0 |
 | MCP Apps | annoncées aux serveurs depuis v0.49.0 ; une carte ne peut pas appeler d'outil |
 | Images | même requête ; réponse admise plus grande |
+| Pièces jointes, sauvegarde d'espace | défauts amont relevés (10 → 250 Mio, 5 → 20 Gio). `MAX_UPLOAD_SIZE_MB` et `WORKSPACE_SAVE_MAX_GB` gardent 10 et 5 : le volume fait 30 Gi |
+| Routines | un second abonnement au même événement avec une autre configuration échoue tant que l'ancien index est retenu |
 | Ordinateur | image du même tag ; `KUBERNETES_SANDBOX_NETWORK_CHECK` est facultatif et non posé |
 | Variables | aucune obligatoire nouvelle ; `/ready` est vert avec la configuration en place |
 
-Après la montée, chaque personne qui a des routines choisit « When you're away » dans Paramètres, Approbations.
+**Protections retirées par l'amont**, lues dans `action-approval.ts` et `run-tool-gate.ts` des deux versions :
+
+- Exécution lancée par un webhook ou un e-mail : les outils internes qui agissent (navigateur, ordinateur, shell, mémoire, création de
+  bot) ne sont plus tous soumis à un accord.
+- « Ne jamais demander » : ne refuse plus un appel qu'un contenu extérieur a pu provoquer.
+- « Auto », après lecture d'une page ou d'un message : une sauvegarde en mémoire ou dans une compétence, et une action sur
+  l'ordinateur du bot, ne sont plus revues.
+- Carte autrefois obligatoire, désormais décidée par le mode : appel téléphonique, réservation d'une adresse e-mail, suppression d'une
+  compétence, réponse à une demande de connexion entre agents, instructions d'un bot, SMS au nom de la personne, routine qui surveille
+  un site.
+
+Restent toujours soumis à la personne en « Demander » et « Auto » : achats, cartes et identifiants enregistrés.
+
+**Compensation** : « When you're away » sur « Demander » (Paramètres, Approbations), par personne. Ce mode couvre les routines, les
+webhooks et les messages d'autrui. Il ne couvre pas une page lue pendant une conversation directe.
 
 ### Avant la fusion
 
@@ -887,7 +918,8 @@ lancée à la main ; un connecteur lu ; connexion SSO. Sinon, retour arrière.
 ### Retour arrière
 
 1. **Images seules** : annuler le commit. Essayé en local (tableau ci-dessus), NOT_TESTED en service. Les réglages propres à
-   v0.50.0 ne sont plus lus.
+   v0.50.0 ne sont plus lus. Limites lues dans le code, non essayées : un accord d'envoi de données retiré ne peut plus être redonné ; un
+   compte à plusieurs Spaces ne voit plus les groupes et sections des Spaces inactifs.
 2. **Restauration de la base**, seulement si v0.43.0 ne fonctionne pas sur la base migrée : procédure de la section suivante, avec
    les images v0.43.0. Accord de Paul requis ; les écritures faites depuis le dump sont perdues.
 
