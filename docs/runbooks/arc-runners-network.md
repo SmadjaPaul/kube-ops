@@ -79,6 +79,10 @@ Même manifeste que ci-dessus, avec `namespace: arc-runners-atlas`. Le supprimer
 just kubectl -n arc-runners-atlas delete ciliumnetworkpolicy rollback-common-egress   # après le revert
 ```
 
+### Retour arrière de `devices-ci-arc`
+
+Même manifeste que pour `kube-ops-pr-ci-arc`, avec `namespace: arc-runners-devices`. Le supprimer après le revert Git : `just kubectl -n arc-runners-devices delete ciliumnetworkpolicy rollback-common-egress`.
+
 ### Retour arrière de `agent-harness-ci-arc` et `agent-harness-agents-arc`
 
 Les deux scale sets partagent le namespace `arc-runners-agent-harness` : une seule exclusion. Même manifeste que pour `kube-ops-pr-ci-arc`, avec `namespace: arc-runners-agent-harness`. Le supprimer après le revert Git : `just kubectl -n arc-runners-agent-harness delete ciliumnetworkpolicy rollback-common-egress`.

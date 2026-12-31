@@ -46,7 +46,7 @@ APP = {("homelab-infra-ci-arc", "media/polyfin", "80"), ("homelab-iac-pilot-arc"
        ("homelab-iac-pilot-arc", "media/polyfin", "8096"), ("homelab-iac-pilot-arc", "media/aiostreams", "3000")}
 APP |= {(s, "agentgateway/agentgateway", "4000") for s, ns in sets.items() if ns == "arc-runners-agent-harness"}
 DNS = "kube-system/kube-dns"
-EXCLUDED = {"kube-ops-pr-ci-arc", "atlas-ci-arc", "agent-harness-ci-arc", "agent-harness-agents-arc"}  # hors de la politique globale : leur politique propre est toute leur sortie
+EXCLUDED = {"kube-ops-pr-ci-arc", "atlas-ci-arc", "devices-ci-arc", "agent-harness-ci-arc", "agent-harness-agents-arc"}  # hors de la politique globale : leur politique propre est toute leur sortie
 INHERITED = [  # sorties de clusterwide-dns-kubeapi, communes a tous les scale sets : aucune autre, aucune plus large
     {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns"}}],
      "toPorts": [{"ports": [{"port": "53", "protocol": "UDP"}, {"port": "53", "protocol": "TCP"}],
