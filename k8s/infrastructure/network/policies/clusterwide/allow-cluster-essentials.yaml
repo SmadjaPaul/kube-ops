@@ -113,6 +113,9 @@ spec:
           # (k8s/optional/github-actions-arc-kube-ops-pr/egress-networkpolicy.yaml).
           # Guarded by tests/harness/arc-runners-network-contract-test.sh.
           - arc-runners-kube-ops-pr
+          # PLT-1031: same for the Atlas runners (k8s/optional/github-actions-arc-atlas/egress-networkpolicy.yaml:
+          # DNS, GitHub and PyPI only). Guarded by tests/harness/arc-runners-network-contract-test.sh.
+          - arc-runners-atlas
   enableDefaultDeny:
     ingress: false
     egress: false
