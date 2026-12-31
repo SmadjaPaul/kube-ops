@@ -83,7 +83,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
      "cuisine": {client: "mcp-cuisine", targets: [["cuisine", "http://mealie-assistant.mealie.svc.cluster.local:8080"]]},
      "galerie": {client: "mcp-galerie", targets: [["galerie", "https://photos.smadja.dev"]]},
      "musique": {client: "mcp-musique", targets: [["musique", "https://tv.smadja.dev"]]},
-     "livres": {client: "mcp-livres", targets: [["livres", "https://livres.smadja.dev"]]},
+     "livres": {client: "mcp-livres", targets: [["livres", "http://bookorbit-traducteur.media.svc.cluster.local:8080"]]},
      "jeux": {client: "mcp-jeux", targets: [["jeux", "https://jeux.smadja.dev"]]},
      "favoris": {client: "mcp-favoris", targets: [["favoris", "http://web.karakeep.svc.cluster.local:3000"]]},
      "tableaux": {client: "mcp-tableaux", targets: [["tableaux", "https://grist.smadja.dev"]]},

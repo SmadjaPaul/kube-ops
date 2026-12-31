@@ -368,3 +368,4 @@ tests/harness/contacts-mcp-test.sh
 tests/harness/rustical-inscription-test.sh
 tests/harness/karakeep-assistant-cle-test.sh
 tests/harness/grist-assistant-cle-test.sh
+tests/harness/bookorbit-assistant-cle-test.sh

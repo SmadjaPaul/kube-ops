@@ -1162,6 +1162,9 @@ CALCULEES = {
     "budget": ("SURE", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                         "backendAuth": {"key": {"expression": 'sha256.encode("${SURE_ASSISTANT_SEED:-absent}:sure:" + jwt.sub)',
                                                 "location": {"header": {"name": "x-api-key"}}}}}),
+    "livres": ("BOOKORBIT", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                             "backendAuth": {"key": {"expression": 'sha256.encode("${BOOKORBIT_ASSISTANT_SEED:-absent}:bookorbit:" + jwt.sub)',
+                                                     "location": {"header": {"name": "X-Api-Key"}}}}}),
     "tableaux": ("GRIST", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                            "backendAuth": {"key": {"expression": 'sha256.encode("${GRIST_ASSISTANT_SEED:-absent}:grist:" + jwt.sub)'}}}),
     "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
@@ -1205,7 +1208,7 @@ RAKAZO['taches'] = ('taches', 'mcp-taches', {'taches': (' '.join(MODULES['taches
 MODULES['podcasts'] = ('pinepods-perso-openapi.json', '/api/data', ['getMyUserId', 'listPodcasts', 'listRecentEpisodes', 'listPodcastEpisodes', 'listHistory', 'listQueue', 'listSaved', 'homeOverview', 'searchSubscribed', 'searchNewPodcasts'], ['subscribePodcast', 'queueEpisode', 'saveEpisode', 'markEpisodeCompleted', 'markEpisodeUncompleted'], '^[A-Za-z0-9]{16,128}$', 'Api-Key')
 RAKAZO['podcasts'] = ('podcasts', 'mcp-podcasts', {'podcasts': (' '.join(MODULES['podcasts'][2] + MODULES['podcasts'][3]), 'openapi https://podcasts.smadja.dev /config/pinepods-perso-openapi.json', None)})
 MODULES['livres'] = ('bookorbit-perso-openapi.json', '/api/v1', ['getMe', 'listLibraries', 'getLibrary', 'searchBooks', 'searchAll', 'queryBooks', 'getBook', 'getBookProgress', 'getBookRecommendations', 'getReadingAttempts', 'getBookAnnotations', 'listReadingProgress', 'listReadingHistory', 'getReadingHistorySummary', 'listCollections', 'getCollection', 'listCollectionBooks', 'listSeries', 'getSeriesBooks', 'listAuthors', 'getAuthor', 'getAuthorBooks'], ['setReadStatus', 'setRating', 'saveFileProgress', 'createCollection', 'updateCollection', 'addBooksToCollection'], '^bok_[A-Za-z0-9_-]{20,}$', 'X-Api-Key')
-RAKAZO['livres'] = ('livres', 'mcp-livres', {'livres': (' '.join(MODULES['livres'][2] + MODULES['livres'][3]), 'openapi https://livres.smadja.dev /config/bookorbit-perso-openapi.json', None)})
+RAKAZO['livres'] = ('livres', 'mcp-livres', {'livres': (' '.join(MODULES['livres'][2] + MODULES['livres'][3]), 'openapi http://bookorbit-traducteur.media.svc.cluster.local:8080 /config/bookorbit-perso-openapi.json', None)})
 MODULES['jeux'] = ('romm-perso-openapi.json', '/api', ['getMe', 'getStats', 'listPlatforms', 'getPlatform', 'listRoms', 'getRom', 'getSimilarRoms', 'getRomNotes', 'getRecommendations', 'listCollections', 'getCollection', 'listSmartCollections', 'listVirtualCollections', 'listSaves', 'getSave', 'listStates', 'getState', 'listPlaySessions', 'listFirmware'], ['updateRomUser', 'setSaveFavorite', 'setStateFavorite', 'addRomsToCollection'], '^rmm_[A-Za-z0-9_-]+$', None)
 RAKAZO['jeux'] = ('jeux', 'mcp-jeux', {'jeux': (' '.join(MODULES['jeux'][2] + MODULES['jeux'][3]), 'openapi https://jeux.smadja.dev /config/romm-perso-openapi.json', None)})
 # « Ma cuisine » : Mealie, lectures et ecritures ordinaires, cle calculee pour la personne (plus de cle collee, D-2026-12-28-03).
@@ -1247,8 +1250,6 @@ CLES_POLITIQUES = {
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "brouillons": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "50s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
-    "livres": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "X-Api-Key"}}}}},
     "recettes": {"requestHeaderModifier": {"remove": CLES_ENTETES}, "http": {"requestTimeout": "19s"},
                  "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}}}
 if config["config"].get("sensitiveHeaders") != CLES_ENTETES:
@@ -2616,12 +2617,13 @@ RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[(.+
 TREK_GUARD = ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32'
 KARAKEEP_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "KARAKEEP_ASSISTANT_SEED")
 GRIST_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "GRIST_ASSISTANT_SEED")
+BOOKORBIT_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "BOOKORBIT_ASSISTANT_SEED")
 
 
 def allowed(name):
     found = set()
     for rule in routes[name]["policies"]["mcpAuthorization"]["rules"]:
-        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD).removesuffix(
+        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD).removesuffix(BOOKORBIT_GUARD).removesuffix(
             ' && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps')).groups()
         found |= {f"{target}_{tool}" for tool in re.findall(r'"([^"]+)"', tools)}
     return found
@@ -3497,7 +3499,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
     # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
     route["policies"].pop("localRateLimit", None)
     for rule in route["policies"]["mcpAuthorization"]["rules"]:
-        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD)
+        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD).removesuffix(BOOKORBIT_GUARD)
     for target in route["backends"][0]["mcp"]["targets"]:
         if target["name"] == "karakeep" and "expression" in target["policies"].get("backendAuth", {}).get("key", {}):
             target["policies"]["backendAuth"] = {"key": {"value": "${KARAKEEP_MCP_TOKEN:-absent}"}}  # cle calculee : jouee avec la cle fixe de l'essai

@@ -55,7 +55,8 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-karakeep": ("karakeep", "karakeep-", r"^karakeep-assistant-seed$"),
           "k8s-grist": ("grist", "grist-", r"^grist-assistant-seed$"),
           "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$"),
-          "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$")}
+          "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$"),
+          "k8s-bookorbit": ("media", "bookorbit-", r"^bookorbit-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -363,6 +364,11 @@ def world():
         "rb-polyfin": binding("k8s-polyfin", "media"),
         "src-polyfin": source("polyfin-assistant-seed", "media", "T5", "seed"),
         "copy-polyfin": copy_es("mcp-gateway-polyfin", "mcp-gateway", "k8s-polyfin", "polyfin-assistant-seed"),
+        "store-bookorbit": store("k8s-bookorbit", "media"),
+        "role-bookorbit": role("k8s-bookorbit", "media", ["bookorbit-assistant-seed"]),
+        "rb-bookorbit": binding("k8s-bookorbit", "media"),
+        "src-bookorbit": source("bookorbit-assistant-seed", "media", "T5", "seed"),
+        "copy-bookorbit": copy_es("mcp-gateway-bookorbit", "mcp-gateway", "k8s-bookorbit", "bookorbit-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),

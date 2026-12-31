@@ -1,0 +1,329 @@
+# Clés des assistants pour « livres » (docs/operations/assistants-modules.md). La graine est faite dans le cluster ; la passerelle MCP
+# la lit par le store k8s-bookorbit. La tâche inscrit dans la base de BookOrbit la clé de chaque personne liée à Authentik : la personne
+# ne crée ni ne colle rien (D-2026-12-28-03). BookOrbit n'accepte qu'un jeton « bok_ » à somme CRC32 : le traducteur (traducteur.py)
+# convertit la valeur calculée par la passerelle. Même modèle que Vikunja (k8s/applications/catalog/vikunja/assistant.yaml).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: bookorbit-assistant-seed
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: bookorbit-assistant-seed
+  namespace: media
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: bookorbit-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: bookorbit-assistant-seed
+---
+# Mot de passe du rôle borné bookorbit_assistant (spec.managed.roles de database.yaml).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: bookorbit-assistant-db
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: bookorbit-assistant-db
+  namespace: media
+  annotations:
+    kube-ops.io/secret-class: T1
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: bookorbit-assistant-db
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      type: kubernetes.io/basic-auth
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      data:
+        username: bookorbit_assistant
+        password: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: bookorbit-assistant-db
+---
+# Droits et table de suivi, sous le propriétaire de la base (assistant/grants.sql). Un échec laisse BookOrbit en service et fait échouer le sync.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bookorbit-assistant-grants
+  namespace: media
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: bookorbit-assistant-grants}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grant
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'bookorbit_assistant' AND to_regclass('public.api_keys') IS NOT NULL AND to_regclass('public.user_permissions') IS NOT NULL" 2>/dev/null)" = 1 ]; do
+                i=$((i+1)); [ "$i" -ge 60 ] && { echo "rôle ou tables de BookOrbit indisponibles" >&2; exit 1; }
+                sleep 10
+              done
+              exec psql -X -q -f /script/grants.sql
+          env:
+            - {name: PGHOST, value: bookorbit-postgresql-rw.media.svc}
+            - {name: PGDATABASE, value: bookorbit}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+            - {name: PGCONNECT_TIMEOUT, value: "10"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: bookorbit-postgresql-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: bookorbit-postgresql-app, key: password}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: script, mountPath: /script, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: bookorbit-assistant}
+        - name: ca
+          secret:
+            secretName: bookorbit-postgresql-ca
+            items: [{key: ca.crt, path: ca.crt}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bookorbit-assistant
+  namespace: media
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  # KubeJobFailed attend 15 min : avec un seul Job gardé, chaque échec chasse le précédent avant l'alerte.
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: bookorbit-assistant}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            fsGroup: 26
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: provision
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, /script/provision.sh]
+              env:
+                - {name: PGHOST, value: bookorbit-postgresql-rw.media.svc}
+                - {name: PGDATABASE, value: bookorbit}
+                - {name: PGUSER, value: bookorbit_assistant}
+                - {name: PGSSLMODE, value: verify-full}
+                - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: bookorbit-assistant-db, key: password}}
+                - name: ASSISTANT_KEY_SEED
+                  valueFrom: {secretKeyRef: {name: bookorbit-assistant-seed, key: seed, optional: true}}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: "1", memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: script, mountPath: /script, readOnly: true}
+                - {name: ca, mountPath: /ca, readOnly: true}
+          volumes:
+            - name: script
+              configMap: {name: bookorbit-assistant}
+            - name: ca
+              secret:
+                secretName: bookorbit-postgresql-ca
+                items: [{key: ca.crt, path: ca.crt}]
+---
+# Traducteur : la passerelle y envoie sha256(graine:bookorbit:sujet) ; il l'écrit en jeton « bok_ » + CRC32 et relaie vers BookOrbit.
+# Il n'a ni la graine ni accès à la base ; il n'ouvre rien d'autre qu'un relais vers BookOrbit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bookorbit-traducteur
+  namespace: media
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: bookorbit-traducteur}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: bookorbit-traducteur}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: traducteur
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: [python3, -I, /script/traducteur.py]
+          env:
+            - {name: CIBLE, value: "bookorbit.media.svc.cluster.local:3000"}
+            - {name: PORT, value: "8080"}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 5m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          volumeMounts:
+            - {name: script, mountPath: /script, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: bookorbit-assistant}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bookorbit-traducteur, namespace: media}
+spec:
+  selector: {app.kubernetes.io/name: bookorbit-traducteur}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+# Les deux tâches : aucune entrée ; sortie vers kube-dns et le PostgreSQL de BookOrbit seulement (exclues de clusterwide-dns-kubeapi).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: bookorbit-assistant
+  namespace: media
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [bookorbit-assistant, bookorbit-assistant-grants]}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: media, cnpg.io/cluster: bookorbit-postgresql}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}
+---
+# Traducteur : entrée depuis la passerelle seule ; sortie vers kube-dns et le serveur BookOrbit seulement.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: bookorbit-traducteur
+  namespace: media
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: bookorbit-traducteur}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    # Sondes du kubelet (hôte).
+    - fromEntities: [host]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]

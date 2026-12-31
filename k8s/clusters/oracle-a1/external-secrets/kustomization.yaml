@@ -292,6 +292,20 @@ patches:
       kind: ServiceAccount
       metadata:
         name: eso-k8s-polyfin-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-bookorbit}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-bookorbit
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-bookorbit-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-bookorbit-reader
   # Le store n'est applique qu'apres les CRD et le webhook ESO (vague 0, Deployments Healthy).
   - target: {group: external-secrets.io, kind: ClusterSecretStore, name: doppler-cluster}
     patch: |-

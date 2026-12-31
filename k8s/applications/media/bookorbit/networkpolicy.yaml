@@ -16,6 +16,15 @@ spec:
         - ports:
             - port: "3000"
               protocol: TCP
+    # Key translator of the personal agents (assistant.yaml): relays the gateway calls with the BookOrbit token.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit-traducteur
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
     # Read-only MCP adapter for the personal agent (mcp.yaml).
     - fromEndpoints:
         - matchLabels:
@@ -136,6 +145,23 @@ spec:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: media
             app.kubernetes.io/name: bookorbit
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    # Key tasks of the personal agents (assistant.yaml).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit-assistant
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit-assistant-grants
       toPorts:
         - ports:
             - port: "5432"
