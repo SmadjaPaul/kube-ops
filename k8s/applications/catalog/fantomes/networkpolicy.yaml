@@ -4,7 +4,8 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: { name: fantomes, namespace: fantomes }
 spec:
-  endpointSelector: {}
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: fantomes }
   ingress:
     - fromEntities: [host, remote-node, ingress]
       toPorts:
@@ -49,6 +50,12 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "9000" }
+    # Le moteur de recherche, seul à joindre des sites tiers avec une valeur donnée par la personne.
+    - toEndpoints:
+        - matchLabels: { app.kubernetes.io/name: fantomes-moteur }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
     - toFQDNs:
         - matchName: haveibeenpwned.com
       toPorts:
@@ -64,3 +71,44 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "993" }
+---
+# Moteur : entrée de l'appli seule (et sondes du kubelet) ; sortie DNS et HTTP(S) public, sans cluster, LAN, ni métadonnées cloud.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: fantomes-moteur, namespace: fantomes }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: fantomes-moteur }
+  ingress:
+    - fromEndpoints:
+        - matchLabels: { app.kubernetes.io/name: fantomes }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
+    - fromEntities: [host]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8080" }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+            - 127.0.0.0/8
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "80" }
+            - { protocol: TCP, port: "443" }
