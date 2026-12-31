@@ -1202,7 +1202,9 @@ binds:
                       policies:
                         backendAuth:
                           key:
-                            expression: '"ak2_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
+                            expression: 'sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
+                            # The prefix goes in the header location, as for Vikunja (kube-ops#3457): the credential is then the header Bearer ak2_<id>_<secret>.
+                            location: {header: {name: authorization, prefix: "Bearer ak2_"}}
                         http:
                           requestTimeout: 15s
                     # SilverBullet (PLT-806): file API, turned into tools by the gateway itself. No adapter.
@@ -1520,10 +1522,12 @@ binds:
                         schema: {file: /config/karakeep-perso-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                          remove: [x-cle-personnelle, x-recettes-key]  # not `authorization`: the key of backendAuth goes there
                         backendAuth:
                           key:
-                            expression: '"ak2_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
+                            expression: 'sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
+                            # The prefix goes in the header location, as for Vikunja (kube-ops#3457): the credential is then the header Bearer ak2_<id>_<secret>.
+                            location: {header: {name: authorization, prefix: "Bearer ak2_"}}
                         http:
                           requestTimeout: 19s
           # Mes tableaux (Grist) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the

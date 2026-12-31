@@ -699,7 +699,7 @@ MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["
 GRIST_ENV = "${GRIST_MCP_TOKEN:-absent}"
 KARAKEEP_ENV = "${KARAKEEP_MCP_TOKEN:-absent}"
 KARAKEEP_URL = "openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-perso-openapi.json"  # le meme fichier que la route favoris
-KARAKEEP_CLE = '"ak2_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
+KARAKEEP_CLE = 'sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
 NOTES_ENV = "${SILVERBULLET_MCP_TOKEN:-absent}"
 NOTES_URL = "openapi http://silverbullet.silverbullet.svc.cluster.local:80 /config/silverbullet-openapi.json"
 # Espace personnel : par la Gateway interne, pour que Host porte son nom.
@@ -1167,8 +1167,8 @@ CALCULEES = {
                                                    "location": {"header": {"name": "authorization", "prefix": "Bearer tk_"}}}}}),
     "jeux": ("ROMM", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                       "backendAuth": {"key": {"expression": '"rmm_" + sha256.encode("${ROMM_ASSISTANT_SEED:-absent}:romm:" + jwt.sub)'}}}),
-    "favoris": ("KARAKEEP", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-                             "backendAuth": {"key": {"expression": '"ak2_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'}}}),
+    "favoris": ("KARAKEEP", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                             "backendAuth": {"key": {"expression": 'sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)', "location": {"header": {"name": "authorization", "prefix": "Bearer ak2_"}}}}}),
     # PinePods ne garde aucun sujet Authentik : la cle suit l'adresse signee (portee `podcasts`), pas le sujet.
     "podcasts": ("PINEPODS", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                               "backendAuth": {"key": {"expression": 'sha256.encode("${PINEPODS_ASSISTANT_SEED:-absent}:pinepods:" + jwt.courriel_podcasts)',
@@ -1799,7 +1799,8 @@ for route in routes:
         if target["name"] in ACCUEIL and value is None:
             continue
         if (name, target["name"]) == ("paul-agent", "karakeep") and value is None:
-            if (target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("expression") != KARAKEEP_CLE):
+            auth = target.get("policies", {}).get("backendAuth", {}).get("key", {})
+            if auth != {"expression": KARAKEEP_CLE, "location": {"header": {"name": "authorization", "prefix": "Bearer ak2_"}}}:
                 errors.append("paul-agent: la cle Karakeep doit etre calculee du sujet signe")
             continue
         if value is not None and value == ENV_KEYS.get((name, target["name"])):
