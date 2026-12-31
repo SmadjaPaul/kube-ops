@@ -1,6 +1,6 @@
-# PLT-1021 : API de lecture Orilue, DORMANTE. Aucune racine Argo CD n'importe ce dossier.
+# PLT-1021, PLT-1179 : API de lecture Orilue, importee par k8s/applications/platform/orilue.
 # Activation, retour arriere et manques : docs/operations/orilue-api.md.
-# Non importes ici : database/ (namespace databases) et authentik-blueprint.staged.yaml.
+# Ailleurs : database/ (importe par pg-shared-homelab), client Authentik (blueprints/apps-orilue-api.yaml).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

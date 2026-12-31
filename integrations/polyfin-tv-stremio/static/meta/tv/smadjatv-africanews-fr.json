@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "id": "smadjatv-africanews-fr",
+    "type": "tv",
+    "name": "Africanews",
+    "genres": [
+      "Info"
+    ],
+    "language": "fr"
+  }
+}

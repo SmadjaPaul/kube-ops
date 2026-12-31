@@ -46,6 +46,7 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-miniflux": ("miniflux", "miniflux-", r"^miniflux-assistant-seed$"),
           "k8s-wellness": ("wellness", "sparkyfitness-", r"^sparkyfitness-assistant-seed$"),
           "k8s-trek": ("trek", "trek-", r"^trek-assistant-seed$"),
+          "k8s-fantomes": ("fantomes", "fantomes-", r"^fantomes-assistant-seed$"),
           "k8s-mealie": ("mealie", "mealie-", r"^mealie-assistant-seed$"),
           "k8s-immich": ("immich", "immich-", r"^immich-assistant-seed$"),
           "k8s-rustical": ("rustical-pilot", "rustical-", r"^rustical-assistant-seed$"),
@@ -55,7 +56,8 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-karakeep": ("karakeep", "karakeep-", r"^karakeep-assistant-seed$"),
           "k8s-grist": ("grist", "grist-", r"^grist-assistant-seed$"),
           "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$"),
-          "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$")}
+          "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$"),
+          "k8s-bookorbit": ("media", "bookorbit-", r"^bookorbit-assistant-seed$")}
 ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
@@ -313,6 +315,11 @@ def world():
         "rb-trek": binding("k8s-trek", "trek"),
         "src-trek": source("trek-assistant-seed", "trek", "T5", "seed"),
         "copy-trek": copy_es("mcp-gateway-trek", "mcp-gateway", "k8s-trek", "trek-assistant-seed"),
+        "store-fantomes": store("k8s-fantomes", "fantomes"),
+        "role-fantomes": role("k8s-fantomes", "fantomes", ["fantomes-assistant-seed"]),
+        "rb-fantomes": binding("k8s-fantomes", "fantomes"),
+        "src-fantomes": source("fantomes-assistant-seed", "fantomes", "T5", "seed"),
+        "copy-fantomes": copy_es("mcp-gateway-fantomes", "mcp-gateway", "k8s-fantomes", "fantomes-assistant-seed"),
         "store-mealie": store("k8s-mealie", "mealie"),
         "role-mealie": role("k8s-mealie", "mealie", ["mealie-assistant-seed"]),
         "rb-mealie": binding("k8s-mealie", "mealie"),
@@ -363,6 +370,11 @@ def world():
         "rb-polyfin": binding("k8s-polyfin", "media"),
         "src-polyfin": source("polyfin-assistant-seed", "media", "T5", "seed"),
         "copy-polyfin": copy_es("mcp-gateway-polyfin", "mcp-gateway", "k8s-polyfin", "polyfin-assistant-seed"),
+        "store-bookorbit": store("k8s-bookorbit", "media"),
+        "role-bookorbit": role("k8s-bookorbit", "media", ["bookorbit-assistant-seed"]),
+        "rb-bookorbit": binding("k8s-bookorbit", "media"),
+        "src-bookorbit": source("bookorbit-assistant-seed", "media", "T5", "seed"),
+        "copy-bookorbit": copy_es("mcp-gateway-bookorbit", "mcp-gateway", "k8s-bookorbit", "bookorbit-assistant-seed"),
         "role-auth": role("k8s-auth", "auth", ["oidc-app"]), "role-db": role("k8s-databases", "databases", ["pg-app"]),
         "rb-auth": binding("k8s-auth", "auth"), "rb-db": binding("k8s-databases", "databases"),
         "src-auth": source("oidc-app", "auth", "T3", "APP_OIDC_CLIENT_SECRET"),

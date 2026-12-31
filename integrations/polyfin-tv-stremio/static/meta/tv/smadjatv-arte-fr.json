@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "id": "smadjatv-arte-fr",
+    "type": "tv",
+    "name": "Arte",
+    "genres": [
+      "Culture"
+    ],
+    "language": "fr"
+  }
+}

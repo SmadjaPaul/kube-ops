@@ -22,6 +22,8 @@ spec:
           - romm-mcp
           # PLT-797: same for the Immich MCP adapter (k8s/applications/media/immich/mcp.yaml).
           - immich-mcp
+          # PLT-1179: Orilue read API (k8s/optional/orilue-api/networkpolicy.yaml): its own DNS list, no API server, no LAN.
+          - orilue-api
           # « Mes photos » : the key tasks hold the seed and database credentials. Their own policy (DNS to kube-dns and
           # the Immich database, nothing else) is their whole egress: no DNS "*", no Kubernetes API, no 10.0.0.0/8.
           # Guarded by tests/harness/immich-assistant-test.sh.
@@ -40,6 +42,10 @@ spec:
           # Polyfin (musique) : même tâche, même garde (tests/harness/polyfin-assistant-test.sh).
           - polyfin-assistant
           - polyfin-assistant-grants
+          # BookOrbit (livres) : même tâche, même garde (tests/harness/bookorbit-assistant-cle-test.sh), et le traducteur de clé.
+          - bookorbit-assistant
+          - bookorbit-assistant-grants
+          - bookorbit-traducteur
       # PLT-390: preview namespaces get only their own minimal policy, never the
       # 10.0.0.0/8 allowance below (Cilium exposes namespace labels as selectors).
       - key: k8s:io.cilium.k8s.namespace.labels.smadja.dev/preview
@@ -116,6 +122,11 @@ spec:
           # PLT-1031: same for the Atlas runners (k8s/optional/github-actions-arc-atlas/egress-networkpolicy.yaml:
           # DNS, GitHub and PyPI only). Guarded by tests/harness/arc-runners-network-contract-test.sh.
           - arc-runners-atlas
+          # PLT-1031: same for the devices runners (k8s/optional/github-actions-arc-devices/egress-networkpolicy.yaml: DNS, GitHub, mise.jdx.dev and PyPI only). Guarded by tests/harness/arc-runners-network-contract-test.sh.
+          - arc-runners-devices
+          # PLT-1031: same for the agent-harness runners (both scale sets of the namespace; k8s/optional/github-actions-arc-agent-harness/:
+          # DNS, GitHub, npm, PyPI, ghcr.io, OSV and the agentgateway). Guarded by tests/harness/arc-runners-network-contract-test.sh.
+          - arc-runners-agent-harness
   enableDefaultDeny:
     ingress: false
     egress: false

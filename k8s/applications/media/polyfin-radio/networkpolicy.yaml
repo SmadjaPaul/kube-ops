@@ -1,0 +1,45 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: polyfin-radio
+  namespace: media
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: polyfin-radio
+  description: "Addon radios : lu par Polyfin (via Gateway/internal) ; sort seulement vers l'annuaire radio-browser.info"
+  ingress:
+    - fromEntities:
+        - ingress
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: polyfin
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    # Annuaire communautaire radio-browser.info : trois serveurs, noms exacts, HTTPS seulement.
+    - toFQDNs:
+        - matchName: de1.api.radio-browser.info
+        - matchName: de2.api.radio-browser.info
+        - matchName: fi1.api.radio-browser.info
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

@@ -5,7 +5,7 @@ metadata:
   name: fantomes
   namespace: fantomes
   annotations:
-    secret.reloader.stakater.com/reload: "fantomes-oidc,fantomes-cle,fantomes-messagerie"
+    secret.reloader.stakater.com/reload: "fantomes-oidc,fantomes-cle,fantomes-messagerie,fantomes-assistant-seed,fantomes-sonde"
 spec:
   # Une seule copie, toujours : la file d'envoi vit dans un seul processus.
   replicas: 1
@@ -36,7 +36,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: fantomes
-          image: ghcr.io/smadjapaul/f-ck_data_brokers:0.1.3@sha256:d4b12a62bfa7c4bdc0170366e693da770f0cb501c24f6fb60025e371ada53a44
+          image: ghcr.io/smadjapaul/f-ck_data_brokers:0.1.5@sha256:d9d14c9cb283daa596aa31d22bcdde20ba510148e8483f9af653f4ec376e4ff6
           envFrom:
             - secretRef: { name: fantomes-oidc }
             - secretRef: { name: fantomes-cle }
@@ -55,6 +55,13 @@ spec:
             - { name: SMTP_PORT, value: "465" }
             - { name: IMAP_HOTE, value: imap.migadu.com }
             - { name: MCP_ACTIF, value: "1" }
+            # Graine commune avec la passerelle MCP : elle en calcule la clé de chaque personne (docs/operations/fantomes.md).
+            - name: PASSERELLE_GRAINE
+              valueFrom: { secretKeyRef: { name: fantomes-assistant-seed, key: seed, optional: true } }
+            # Moteur de recherche isolé (moteur.yaml) : seul lui envoie une valeur à des sites tiers.
+            - { name: SONDE_URL, value: "http://fantomes-moteur:8080" }
+            - name: SONDE_CLE
+              valueFrom: { secretKeyRef: { name: fantomes-sonde, key: SONDE_CLE, optional: true } }
           ports:
             - { name: http, containerPort: 8080 }
             - { name: mesures, containerPort: 9090 }

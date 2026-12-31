@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "id": "smadjatv-euronews-en",
+    "type": "tv",
+    "name": "Euronews English",
+    "genres": [
+      "Info"
+    ],
+    "language": "en"
+  }
+}

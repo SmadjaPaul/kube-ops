@@ -88,10 +88,11 @@ catalog:
       retrieved: "2026-12-16"
       tier: peak
       condition: "pointe 01:00-04:00 et 06:00-10:00 UTC, lundi-vendredi hors jours feries chinois ; hors pointe : 0.15 / 0.60 / 0.003"
-  # PLT-1084 : images de Postmill. L'entree comptee est le texte du prompt, la sortie des jetons d'image.
+  # PLT-1084 : images de Postmill et de Rakazo. L'entree comptee est le texte du prompt, la sortie des jetons d'image.
   - model: MiniMax-H3-Image
     aliases:
       - chatgpt-image-latest
+      - images/rakazo
     usd_per_million_tokens:
       input: "2.30"
       output: "3.80"
@@ -102,4 +103,5 @@ catalog:
       tier: standard
       note: >-
         Entree texte et sortie image. La page ne publie pas de prix de cache : compte au prix
-        d'entree. L'entree image (1.50) n'est pas utilisee : Postmill n'envoie que du texte.
+        d'entree. L'entree image (1.50) n'est pas comptee : Postmill n'envoie que du texte ; une
+        retouche de Rakazo envoie une photo, dont le cout reel est donc un peu different.

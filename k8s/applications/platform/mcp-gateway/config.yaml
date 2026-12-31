@@ -951,6 +951,46 @@ binds:
                             value: {file: /secrets/postmill/api-key}
                         http:
                           requestTimeout: 170s
+          # PLT-1190 : essai d'une question a choix (elicitation MCP), donnees inventees. Une seule cible : avec plusieurs
+          # cibles, la passerelle n'annonce pas la version 2026-07-28 et la question devient du texte. Identite a part, pour Paul seul.
+          - name: essai-cartes
+            matches:
+              - path: {exact: /essai-cartes/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/essai-cartes/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/essai-cartes/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-essai-cartes/
+                audiences: [mcp-essai-cartes]
+                clientId: mcp-essai-cartes
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/essai-cartes/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: 'mcp.tool.target == "essai" && mcp.tool.name in ["proposer_creneau"]'
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: {requestTimeout: 20s}
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: essai
+                      mcp:
+                        host: http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/essai-cartes/token}
+                        http:
+                          requestTimeout: 15s
           # PLT-796 (D-2026-12-22-09, D-2026-12-23-05): Paul's personal agent, its own identity. It
           # receives the owner's personal services, in read and routine write as accepted there, and no
           # platform tool. Same rules, guards and upstreams
@@ -1729,8 +1769,10 @@ binds:
                             location: {header: {name: Api-Key}}
                         http:
                           requestTimeout: 19s
-          # Mes livres (BookOrbit) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Vous, Clés d'API, accès lecture et écriture) and puts it in their own connector (X-Cle-Personnelle).
+          # Mes livres (BookOrbit) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or paste
+          # (D-2026-12-28-03): the gateway computes sha256(seed:bookorbit:sub) from a seed made in the cluster and her signed Authentik subject; the
+          # translator of the bookorbit namespace turns it into the "bok_" token with its CRC32 that BookOrbit checks, and the task
+          # k8s/applications/media/bookorbit/assistant/ writes its hash on the account linked to that subject.
           # Allow list only; delete and administration are absent from bookorbit-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: livres
             matches:
@@ -1753,17 +1795,11 @@ binds:
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "livres" && mcp.tool.name in ["getMe", "listLibraries", "getLibrary", "searchBooks", "searchAll", "queryBooks", "getBook", "getBookProgress", "getBookRecommendations", "getReadingAttempts", "getBookAnnotations", "listReadingProgress", "listReadingHistory", "getReadingHistorySummary", "listCollections", "getCollection", "listCollectionBooks", "listSeries", "getSeriesBooks", "listAuthors", "getAuthor", "getAuthorBooks"]
+                      mcp.tool.target == "livres" && mcp.tool.name in ["getMe", "listLibraries", "getLibrary", "searchBooks", "searchAll", "queryBooks", "getBook", "getBookProgress", "getBookRecommendations", "getReadingAttempts", "getBookAnnotations", "listReadingProgress", "listReadingHistory", "getReadingHistorySummary", "listCollections", "getCollection", "listCollectionBooks", "listSeries", "getSeriesBooks", "listAuthors", "getAuthor", "getAuthorBooks"] && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${BOOKORBIT_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
-                      mcp.tool.target == "livres" && mcp.tool.name in ["setReadStatus", "setRating", "saveFileProgress", "createCollection", "updateCollection", "addBooksToCollection"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^bok_[A-Za-z0-9_-]{20,}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Vous, Clés d'API, accès lecture et écriture)."
+                      mcp.tool.target == "livres" && mcp.tool.name in ["setReadStatus", "setRating", "saveFileProgress", "createCollection", "updateCollection", "addBooksToCollection"] && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${BOOKORBIT_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1772,14 +1808,14 @@ binds:
                   targets:
                     - name: livres
                       openapi:
-                        host: https://livres.smadja.dev
+                        host: http://bookorbit-traducteur.media.svc.cluster.local:8080
                         schema: {file: /config/bookorbit-perso-openapi.json}
                       policies:
                         requestHeaderModifier:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${BOOKORBIT_ASSISTANT_SEED:-absent}:bookorbit:" + jwt.sub)'
                             location: {header: {name: X-Api-Key}}
                         http:
                           requestTimeout: 19s
@@ -3132,6 +3168,56 @@ binds:
                         backendAuth:
                           key:
                             expression: '"trekoa_" + sha256.encode("${TREK_ASSISTANT_SEED:-absent}:trek:" + jwt.sub)'
+          # Chasse aux fantômes de la personne, une connexion à part (« Ma chasse aux fantômes ») : lire et préparer, jamais
+          # confirmer ni envoyer (le serveur MCP de l'application n'a aucun outil pour cela). Sa clé est calculée ici,
+          # "fg_" + sha256(graine:fantomes:sujet), la graine est faite dans le cluster ; l'application ouvre le seul compte dont
+          # c'est le calcul. Aucun outil n'ajoute une adresse à chercher : seule la personne la déclare. docs/operations/fantomes.md.
+          - name: fantomes
+            matches:
+              - path: {exact: /fantomes/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/fantomes/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/fantomes/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-fantomes/
+                audiences: [mcp-fantomes]
+                clientId: mcp-fantomes
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/fantomes/mcp
+                  scopesSupported: [openid, offline_access, fantomes]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "fantomes" && mcp.tool.name in ["etat", "societes", "fiche_societe", "demandes", "demande", "lettre", "notes", "journal", "traces", "protection", "comptes_en_ligne", "adresses"]
+                      && has(jwt.apps) && type(jwt.apps) == list && "fantomes" in jwt.apps &&
+                      has(jwt.fantomes) && jwt.fantomes == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${FANTOMES_ASSISTANT_SEED:-absent}") >= 32
+                  - allow: >-
+                      mcp.tool.target == "fantomes" && mcp.tool.name in ["completer_profil", "preparer_demandes", "ecarter_lettre", "preparer_relances", "preparer_suite", "ajouter_note", "noter_trace", "conseiller_trace", "importer_comptes", "compte_pret", "chercher_adresse"]
+                      && has(jwt.apps) && type(jwt.apps) == list && "fantomes" in jwt.apps &&
+                      has(jwt.fantomes) && jwt.fantomes == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${FANTOMES_ASSISTANT_SEED:-absent}") >= 32
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
+              timeout:
+                requestTimeout: 120s  # chercher_adresse attend le moteur OSINT (90 s au plus)
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: fantomes
+                      mcp:
+                        host: http://fantomes.fantomes.svc.cluster.local:80/mcp
+                      policies:
+                        http:
+                          requestTimeout: 100s  # chercher_adresse attend le moteur (90 s au plus)
+                        backendAuth:
+                          key:
+                            expression: '"fg_" + sha256.encode("${FANTOMES_ASSISTANT_SEED:-absent}:fantomes:" + jwt.sub)'
           # Writes of the person, as a connection of its own (« Modifier mes applications »): off until she adds it. Paperless
           # classification and notes, state of her Miniflux articles; no deletion, no sharing, no web tool. Same computed tokens as
           # « Mes applications », so Paperless and Miniflux apply the rights of her account. Each lot needs its own signed scope.
@@ -4003,6 +4089,13 @@ binds:
                       "search_dashboards", "search_folders", "get_dashboard_by_uid", "get_dashboard_summary",
                       "get_dashboard_property", "get_dashboard_panel_queries", "list_dashboard_versions",
                       "get_annotations", "get_annotation_tags", "generate_deeplink"]
+                  # Highwater (cost tracking): the read tools of the read scope. Not request_collect or acknowledge_alert
+                  # (operate scope), and not the admin-only tools: the grant of this route holds `highwater:read` only.
+                  - &pfr13
+                    allow: >-
+                      mcp.tool.target == "highwater" && mcp.tool.name in [
+                      "spend_summary", "forecast", "budget_status", "service_spend", "subscription_spend",
+                      "list_alerts", "data_freshness"]
               mcpGuardrails:
                 processors:
                   # One memory is added, never replaced: no document_id (it would overwrite a document), no metadata,
@@ -4174,6 +4267,21 @@ binds:
                             value: {file: /secrets/grafana/token}
                         http:
                           requestTimeout: 15s
+                    # Highwater MCP (cost tracking). Highwater has its own OAuth server; this route does not use it: the
+                    # token is computed from a seed and written, as a hash, into Highwater by its task highwater-mcp-enrol
+                    # (grant `highwater:read` of Paul, 8 days, renewed every 6 hours). Same computation as that task.
+                    - &pf_highwater
+                      name: highwater
+                      mcp:
+                        host: http://highwater.highwater.svc.cluster.local/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            expression: '"hwat_" + sha256.encode("${HIGHWATER_MCP_SEED:-absent}:highwater:plateforme")'
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
+                        http:
+                          requestTimeout: 15s
           # Admin IA (D-2026-12-29-02, PLT-705): the external harnesses of Paul's Mac (Claude Code, Codex, Pi) share this
           # route and its own Authentik client, so the gateway log (`agent: jwt.aud`) tells them from Rakazo, which keeps
           # /plateforme/rakazo/mcp unchanged. Same reads and guards as Rakazo (anchors pfr*/pfg*), plus bounded Optio writes.
@@ -4210,6 +4318,7 @@ binds:
                   - *memoire_read
                   - *pfr11
                   - *pfr12
+                  - *pfr13
                   # Optio, bounded writes for external harnesses only (never Rakazo): pause or resume a definition, start
                   # one run of an existing definition, retry a run. Names read in optio v0.30.0 apps/api/src/services/controller-mcp.ts.
                   - allow: >-
@@ -4328,6 +4437,7 @@ binds:
                     - *rhdh_target
                     - *memoire_target
                     - *pf_graf
+                    - *pf_highwater
                     # UniFi Network (PLT-705, read only): six GET operations, key of a read-only local user. TLS is verified
                     # with the controller certificate in /config/unifi-ca-certificate.txt (self-signed, unifi.local, SHA-256 321f7878bb4f4e29fa90436b6aa57ca2f33a7c61224c826585aeabeae180b4a3, read on the LAN by the Mac, 29/12/2026).
                     - name: unifi
@@ -4408,7 +4518,7 @@ binds:
                        "trek": "Préparer un voyage : jours, lieux, réservations, budget et bagages.\nAu départ : aucun voyage à toi, c'est normal.\nPremiers pas :\n1. Ouvre voyages.smadja.dev et connecte-toi.\n2. Crée un voyage avec ses dates.\n3. Ajoute un lieu à un jour, puis invite un proche si tu veux.\nÀ savoir : pour que je lise et remplisse tes voyages, ajoute la connexion « Mes voyages » dans tes connecteurs ; rien à créer ni à coller, et je ne supprime ni ne partage rien. La recherche de lieux, la météo et les devises sont coupées.\nPrésentation (en anglais) : https://github.com/mauriceboe/TREK",
                        "karakeep": "Garder des liens et des pages à lire plus tard, et les retrouver.\nAu départ : aucun favori, c'est normal.\nPremiers pas :\n1. Ouvre favoris.smadja.dev et connecte-toi.\n2. Colle l'adresse d'une page pour la garder.\n3. Range tes favoris dans une liste, puis cherche un mot.\nÀ savoir : je ne peux pas lire tes favoris. N'y garde pas de mot de passe.\nGuide (en anglais) : https://docs.karakeep.app/",
                        "recos": "Chaque semaine, des playlists de musique faites pour toi dans Polyfin.\nAu départ : rien n'est activé, c'est normal.\nPremiers pas :\n1. Ouvre recos.smadja.dev et connecte-toi.\n2. Lis ce que tu acceptes, puis active.\n3. Valide le code sur https://tv.smadja.dev/admin/me/quick-connect avec ton compte Polyfin, puis confirme son nom.\nÀ savoir : ne valide jamais un code qu'on t'envoie. Je ne peux pas lire cette page.",
-                       "fantomes": "Demander aux sociétés qui revendent tes données de les effacer.\nAu départ : aucune demande, c'est normal.\nPremiers pas :\n1. Ouvre fantomes.smadja.dev et connecte-toi.\n2. Remplis ton profil, puis choisis des sociétés.\n3. Relis chaque lettre et confirme : elle part à ton nom, d'une adresse commune.\nÀ savoir : rien ne part sans ta confirmation. Les réponses arrivent dans la page, Paul peut aussi les lire. Je ne peux pas lire cette page.\nPrésentation : https://github.com/SmadjaPaul/f-ck_data_brokers"
+                       "fantomes": "Demander aux sociétés qui revendent tes données de les effacer.\nAu départ : aucune demande, c'est normal.\nPremiers pas :\n1. Ouvre fantomes.smadja.dev et connecte-toi.\n2. Remplis ton profil, puis choisis des sociétés.\n3. Relis chaque lettre et confirme : elle part à ton nom, d'une adresse commune.\nÀ savoir : rien ne part sans ta confirmation. Les réponses arrivent dans la page, Paul peut les lire. Pour que je prépare le travail, ajoute « Ma chasse aux fantômes » dans tes connecteurs (rien à coller) ; je ne confirme ni n'envoie rien.\nPrésentation : https://github.com/SmadjaPaul/f-ck_data_brokers"
                       },
                       "lecture": {"sparkyfitness": "La santé est une connexion à part, « Ma santé » : je lis tes repas, ton sport, ton poids et tes mesures dans SparkyFitness, sans rien y changer. Connecte-toi d'abord une fois à https://fitness.smadja.dev. Puis ouvre https://ai.smadja.dev/app?mcp, « Ajouter un serveur », nom « Ma santé », « Moi uniquement » si « Disponible pour » s'affiche, URL https://mcp.smadja.dev/sante/mcp, « Ajouter un serveur », puis « Connecter OAuth », lis la page et accepte. Pour arrêter : retire « Ma santé » ; le reste ne change pas.", "miniflux": "Je lis les sites que tu suis dans Actualités et leurs articles, sans rien y changer. Connecte-toi d'abord une fois à actualites.smadja.dev, puis ouvre https://ai.smadja.dev/app?mcp et ajoute le serveur « Mes applications » (URL https://mcp.smadja.dev/famille/demandes/mcp) ; s'il est déjà là, retire-le et ajoute-le de nouveau. Puis « Connecter OAuth », lis la page et accepte. Pour arrêter : retire « Mes applications ».", "paperless": "Je cherche et je lis les documents que Paperless te montre, sans rien y changer. Connecte-toi d'abord une fois à documents.smadja.dev, puis ouvre https://ai.smadja.dev/app?mcp et ajoute le serveur « Mes applications » (URL https://mcp.smadja.dev/famille/demandes/mcp) ; s'il est déjà là, retire-le et ajoute-le de nouveau. Puis « Connecter OAuth », lis la page et accepte. Pour arrêter : retire « Mes applications ».", "immich": "Photos, sans clé à créer : après ton oui, je lis dates, lieux, liens, albums, personnes, pas les images. Suis la `liaison` de Photos. Pour arrêter : supprime les connexions Mes photos et Mes albums, et dans Photos les clés Assistant et Assistant albums.", "mealie": "Je lis les recettes, communes à tous, et les menus et courses de chez toi, sans rien y changer. Ouvre d'abord Mealie une fois (https://recettes.smadja.dev), et demande à Paul de t'y placer chez toi. Puis relie « Mes applications » (déjà relié : retire-le et ajoute-le de nouveau) et accepte la ligne sur les recettes. Pour arrêter : retire « Mes applications ». Si les recettes manquent, dis-le à Paul.", "opencloud": "En essai. Seulement les fichiers texte de ton dossier « Agent », et seulement après ton oui. Ensuite : ouvre https://ai.smadja.dev/app?mcp, « Ajouter un serveur », nom « Mes fichiers », « Moi uniquement » si « Disponible pour » s'affiche, URL https://mcp.smadja.dev/fichiers/mcp, « Ajouter un serveur », puis « Connecter OAuth » et accepte. Pour arrêter : dans tes connecteurs (même adresse), supprime « Mes fichiers ». Si tu bloques, dis-le à Paul."},
                       "liaisons": {"consigne": "Suis `liaison` seulement si la personne veut relier l'application à toi. Dis d'abord `duree` et `ce_que_je_vois`, puis donne une seule étape à la fois, mot pour mot, et attends. À la fin, dis `laisser_eteint`. Ne demande jamais de clé, n'en répète jamais une. Si la personne la colle ici, dis `cle_collee`. Si elle bloque, dis `bloque` et propose de prévenir Paul ; après son oui, appelle l'outil des demandes avec `liaison` et `confirmation` seulement. Sans cet outil, elle prévient Paul.",

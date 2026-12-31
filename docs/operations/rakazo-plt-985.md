@@ -220,9 +220,28 @@ La PR de bascule (cette section en décrit le contenu ; elle suit la fusion du l
 4. Réglages d'interface de Rakazo : « Allow Never ask mode » et « Allow permanent approvals » désactivés, plafond de dépense à 0, règles Ask sur la navigation et les actions du navigateur, Block sur le shell et les fichiers.
 5. Preuves `RUNTIME` avec le compte de test : pod sous gVisor, écran distant, site de démonstration joignable, nœud, API Kubernetes, LAN et métadonnées injoignables (Hubble), second bot refusé, identifiant canari absent des journaux, paiement refusé.
 
-Tant que `botsAdmis` est vide, la garde refuse tout ordinateur : la bascule est donc sans effet utilisable jusqu'à la PR d'une ligne qui y inscrit l'identifiant du bot de test (compte fictif, à créer par Paul ou avec son accord).
+`botsAdmis` contient la seule clé d'ordinateur de l'espace d'essai : la garde refuse tout autre ordinateur.
 
 Retour arrière : remettre `SANDBOX_PROVIDER: none`, supprimer les pods du namespace, retirer le jeton du ServiceAccount.
+
+**En pause depuis le 31/12/2026** (`SANDBOX_PROVIDER: none`). Le fournisseur vaut pour toute l'instance : Rakazo proposait
+l'ordinateur à chaque bot, et la garde le refusait hors de l'organisation d'essai. Un outil d'ordinateur refusé fait
+échouer tout le tour. Le 31/12 à 14:40 UTC, une création d'image d'un proche a échoué ainsi : « The computer did not
+start », 8 refus de la garde dans le journal de l'API Kubernetes.
+La garde, le namespace, les règles réseau et le jeton du ServiceAccount restent en place.
+
+Condition pour remettre `SANDBOX_PROVIDER: kubernetes` sur cette instance : **l'ordinateur de chaque bot est admis**.
+
+- `botsAdmis` contient la clé de chaque ordinateur, c'est-à-dire la valeur de l'étiquette `rakazo-bot-id`. Elle désigne un
+  ordinateur, pas une organisation : `team-…` pour celui d'un espace, l'identifiant du bot pour un ordinateur « Private »,
+  `member-…` (aléatoire, inconnu avant sa création) pour un bot utilisé en chat privé par un membre.
+- Le quota de `rakazo-sandboxes` (un pod, 2 CPU, 3 Gi) couvre les ordinateurs ouverts en même temps, mémoire et stockage
+  éphémère compris.
+
+Retirer les outils d'ordinateur d'un bot (`disabledBuiltinTools`) ne suffit pas en v0.43.0 : `skill_read` sur un skill à
+scripts, `message_bot` et `message_group` avec un fichier, un connecteur qui reçoit un fichier et les routines `command` ou
+`files` démarrent encore l'ordinateur, et un refus fait échouer le tour. Aucun interrupteur par organisation n'a été trouvé
+dans cette version. Sinon, l'ordinateur attend un interrupteur amont par bot ou une instance de Rakazo séparée.
 
 ## Premier déploiement
 
@@ -307,6 +326,14 @@ Preuve (RUNTIME, NOT_TESTED) : le journal du Job rend une ligne, sans valeur sec
 chez MiniMax, comme le texte. Un proche qui relie son ordinateur Mac ou Windows envoie aussi à MiniMax les captures
 d'écran que son assistant regarde. L'approbation automatique de son compte utilise le même modèle, DeepSeek-Flash.
 Photo jointe par un proche, et texte piégé avec DeepSeek-Flash : NOT_TESTED.
+
+**Images créées ou retouchées** : l'outil natif `generate_image` est réglé pour toute l'instance (`MEDIA_GENERATION_*`),
+sans clé à coller. Il crée une image, ou retouche jusqu'à 4 photos (jointes au chat, déjà créées, ou fichiers
+de l'ordinateur du bot). En mode Auto (défaut), le modèle d'approbation, DeepSeek-Flash, peut accepter seul ; une
+confirmation humaine à chaque image exige le mode Ask ou une règle Ask sur `generate_image`. L'outil est absent des
+tickets du tableau, présent dans les routines et les webhooks. Plafond : 40 demandes par 24 h pour tous les comptes. Retour
+arrière : `MEDIA_GENERATION_PROVIDER: disabled`. Limites et modèle :
+[agentgateway-rakazo.md](agentgateway-rakazo.md#images-imagesrakazo). Image réelle et retouche : NOT_TESTED.
 
 **Photos jointes, propriétaire** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
 alors au modèle, sans ordinateur ni sandbox. Une connexion nouvelle le porte dès sa création. Sur une connexion déjà là,

@@ -1,0 +1,37 @@
+# Graine de l'acces des agents personnels de chaque personne à Chasse aux fantômes, faite dans le cluster : aucun geste, aucune copie
+# hors de lui. La passerelle MCP la lit par le store k8s-fantomes ; le conteneur cle-assistant la monte. CreatedOnce +
+# Orphan : un Secret supprime n'est pas recree ; la rotation se fait en renommant l'ExternalSecret source
+# (docs/operations/fantomes.md).
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: fantomes-assistant-seed
+  namespace: fantomes
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  length: 48
+  digits: 10
+  symbols: 0
+  allowRepeat: true
+  secretKeys: [seed]
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: fantomes-assistant-seed
+  namespace: fantomes
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: fantomes-assistant-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: fantomes-assistant-seed

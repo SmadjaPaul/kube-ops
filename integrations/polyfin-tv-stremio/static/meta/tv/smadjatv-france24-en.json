@@ -1,0 +1,11 @@
+{
+  "meta": {
+    "id": "smadjatv-france24-en",
+    "type": "tv",
+    "name": "France 24 English",
+    "genres": [
+      "Info"
+    ],
+    "language": "en"
+  }
+}

@@ -56,6 +56,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["miniflux", "http://miniflux.miniflux.svc.cluster.local:80"],
        ["web", "https://api.tavily.com"],
        ["accueil", "http://127.0.0.1:3001"], ["etat", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"]]},
+     # PLT-1190: choice question on invented data, single target, its own client.
+     "essai-cartes": {client: "mcp-essai-cartes", targets: [["essai", "http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp"]]},
      # Agents of the relatives (D-2026-12-25-02): Home Assistant only.
      "maureen-agent": {client: "mcp-maureen-agent", targets: [$ha]},
      "maison-agent": {client: "mcp-maison-agent", targets: [$ha]},
@@ -67,7 +69,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["optio", "http://optio-api.optio.svc.cluster.local:4000/api/mcp"],
        ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
        ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
-       ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"]]},
+       ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"],
+       ["highwater", "http://highwater.highwater.svc.cluster.local/mcp"]]},
      "plateforme-admin-ia": {client: "mcp-plateforme-admin-ia", targets: [
        ["linear", "https://mcp.linear.app/mcp/readonly"], ["linearwrite", "https://mcp.linear.app/mcp"],
        ["argo", "http://argocd-mcp.agent-observers.svc.cluster.local:3000/mcp"],
@@ -77,13 +80,14 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["rhdh", "http://rhdh-poc-developer-hub.rhdh-poc.svc.cluster.local:7007/api/mcp-actions/v1"],
        ["memoire", "http://hindsight-api.hindsight-personal.svc.cluster.local:8888/mcp/agents-homelab/"],
        ["graf", "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp"],
+       ["highwater", "http://highwater.highwater.svc.cluster.local/mcp"],
        ["unifi", "https://10.0.20.1"]]},
      "recettes": {client: "mcp-recettes", targets: [["recettes", "https://mealie.smadja.dev"]]},
      "budget": {client: "mcp-budget", targets: [["budget", "https://sure.smadja.dev"]]},
      "cuisine": {client: "mcp-cuisine", targets: [["cuisine", "http://mealie-assistant.mealie.svc.cluster.local:8080"]]},
      "galerie": {client: "mcp-galerie", targets: [["galerie", "https://photos.smadja.dev"]]},
      "musique": {client: "mcp-musique", targets: [["musique", "https://tv.smadja.dev"]]},
-     "livres": {client: "mcp-livres", targets: [["livres", "https://livres.smadja.dev"]]},
+     "livres": {client: "mcp-livres", targets: [["livres", "http://bookorbit-traducteur.media.svc.cluster.local:8080"]]},
      "jeux": {client: "mcp-jeux", targets: [["jeux", "https://jeux.smadja.dev"]]},
      "favoris": {client: "mcp-favoris", targets: [["favoris", "http://web.karakeep.svc.cluster.local:3000"]]},
      "tableaux": {client: "mcp-tableaux", targets: [["tableaux", "https://grist.smadja.dev"]]},
@@ -102,6 +106,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        method: "request.path.endsWith(\"/\") ? \"PROPFIND\" : \"GET\""},
      "sante": {client: "mcp-sante", targets: [["sante", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"]]},
      "voyages": {client: "mcp-voyages", targets: [["trek", "https://voyages.smadja.dev/mcp"]]},
+     "fantomes": {client: "mcp-fantomes", targets: [["fantomes", "http://fantomes.fantomes.svc.cluster.local:80/mcp"]]},
      "modifier": {client: "mcp-modifier", targets: [["documents", "http://paperless-mcp.paperless.svc.cluster.local:3000/mcp"],
        ["actualites", "http://miniflux.miniflux.svc.cluster.local:80"]]},
      "famille-demandes": {client: "mcp-famille-demandes", targets: [["demandes", "https://mcp.linear.app/mcp"],
@@ -147,13 +152,18 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
         $llm.policies | tostring | select(contains("response.body"))] == [];
       "a shared policy must not read the response body: it would hold back the streams of every key"),
     check([$keys[] | select(.metadata.name == "rakazo-famille") | [.key, .allowedModels]]
-        == [["$RAKAZO_FAMILLE_AGENTGATEWAY_KEY", ["personal/famille"]]];
-      "the rakazo-famille key must exist once and admit personal/famille only"),
+        == [["$RAKAZO_FAMILLE_AGENTGATEWAY_KEY", ["personal/famille", "images/rakazo"]]];
+      "the rakazo-famille key must exist once and admit personal/famille and images/rakazo only"),
     check([$keys[] | select(.metadata.name == "rakazo-famille") | .budgets[] | del(.name)]
         == [{limit: {unit: "Tokens", amount: 10000000}, window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
       "the rakazo-famille key must have one blocking budget of 10,000,000 tokens per 24 h window"),
     check([$keys[] | select((.allowedModels // []) | index("personal/famille")) | .metadata.name] == ["rakazo-famille"];
       "personal/famille must be admitted by the rakazo-famille key only"),
+    check([$keys[] | select((.allowedModels // ["images/rakazo"]) | any(. == "images/rakazo" or contains("*"))) | .metadata.name] == ["rakazo-famille"];
+      "images/rakazo must be admitted by the rakazo-famille key only"),
+    check([$c.policies[]?.policy.localRateLimit?.conditional[]? | select(.condition | contains("rakazo-famille")) | del(.condition)]
+        == [{type: "requests", maxTokens: 40, tokensPerFill: 40, fillInterval: "24h"}];
+      "the images of Rakazo must have one cap of 40 requests per 24 h"),
     check([$llm.models[] | select(.name == "personal/famille") | .params]
         == [{baseUrl: "https://api.minimax.io/v1", model: "DeepSeek-Flash", apiKey: "$MINIMAX_API_KEY"}]
         and ([$llm.virtualModels[]? | select(.name == "personal/famille")] == []);
@@ -258,6 +268,7 @@ with open(f"{work}/gateway.log", "w") as log:
             except OSError: time.sleep(0.1)
         for name, alias, allowed in (("rakazo-famille", "personal/famille", True), ("rakazo", "personal/rakazo", True),
                                      ("rakazo-famille", "personal/rakazo", False),
+                                     ("rakazo", "images/rakazo", False),
                                      ("rakazo-famille", "personal/rakazo-claude", False),
                                      ("rakazo-famille", "personal/rakazo-minimax", False),
                                      ("rakazo", "personal/famille", False)):

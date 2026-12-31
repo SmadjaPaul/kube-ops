@@ -58,6 +58,7 @@ spec:
             # PLT-1112 : la recherche de connecteurs de l interface ne rend que « Mes applications » (route catalogue-maison de
             # mcp-gateway). Ici et pas dans rakazo-config : le worker garde l annuaire public pour les bots.
             - {name: INTEGRATIONS_CATALOG_URL, value: "https://mcp.smadja.dev/"}
+            - {name: MEDIA_GENERATION_API_KEY, valueFrom: {secretKeyRef: {name: rakazo-llm-famille, key: RAKAZO_LOCAL_MODELS_API_KEY}}}
           ports:
             - {name: http, containerPort: 3100}
           startupProbe:

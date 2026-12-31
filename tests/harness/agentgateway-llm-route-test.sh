@@ -80,8 +80,10 @@ if [p["policy"]["localRateLimit"] for p in limits] != [{"conditional": [{
         "condition": 'request.path == "/v1/images/generations" && apiKey.name == "postmill"',
         "type": "requests", "maxTokens": 100, "tokensPerFill": 100, "fillInterval": "24h"}, {
         "condition": 'request.path == "/v1/images/generations" && apiKey.owner == "personne"', "key": "apiKey.name",
-        "type": "requests", "maxTokens": 20, "tokensPerFill": 20, "fillInterval": "24h"}]}]:
-    errors.append("images : 100 requetes par 24 h pour la cle postmill, 20 pour chaque personne")
+        "type": "requests", "maxTokens": 20, "tokensPerFill": 20, "fillInterval": "24h"}, {
+        "condition": 'request.path in ["/v1/images/generations", "/v1/images/edits"] && apiKey.name == "rakazo-famille"',
+        "type": "requests", "maxTokens": 40, "tokensPerFill": 40, "fillInterval": "24h"}]}]:
+    errors.append("images : 100 requetes par 24 h pour la cle postmill, 20 pour chaque personne, 40 pour Rakazo")
 if len(image.get("authorization", {}).get("rules", [])) != 1 \
         or image.get("transformation") != {"model": '"MiniMax-H3-Image"', "response_format": '"b64_json"'}:
     errors.append("modele image : /v1/images/generations seulement, renomme en MiniMax-H3-Image, reponse en base64")

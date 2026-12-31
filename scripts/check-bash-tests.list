@@ -365,6 +365,8 @@ tests/harness/sqlite-copie-commune-test.sh
 tests/harness/finops-collecte-test.sh
 tests/harness/unifi-mcp-filter-test.sh
 tests/harness/contacts-mcp-test.sh
+tests/harness/essai-cartes-mcp-test.sh
 tests/harness/rustical-inscription-test.sh
 tests/harness/karakeep-assistant-cle-test.sh
 tests/harness/grist-assistant-cle-test.sh
+tests/harness/bookorbit-assistant-cle-test.sh

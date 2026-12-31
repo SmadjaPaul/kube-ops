@@ -78,6 +78,13 @@ spec:
             app: karakeep-web
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Chasse aux fantômes, serveur MCP de l'application : clé calculée par personne (route fantomes).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: fantomes
+            app.kubernetes.io/name: fantomes
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
     # SilverBullet file API, notes of the personal agent (PLT-806).
     - toEndpoints:
         - matchLabels:
@@ -167,6 +174,13 @@ spec:
             app.kubernetes.io/name: contacts-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Test server of the choice question, invented data (PLT-1190).
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app.kubernetes.io/name: essai-cartes-mcp
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
     # Mail MCP adapter, read only (D-2026-12-23-05).
     - toEndpoints:
         - matchLabels:
@@ -211,6 +225,14 @@ spec:
             app.kubernetes.io/name: developer-hub
       toPorts:
         - ports: [{port: "7007", protocol: TCP}]
+    # Highwater MCP (cost tracking, read scope), routes plateforme: the web pod only; the allowlist is in the routes.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: highwater
+            app.kubernetes.io/name: highwater
+            app.kubernetes.io/component: web
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
     # Files of each person (route /fichiers/mcp): the OpenCloud server only.
     - toEndpoints:
         - matchLabels:
@@ -247,14 +269,14 @@ spec:
             app.kubernetes.io/name: pinepods
       toPorts:
         - ports: [{port: "8040", protocol: TCP}]
-    # Books of each person (route /livres/mcp): Gateway backend leg of livres.smadja.dev, the BookOrbit server only. Games (route
-    # /jeux/mcp) go through the KEDA interceptor rule above.
+    # Books of each person (route /livres/mcp): the key translator of the namespace media, which relays to BookOrbit
+    # (k8s/applications/media/bookorbit/assistant.yaml). Games (route /jeux/mcp) go through the KEDA interceptor rule above.
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: media
-            app.kubernetes.io/name: bookorbit
+            app.kubernetes.io/name: bookorbit-traducteur
       toPorts:
-        - ports: [{port: "3000", protocol: TCP}]
+        - ports: [{port: "8080", protocol: TCP}]
     # Music of each person (route /musique/mcp, docs/operations/assistants-musique.md): Gateway backend leg (cilium/cilium#47617) of
     # tv.smadja.dev, the Polyfin server only. Polyfin already admits the Gateway ("ingress" entity) on 8096.
     - toEndpoints:

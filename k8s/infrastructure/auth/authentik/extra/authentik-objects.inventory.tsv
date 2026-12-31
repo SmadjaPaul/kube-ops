@@ -38,6 +38,7 @@ application	mcp-maison-agent
 application	mcp-modifier
 application	mcp-paul-agent
 application	mcp-paul-agent-postmill
+application	mcp-essai-cartes
 application	mcp-paul-claude-code
 application	mcp-paul-hermes
 application	mcp-photos
@@ -48,6 +49,7 @@ application	mcp-plateforme-rakazo
 application	mcp-recettes
 application	mcp-sante
 application	mcp-voyages
+application	mcp-fantomes
 application	mcp-budget
 application	mcp-cuisine
 application	mcp-galerie
@@ -80,6 +82,7 @@ application	searxng
 application	sonarr
 application	sparkyfitness
 application	optio
+application	orilue-api
 application	backstage
 application	miniflux
 application	postmill
@@ -154,6 +157,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers-echange
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent-postmill
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/essai-cartes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-claude-code
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-hermes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/photos
@@ -165,6 +169,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/recettes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/modifier
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/sante
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/voyages
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fantomes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/polyfin
@@ -173,6 +178,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/herme
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/rustical
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/sparkyfitness
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/optio
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-api
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/backstage
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/miniflux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/postmill

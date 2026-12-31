@@ -206,6 +206,7 @@ REDIRECTS = {
     "mcp-fichiers": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-sante": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-voyages": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-fantomes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-modifier": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-photos-albums": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-paul-agent": [
@@ -235,6 +236,7 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "http://127.0.0.1:8460/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
+    "mcp-essai-cartes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-engineering": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
     ],
@@ -283,7 +285,7 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
 # figure ici. vikunja : Access abandonne, application proposee a l'assistant par le module `taches` (assistants-modules.md). ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "mcp-maison-agent", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-voyages", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", "ntfy", "invoice-ninja"}
+SANS_FICHE = {"cloudflare", "vikunja", "mcp-maison-agent", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-voyages", "mcp-fantomes", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", "ntfy", "invoice-ninja"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -452,7 +454,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante", "voyages"] + [f"{p}-agent" for p in PROCHES + COMMUNS]
+IDENTITIES_FIRST = ["essai-cartes", "famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante", "voyages", "fantomes"] + [f"{p}-agent" for p in PROCHES + COMMUNS]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -613,7 +615,15 @@ PLATFORM = {
              "get_dashboard_property get_dashboard_panel_queries list_dashboard_versions get_annotations "
              "get_annotation_tags generate_deeplink",
              "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp", "/secrets/grafana/token"),
+    # Highwater (suivi des couts), lecture seule : la cle n'est pas un fichier, elle est calculee de la graine (HIGHWATER_CLE).
+    "highwater": ("spend_summary forecast budget_status service_spend subscription_spend list_alerts data_freshness",
+                  "http://highwater.highwater.svc.cluster.local/mcp", None),
 }
+HIGHWATER_CLE = '"hwat_" + sha256.encode("${HIGHWATER_MCP_SEED:-absent}:highwater:plateforme")'
+# Meme formule dans la tache d'inscription de Highwater : un ecart ferme le MCP sans bruit.
+_hw = open("k8s/applications/tools/highwater/workloads.yaml").read()
+if "'hwat_' || encode(sha256(convert_to($1 || ':highwater:plateforme', 'UTF8')), 'hex')" not in _hw or "highwater:read" not in _hw:
+    errors.append("highwater: la tache d'inscription ne calcule plus le jeton comme la passerelle, ou n'est plus en lecture seule")
 # D-2026-12-29-02 : admin IA des harnesses externes, mêmes lectures et gardes que Rakazo, plus trois écritures Optio bornées
 # (noms lus dans optio v0.30.0, apps/api/src/services/controller-mcp.ts : le préfixe optio_ s'ajoute à chaque outil).
 OPTIO_WRITES = "optio_set_work_enabled optio_run_work optio_control_run"
@@ -993,6 +1003,9 @@ for person in PROCHES + COMMUNS:  # Home Assistant seul ; ni agenda, ni service 
                "/secrets/ha/token")})
 RAKAZO["paul-agent"][2]["contacts"] = ("list_addressbooks search_contacts get_contact",
                                        "http://contacts-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/contacts/token")
+# PLT-1190 : essai de la question a choix, donnees inventees, seule cible de sa route, identite a part.
+RAKAZO["essai-cartes"] = ("essai-cartes", "mcp-essai-cartes", {
+    "essai": ("proposer_creneau", "http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/essai-cartes/token")})
 if MAIL_ON:
     RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
                                     "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
@@ -1109,6 +1122,21 @@ TREK_TARGET = {"requestHeaderModifier": {"remove": ["mcp-protocol-version"]}, "h
 RAKAZO["voyages"] = ("voyages", "mcp-voyages", {"trek": (TREK_TOOLS, "https://voyages.smadja.dev/mcp", None)})
 TREK_FAMILY_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "trek" in jwt.apps && has(jwt.voyages) && jwt.voyages == true'
                      + TREK_GUARD)
+# « Ma chasse aux fantomes » (fantomes.md) : serveur MCP de l'application, cle fg_ calculee du sujet signe ; lire et preparer,
+# aucun outil ne confirme, n'envoie ni n'ajoute d'adresse a chercher.
+FANTOMES_TOOLS = ("etat societes fiche_societe demandes demande lettre notes journal traces protection comptes_en_ligne adresses "
+                  "completer_profil preparer_demandes ecarter_lettre preparer_relances preparer_suite ajouter_note noter_trace conseiller_trace "
+                  "importer_comptes compte_pret chercher_adresse")
+RAKAZO["fantomes"] = ("fantomes", "mcp-fantomes", {"fantomes": (FANTOMES_TOOLS, "http://fantomes.fantomes.svc.cluster.local:80/mcp", None)})
+FANTOMES_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "fantomes" in jwt.apps && has(jwt.fantomes) && jwt.fantomes == true'
+                  ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${FANTOMES_ASSISTANT_SEED:-absent}") >= 32')
+FANTOMES_TARGET = {"http": {"requestTimeout": "100s"},
+                   "backendAuth": {"key": {"expression": '"fg_" + sha256.encode("${FANTOMES_ASSISTANT_SEED:-absent}:fantomes:" + jwt.sub)'}}}
+if [(r["name"], t["policies"]) for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
+        if "FANTOMES_ASSISTANT_SEED" in json.dumps(t)] != [("fantomes", FANTOMES_TARGET)]:
+    errors.append("fantomes: cle differente de celle revue, ou calculee ailleurs que sur la route fantomes")
+if re.search("confirm|envoy|send|supprim|delete|ajouter_adresse|retirer", FANTOMES_TOOLS):
+    errors.append("fantomes: un outil de confirmation, d'envoi, de suppression ou d'ajout d'adresse est admis")
 if [(r["name"], t["policies"]) for r in routes for b in r["backends"] for t in b["mcp"]["targets"]
         if "TREK_ASSISTANT_SEED" in json.dumps(t)] != [("paul-agent", TREK_TARGET), ("voyages", TREK_TARGET)]:
     errors.append("trek: jeton different de celui revu, ou calcule ailleurs que sur la route de l'agent personnel et « Mes voyages »")
@@ -1162,6 +1190,9 @@ CALCULEES = {
     "budget": ("SURE", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                         "backendAuth": {"key": {"expression": 'sha256.encode("${SURE_ASSISTANT_SEED:-absent}:sure:" + jwt.sub)',
                                                 "location": {"header": {"name": "x-api-key"}}}}}),
+    "livres": ("BOOKORBIT", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                             "backendAuth": {"key": {"expression": 'sha256.encode("${BOOKORBIT_ASSISTANT_SEED:-absent}:bookorbit:" + jwt.sub)',
+                                                     "location": {"header": {"name": "X-Api-Key"}}}}}),
     "tableaux": ("GRIST", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                            "backendAuth": {"key": {"expression": 'sha256.encode("${GRIST_ASSISTANT_SEED:-absent}:grist:" + jwt.sub)'}}}),
     "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
@@ -1205,7 +1236,7 @@ RAKAZO['taches'] = ('taches', 'mcp-taches', {'taches': (' '.join(MODULES['taches
 MODULES['podcasts'] = ('pinepods-perso-openapi.json', '/api/data', ['getMyUserId', 'listPodcasts', 'listRecentEpisodes', 'listPodcastEpisodes', 'listHistory', 'listQueue', 'listSaved', 'homeOverview', 'searchSubscribed', 'searchNewPodcasts'], ['subscribePodcast', 'queueEpisode', 'saveEpisode', 'markEpisodeCompleted', 'markEpisodeUncompleted'], '^[A-Za-z0-9]{16,128}$', 'Api-Key')
 RAKAZO['podcasts'] = ('podcasts', 'mcp-podcasts', {'podcasts': (' '.join(MODULES['podcasts'][2] + MODULES['podcasts'][3]), 'openapi https://podcasts.smadja.dev /config/pinepods-perso-openapi.json', None)})
 MODULES['livres'] = ('bookorbit-perso-openapi.json', '/api/v1', ['getMe', 'listLibraries', 'getLibrary', 'searchBooks', 'searchAll', 'queryBooks', 'getBook', 'getBookProgress', 'getBookRecommendations', 'getReadingAttempts', 'getBookAnnotations', 'listReadingProgress', 'listReadingHistory', 'getReadingHistorySummary', 'listCollections', 'getCollection', 'listCollectionBooks', 'listSeries', 'getSeriesBooks', 'listAuthors', 'getAuthor', 'getAuthorBooks'], ['setReadStatus', 'setRating', 'saveFileProgress', 'createCollection', 'updateCollection', 'addBooksToCollection'], '^bok_[A-Za-z0-9_-]{20,}$', 'X-Api-Key')
-RAKAZO['livres'] = ('livres', 'mcp-livres', {'livres': (' '.join(MODULES['livres'][2] + MODULES['livres'][3]), 'openapi https://livres.smadja.dev /config/bookorbit-perso-openapi.json', None)})
+RAKAZO['livres'] = ('livres', 'mcp-livres', {'livres': (' '.join(MODULES['livres'][2] + MODULES['livres'][3]), 'openapi http://bookorbit-traducteur.media.svc.cluster.local:8080 /config/bookorbit-perso-openapi.json', None)})
 MODULES['jeux'] = ('romm-perso-openapi.json', '/api', ['getMe', 'getStats', 'listPlatforms', 'getPlatform', 'listRoms', 'getRom', 'getSimilarRoms', 'getRomNotes', 'getRecommendations', 'listCollections', 'getCollection', 'listSmartCollections', 'listVirtualCollections', 'listSaves', 'getSave', 'listStates', 'getState', 'listPlaySessions', 'listFirmware'], ['updateRomUser', 'setSaveFavorite', 'setStateFavorite', 'addRomsToCollection'], '^rmm_[A-Za-z0-9_-]+$', None)
 RAKAZO['jeux'] = ('jeux', 'mcp-jeux', {'jeux': (' '.join(MODULES['jeux'][2] + MODULES['jeux'][3]), 'openapi https://jeux.smadja.dev /config/romm-perso-openapi.json', None)})
 # « Ma cuisine » : Mealie, lectures et ecritures ordinaires, cle calculee pour la personne (plus de cle collee, D-2026-12-28-03).
@@ -1247,8 +1278,6 @@ CLES_POLITIQUES = {
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "brouillons": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "50s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
-    "livres": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "X-Api-Key"}}}}},
     "recettes": {"requestHeaderModifier": {"remove": CLES_ENTETES}, "http": {"requestTimeout": "19s"},
                  "backendAuth": {"key": {"expression": 'request.headers["x-recettes-key"]'}}}}
 if config["config"].get("sensitiveHeaders") != CLES_ENTETES:
@@ -1366,6 +1395,10 @@ for route in routes:
             if not text.endswith(ACTUALITES_GUARD):
                 errors.append(f"{name}: actualites ouvertes sans application, sujet ou graine")
             text = text.removesuffix(ACTUALITES_GUARD)
+        if name == "fantomes":
+            if not text.endswith(FANTOMES_GUARD):
+                errors.append(f"{name}: fantomes ouverts sans application, accord, sujet signe ou graine")
+            text = text.removesuffix(FANTOMES_GUARD)
         if name == "voyages":
             if not text.endswith(TREK_FAMILY_GUARD):
                 errors.append(f"{name}: voyages ouverts sans application, accord, sujet signe ou graine")
@@ -1575,7 +1608,7 @@ for route in routes:
                        else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
                        else [applications_guard, ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-runner"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "cuisine") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "fantomes", "cuisine", "essai-cartes") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1685,7 +1718,7 @@ for route in routes:
             errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     # Ces adaptateurs refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
-    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire", "contacts") and "mcp-protocol-version" not in
+    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire", "contacts", "highwater") and "mcp-protocol-version" not in
            t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
         errors.append(f"{name}: les cibles pl, bookorbit, romm, sure, mail et memoire doivent retirer l'en-tete mcp-protocol-version")
     if name in RAKAZO:
@@ -1705,7 +1738,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["podcasts"] if name == "podcasts" else ["photos_edition"] if name == "galerie" else ["musique"] if name == "musique" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["fantomes"] if name == "fantomes" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["podcasts"] if name == "podcasts" else ["photos_edition"] if name == "galerie" else ["musique"] if name == "musique" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1786,12 +1819,18 @@ for route in routes:
             continue  # cle calculee pour la personne : comparee a MEALIE_TARGET
         if name == "cuisine" and target["name"] == "cuisine" and value is None:
             continue  # cle calculee pour la personne : comparee a CUISINE_TARGET
+        if name == "fantomes" and target["name"] == "fantomes" and value is None:
+            continue  # cle calculee pour la personne : comparee a FANTOMES_TARGET
         if name == "voyages" and target["name"] == "trek" and value is None:
             continue  # jeton calcule pour la personne : compare a TREK_TARGET
         if name == "sante" and target["name"] == "sante" and value is None:
             continue  # jeton calcule pour la personne : compare a SANTE_TARGET
         if name in ("photos", "photos-albums", "galerie", "musique") and value is None:
             continue  # cle calculee pour la personne : comparee a PHOTOS_TARGET
+        if name in PLATEFORME and target["name"] == "highwater" and value is None:
+            if target.get("policies", {}).get("backendAuth", {}).get("key") != {"expression": HIGHWATER_CLE}:
+                errors.append(f"{name}: la cle Highwater doit etre calculee de la graine (HIGHWATER_CLE)")
+            continue  # jeton calcule : meme formule que la tache highwater-mcp-enrol (verifiee plus haut)
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
         if name in CALCULEES and value is None:
@@ -1876,13 +1915,13 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       if client == "mcp-engineering" else
                       # Demandes, fichiers, photos, recettes et sante : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
-                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-voyages", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", *(f"mcp-{p}-agent" for p in COMMUNS)) else
+                      if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-voyages", "mcp-fantomes", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", *(f"mcp-{p}-agent" for p in COMMUNS)) else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
 
 # « Mes applications » (PLT-1112) : la liste `apps` va aux deux clients qui la lisent, et a eux seuls.
-APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-voyages", "mcp-cuisine", "mcp-modifier", "mcp-photos", "mcp-photos-albums", "mcp-galerie", "mcp-musique"}
+APPS_CLIENTS = {"mcp-paul-agent", "mcp-famille-demandes", "mcp-sante", "mcp-voyages", "mcp-fantomes", "mcp-cuisine", "mcp-modifier", "mcp-photos", "mcp-photos-albums", "mcp-galerie", "mcp-musique"}
 default_openid = [["authentik_providers_oauth2.scopemapping", ["scope_name", "openid"]], "mcp_offline_access_scope"]
 for e in entries:
     if e["model"].endswith("oauth2provider"):
@@ -1895,6 +1934,8 @@ for e in entries:
             wanted = wanted + ["mcp_sante_scope"]
         if client == "mcp-voyages":  # la portee voyages a cette connexion seule
             wanted = wanted + ["mcp_voyages_scope"]
+        if client == "mcp-fantomes":  # la portee fantomes a cette connexion seule
+            wanted = wanted + ["mcp_fantomes_scope"]
         if client == "mcp-cuisine":  # la portee cuisine (ecriture, adresse signee) a cette connexion seule
             wanted = wanted + ["mcp_cuisine_scope"]
         if client == "mcp-photos":  # la portee photos a cette connexion seule
@@ -2616,12 +2657,13 @@ RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[(.+
 TREK_GUARD = ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32'
 KARAKEEP_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "KARAKEEP_ASSISTANT_SEED")
 GRIST_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "GRIST_ASSISTANT_SEED")
+BOOKORBIT_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "BOOKORBIT_ASSISTANT_SEED")
 
 
 def allowed(name):
     found = set()
     for rule in routes[name]["policies"]["mcpAuthorization"]["rules"]:
-        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD).removesuffix(
+        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD).removesuffix(BOOKORBIT_GUARD).removesuffix(
             ' && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps')).groups()
         found |= {f"{target}_{tool}" for tool in re.findall(r'"([^"]+)"', tools)}
     return found
@@ -3497,7 +3539,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
     # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
     route["policies"].pop("localRateLimit", None)
     for rule in route["policies"]["mcpAuthorization"]["rules"]:
-        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD)
+        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD).removesuffix(BOOKORBIT_GUARD)
     for target in route["backends"][0]["mcp"]["targets"]:
         if target["name"] == "karakeep" and "expression" in target["policies"].get("backendAuth", {}).get("key", {}):
             target["policies"]["backendAuth"] = {"key": {"value": "${KARAKEEP_MCP_TOKEN:-absent}"}}  # cle calculee : jouee avec la cle fixe de l'essai
@@ -3510,7 +3552,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             tls = target.get("policies", {}).get("backendTLS")  # CA du controleur UniFi : fichier du depot, pas /config
             if tls and "root" in tls: tls["root"] = os.path.abspath(f"{app}/{os.path.basename(tls['root'])}")
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web"):
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web", "highwater"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"

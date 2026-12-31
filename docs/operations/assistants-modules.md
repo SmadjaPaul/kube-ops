@@ -12,7 +12,7 @@ Un module est quatre choses, toutes déclarées dans Git : une route `/<nom>/mcp
 | Tableaux | `/tableaux/mcp` | Grist 1.7.23 | aucune : clé calculée du sujet signé, inscrite par `cle-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7 (SQL en `SELECT`) | 2 (ajouter, modifier des lignes) |
 | Tâches | `/taches/mcp` | Vikunja 2.8.0 | aucune : jeton calculé par la passerelle, inscrit par `vikunja-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7 | 5 |
 | Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | aucune : clé calculée de l'adresse signée (portée `podcasts`), inscrite par `pinepods-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 10 | 5 |
-| Livres | `/livres/mcp` | BookOrbit 3.13.0 | Vous, Clés d'API (accès lecture et écriture) | 22 | 6 (statut, note, position, collections) |
+| Livres | `/livres/mcp` | BookOrbit 3.13.0 | aucune : clé calculée du sujet signé, inscrite par `bookorbit-assistant`, convertie par `bookorbit-traducteur` ([assistants-enrolement.md](assistants-enrolement.md)) | 22 | 6 (statut, note, position, collections) |
 | Jeux | `/jeux/mcp` | RomM 5.5.2 | aucune : jeton `rmm_…` calculé du sujet signé, inscrit par `romm-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 19 | 4 (état de jeu, favoris, collection) |
 | Cuisine | `/cuisine/mcp` | Mealie 3.33.0 | aucune : clé calculée, la personne accepte la portée `cuisine` | 5 | 7 (recettes, plan de repas, courses) |
 | Galerie | `/galerie/mcp` | Immich 4.0.1 | aucune : clé calculée (graine + sujet signé), inscrite par la tâche Immich, usage `edition` (30/12, D-2026-12-28-03) | 8 | 4 (favori, description, note, albums) |

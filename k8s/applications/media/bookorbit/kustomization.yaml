@@ -7,8 +7,17 @@ resources:
   - app.yaml
   - networkpolicy.yaml
   - mcp.yaml
+  - assistant.yaml
+  - eso-k8s-reader-rbac.yaml
 
 configMapGenerator:
+  # Tâche des clés des assistants et traducteur (assistant.yaml).
+  - name: bookorbit-assistant
+    files:
+      - assistant/grants.sql
+      - assistant/provision.sql
+      - assistant/provision.sh
+      - assistant/traducteur.py
   - name: bookorbit-plugin-gutenberg-fr-candide
     files:
       - index.mjs=plugins/gutenberg-fr-candide.mjs

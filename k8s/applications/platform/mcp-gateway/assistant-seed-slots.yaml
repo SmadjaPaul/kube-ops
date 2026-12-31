@@ -98,6 +98,25 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: mcp-gateway-fantomes-seed-slot
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mcp-gateway-fantomes-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mcp-gateway-seed-slot
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: mcp-gateway-mealie-seed-slot
   annotations:
     kube-ops.io/secret-class: T5
@@ -277,6 +296,44 @@ spec:
   refreshPolicy: CreatedOnce
   target:
     name: mcp-gateway-polyfin-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mcp-gateway-seed-slot
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-gateway-bookorbit-seed-slot
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mcp-gateway-bookorbit-seed
+    creationPolicy: Orphan
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: mcp-gateway-seed-slot
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mcp-gateway-highwater-seed-slot
+  annotations:
+    kube-ops.io/secret-class: T5
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: mcp-gateway-highwater-seed
     creationPolicy: Orphan
   dataFrom:
     - sourceRef:
