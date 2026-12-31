@@ -60,9 +60,9 @@ data:
   # PLT-1057 : permet de declarer une connexion de modele vers la passerelle interne (nom d hote exact, sans URL).
   RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS: agentgateway.agentgateway.svc.cluster.local
   # PLT-1114 : ordinateurs en pause depuis le 31/12/2026. Avec `kubernetes`, Rakazo propose l'ordinateur a tous les bots,
-  # mais la garde rakazo-sandboxes-computer-guard n'admet que l'organisation d'essai : chez un proche, le tour entier
+  # mais la garde rakazo-sandboxes-computer-guard n'admet que l'ordinateur de l'espace d'essai : chez un proche, le tour entier
   # echoue (« The computer did not start »), meme pour une image. Avec `none`, l'outil n'est plus propose. Reprise :
-  # `kubernetes` quand chaque organisation est admise (runbook rakazo-plt-985.md). Les KUBERNETES_* ne servent qu'alors.
+  # `kubernetes` quand l'ordinateur de chaque bot est admis (runbook rakazo-plt-985.md). Les KUBERNETES_* ne servent qu'alors.
   SANDBOX_PROVIDER: none
   KUBERNETES_SANDBOX_NAMESPACE: rakazo-sandboxes
   KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME: gvisor
