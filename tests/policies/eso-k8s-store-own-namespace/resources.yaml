@@ -826,6 +826,60 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: grist-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: grist-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-grist
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grist-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: grist-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-grist
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grist-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: grist-runtime
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-grist
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: pinepods-gateway-seed
   namespace: mcp-gateway
 spec:
