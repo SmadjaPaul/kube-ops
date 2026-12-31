@@ -27,6 +27,15 @@ spec:
       toPorts:
         - ports:
             - { protocol: TCP, port: "5432" }
+    # Tâches des clés des assistants (assistant.yaml) : leur seule entrée dans la base.
+    - fromEndpoints:
+        - matchExpressions:
+            - {key: app.kubernetes.io/name, operator: In, values: [sure-assistant, sure-assistant-grants]}
+          matchLabels:
+            k8s:io.kubernetes.pod.namespace: sure
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5432" }
     # Operateur CNPG (statut des instances) et replication entre instances.
     - fromEndpoints:
         - matchLabels:

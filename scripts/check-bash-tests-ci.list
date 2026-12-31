@@ -324,6 +324,11 @@ tests/harness/conso-par-personne-test.sh
 tests/harness/sparkyfitness-assistant-test.sh
 # Immich : clés de lecture de « Mes photos », sur un PostgreSQL jetable.
 tests/harness/immich-assistant-test.sh
+tests/harness/vikunja-assistant-test.sh
+tests/harness/sure-assistant-test.sh
+tests/harness/romm-assistant-test.sh
+tests/harness/pinepods-assistant-test.sh
+tests/harness/polyfin-assistant-test.sh
 tests/harness/sparkyfitness-proxy-guard-test.sh
 tests/harness/rustical-route-contract-test.sh
 # PRD-232 : agenda RustiCal, connexion unique seulement sur la page web.
@@ -338,3 +343,7 @@ tests/harness/trek-assistant-cle-test.sh
 tests/harness/recos-test.sh
 # PLT-1133 : relevé des coûts sur réponses fictives (python3, openssl).
 tests/harness/finops-collecte-test.sh
+tests/harness/contacts-mcp-test.sh
+tests/harness/rustical-inscription-test.sh
+tests/harness/karakeep-assistant-cle-test.sh
+tests/harness/grist-assistant-cle-test.sh

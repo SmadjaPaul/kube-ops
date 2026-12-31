@@ -114,6 +114,54 @@ entries:
             return {}
         except Exception:
             return {}
+  # Podcasts par « Mes applications » (docs/operations/assistants-enrolement.md) : l'adresse de la personne, qui désigne son
+  # compte PinePods (qui ne garde aucun sujet Authentik et relie lui-même un compte par l'adresse). Revendication à part :
+  # `courriel_podcasts` n'ouvre ni les documents ni les recettes. Mêmes gardes.
+  - id: mcp_podcasts_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: podcasts of the person"}
+    attrs:
+      name: "MCP gateway: podcasts of the person"
+      scope_name: podcasts
+      description: >-
+        Lire tes podcasts, abonnements et épisodes, et en ajouter, sans rien supprimer ; ce que ton assistant lit est envoyé au modèle de ton assistant
+      expression: |
+        try:
+            from authentik.admin.utils import get_system_settings
+            from authentik.core.models import USER_ATTRIBUTE_CHANGE_EMAIL, User
+
+            email = user.email
+            changeable = user.group_attributes(request.http_request).get(
+                USER_ATTRIBUTE_CHANGE_EMAIL, get_system_settings().default_user_change_email)
+            if email and email == email.strip() and not changeable and User.objects.filter(email__iexact=email).count() == 1:
+                return {"courriel_podcasts": email}
+            return {}
+        except Exception:
+            return {}
+  - id: mcp_cuisine_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: kitchen of the person"}
+    attrs:
+      name: "MCP gateway: kitchen of the person"
+      scope_name: cuisine
+      description: >-
+        Lire et modifier les recettes communes à toute la famille, et le plan de repas et les listes de courses de ton
+        foyer (créer, ajouter, cocher), sans rien supprimer. Ce que ton
+        assistant lit est envoyé au modèle de ton assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce
+        modèle échoue, Claude (Anthropic).
+      expression: |
+        try:
+            from authentik.admin.utils import get_system_settings
+            from authentik.core.models import USER_ATTRIBUTE_CHANGE_EMAIL, User
+
+            email = user.email
+            changeable = user.group_attributes(request.http_request).get(
+                USER_ATTRIBUTE_CHANGE_EMAIL, get_system_settings().default_user_change_email)
+            if email and email == email.strip() and not changeable and User.objects.filter(email__iexact=email).count() == 1:
+                return {"courriel_recettes": email, "cuisine": True}
+            return {}
+        except Exception:
+            return {}
   # Lecture des actualités par « Mes applications » (docs/operations/actualites-assistant.md) : portée `actualites`, à
   # elle seule, comme `documents` : la page de consentement la nomme et une connexion faite avant ne la reçoit pas. Le
   # compte Miniflux est désigné par le sujet du jeton, que la personne ne peut pas changer.
@@ -141,6 +189,34 @@ entries:
         par le fournisseur du modèle de ton assistant (MiniMax).
       expression: |
         return {"photos_albums": True}
+  # « Mes photos, édition » : lire et modifier, sans rien supprimer (clé calculée, usage `edition` de la tâche Immich).
+  - id: mcp_photos_edition_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: photo editing of the person"}
+    attrs:
+      name: "MCP gateway: photo editing of the person"
+      scope_name: photos_edition
+      description: >-
+        Chercher tes photos, leurs lieux et leurs albums, créer et modifier des albums, ajouter des photos à un album,
+        changer la description, la date, le lieu, la note ou le favori d'une photo, sans rien supprimer ni partager.
+        Les photos d'un partenaire ou d'un album partagé que tu vois sont concernées. Ce que ton assistant lit et écrit
+        est envoyé au modèle de ton assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle
+        échoue, Claude (Anthropic).
+      expression: |
+        return {"photos_edition": True}
+  # « Ma musique » (assistants-musique.md) : portée à part ; la page de consentement nomme l'envoi au fournisseur du modèle.
+  - id: mcp_musique_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: music of the person"}
+    attrs:
+      name: "MCP gateway: music of the person"
+      scope_name: musique
+      description: >-
+        Lire ta bibliothèque de musique dans Polyfin et créer ou compléter tes playlists, sans rien supprimer ni
+        retirer. Les noms de titres, d'artistes et de playlists sont envoyés au modèle de ton assistant : d'abord
+        DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic).
+      expression: |
+        return {"musique": True}
   - id: mcp_sante_scope
     model: authentik_providers_oauth2.scopemapping
     identifiers: {name: "MCP gateway: health reading"}
@@ -152,6 +228,18 @@ entries:
         assistant lit est envoyé au fournisseur de son modèle (MiniMax).
       expression: |
         return {"sante": True}
+  - id: mcp_voyages_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: trips of the person"}
+    attrs:
+      name: "MCP gateway: trips of the person"
+      scope_name: voyages
+      description: >-
+        Lire tes voyages dans TREK et les remplir jour par jour (lieux, réservations, budget, bagages, tâches), sans rien
+        supprimer ni partager. Les textes de tes voyages, y compris ceux de tes proches, sont envoyés au modèle de ton
+        assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic).
+      expression: |
+        return {"voyages": True}
   # Photos par « Mes photos » (docs/operations/photos-assistant.md). Portée à part : la page de consentement nomme les
   # photos, et une connexion faite avant ne lit plus tant que la personne n'a pas relié de nouveau et accepté.
   - id: mcp_photos_scope
@@ -485,6 +573,42 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_sante_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
+  # « Mes voyages » (/voyages/mcp, docs/operations/voyages-assistant.md) : connexion à part, ouverte au groupe `family`.
+  # La refuser ne retire rien d'autre.
+  - id: mcp_voyages_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/voyages}
+    attrs:
+      authorization_flow: !KeyOf mcp_autorisation_flow
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-voyages
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      # Même sujet que le client TREK (apps-trek.yaml) : c'est la clé du compte.
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_voyages_scope
+  - id: mcp_voyages_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-voyages}
+    attrs:
+      name: Mes voyages
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_voyages_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_voyages_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
   # « Modifier mes applications » (/modifier/mcp) : écritures, connexion à part ouverte au groupe `family`, éteinte tant que
   # la personne ne l'ajoute pas.
   - id: mcp_modifier_provider
@@ -700,6 +824,7 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_podcasts_scope
   - id: mcp_podcasts_application
     model: authentik_core.application
     identifiers: {slug: mcp-podcasts}
@@ -793,6 +918,8 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_cuisine_scope
   - id: mcp_cuisine_application
     model: authentik_core.application
     identifiers: {slug: mcp-cuisine}
@@ -824,6 +951,8 @@ entries:
       property_mappings:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_photos_edition_scope
   - id: mcp_galerie_application
     model: authentik_core.application
     identifiers: {slug: mcp-galerie}
@@ -836,6 +965,101 @@ entries:
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_galerie_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  - id: mcp_musique_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/musique}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-musique
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+        - !KeyOf mcp_apps_scope
+        - !KeyOf mcp_musique_scope
+  - id: mcp_musique_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-musique}
+    attrs:
+      name: Ma musique (Polyfin)
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_musique_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_musique_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  - id: mcp_messagerie_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/messagerie}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-messagerie
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_messagerie_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-messagerie}
+    attrs:
+      name: Ma messagerie (Element)
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_messagerie_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_messagerie_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 10}
+  - id: mcp_brouillons_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/brouillons}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-brouillons
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_brouillons_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-brouillons}
+    attrs:
+      name: Mes brouillons (Postmill)
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_brouillons_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_brouillons_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
   # Photos de chacun dans Immich, en lecture (/photos/mcp) : même modèle que les recettes. Une identité par application :
   # le jeton d'une route est refusé sur les autres (docs/operations/photos-assistant.md).
@@ -986,6 +1210,39 @@ entries:
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_maureen_agent_application, group: !KeyOf mcp_owner_maureen}
+    attrs: {order: 10}
+  # Maison (/maison-agent/mcp) : Home Assistant seul, compte commun du foyer (D-2026-12-29-04). Ouvert au groupe `family` ;
+  # la page de consentement est explicite. Serrures, alarme, ouvrants et caméras : absents de la route.
+  - id: mcp_maison_agent_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/maison-agent}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-maison-agent
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !KeyOf mcp_offline_access_scope
+  - id: mcp_maison_agent_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-maison-agent}
+    attrs:
+      name: Ma maison
+      group: IA
+      meta_launch_url: blank://blank  # tuile masquee du portail
+      provider: !KeyOf mcp_maison_agent_provider
+      meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_maison_agent_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
   # Dossier « Agent » de chacun dans OpenCloud, en lecture (/fichiers/mcp). Ouvert au groupe `family` : la personne
   # donne son accord en reliant « Mes fichiers », et la page de consentement le demande. L'échange de jeton est dans

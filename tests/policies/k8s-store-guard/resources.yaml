@@ -610,6 +610,438 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: vikunja-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: vikunja-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-vikunja
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: vikunja-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-vikunja
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: vikunja-postgresql-app
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-vikunja
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: sure-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: sure-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-sure
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: sure-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: sure-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-sure
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: sure-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: sure-runtime
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-sure
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: romm-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: romm-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-romm
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: romm-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: romm-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-romm
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: romm-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: romm-runtime
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-romm
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: karakeep-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: karakeep-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-karakeep
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: karakeep-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: karakeep-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-karakeep
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: karakeep-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: karakeep-runtime
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-karakeep
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grist-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: grist-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-grist
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grist-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: grist-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-grist
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grist-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: grist-runtime
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-grist
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pinepods-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: pinepods-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-pinepods
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pinepods-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: pinepods-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-pinepods
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pinepods-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: pinepods-runtime
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-pinepods
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: polyfin-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: polyfin-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-polyfin
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: polyfin-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: polyfin-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-polyfin
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: polyfin-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: polyfin-db-app
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-polyfin
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: rustical-gateway-seed
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: rustical-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-rustical
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: rustical-seed-other-namespace
+  namespace: app
+spec:
+  data:
+  - remoteRef:
+      key: rustical-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-rustical
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: rustical-other-secret
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: rustical-oidc
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-rustical
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: oidc-other-namespace
   namespace: app
 spec:

@@ -145,6 +145,104 @@ patches:
       kind: ServiceAccount
       metadata:
         name: eso-k8s-immich-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-vikunja}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-vikunja
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-vikunja-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-vikunja-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-sure}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-sure
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-sure-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-sure-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-romm}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-romm
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-romm-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-romm-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-karakeep}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-karakeep
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-karakeep-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-karakeep-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-grist}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-grist
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-grist-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-grist-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-pinepods}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-pinepods
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-pinepods-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-pinepods-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-rustical}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-rustical
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-rustical-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-rustical-reader
   - target: {version: v1, kind: ServiceAccount, name: eso-k8s-rhdh-poc-reader}
     patch: |-
       $patch: delete
@@ -180,6 +278,20 @@ patches:
       kind: ServiceAccount
       metadata:
         name: eso-k8s-databases-reader
+  - target: {group: external-secrets.io, kind: ClusterSecretStore, name: k8s-polyfin}
+    patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ClusterSecretStore
+      metadata:
+        name: k8s-polyfin
+  - target: {version: v1, kind: ServiceAccount, name: eso-k8s-polyfin-reader}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: eso-k8s-polyfin-reader
   # Le store n'est applique qu'apres les CRD et le webhook ESO (vague 0, Deployments Healthy).
   - target: {group: external-secrets.io, kind: ClusterSecretStore, name: doppler-cluster}
     patch: |-

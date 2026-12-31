@@ -3,7 +3,7 @@ kind: Cluster
 metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    cnpg.io/hibernation: "on" # PLT-1110 : en veille ; volume et archive R2 conservés
+    cnpg.io/hibernation: "off" # PLT-1110 : veille levée le 30/12
   name: vikunja-postgresql
   namespace: vikunja
 spec:
@@ -14,6 +14,18 @@ spec:
       recurring-job-group.longhorn.io/default: enabled
       recurring-job-group.longhorn.io/offsite: enabled
   instances: 1
+  # Rôle borné de la tâche des clés des assistants (assistant.yaml). Ses droits sont posés par le propriétaire de la
+  # base ; mot de passe fait dans le cluster.
+  managed:
+    roles:
+      - name: vikunja_assistant
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: vikunja-assistant-db
   bootstrap:
     initdb:
       database: vikunja

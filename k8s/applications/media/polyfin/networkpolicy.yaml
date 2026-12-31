@@ -139,6 +139,16 @@ spec:
         - ports:
             - port: "8000"
               protocol: TCP
+    # Tâches des clés des assistants (assistant.yaml) : leur seule entrée dans la base.
+    - fromEndpoints:
+        - matchExpressions:
+            - {key: app.kubernetes.io/name, operator: In, values: [polyfin-assistant, polyfin-assistant-grants]}
+          matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -158,6 +168,28 @@ spec:
       toPorts:
         - ports:
             - port: "3000"
+              protocol: TCP
+---
+# Addon Eclipse de podcasts : Polyfin y arrive par Gateway/internal (hostAlias) ;
+# le saut Gateway -> pod est contrôlé sur l'identité du pod, comme pour AIOStreams.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: polyfin-podcasts-control
+  namespace: media
+spec:
+  description: "Allow only the Polyfin pilot to reach the podcasts Eclipse addon."
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: polyfin
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: polyfin-podcasts
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
 ---
 # PLT-470: CNPG metrics exporter (:9187) scraped by Prometheus in monitoring.

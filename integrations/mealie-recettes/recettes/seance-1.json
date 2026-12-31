@@ -1,0 +1,553 @@
+[
+  {
+    "@type": "Recipe",
+    "name": "SÉANCE BATCH 1 — Poulet-four & féculents (dimanche, 2 h 30, 10 repas-portions)",
+    "description": "Séance de batch du dimanche : poulet mariné au four, légumes rôtis, riz et boulgour, lentilles à l'Instant Pot, sauce yaourt-herbes et œufs durs. Produit 10 portions (5 repas pour 2 personnes : dimanche soir à mardi soir), rangées dans 12 bacs numérotés. Cycle de 2 séances par semaine.",
+    "recipeYield": "10 portions",
+    "prepTime": "PT45M",
+    "cookTime": "PT1H45M",
+    "totalTime": "PT2H30M",
+    "recipeIngredient": [
+      "Frais : 700 g de blancs de poulet",
+      "Frais : 700 g de hauts de cuisse de poulet désossés, sans peau",
+      "Frais : 6 œufs",
+      "Frais : 500 g de yaourt grec nature 0 % (150 g marinade + 350 g sauce)",
+      "Frais : 3 poivrons (600 g)",
+      "Frais : 3 courgettes (600 g)",
+      "Frais : 2 oignons rouges (250 g)",
+      "Frais : 1 oignon jaune (150 g)",
+      "Frais : 2 carottes (200 g)",
+      "Frais : 1 brocoli (500 g)",
+      "Frais : 1 tête d'ail (8 gousses : 4 marinade, 3 lentilles, 1 sauce)",
+      "Frais : 2 citrons (1 marinade, 1 sauce)",
+      "Frais : 1 bouquet de persil plat (30 g)",
+      "Frais : 1 bouquet de ciboulette (15 g)",
+      "Épicerie : 300 g de riz basmati",
+      "Épicerie : 250 g de boulgour moyen",
+      "Épicerie : 360 g de lentilles vertes sèches",
+      "Épicerie : huile d'olive, 7 cuillères à soupe au total (environ 105 ml)",
+      "Épicerie : paprika fumé, 2 cuillères à soupe + 1 cuillère à café",
+      "Épicerie : cumin moulu, 2 cuillères à café + 1/2 cuillère à café",
+      "Épicerie : 1 cuillère à café de curcuma",
+      "Épicerie : 2 feuilles de laurier",
+      "Épicerie : sel fin (environ 6 cuillères à café au total) et poivre du moulin",
+      "Matériel : papier cuisson, aluminium, ruban de masquage et marqueur permanent"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Étape 0 - Ustensiles et bacs à prévoir",
+        "text": "MATÉRIEL DE CUISINE\n- Instant Pot 5,7 L : lentilles\n- Monsieur Cuisine (bol 2,2 L) avec panier vapeur : riz, puis sauce\n- Four chaleur tournante à 3 niveaux : 1 lèchefrite + 2 plaques de four, 3 feuilles de papier cuisson\n- Plaque de cuisson 1 : casserole 2 L (œufs) ; plaque 2 : casserole 2 L (boulgour) ; plaque 3 : libre\n- Mixeur plongeant + verre doseur 1 L (marinade)\n- 1 saladier 3 L (marinade), 2 saladiers 2 L (légumes), 1 passoire\n- 1 planche à découper, 1 grand couteau, 1 balance de cuisine, 1 thermomètre à sonde\n- 2 grands plats ou plaques pour refroidir les féculents ; aluminium ; torchons\n- 1 marqueur permanent et du ruban de masquage pour numéroter les bacs\n\nBACS À PRÉVOIR (12 bacs, à numéroter avant de commencer)\n- 10 bacs hermétiques de 1 L, rectangulaires, compatibles micro-ondes et congélateur : numéros Bac 1 à Bac 10\n- 1 pot hermétique de 500 ml : Bac 11 (sauce)\n- 1 boîte de 750 ml : Bac 12 (œufs)\n- Marquer sur chaque bac : le numéro, la date de la séance et le jour de repas (ex. « Bac 4 - Mar midi »)\n- Congélateur : prévoir 4 bacs plats (Bacs 4, 5, 9, 10) ; laisser 1 cm de vide dans chacun\n\nTABLEAU DES BACS (numéros fixes)\n\n| Bac | Contenu | Quantité | Repas | Lieu |\n|---|---|---|---|---|\n| Bac 1 | Poulet + légumes rôtis | 200 g poulet + 240 g légumes | Dimanche soir | Frigo |\n| Bac 2 | Poulet + légumes rôtis | 200 g poulet + 240 g légumes | Lundi midi | Frigo |\n| Bac 3 | Poulet + légumes rôtis | 200 g poulet + 240 g légumes | Lundi soir | Frigo |\n| Bac 4 | Poulet + légumes rôtis | 200 g poulet + 240 g légumes | Mardi midi | Congélateur |\n| Bac 5 | Poulet + légumes rôtis | 200 g poulet + 240 g légumes | Mardi soir | Congélateur |\n| Bac 6 | Riz + lentilles | 290 g riz + 200 g lentilles | Dimanche soir | Frigo |\n| Bac 7 | Boulgour + lentilles | 300 g boulgour + 200 g lentilles | Lundi midi | Frigo |\n| Bac 8 | Riz + lentilles | 290 g riz + 200 g lentilles | Lundi soir | Frigo |\n| Bac 9 | Boulgour + lentilles | 300 g boulgour + 200 g lentilles | Mardi midi | Congélateur |\n| Bac 10 | Riz + lentilles | 290 g riz + 200 g lentilles | Mardi soir | Congélateur |\n| Bac 11 | Sauce yaourt-herbes | environ 430 g (40 g par personne et par repas) | Les 5 repas | Frigo |\n| Bac 12 | 6 œufs durs en coquille | 6 œufs | Lundi midi, mardi midi, mardi soir (1 œuf par personne) | Frigo |"
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ordre de la séance (aperçu)",
+        "text": "Séance du dimanche, 2 h 30. Elle fournit 10 repas-portions : 5 repas pour 2 personnes (dimanche soir, lundi midi et soir, mardi midi et soir). La séance 2 du mercredi couvre mercredi à vendredi. Principe : le four tourne en continu, l'Instant Pot et le Monsieur Cuisine travaillent pendant que tu coupes."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:00 - Mise en route (10 min)",
+        "text": "Allumer le four : chaleur tournante 200 °C. Numéroter les 12 bacs (marqueur). Sortir poulet, yaourt et œufs. Rincer 360 g de lentilles dans la passoire. Hacher 1 oignon jaune, couper 2 carottes en dés de 5 mm, émincer 3 gousses d'ail."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:10 - Instant Pot : lentilles (hors surveillance)",
+        "text": "Instant Pot mode Sauté : 1 cuillère à soupe d'huile, oignon, carottes, ail, 4 min. Ajouter les lentilles, 2 feuilles de laurier, 1 cuillère à café de sel, 800 ml d'eau. Fermer, valve étanche, haute pression 12 min. Il se met en pression seul (environ 10 min), puis détente naturelle 10 min. Prêt vers T+0:45."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:15 - Mariner le poulet (15 min)",
+        "text": "Couper 700 g de blancs en 2 escalopes chacun, 700 g de hauts de cuisse en 2. Dans le verre doseur, mixer au mixeur plongeant 150 g de yaourt, 3 cuillères à soupe d'huile, le jus d'1 citron, 4 gousses d'ail, 2 cuillères à soupe de paprika fumé, 2 cuillères à café de cumin, 1 cuillère à café de curcuma, 2 cuillères à café de sel, du poivre. Verser sur le poulet dans le saladier 3 L, mélanger. Recette : « Poulet mariné yaourt-paprika, cuit au four »."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:30 - Poulet au four",
+        "text": "Étaler le poulet sur la lèchefrite avec papier cuisson, une seule couche. Enfourner 25 à 28 min (niveau du bas). Sortie prévue T+0:58."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:30 - Couper les légumes (15 min)",
+        "text": "Pendant que le poulet cuit : 3 poivrons en lanières, 3 courgettes en demi-rondelles, 2 oignons rouges en quartiers, 1 brocoli en bouquets. Assaisonner avec 3 cuillères à soupe d'huile, 1 cuillère à café de sel, 1 cuillère à café de paprika fumé, du poivre (poivrons + oignons dans le saladier A, courgettes dans le saladier B, brocoli à part). Recette : « Légumes rôtis poivrons-courgettes-brocoli »."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:45 - Légumes au four",
+        "text": "Plaque 1 : poivrons et oignons ; plaque 2 : courgettes. Enfourner aux niveaux du haut et du milieu (le poulet est au niveau du bas). Cuire 15 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:48 - Lentilles : ouvrir l'Instant Pot",
+        "text": "Ouvrir la valve si de la vapeur reste, retirer le laurier, étaler les lentilles dans un grand plat pour qu'elles refroidissent. Rincer la cuve. Poids attendu : environ 1 kg."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:50 - Riz au Monsieur Cuisine (20 min)",
+        "text": "Rincer 300 g de riz basmati. Cuve : 1,2 L d'eau + 1 cuillère à café de sel. Riz dans le panier vapeur. Réglage : 100 °C, vitesse 1, 20 min. Pendant ce temps : plaque 1 = casserole d'eau salée pour les œufs ; plaque 2 = 550 ml d'eau pour le boulgour."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:55 - Œufs durs",
+        "text": "Eau de la plaque 1 à ébullition : plonger 6 œufs, 10 min, puis eau glacée 5 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+0:58 - Sortir le poulet",
+        "text": "Sortir la lèchefrite, contrôler 74 °C à cœur (blancs) et 80 °C (cuisses). Couvrir d'aluminium sans serrer, repos 10 min. Ajouter le brocoli sur les deux plaques de légumes, remuer, remettre au four 15 min (sortie T+1:15)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+1:10 - Boulgour et riz",
+        "text": "Boulgour : eau bouillante salée avec 1/2 cuillère à café de sel et 1 cuillère à café d'huile, couper le feu, verser 250 g de boulgour, couvrir 12 min. Riz : sortir le panier, égrener sur une plaque. Recette : « Riz basmati vapeur Monsieur Cuisine et boulgour sur plaque »."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+1:15 - Sauce au Monsieur Cuisine (5 min)",
+        "text": "Vider et rincer la cuve. Persil 30 g, ciboulette 15 g, 1 gousse d'ail : vitesse 8, 10 s. Ajouter 350 g de yaourt, le jus d'1 citron, 1/2 cuillère à café de cumin, 1/2 cuillère à café de sel, du poivre : vitesse 4, 20 s. Verser dans le pot (Bac 11). Recette : « Sauce yaourt-herbes-citron »."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+1:20 - Sortir les légumes et refroidir",
+        "text": "Sortir les plaques de légumes. Égrener le boulgour. Découper le poulet en lamelles. Étaler riz, boulgour et lentilles sur plaques ou grands plats : refroidir 20 min, maximum 1 heure à l'air libre. Peser le poulet cuit (environ 1 kg) et les légumes (environ 1,2 kg)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+1:40 - Rangement 1 : Bacs 1 à 5 (poulet + légumes)",
+        "text": "Dans chaque bac de 1 L : 200 g de poulet en lamelles + 240 g de légumes rôtis. Remplir les Bacs 1, 2, 3, 4, 5. Fermer les Bacs 1, 2, 3 : frigo. Bacs 4 et 5 : refroidir à découvert 10 min au frigo, puis fermer et mettre au congélateur."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+1:50 - Rangement 2 : Bacs 6 à 10 (féculent + lentilles)",
+        "text": "Bacs 6, 8, 10 : 290 g de riz + 200 g de lentilles. Bacs 7 et 9 : 300 g de boulgour + 200 g de lentilles. Bacs 6, 7, 8 : frigo. Bacs 9 et 10 : congélateur."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+2:00 - Rangement 3 : Bacs 11 et 12",
+        "text": "Bac 11 : pot de sauce (environ 430 g), frigo. Bac 12 : 6 œufs durs non écalés, frigo. Date et jour de repas déjà notés sur chaque bac."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+2:05 - Contrôle de la chaîne du froid",
+        "text": "Frigo à 4 °C maximum. Les Bacs 1 à 3 et 6 à 8 se mangent avant mardi matin. Les Bacs 4, 5, 9, 10 restent au congélateur jusqu'à lundi soir."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "T+2:10 - Nettoyage (20 min)",
+        "text": "Lancer le lave-vaisselle : cuve du Monsieur Cuisine et panier, cuve de l'Instant Pot, plaques, saladiers. Laver le mixeur plongeant et la planche. Éteindre le four. Fin : T+2:30."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Plan de la semaine : quels bacs, quand",
+        "text": "| Repas | Sortir | Ajouter | Réchauffage |\n|---|---|---|---|\n| Dimanche soir | Bacs 1 + 6 + 11 | sauce | micro-ondes 2 min par assiette |\n| Lundi midi | Bacs 2 + 7 + 11 + 12 | sauce, 1 œuf par personne | micro-ondes 2 min par assiette |\n| Lundi soir | Bacs 3 + 8 + 11 | sauce | micro-ondes 2 min par assiette ; sortir Bacs 4, 5, 9, 10 du congélateur pour les mettre au frigo |\n| Mardi midi | Bacs 4 + 9 + 11 + 12 | sauce, 1 œuf par personne | micro-ondes 2 min 30 par assiette |\n| Mardi soir | Bacs 5 + 10 + 11 + 12 | sauce, 1 œuf par personne | micro-ondes 2 min 30 par assiette |\n\nRègle : sortir du congélateur les Bacs 4, 5, 9, 10 le lundi soir et les poser au frigo. Ne jamais recongeler un bac décongelé. La séance 2 démarre le mercredi."
+      }
+    ],
+    "keywords": [
+      "seance-batch",
+      "batch",
+      "four",
+      "instant-pot",
+      "monsieur-cuisine",
+      "plaque",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "620 kcal",
+      "proteinContent": "42 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "four",
+        "Instant Pot",
+        "Monsieur Cuisine",
+        "plaque",
+        "mixeur plongeant",
+        "micro-ondes"
+      ],
+      "conservation": "Bacs 1 à 3, 6 à 8, 11, 12 : frigo 3 jours (sauce 4 jours, œufs 5 jours) ; Bacs 4, 5, 9, 10 : congélateur, décongélation au frigo la veille ; 12 bacs hermétiques (10 × 1 L, 1 × 500 ml, 1 × 750 ml)",
+      "rechauffage": "Micro-ondes 2 min par assiette (2 min 30 pour les bacs décongelés), couvert, en remuant à mi-temps ; sauce froide ajoutée à la fin",
+      "notes": "Par portion : 100 g de poulet cuit, 145 g de riz ou 150 g de boulgour, 100 g de lentilles, 120 g de légumes rôtis, 40 g de sauce ; avec un œuf (3 repas de la séance), environ 47 g de protéines. Recettes liées : poulet mariné yaourt-paprika, riz et boulgour, légumes rôtis, lentilles Instant Pot, sauce yaourt-herbes, œufs durs."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Poulet mariné yaourt-paprika, cuit au four (batch 10 portions)",
+    "description": "Blancs et hauts de cuisse désossés marinés au yaourt, paprika fumé et cumin, rôtis sur plaque : tendre, riche en protéines, se réchauffe bien.",
+    "recipeYield": "10 portions",
+    "prepTime": "PT20M",
+    "cookTime": "PT30M",
+    "totalTime": "PT50M",
+    "recipeIngredient": [
+      "700 g de blancs de poulet",
+      "700 g de hauts de cuisse de poulet désossés, sans peau",
+      "150 g de yaourt grec nature 0 %",
+      "3 cuillères à soupe d'huile d'olive (45 ml)",
+      "le jus d'1 citron (environ 40 ml)",
+      "4 gousses d'ail pressées",
+      "2 cuillères à soupe de paprika fumé",
+      "2 cuillères à café de cumin moulu",
+      "1 cuillère à café de curcuma",
+      "2 cuillères à café de sel fin",
+      "10 tours de moulin à poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préchauffer",
+        "text": "Chaleur tournante 200 °C. Couvrir la lèchefrite de papier cuisson."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Couper",
+        "text": "Couper chaque blanc en 2 escalopes épaisses (environ 2 cm). Laisser les hauts de cuisse entiers ou les couper en 2. Les morceaux doivent avoir une épaisseur voisine pour cuire en même temps."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Marinade",
+        "text": "Dans un verre doseur, mixer au mixeur plongeant le yaourt, l'huile, le jus de citron, l'ail, le paprika, le cumin, le curcuma, le sel et le poivre, 20 secondes, jusqu'à une crème lisse. Verser sur le poulet dans un saladier, bien enrober. Laisser 15 min minimum (ou toute la nuit au frigo)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Cuisson",
+        "text": "Étaler les morceaux sur la lèchefrite sans les superposer, en laissant 1 cm entre eux. Enfourner 25 à 28 min. Les blancs sont cuits à 74 °C à cœur (sonde) ; les hauts de cuisse à 80 °C."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Repos",
+        "text": "Sortir et laisser reposer 10 min sous une feuille d'aluminium posée sans serrer. Peser le poulet cuit : il doit faire environ 1 kg. Couper en lamelles ou en cubes de 3 cm, puis ranger par portions de 100 g (soit 200 g par bac pour 2 personnes)."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "four",
+      "proteines",
+      "midi",
+      "soir",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "180 kcal",
+      "proteinContent": "28 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "four",
+        "mixeur plongeant"
+      ],
+      "conservation": "Frigo 3 jours, congélation 3 mois ; bac hermétique 1 L (200 g de poulet par bac pour 2 personnes)",
+      "rechauffage": "Micro-ondes 1 min 30 à pleine puissance par assiette, couvert, en retournant à mi-temps ; ne pas dépasser 2 min pour garder le poulet tendre",
+      "notes": "Portion = 100 g de poulet cuit (environ 28 g de protéines). Les hauts de cuisse restent plus moelleux au réchauffage que les blancs ; le mélange 50/50 donne le meilleur compromis."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Riz basmati vapeur Monsieur Cuisine et boulgour sur plaque (batch 10 portions)",
+    "description": "Deux féculents pour la semaine : 300 g de riz basmati cuit à la vapeur dans le Monsieur Cuisine (6 portions) et 250 g de boulgour gonflé à l'eau bouillante sur la plaque (4 portions).",
+    "recipeYield": "10 portions (6 de riz, 4 de boulgour)",
+    "prepTime": "PT10M",
+    "cookTime": "PT25M",
+    "totalTime": "PT35M",
+    "recipeIngredient": [
+      "300 g de riz basmati",
+      "1,2 L d'eau pour la cuve du Monsieur Cuisine",
+      "1 cuillère à café de sel fin (riz)",
+      "250 g de boulgour moyen",
+      "550 ml d'eau bouillante (boulgour)",
+      "1/2 cuillère à café de sel fin (boulgour)",
+      "1 cuillère à café d'huile d'olive (boulgour)"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Rincer le riz",
+        "text": "Rincer 300 g de riz basmati sous l'eau froide dans une passoire jusqu'à ce que l'eau soit presque claire. Bien égoutter."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Riz au Monsieur Cuisine",
+        "text": "Verser 1,2 L d'eau et 1 cuillère à café de sel dans la cuve. Poser le riz dans le panier vapeur, installer le panier. Régler : 100 °C, vitesse 1, 20 min. Goûter : le riz doit être tendre mais ferme. Sinon, 3 min de plus."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Écarter le riz",
+        "text": "Sortir le panier, égrener le riz à la fourchette sur une plaque. Poids attendu : environ 870 g de riz cuit (145 g par portion)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Boulgour sur plaque",
+        "text": "Sur la plaque de cuisson, porter 550 ml d'eau avec le sel et l'huile à ébullition dans une casserole de 2 L. Couper le feu, verser 250 g de boulgour, couvrir, laisser gonfler 12 min sans soulever le couvercle."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Égrener",
+        "text": "Égrener le boulgour à la fourchette. Poids attendu : environ 600 g (150 g par portion)."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Refroidir et ranger",
+        "text": "Étaler riz et boulgour sur deux plaques pour qu'ils refroidissent en 20 min, puis mettre en bac : 290 g de riz par bac ou 300 g de boulgour par bac (2 portions), à compléter avec 200 g de lentilles."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "base",
+      "monsieur-cuisine",
+      "plaque",
+      "vegetarien",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "190 kcal",
+      "proteinContent": "4 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine",
+        "plaque"
+      ],
+      "conservation": "Frigo 3 jours, congélation 2 mois ; bac hermétique 1 L (avec les lentilles)",
+      "rechauffage": "Micro-ondes 2 min à pleine puissance par assiette avec 1 cuillère à soupe d'eau, couvert",
+      "notes": "Portion de riz = 145 g cuit ; portion de boulgour = 150 g cuit. Le riz refroidit vite si on l'étale : ne jamais le laisser plus d'1 h à température ambiante."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Légumes rôtis poivrons-courgettes-brocoli (batch 10 portions)",
+    "description": "Poivrons, courgettes, oignons rouges et brocoli rôtis ensemble au four, assaisonnés au paprika fumé.",
+    "recipeYield": "10 portions",
+    "prepTime": "PT20M",
+    "cookTime": "PT30M",
+    "totalTime": "PT50M",
+    "recipeIngredient": [
+      "3 poivrons (600 g)",
+      "3 courgettes (600 g)",
+      "2 oignons rouges (250 g)",
+      "1 brocoli (500 g)",
+      "3 cuillères à soupe d'huile d'olive (45 ml)",
+      "1 cuillère à café de sel fin",
+      "1 cuillère à café de paprika fumé",
+      "8 tours de moulin à poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Couper",
+        "text": "Couper les poivrons en lanières de 2 cm, les courgettes en demi-rondelles de 1,5 cm, les oignons en quartiers. Détailler le brocoli en bouquets de la taille d'une noix."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Assaisonner",
+        "text": "Dans deux saladiers : saladier A (poivrons + oignons), saladier B (courgettes). Verser 1 cuillère à soupe d'huile par saladier, répartir le sel, le paprika et le poivre. Garder le brocoli à part avec 1 cuillère à soupe d'huile."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Plaques",
+        "text": "Chaleur tournante 200 °C. Plaque 1 : poivrons et oignons. Plaque 2 : courgettes. Une seule couche, sans tasser. Enfourner 15 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ajouter le brocoli",
+        "text": "Remuer les légumes, répartir le brocoli sur les deux plaques, enfourner encore 15 min. Les bords doivent dorer."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Peser et ranger",
+        "text": "Laisser tiédir 10 min. Poids attendu : environ 1,2 kg de légumes rôtis. Répartir en 5 parts de 240 g (2 portions de 120 g par bac)."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "four",
+      "base",
+      "vegetarien",
+      "midi",
+      "soir"
+    ],
+    "nutrition": {
+      "calories": "95 kcal",
+      "proteinContent": "3 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "four"
+      ],
+      "conservation": "Frigo 3 jours ; congélation possible (texture plus molle) ; bac hermétique 1 L (avec le poulet)",
+      "rechauffage": "Micro-ondes 1 min 30 à pleine puissance, ou 5 min à la poêle sans matière grasse pour retrouver du croustillant",
+      "notes": "Portion = 120 g de légumes rôtis. Ne pas surcharger la plaque : les légumes trop serrés cuisent à la vapeur au lieu de rôtir."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Lentilles vertes à l'Instant Pot, carotte et ail (batch 10 portions)",
+    "description": "Lentilles vertes cuites sous pression avec oignon, carotte, ail et laurier : fermes, parfumées, source de protéines végétales.",
+    "recipeYield": "10 portions",
+    "prepTime": "PT15M",
+    "cookTime": "PT35M",
+    "totalTime": "PT50M",
+    "recipeIngredient": [
+      "360 g de lentilles vertes sèches",
+      "1 oignon jaune (150 g)",
+      "2 carottes (200 g)",
+      "3 gousses d'ail",
+      "1 cuillère à soupe d'huile d'olive (15 ml)",
+      "2 feuilles de laurier",
+      "800 ml d'eau",
+      "1 cuillère à café de sel fin"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Préparer",
+        "text": "Rincer les lentilles. Hacher l'oignon, couper les carottes en petits dés de 5 mm, émincer l'ail."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Revenir",
+        "text": "Instant Pot en mode Sauté : huile, oignon, carotte, ail, 4 min en remuant."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Pression",
+        "text": "Ajouter les lentilles, le laurier, le sel et 800 ml d'eau. Fermer, valve sur « Étanche ». Haute pression 12 min."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Détente",
+        "text": "Laisser la détente se faire seule 10 min, puis ouvrir la valve. Retirer le laurier. Si du liquide reste, l'égoutter en gardant un demi-verre."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Refroidir et ranger",
+        "text": "Poids attendu : environ 1 kg. Étaler dans un grand plat pour refroidir 20 min, puis répartir en bacs de 200 g (2 portions de 100 g), à ajouter au riz ou au boulgour."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "instant-pot",
+      "base",
+      "proteines",
+      "vegetarien",
+      "congelable"
+    ],
+    "nutrition": {
+      "calories": "120 kcal",
+      "proteinContent": "8 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Instant Pot"
+      ],
+      "conservation": "Frigo 4 jours, congélation 3 mois ; bac hermétique 1 L (avec le féculent)",
+      "rechauffage": "Micro-ondes 2 min à pleine puissance avec 1 cuillère à soupe d'eau, couvert",
+      "notes": "Portion = 100 g de lentilles cuites. Garder un peu de jus de cuisson pour humidifier au réchauffage."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Sauce yaourt-herbes-citron (Monsieur Cuisine, 10 portions de 40 g)",
+    "description": "Sauce fraîche au yaourt grec, persil, ciboulette, ail et citron, pour napper le poulet et les féculents.",
+    "recipeYield": "10 portions",
+    "prepTime": "PT5M",
+    "cookTime": "PT0M",
+    "totalTime": "PT5M",
+    "recipeIngredient": [
+      "350 g de yaourt grec nature 0 %",
+      "30 g de persil plat (1 bouquet)",
+      "15 g de ciboulette",
+      "1 gousse d'ail",
+      "le jus d'1 citron (environ 40 ml)",
+      "1/2 cuillère à café de cumin moulu",
+      "1/2 cuillère à café de sel fin",
+      "5 tours de moulin à poivre"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Hacher",
+        "text": "Cuve du Monsieur Cuisine propre et sèche. Mettre le persil, la ciboulette et l'ail : vitesse 8, 10 secondes. Racler les parois."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Mélanger",
+        "text": "Ajouter le yaourt, le jus de citron, le cumin, le sel et le poivre : vitesse 4, 20 secondes."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ranger",
+        "text": "Verser dans un pot de 500 ml. Poids attendu : environ 430 g. Réserver 40 g par personne et par repas."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "sauce",
+      "monsieur-cuisine",
+      "vegetarien",
+      "proteines"
+    ],
+    "nutrition": {
+      "calories": "25 kcal",
+      "proteinContent": "4 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "Monsieur Cuisine"
+      ],
+      "conservation": "Frigo 4 jours ; ne pas congeler ; pot hermétique 500 ml",
+      "rechauffage": "Ne pas réchauffer : ajouter la sauce froide sur l'assiette chaude",
+      "notes": "Portion = 40 g. Remplacer le persil par de la coriandre pour une variante."
+    }
+  },
+  {
+    "@type": "Recipe",
+    "name": "Œufs durs (batch 6 œufs)",
+    "description": "Six œufs durs cuits 10 minutes, à ajouter aux repas du midi pour monter les protéines.",
+    "recipeYield": "6 portions",
+    "prepTime": "PT2M",
+    "cookTime": "PT12M",
+    "totalTime": "PT14M",
+    "recipeIngredient": [
+      "6 œufs",
+      "1 L d'eau",
+      "1 cuillère à café de sel fin",
+      "glaçons ou eau très froide"
+    ],
+    "recipeInstructions": [
+      {
+        "@type": "HowToStep",
+        "name": "Cuire",
+        "text": "Porter 1 L d'eau salée à ébullition dans une casserole de 2 L. Descendre les œufs avec une écumoire. Compter 10 min à petit bouillon."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Refroidir",
+        "text": "Plonger aussitôt dans l'eau glacée 5 min, pour arrêter la cuisson et faciliter l'écalage."
+      },
+      {
+        "@type": "HowToStep",
+        "name": "Ranger",
+        "text": "Garder les œufs non écalés dans un bac de 750 ml (bac 12) ; les écaler au moment de manger."
+      }
+    ],
+    "keywords": [
+      "batch",
+      "plaque",
+      "proteines",
+      "vegetarien",
+      "petit-dejeuner",
+      "midi"
+    ],
+    "nutrition": {
+      "calories": "75 kcal",
+      "proteinContent": "6 g"
+    },
+    "x_cuisine": {
+      "appareil": [
+        "plaque"
+      ],
+      "conservation": "Frigo 5 jours en coquille ; ne pas congeler ; boîte 750 ml",
+      "rechauffage": "Se mange froid ; ne pas réchauffer au micro-ondes",
+      "notes": "Portion = 1 œuf."
+    }
+  }
+]

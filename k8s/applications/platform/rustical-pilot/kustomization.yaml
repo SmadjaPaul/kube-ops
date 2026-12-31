@@ -7,11 +7,16 @@ namespace: rustical-pilot
 resources:
   - ../../../optional/rustical
   - pvc-bulk.yaml
+  - assistant-seed.yaml
+  - eso-k8s-reader-rbac.yaml
 configMapGenerator:
   - name: rustical-sauvegarde
     files:
       - copie-sqlite.py
       - restaurer-sqlite.py
+  - name: rustical-inscription
+    files:
+      - inscription-jetons.py
 patches:
   # PSA restricted enforced (PLT-392): the rendered workloads already satisfy it (app-test static).
   - target:
@@ -48,6 +53,10 @@ patches:
         name: velero-daily-rustical
   # En dernier : les volumes ajoutés décalent l index 0 visé plus haut.
   - path: sauvegarde.yaml
+    target:
+      kind: Deployment
+      name: rustical
+  - path: inscription.yaml
     target:
       kind: Deployment
       name: rustical

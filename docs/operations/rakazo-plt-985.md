@@ -383,6 +383,7 @@ lecture seule, que seule la passerelle joint. La route `paul-agent` ouvre en lec
 `imap_search_messages` et `imap_get_message` (préfixe `mail_`). L'identité Migadu (IMAP seul, sans envoi) est dans
 Doppler `cluster/prd` sous `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_USER` et `APP_MCP_GATEWAY_PAUL_MAIL_IMAP_PASSWORD`.
 La lecture seule est imposée par la passerelle et par l’adaptateur.
+Accord de po du 30/12/2026 (13:26 UTC) : ces courriels passent chez MiniMax, qui sert DeepSeek-Flash (modèle d'abord) ; si le quota MiniMax est épuisé, ils passent chez Anthropic (Claude, repli) ; envoi et suppression restent fermés. Preuve en service : `NOT_TESTED` ([état des preuves](agent-de-po-preuves.md)).
 Retour arrière : annuler le commit d'activation, puis supprimer l'identité.
 
 Finances (PLT-985) : serveur MCP intégré à Sure 0.7.5-hotfix.3, que la passerelle joint à
@@ -434,7 +435,7 @@ Grist reste levé, comme Sure. Retour arrière : annuler le commit, puis supprim
 compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
 
 Karakeep (PLT-806) : la passerelle expose elle-même l'API REST (`karakeep-openapi.json`, préfixe `karakeep_`), sans
-adaptateur. Quatre lectures : recherche, listes, favoris d'une liste, texte d'un favori par tranches. Aucune écriture.
+adaptateur. Depuis le 31/12 : lectures et écritures ordinaires (créer un favori, une liste, des étiquettes), sans suppression, avec le fichier `karakeep-perso-openapi.json` et la clé calculée du sujet signé (aucune clé stockée ; la clé `rakazo` de Doppler n'est plus lue).
 La note consolidée est la réponse de l'agent ; elle n'est pas écrite dans Karakeep. L'agent résume avec son modèle,
 `personal/rakazo` : le texte d'un favori lu part donc vers ce modèle. Mise en service (NOT_TESTED) :
 

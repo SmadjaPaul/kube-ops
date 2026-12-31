@@ -121,3 +121,19 @@ L'exception à la règle « aucun jeton de service chez l'agent » est écrite d
    les libellés de la fiche dans Mealie et l'assistant.
 
 Retour arrière : retirer la route, puis chaque personne supprime son jeton dans Mealie.
+
+## Écritures : « Ma cuisine » (30/12/2026)
+
+La route `/cuisine/mcp` (client `mcp-cuisine`, portée `cuisine`) ne demande plus de clé collée (D-2026-12-28-03). Elle
+reprend la clé calculée de « Mes applications » : la passerelle calcule `sha256(graine:mealie:adresse signée)`, le
+traducteur du pod de Mealie la change en jeton d'une minute du compte, et Mealie applique ses droits et son foyer.
+Le traducteur admet, en plus des cinq lectures, sept écritures par une liste fermée de méthodes et de chemins : recette
+(`POST /recipes` : nom seul, puis `PATCH /recipes/{slug}` pour le texte ; pas d'import par adresse : Mealie irait chercher une adresse choisie par le modèle), menu (`POST /households/mealplans`), listes de courses
+(`POST` listes, articles, recette versée à une liste ; `PUT` d'un article). Jamais de `DELETE`, de compte, de foyer ni
+d'import d'adresse. Corps JSON de 64 Ko au plus. La base reste ouverte en lecture seule.
+Preuves : `tests/harness/mealie-assistant-test.sh` et `tests/harness/mcp-gateway-contract-test.sh` (STATIC).
+RUNTIME NOT_TESTED : essai à deux comptes (`tests/e2e/essai-deux-comptes.mjs`, cible `cuisine`).
+Retour arrière : revenir sur la fusion ; les jetons collés de l'ancienne route ne servent plus et se suppriment dans Mealie.
+
+Création d'une recette (30/12/2026) : `createRecipe` crée une recette vide à partir de son nom et rend son identifiant ; `updateRecipe` y met ensuite le texte (Mealie attend un nom seul sur `POST /recipes`, pas le corps de l'ancien outil). Pas d'import par adresse.
+Partage (RUNTIME, fil Mac, 30/12) : les recettes sont communes à tout le groupe Mealie, donc l'assistant de chacun lit et change les recettes de tous ; le menu et les listes de courses sont propres au foyer, et deux comptes d'un même foyer les partagent. Séparer les foyers si ce partage n'est pas voulu. Les arguments des outils sont imbriqués (`path`, `query`, `body`) ; leurs descriptions le disent.

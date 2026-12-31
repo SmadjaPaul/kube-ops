@@ -621,7 +621,8 @@ binds:
                       (type(r[c]) == list && size(r[c]) >= 2 && r[c][0] == "L" && r[c].all(x, (type(x) == string && x.matches(r"[^\s\x{FEFF}]")) || type(x) == int || type(x) == uint || type(x) == double))))))
                     reject: only 1 to 50 rows of a user table, with no value that empties a cell
                   # TREK: no picture by address (arbitrary URL). The picture is added in TREK.
-                  - kind: expression
+                  - &trek_image
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       (mcp.params.name.endsWith("create_place") || mcp.params.name.endsWith("create_and_assign_place") ||
@@ -630,7 +631,8 @@ binds:
                   # TREK renders Markdown, and the browser of every member loads the pictures of it: a picture address
                   # written by the agent would send data out. Looked for in all the strings, nested ones included
                   # (toJson). A plain link stays admitted.
-                  - kind: expression
+                  - &trek_markdown
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       ["create_trip", "update_day", "create_day_note", "create_place", "create_and_assign_place",
@@ -643,7 +645,8 @@ binds:
                       toJson(mcp.params.arguments).matches(r"!\[|\]:|<")
                     reject: 'no picture, HTML or reference definition in a text (no "![", "]:" or "<"); a plain link is fine'
                   # TREK: a change never empties a field of a shared trip.
-                  - kind: expression
+                  - &trek_vide
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       ["update_day", "update_place", "update_assignment_time", "update_transport",
@@ -656,7 +659,8 @@ binds:
                       size(mcp.params.arguments[k]) > 0)))
                     reject: 'a change takes no empty or null value: give the new text, or the person clears the field in TREK'
                   # TREK clears the time that this tool does not name.
-                  - kind: expression
+                  - &trek_heure
+                    kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("update_assignment_time") && !(has(mcp.params.arguments) &&
@@ -1028,6 +1032,10 @@ binds:
                   - allow: >-
                       mcp.tool.target == "mail" && mcp.tool.name in ["imap_list_mailboxes", "imap_search_messages",
                       "imap_get_message"]
+                  # Contacts, read (PLT-1155). The adapter has no write verb; the bearer is generated in the cluster.
+                  - allow: >-
+                      mcp.tool.target == "contacts" && mcp.tool.name in ["list_addressbooks", "search_contacts",
+                      "get_contact"]
                   # Grist, read (PLT-970), and create or change of rows (D-2026-12-07-09), bounded by the guards below.
                   # Left out: removal, structure (tables, columns, formulas), pages, widget code, new documents, and
                   # the tools that return a signed download URL.
@@ -1035,11 +1043,14 @@ binds:
                       mcp.tool.target == "grist" && mcp.tool.name in ["grist_help", "grist_list_docs",
                       "grist_get_doc_info", "grist_get_tables", "grist_get_table_columns", "grist_list_records",
                       "grist_query_document", "grist_add_records", "grist_update_records"]
-                  # Karakeep, read (PLT-806). The reduced OpenAPI file holds these four GET operations only,
-                  # and the key of the owner is created with the read scopes only.
+                  # Karakeep, reads and ordinary writes, no delete (D-2026-12-29-03). Same file and same computed key as the
+                  # route `favoris`: the key follows the signed subject of the person, so no stored key (D-2026-12-28-03).
                   - allow: >-
-                      mcp.tool.target == "karakeep" && mcp.tool.name in ["searchBookmarks", "listLists",
-                      "listBookmarksOfList", "readBookmarkContent"]
+                      mcp.tool.target == "karakeep" && mcp.tool.name in ["listBookmarks", "searchBookmarks", "getBookmark",
+                      "readBookmarkContent", "getBookmarkLists", "listLists", "getList", "listBookmarksOfList", "listTags",
+                      "getTag", "listBookmarksOfTag", "createBookmark", "updateBookmark", "addTagsToBookmark", "createList",
+                      "updateList", "addBookmarkToList"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${KARAKEEP_ASSISTANT_SEED:-absent}") >= 32
                   # SilverBullet (PLT-806): create and read in the folder Agent/. No replace, edit or delete.
                   - allow: >-
                       mcp.tool.target == "notes" && mcp.tool.name in ["createNote", "readNote", "listNotes"]
@@ -1124,6 +1135,17 @@ binds:
                       policies:
                         http:
                           requestTimeout: 15s
+                    - name: contacts
+                      mcp:
+                        host: http://contacts-mcp.mcp-gateway.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/contacts/token}
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
+                        http:
+                          requestTimeout: 15s
                     - name: mail
                       mcp:
                         host: http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp
@@ -1171,15 +1193,18 @@ binds:
                             value: "${GRIST_MCP_TOKEN:-absent}"
                         http:
                           requestTimeout: 6s  # as sure: Grist stays up too
-                    # Karakeep (PLT-806): REST API, turned into tools by the gateway itself. No adapter.
+                    # Karakeep (PLT-806): REST API, turned into tools by the gateway itself. No adapter. Key computed from the
+                    # signed subject, as the route `favoris`.
                     - name: karakeep
                       openapi:
                         host: http://web.karakeep.svc.cluster.local:3000
-                        schema: {file: /config/karakeep-openapi.json}
+                        schema: {file: /config/karakeep-perso-openapi.json}
                       policies:
                         backendAuth:
                           key:
-                            value: "${KARAKEEP_MCP_TOKEN:-absent}"
+                            expression: 'sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
+                            # The prefix goes in the header location, as for Vikunja (kube-ops#3457): the credential is then the header Bearer ak2_<id>_<secret>.
+                            location: {header: {name: authorization, prefix: "Bearer ak2_"}}
                         http:
                           requestTimeout: 15s
                     # SilverBullet (PLT-806): file API, turned into tools by the gateway itself. No adapter.
@@ -1303,6 +1328,39 @@ binds:
                   prefixMode: always
                   failureMode: failOpen
                   targets: [*ha_target]
+          # Home of the household (D-2026-12-29-04, po 29/12): Home Assistant only, the shared household account, open to the
+          # group `family` (not one owner per person). Same rules and guards as the owner's agent: no lock, alarm, cover,
+          # camera or script other than the music ones. Another person joins by being in `family`: no route to copy.
+          - name: maison-agent
+            matches:
+              - path: {exact: /maison-agent/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/maison-agent/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/maison-agent/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-maison-agent/
+                audiences: [mcp-maison-agent]
+                clientId: mcp-maison-agent
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/maison-agent/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules: [*ha_read, *ha_write]
+              mcpGuardrails: *paul_guardrails
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  failureMode: failOpen
+                  targets: [*ha_target]
           # Recipes of the person in Mealie, five reads. Mealie knows no Authentik token, so each person puts their own
           # Mealie key in their own connector (X-Recettes-Key): the key names the account. Exception to « no service token at
           # the agent », agreed by the owner on 26/12 for the recipes and the photos. Kept until famille-demandes is proven. docs/operations/recettes-assistant.md.
@@ -1361,11 +1419,12 @@ binds:
                             expression: request.headers["x-recettes-key"]
                         http:
                           requestTimeout: 19s
-          # Budget of the person in Sure (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Sure knows no Authentik
-          # token on its API, so each person puts their own Sure key (Settings, API key, read_write, once) in their own
-          # connector (X-Cle-Personnelle): the key names the account and Sure filters everything by that person's household.
-          # Same model as `recettes`, the generic key header. Allow list only: delete, account, reset, import, export, bank
-          # and chat operations are absent from sure-openapi.json and from the rules. docs/operations/budget-assistant.md.
+          # Budget of the person in Sure (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or paste
+          # (D-2026-12-28-03): the gateway computes the key of the person from a seed made in the cluster and her signed Authentik
+          # subject, sha256(seed:sure:sub); only the task of k8s/applications/catalog/sure/assistant.yaml writes it into the Sure
+          # database, on the account linked to that subject, with the `read_write` scope. Sure filters everything by that person's
+          # household. Allow list only: delete, account, reset, import, export, bank and chat operations are absent from
+          # sure-openapi.json and from the rules. docs/operations/budget-assistant.md.
           - name: budget
             matches:
               - path: {exact: /budget/mcp}
@@ -1391,19 +1450,14 @@ binds:
                       "getTransaction", "listCategories", "getCategory", "listTags", "getTag", "listMerchants", "getMerchant",
                       "listRecurringTransactions", "getRecurringTransaction", "listHoldings", "getBalanceSheet", "getCashFlow",
                       "listBudgets", "listTransfers", "listValuations"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${SURE_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "budget" && mcp.tool.name in ["createTransaction", "updateTransaction", "createCategory",
                       "createTag", "updateTag", "createRecurringTransaction", "updateRecurringTransaction", "createValuation",
                       "updateValuation"]
-              mcpGuardrails:
-                processors:
-                  # A Sure key is 64 hexadecimal characters: the key of another application stops here.
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[0-9a-f]{64}$")'
-                    reject: "Clé Sure absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Sure, Réglages, Clé d'API)."
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${SURE_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle, x-api-key]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1419,13 +1473,15 @@ binds:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${SURE_ASSISTANT_SEED:-absent}:sure:" + jwt.sub)'
                             location: {header: {name: x-api-key}}
                         http:
                           requestTimeout: 19s
-          # Mes favoris (Karakeep) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Réglages, Clés d'API, nouvelle clé (portées bookmarks, lists, tags en lecture et écriture)) and puts it in their own connector (X-Cle-Personnelle); the key
-          # names the account. Allow list only; delete and administration are absent from karakeep-perso-openapi.json. docs/operations/assistants-modules.md.
+          # Mes favoris (Karakeep) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes, no delete, and no key to
+          # paste: the gateway computes the key of the person, "ak2_" + 20 + "_" + 32 hex characters of sha256(seed:karakeep:sub), from a seed made in
+          # the cluster and her signed Authentik subject; only its hash is in Karakeep, written by the container cle-assistant of the pod `web`
+          # (k8s/applications/ai/karakeep/cle-assistant.py) on the account linked to that subject, with limited scopes. Allow list only; delete and
+          # administration are absent from karakeep-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: favoris
             matches:
               - path: {exact: /favoris/mcp}
@@ -1448,16 +1504,12 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "favoris" && mcp.tool.name in ["listBookmarks", "searchBookmarks", "getBookmark", "readBookmarkContent", "getBookmarkLists", "listLists", "getList", "listBookmarksOfList", "listTags", "getTag", "listBookmarksOfTag"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${KARAKEEP_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "favoris" && mcp.tool.name in ["createBookmark", "updateBookmark", "addTagsToBookmark", "createList", "updateList", "addBookmarkToList"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^ak2_[A-Za-z0-9]+_[A-Za-z0-9]+$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API, nouvelle clé (portées bookmarks, lists, tags en lecture et écriture))."
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${KARAKEEP_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1470,15 +1522,19 @@ binds:
                         schema: {file: /config/karakeep-perso-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                          remove: [x-cle-personnelle, x-recettes-key]  # not `authorization`: the key of backendAuth goes there
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
+                            # The prefix goes in the header location, as for Vikunja (kube-ops#3457): the credential is then the header Bearer ak2_<id>_<secret>.
+                            location: {header: {name: authorization, prefix: "Bearer ak2_"}}
                         http:
                           requestTimeout: 19s
-          # Mes tableaux (Grist) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Paramètres du compte, API Key, Créer) and puts it in their own connector (X-Cle-Personnelle); the key
-          # names the account. Allow list only; delete and administration are absent from grist-perso-openapi.json. docs/operations/assistants-modules.md.
+          # Mes tableaux (Grist) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes, no delete, and no key to
+          # paste: the gateway computes the API key of the person, sha256(seed:grist:sub), from a seed made in the cluster and her signed
+          # Authentik subject; the container cle-assistant of the Grist pod (k8s/applications/catalog/grist/cle-assistant.py) writes it in
+          # users.api_key of the account whose Authentik subject Grist kept (GRIST_IDP_EXTRA_PROPS=sub), and never replaces a key of her own.
+          # Allow list only; delete and administration are absent from grist-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: tableaux
             matches:
               - path: {exact: /tableaux/mcp}
@@ -1501,16 +1557,52 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "tableaux" && mcp.tool.name in ["listOrgs", "listWorkspaces", "describeDoc", "listTables", "listColumns", "listRecords", "runSql"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${GRIST_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "tableaux" && mcp.tool.name in ["addRecords", "modifyRecords"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${GRIST_ASSISTANT_SEED:-absent}") >= 32
               mcpGuardrails:
                 processors:
                   - kind: expression
                     methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[0-9a-fA-F]{20,64}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Paramètres du compte, API Key, Créer)."
+                    condition: >-
+                      mcp.params.name.endsWith("addRecords") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["docId", "tableId", "body"]) &&
+                      has(mcp.params.arguments.docId) && type(mcp.params.arguments.docId) == string && mcp.params.arguments.docId.matches(r"^[A-Za-z0-9_-]{1,100}$") &&
+                      has(mcp.params.arguments.tableId) && type(mcp.params.arguments.tableId) == string && mcp.params.arguments.tableId.matches(r"^[A-Z][A-Za-z0-9_]{0,99}$") &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k == "records") &&
+                      has(mcp.params.arguments.body.records) && type(mcp.params.arguments.body.records) == list &&
+                      size(mcp.params.arguments.body.records) >= 1 && size(mcp.params.arguments.body.records) <= 50 &&
+                      mcp.params.arguments.body.records.all(r, type(r) == map && r.all(k, k in ["fields"]) && has(r.fields) && type(r.fields) == map && size(r.fields) >= 1 &&
+                      r.fields.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" &&
+                      (r.fields[c] == null || type(r.fields[c]) == string || type(r.fields[c]) == bool || type(r.fields[c]) == int || type(r.fields[c]) == uint || type(r.fields[c]) == double))))
+                    reject: only 1 to 50 rows of plain values in a user table, never a _grist_ table
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("modifyRecords") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["docId", "tableId", "body"]) &&
+                      has(mcp.params.arguments.docId) && type(mcp.params.arguments.docId) == string && mcp.params.arguments.docId.matches(r"^[A-Za-z0-9_-]{1,100}$") &&
+                      has(mcp.params.arguments.tableId) && type(mcp.params.arguments.tableId) == string && mcp.params.arguments.tableId.matches(r"^[A-Z][A-Za-z0-9_]{0,99}$") &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k == "records") &&
+                      has(mcp.params.arguments.body.records) && type(mcp.params.arguments.body.records) == list &&
+                      size(mcp.params.arguments.body.records) >= 1 && size(mcp.params.arguments.body.records) <= 50 &&
+                      mcp.params.arguments.body.records.all(r, type(r) == map && r.all(k, k in ["id", "fields"]) && has(r.fields) && type(r.fields) == map && size(r.fields) >= 1 && has(r.id) && (type(r.id) == int || type(r.id) == uint) && double(r.id) >= 1.0 &&
+                      r.fields.all(c, c.matches(r"^[A-Za-z][A-Za-z0-9_]{0,99}$") && c != "id" &&
+                      ((type(r.fields[c]) == string && r.fields[c].matches(r'[^\s\x{FEFF},"\[\]]') && !r.fields[c].matches(r"^[\s\x{FEFF}]*\[")) || type(r.fields[c]) == bool || type(r.fields[c]) == int || type(r.fields[c]) == uint || type(r.fields[c]) == double))))
+                    reject: only 1 to 50 rows of a user table, with no value that empties a cell
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("runSql") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["docId", "body"]) &&
+                      has(mcp.params.arguments.docId) && type(mcp.params.arguments.docId) == string && mcp.params.arguments.docId.matches(r"^[A-Za-z0-9_-]{1,100}$") &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["sql", "args", "timeout"]) &&
+                      has(mcp.params.arguments.body.sql) && type(mcp.params.arguments.body.sql) == string &&
+                      mcp.params.arguments.body.sql.matches(r"^\s*(?i:select)\s") && !mcp.params.arguments.body.sql.matches(r"(?i)_grist|;|attach|pragma"))
+                    reject: only one SELECT on a user table, never a _grist_ table
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1523,15 +1615,18 @@ binds:
                         schema: {file: /config/grist-perso-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                          remove: [x-cle-personnelle, x-recettes-key]  # not `authorization`: the key of backendAuth goes there
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${GRIST_ASSISTANT_SEED:-absent}:grist:" + jwt.sub)'
                         http:
                           requestTimeout: 19s
-          # Mes tâches (Vikunja) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Réglages, Jetons d'API (ne jamais cocher « supprimer »)) and puts it in their own connector (X-Cle-Personnelle); the key
-          # names the account. Allow list only; delete and administration are absent from vikunja-perso-openapi.json. docs/operations/assistants-modules.md.
+          # Mes tâches (Vikunja) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or
+          # paste (D-2026-12-28-03): the gateway computes the token of the person, "tk_" + sha256(seed:vikunja:sub), from a seed made
+          # in the cluster and her signed Authentik subject; only its hash is in Vikunja, written by the task of
+          # k8s/applications/catalog/vikunja/assistant.yaml on the account linked to that subject, with the rights listed there (no
+          # update, no delete). Allow list only; delete and administration are absent from vikunja-perso-openapi.json.
+          # docs/operations/assistants-modules.md.
           - name: taches
             matches:
               - path: {exact: /taches/mcp}
@@ -1554,16 +1649,12 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "taches" && mcp.tool.name in ["listProjects", "getProject", "listTasks", "getTask", "listLabels", "listTaskLabels", "listTaskComments"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${VIKUNJA_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "taches" && mcp.tool.name in ["createProject", "createTask", "createLabel", "addLabelToTask", "createTaskComment"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^tk_[0-9a-f]{20,}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Jetons d'API (ne jamais cocher « supprimer »))."
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${VIKUNJA_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1576,15 +1667,21 @@ binds:
                         schema: {file: /config/vikunja-perso-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                          remove: [x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            # Same computation as the provisioner: token = "tk_" + sha256hex(seed:vikunja:sub). The prefix goes in the header
+                            # location, not in the CEL expression: a failing or non-string expression sends no credential (Vikunja answers 401).
+                            expression: 'sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)'
+                            location: {header: {name: authorization, prefix: "Bearer tk_"}}
                         http:
                           requestTimeout: 19s
-          # Mes podcasts (PinePods) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Paramètres, clés d'API) and puts it in their own connector (X-Cle-Personnelle); the key
-          # names the account. Allow list only; delete and administration are absent from pinepods-perso-openapi.json. docs/operations/assistants-modules.md.
+          # Mes podcasts (PinePods) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or
+          # paste (D-2026-12-28-03): PinePods keeps no Authentik subject (it links an account by its address), so the gateway computes the key
+          # of the person, sha256(seed:pinepods:address), from a seed made in the cluster and her address signed by Authentik after she
+          # consented to the scope `podcasts`; the task of k8s/applications/web/pinepods/assistant.yaml writes it into the PinePods
+          # database, on the account that holds that address. Allow list only; delete and administration are absent from
+          # pinepods-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: podcasts
             matches:
               - path: {exact: /podcasts/mcp}
@@ -1601,22 +1698,18 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/podcasts/mcp
-                  scopesSupported: [openid, offline_access]
+                  scopesSupported: [openid, offline_access, podcasts]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
                   - allow: >-
                       mcp.tool.target == "podcasts" && mcp.tool.name in ["getMyUserId", "listPodcasts", "listRecentEpisodes", "listPodcastEpisodes", "listHistory", "listQueue", "listSaved", "homeOverview", "searchSubscribed", "searchNewPodcasts"]
+                      && has(jwt.courriel_podcasts) && size("${PINEPODS_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "podcasts" && mcp.tool.name in ["subscribePodcast", "queueEpisode", "saveEpisode", "markEpisodeCompleted", "markEpisodeUncompleted"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9]{16,128}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Paramètres, clés d'API)."
+                      && has(jwt.courriel_podcasts) && size("${PINEPODS_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1632,7 +1725,7 @@ binds:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${PINEPODS_ASSISTANT_SEED:-absent}:pinepods:" + jwt.courriel_podcasts)'
                             location: {header: {name: Api-Key}}
                         http:
                           requestTimeout: 19s
@@ -1690,8 +1783,10 @@ binds:
                             location: {header: {name: X-Api-Key}}
                         http:
                           requestTimeout: 19s
-          # Mes jeux (RomM) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (jeton client avec portées me, roms, platforms, collections, assets, roms.user) and puts it in their own connector (X-Cle-Personnelle).
+          # Mes jeux (RomM) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or paste
+          # (D-2026-12-28-03): the gateway computes the client token of the person, "rmm_" + sha256(seed:romm:sub), from a seed made in
+          # the cluster and her signed Authentik subject; only its hash is in RomM, written by the task of
+          # k8s/applications/games/romm/assistant.yaml on the account linked to that subject, with the scopes listed there.
           # Allow list only; delete and administration are absent from romm-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: jeux
             matches:
@@ -1715,16 +1810,12 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "jeux" && mcp.tool.name in ["getMe", "getStats", "listPlatforms", "getPlatform", "listRoms", "getRom", "getSimilarRoms", "getRomNotes", "getRecommendations", "listCollections", "getCollection", "listSmartCollections", "listVirtualCollections", "listSaves", "getSave", "listStates", "getState", "listPlaySessions", "listFirmware"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${ROMM_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "jeux" && mcp.tool.name in ["updateRomUser", "setSaveFavorite", "setStateFavorite", "addRomsToCollection"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^rmm_[A-Za-z0-9_-]+$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (jeton client avec portées me, roms, platforms, collections, assets, roms.user)."
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${ROMM_ASSISTANT_SEED:-absent}") >= 32
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1740,12 +1831,12 @@ binds:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: '"rmm_" + sha256.encode("${ROMM_ASSISTANT_SEED:-absent}:romm:" + jwt.sub)'
                         http:
                           requestTimeout: 19s
-          # Ma cuisine (Mealie) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Profil, Jetons d'API) and puts it in their own connector (X-Cle-Personnelle). The
-          # rights of the key are chosen by the person in the application; the allow list is the ceiling. docs/operations/assistants-modules.md.
+          # Ma cuisine (Mealie) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes (recipes, meal plan,
+          # shopping lists), no delete, and no key to paste: the key is computed here from the signed address, as on « Mes applications ».
+          # She agrees on the consent page (scope `cuisine`). Mealie applies the rights of her account. docs/operations/recettes-assistant.md.
           - name: cuisine
             matches:
               - path: {exact: /cuisine/mcp}
@@ -1762,43 +1853,53 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/cuisine/mcp
-                  scopesSupported: [openid, offline_access]
+                  scopesSupported: [openid, offline_access, cuisine]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
                   - allow: >-
                       mcp.tool.target == "cuisine" && mcp.tool.name in ["searchRecipes", "readRecipe", "listMealPlan", "listShoppingLists", "readShoppingList"]
+                      && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps &&
+                      has(jwt.cuisine) && jwt.cuisine == true && has(jwt.courriel_recettes) && size("${MEALIE_ASSISTANT_SEED:-}") >= 32
                   - allow: >-
                       mcp.tool.target == "cuisine" && mcp.tool.name in ["createRecipe", "updateRecipe", "addMealPlanEntry", "createShoppingList", "addShoppingItem", "checkShoppingItem", "addRecipeToShoppingList"]
-              mcpGuardrails:
-                processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Profil, Jetons d'API)."
-              localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+                      && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps &&
+                      has(jwt.cuisine) && jwt.cuisine == true && has(jwt.courriel_recettes) && size("${MEALIE_ASSISTANT_SEED:-}") >= 32
+              localRateLimit:
+                conditional:
+                  - condition: 'request.method != "POST" || json(request.body).method != "tools/call"'
+                    maxTokens: 120
+                    tokensPerFill: 120
+                    fillInterval: 60s
+                    type: requests
+                  - maxTokens: 120
+                    tokensPerFill: 120
+                    fillInterval: 3600s
+                    type: requests
+                    key: jwt.sub
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
                   targets:
+                    # Mealie of the person, writes included: key computed here from the seed and her signed address, translated in the
+                    # pod of Mealie into a token of her account (catalog/mealie/assistant-foyer.py: closed list of paths, no DELETE).
                     - name: cuisine
                       openapi:
-                        host: https://mealie.smadja.dev
+                        host: http://mealie-assistant.mealie.svc.cluster.local:8080
                         schema: {file: /config/mealie-ecriture-openapi.json}
                       policies:
-                        requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${MEALIE_ASSISTANT_SEED:-}:mealie:" + jwt.courriel_recettes)'
                         http:
                           requestTimeout: 19s
-          # Mes photos, édition (Immich) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create) and puts it in their own connector (X-Cle-Personnelle). The
-          # rights of the key are chosen by the person in the application; the allow list is the ceiling. docs/operations/assistants-modules.md.
+          # Mes photos, édition (Immich) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes, no delete. No key to
+          # create or paste: the gateway computes it from the seed made in the cluster and the signed subject of the person, as for `photos`; only its hash
+          # is in Immich (k8s/applications/media/immich/assistant.yaml, usage `edition`), with asset.read, album.read, person.read, asset.update,
+          # album.create, album.update, albumAsset.create. The allow list is the ceiling. docs/operations/photos-assistant.md.
           - name: galerie
             matches:
               - path: {exact: /galerie/mcp}
@@ -1815,22 +1916,69 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/galerie/mcp
-                  scopesSupported: [openid, offline_access]
+                  scopesSupported: [openid, offline_access, photos_edition]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
+                  # Immich among her applications, her consent (scope photos_edition), her signed Authentik subject, and the seed.
                   - allow: >-
-                      mcp.tool.target == "galerie" && mcp.tool.name in ["searchPhotos", "searchPhotosByText", "listAlbums", "getAlbum", "listPeople", "findPerson", "listPlaces", "getPhoto"]
+                      mcp.tool.target == "galerie" && mcp.tool.name in ["searchPhotos", "searchPhotosByText", "listAlbums", "getAlbum", "listPeople", "findPerson", "listPlaces", "getPhoto"] &&
+                      has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.apps &&
+                      has(jwt.photos_edition) && jwt.photos_edition == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
-                      mcp.tool.target == "galerie" && mcp.tool.name in ["createAlbum", "updateAlbum", "addToAlbum", "updateAsset"]
+                      mcp.tool.target == "galerie" && mcp.tool.name in ["createAlbum", "updateAlbum", "addToAlbum", "updateAsset"] &&
+                      has(jwt.apps) && type(jwt.apps) == list && "immich" in jwt.apps &&
+                      has(jwt.photos_edition) && jwt.photos_edition == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${IMMICH_ASSISTANT_SEED:-absent}") >= 32
               mcpGuardrails:
                 processors:
+                  # Galerie, answers by allow list: no path, file name, checksum, thumbnail, owner or e-mail leaves the gateway. The position (latitude,
+                  # longitude) stays on purpose: po accepts the risk to see the photos on a map (30/12/2026).
                   - kind: expression
                     methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_-]{20,}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Réglages, Clés d'API ; permissions asset.read, album.read, person.read, asset.update, album.create, album.update, albumAsset.create)."
+                    condition: 'mcp.params.name.endsWith("searchPhotos") || mcp.params.name.endsWith("searchPhotosByText")'
+                    transform: >-
+                      mcp.params.merge({"arguments": {"body": mcp.params.arguments.body.merge({"withExif": true})}})
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name in ["searchPhotos", "searchPhotosByText"]'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).assets.items.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text).assets].map(r, {
+                      "photos": r.items.map(a, {"id": a.id, "date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id,
+                      "favori": default(a.isFavorite, false) == true,
+                      "description": default(a.exifInfo.description, null) == null ? null : string(a.exifInfo.description),
+                      "latitude": default(a.exifInfo.latitude, null) == null ? null : double(a.exifInfo.latitude),
+                      "longitude": default(a.exifInfo.longitude, null) == null ? null : double(a.exifInfo.longitude),
+                      "ville": default(a.exifInfo.city, null) == null ? null : string(a.exifInfo.city),
+                      "pays": default(a.exifInfo.country, null) == null ? null : string(a.exifInfo.country)}),
+                      "suite": r.nextPage == null || int(r.nextPage) > 100 ? null : int(r.nextPage)})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "getPhoto"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).id.matches(r"^[0-9a-f-]{36}$"), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(a, {
+                      "id": a.id, "date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id,
+                      "favori": default(a.isFavorite, false) == true,
+                      "description": default(a.exifInfo.description, null) == null ? null : string(a.exifInfo.description),
+                      "latitude": default(a.exifInfo.latitude, null) == null ? null : double(a.exifInfo.latitude),
+                      "longitude": default(a.exifInfo.longitude, null) == null ? null : double(a.exifInfo.longitude),
+                      "note": default(a.exifInfo.rating, null) == null ? null : int(a.exifInfo.rating),
+                      "ville": default(a.exifInfo.city, null) == null ? null : string(a.exifInfo.city),
+                      "pays": default(a.exifInfo.country, null) == null ? null : string(a.exifInfo.country)})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "getAlbum"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).id.matches(r"^[0-9a-f-]{36}$") && json(mcp.result.content[0].text).assets.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(r, {
+                      "id": r.id, "nom": string(r.albumName), "nombre": int(r.assetCount), "lien": "https://photos.smadja.dev/albums/" + r.id,
+                      "photos": r.assets.map(a, {"id": a.id, "date": string(a.localDateTime), "type": string(a.type)})})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1843,11 +1991,187 @@ binds:
                         schema: {file: /config/immich-edition-openapi.json}
                       policies:
                         requestHeaderModifier:
+                          remove: [authorization, x-immich-user-token, x-immich-session-token, x-immich-share-key, x-immich-share-slug]
+                        backendAuth:
+                          key:
+                            expression: 'sha256.encode("${IMMICH_ASSISTANT_SEED:-absent}:immich-edition:" + jwt.sub)'
+                            location: {header: {name: x-api-key}}
+                        http:
+                          requestTimeout: 19s
+          # Ma messagerie (Element, Matrix) of the person (PLT-1107, D-2026-12-29-05): READ ONLY, nothing is sent. Same model as `budget`: the
+          # person puts their own Matrix access key in their own connector (X-Cle-Personnelle); the key names the account and the allow list is the
+          # ceiling. Sending, joining, leaving, inviting, redacting, read receipts and every room or account change are absent from
+          # matrix-perso-openapi.json. A draft is text the assistant shows in the chat; the person sends it from Element. docs/operations/assistants-element-postmill.md.
+          - name: messagerie
+            matches:
+              - path: {exact: /messagerie/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/messagerie/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/messagerie/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-messagerie/
+                audiences: [mcp-messagerie]
+                clientId: mcp-messagerie
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/messagerie/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "messagerie" && mcp.tool.name in ["whoami", "listJoinedRooms", "getRoomName", "getRoomTopic", "listRoomMembers", "listRoomMessages", "getRoomEvent", "getEventContext", "searchMessages"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_.-]{20,200}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé d'accès Matrix seule (voir le guide Element)."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: messagerie
+                      openapi:
+                        host: https://matrix.smadja.dev
+                        schema: {file: /config/matrix-perso-openapi.json}
+                      policies:
+                        requestHeaderModifier:
                           remove: [authorization, x-cle-personnelle, x-recettes-key]
                         backendAuth:
                           key:
                             expression: request.headers["x-cle-personnelle"]
-                            location: {header: {name: x-api-key}}
+                        http:
+                          requestTimeout: 19s
+          # Mes brouillons (Postmill) of the person (PLT-1107, D-2026-12-29-05): reads, text generation and DRAFTS only. The person puts their own
+          # Postmill key in their own connector (X-Cle-Personnelle). A post is created only with type draft on every post (same guard as
+          # paul-agent-postmill): a draft starts no publishing workflow, the person publishes from Postmill. No image generation, design,
+          # campaign, statistic or upload. docs/operations/assistants-element-postmill.md.
+          - name: brouillons
+            matches:
+              - path: {exact: /brouillons/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/brouillons/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/brouillons/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-brouillons/
+                audiences: [mcp-brouillons]
+                clientId: mcp-brouillons
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/brouillons/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in ["integrationList", "integrationSchema", "listPosts", "getPost", "filesSearch", "brandProfile", "brandMemorySearch"]
+                  - allow: >-
+                      mcp.tool.target == "postmill" && mcp.tool.name in ["generatePostContent", "integrationSchedulePostTool"]
+              mcpGuardrails:
+                processors:
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[A-Za-z0-9_.-]{16,200}$")'
+                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé Postmill seule (Réglages, API publique)."
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("chedulePostTool") &&
+                      !(has(mcp.params.arguments) && has(mcp.params.arguments.socialPost) &&
+                      size(mcp.params.arguments.socialPost) > 0 &&
+                      mcp.params.arguments.socialPost.all(p, has(p.type) && p.type == "draft"))
+                    reject: only drafts are admitted, set type to draft on every post
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    # Native MCP of Postmill (nginx strips /api). The person's own key; the service key of paul-agent-postmill is never used here.
+                    - name: postmill
+                      mcp:
+                        host: http://postmill.postmill.svc.cluster.local/api/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                        backendAuth:
+                          key:
+                            expression: request.headers["x-cle-personnelle"]
+                        http:
+                          requestTimeout: 50s
+          # Ma musique (Polyfin) of the person: library reads and playlists (create, add songs, rename), no delete and no removal. Polyfin
+          # speaks the Subsonic API with an app password. No key to create or paste (D-2026-12-28-03): the gateway computes it (first 16
+          # hexadecimal characters of sha256(seed:polyfin:signed subject)) and sends it as `apiKey` in the query; the model never sees it.
+          # Only its hash is in Polyfin, as an app link of the person (k8s/applications/media/polyfin/assistant.yaml). Polyfin refuses the
+          # account password there, and the app password reaches music only. docs/operations/assistants-musique.md.
+          - name: musique
+            matches:
+              - path: {exact: /musique/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/musique/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/musique/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-musique/
+                audiences: [mcp-musique]
+                clientId: mcp-musique
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/musique/mcp
+                  scopesSupported: [openid, offline_access, musique]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "musique" && mcp.tool.name in ["getPlaylists", "getPlaylist", "search3", "getArtists", "getArtist", "getAlbum", "getSong", "getGenres", "getAlbumList2", "getSongsByGenre", "getRandomSongs", "getStarred2"] &&
+                      has(jwt.apps) && type(jwt.apps) == list && "polyfin" in jwt.apps &&
+                      has(jwt.musique) && jwt.musique == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${POLYFIN_ASSISTANT_SEED:-absent}") >= 32
+                  - allow: >-
+                      mcp.tool.target == "musique" && mcp.tool.name in ["createPlaylist", "updatePlaylist"] &&
+                      has(jwt.apps) && type(jwt.apps) == list && "polyfin" in jwt.apps &&
+                      has(jwt.musique) && jwt.musique == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${POLYFIN_ASSISTANT_SEED:-absent}") >= 32
+              mcpGuardrails:
+                processors:
+                  # Subsonic reads the whole query: a parameter outside this list would replace a playlist (createPlaylist with playlistId),
+                  # remove songs (songIndexToRemove) or open it (public). Only the revised keys pass.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: '(mcp.params.name.endsWith("createPlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "name", "songId"]))) || (mcp.params.name.endsWith("updatePlaylist") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "query") && has(mcp.params.arguments.query) && type(mcp.params.arguments.query) == map && mcp.params.arguments.query.all(k, k in ["f", "v", "c", "playlistId", "name", "comment", "songIdToAdd"])))'
+                    reject: "Paramètre non admis pour cette écriture : seules la création, l'ajout de titres, le nom et le commentaire sont permis."
+              localRateLimit: *limits
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: musique
+                      openapi:
+                        host: https://tv.smadja.dev
+                        schema: {file: /config/polyfin-musique-openapi.json}
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization]
+                        backendAuth:
+                          key:
+                            expression: 'sha256.encode("${POLYFIN_ASSISTANT_SEED:-absent}:polyfin:" + jwt.sub).substring(0, 16)'
+                            location: {queryParameter: {name: apiKey}}
                         http:
                           requestTimeout: 19s
           # Photos of the person in Immich, four reads, with no key to create or paste. The gateway computes the key from a seed
@@ -2730,6 +3054,84 @@ binds:
                             expression: '"sfassistant_" + sha256.encode("${SPARKYFITNESS_ASSISTANT_SEED:-absent}:sparkyfitness:" + jwt.sub)'
                         http:
                           requestTimeout: 15s
+          # Trips of the person (TREK), a connection of its own (« Mes voyages »): reads and day-by-day writes, off until she adds
+          # it. Her own TREK account, her own computed token (the seed is made in the cluster; TREK holds only its hash,
+          # written by the cle-assistant container of the TREK pod for every account linked to Authentik). No deletion, no
+          # sharing, no update_trip (shorter dates delete days). docs/operations/voyages-assistant.md.
+          - name: voyages
+            matches:
+              - path: {exact: /voyages/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/voyages/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/voyages/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-voyages/
+                audiences: [mcp-voyages]
+                clientId: mcp-voyages
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/voyages/mcp
+                  scopesSupported: [openid, offline_access, voyages]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: >-
+                      mcp.tool.target == "trek" && mcp.tool.name in ["list_trips", "get_trip_summary",
+                      "list_trip_members", "list_reservations", "list_upcoming_reservations", "list_places",
+                      "list_accommodations", "list_budget_items", "get_budget_per_person", "list_packing_items",
+                      "list_packing_bags", "list_todos", "list_trip_files", "search_airports", "export_trip_ics"]
+                      && has(jwt.apps) && type(jwt.apps) == list && "trek" in jwt.apps &&
+                      has(jwt.voyages) && jwt.voyages == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32
+                  - allow: >-
+                      mcp.tool.target == "trek" && mcp.tool.name in ["create_trip", "update_day", "create_day_note",
+                      "create_place", "create_and_assign_place", "update_place", "assign_place_to_day",
+                      "update_assignment_time", "create_transport", "update_transport", "create_reservation",
+                      "update_reservation", "create_accommodation", "create_place_accommodation",
+                      "link_hotel_accommodation", "create_budget_item", "update_budget_item", "create_packing_item",
+                      "toggle_packing_item", "create_todo", "toggle_todo", "list_categories", "update_day_note",
+                      "move_assignment", "update_assignment_notes", "update_accommodation"]
+                      && has(jwt.apps) && type(jwt.apps) == list && "trek" in jwt.apps &&
+                      has(jwt.voyages) && jwt.voyages == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32
+              mcpGuardrails:
+                processors:
+                  - *trek_image
+                  - *trek_markdown
+                  - *trek_vide
+                  - *trek_heure
+              localRateLimit:
+                conditional:
+                  - condition: 'request.method != "POST" || json(request.body).method != "tools/call"'
+                    maxTokens: 120
+                    tokensPerFill: 120
+                    fillInterval: 60s
+                    type: requests
+                  - maxTokens: 120
+                    tokensPerFill: 120
+                    fillInterval: 3600s
+                    type: requests
+                    key: jwt.sub
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
+              timeout: *timeouts
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    # TREK built-in MCP server, through the internal Gateway. The token is computed here, as for the owner's agent.
+                    - name: trek
+                      mcp:
+                        host: https://voyages.smadja.dev/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]
+                        http:
+                          requestTimeout: 6s
+                        backendAuth:
+                          key:
+                            expression: '"trekoa_" + sha256.encode("${TREK_ASSISTANT_SEED:-absent}:trek:" + jwt.sub)'
           # Writes of the person, as a connection of its own (« Modifier mes applications »): off until she adds it. Paperless
           # classification and notes, state of her Miniflux articles; no deletion, no sharing, no web tool. Same computed tokens as
           # « Mes applications », so Paperless and Miniflux apply the rights of her account. Each lot needs its own signed scope.
@@ -3958,7 +4360,7 @@ binds:
                       "mot_accueil": {"consigne": "Au premier accueil : `pourquoi` puis `etranger`, mot pour mot, puis suis `parcours`. Installation : suis `installer`. Voyage : suis `voyage`.", "pourquoi": "Si tu oublies quelque chose, ce n'est pas grave : je connais cet espace, redemande-moi. Un petit mot de Paul : « J'ai monté cet espace pour que tu aies moins de comptes chez les géants du web, et que tes photos et tes documents soient gardés sur mon serveur, chez moi. Pour la sécurité, j'ai mis la barre très haut, et mon but, à terme, est de m'approcher du niveau de Google. Rien n'est infaillible, mais j'y veille. » Si le sujet t'intéresse, parles-en avec moi. Paul veut passer plus tard à un service d'intelligence artificielle plus respectueux de l'anonymat.", "etranger": "Par sécurité, presque tous les services marchent seulement en France. Tu pars à l'étranger ? Dis-le-moi avant de partir : de là-bas, je ne pourrai sans doute pas te répondre. Je transmets ta demande à Paul, et c'est lui qui décide.", "voyage": "Demande pays, départ, retour, applications. Montre le récapitulatif et attends un oui. Transmets par l'outil des demandes : dates en lettres, sans nom ni e-mail. Dis « transmise » ; ne promets pas l'ouverture. Sans outil, la personne prévient Paul.", "installer": "Demande d'abord quel appareil. Donne un seul lien à la fois. Serveur : `installer.adresse`, sinon https:// et `adresse`, seul sur une ligne pour le copier. Sur téléphone, c'est la personne qui installe ; s'il y a un lien dans `prereglage`, donne-le après l'installation : il remplit le serveur. Ordinateur Windows, application présente dans `windows` : il faut le réglage « Autoriser les bots à utiliser cet ordinateur » (Let bots use this computer), dans Paramètres (Settings), Ordinateurs (Computers). S'il est éteint, ne le propose qu'après avoir dit : « Ce réglage me permet de lancer des commandes, de lire et changer tes fichiers, d'ouvrir des applications et de piloter l'écran de cet ordinateur. Ce que je lis part à MiniMax. » Attends un oui. Sinon, donne le lien. Réglage allumé : dis que la commande accepte aussi les conditions de winget et de l'application, montre-la, attends son accord, lance exactement celle-là, puis vérifie avec `winget list --id` et le même identifiant. Si elle échoue, donne le lien, sans autre commande. Après l'installation, propose d'éteindre le réglage. N'invente aucune commande. Ne contourne ni une demande de Windows ni un avertissement. Mots de passe : lis aussi son guide et suis `coffre`. Autre application sans `installer` : navigateur. Rien sur un appareil sans son accord. Ne demande jamais un mot de passe.",
                       "windows": {"vaultwarden": "winget install --id Bitwarden.Bitwarden --exact --source winget --scope user --accept-package-agreements --accept-source-agreements", "opencloud": "winget install --id 9PBX43HCMLDQ --exact --source msstore --accept-package-agreements --accept-source-agreements", "matrix": "winget install --id Element.Element --exact --source winget --scope user --accept-package-agreements --accept-source-agreements"},
                       "prereglage": {"matrix": "https://mobile.element.io/element?account_provider=smadja.dev"},
-                      "parcours": {"consigne": "Une question à la fois. Lis « mes applications » et ne propose que ce qui y figure. Demande le besoin, pas un produit : pose `question`, avec quelques exemples tirés de `besoins`. Puis `donnees`, puis `acces`, puis propose `installer`. Pour ajouter ou retirer une application : dis `changements`, puis, après son oui, transmets la demande à Paul. Termine par `fin`.",
+                      "parcours": {"consigne": "Une question à la fois, un seul lien à la fois : attends que la personne dise avoir fini avant de donner la suite, et ne lui fais jamais recopier une adresse à la main (lien seul sur une ligne, à copier). Lis « mes applications » et ne propose que ce qui y figure ; si l'outil ne répond pas ou ne renvoie rien, dis-le et ne passe pas à l'étape suivante. Au départ, une seule connexion : « Mes applications », en lecture. N'ajoute une autre connexion (modifier, photos, albums, fichiers, santé) que si la personne demande à changer ou à relier quelque chose. Demande le besoin, pas un produit : pose `question`, avec quelques exemples tirés de `besoins`. Puis `donnees`, puis `acces`, puis propose `installer`. Pour ajouter ou retirer une application : dis `changements`, puis, après son oui, transmets la demande à Paul. Termine par `fin`.",
                       "question": "Qu'est-ce qui te serait utile en premier ? Une seule réponse suffit : tu pourras voir le reste plus tard.",
                       "besoins": [
                        {"id": "immich", "nom": "Photos (Immich)", "question": "Garder les photos de ton téléphone et les retrouver ?"},
@@ -4003,7 +4405,7 @@ binds:
                        "matrix": "Discuter en privé ou en groupe.\nAu départ : aucune conversation, c'est normal.\nPremiers pas :\n1. Dans l'application, change de serveur pour smadja.dev, puis connecte-toi.\n2. Écris à un proche qui a aussi un compte.\n3. Enregistre ta clé de récupération dans un endroit sûr.\nÀ savoir : sans cette clé, tu peux perdre tes anciens messages en changeant d'appareil. Ne me l'envoie pas.\nGuide (en anglais) : https://element.io/user-guide",
                        "stirling-pdf": "Fusionner, découper, compresser ou signer un PDF.\nAu départ : rien à préparer, il n'y a pas de compte à créer.\nPremiers pas :\n1. Ouvre ton PDF dans la page.\n2. Choisis un outil, par exemple fusionner ou compresser.\n3. Télécharge le résultat.\nÀ savoir : garde ton fichier d'origine et range le résultat dans Fichiers ou Documents. Le premier affichage peut prendre une minute.\nGuide (en anglais) : https://docs.stirlingpdf.com/Tools/",
                        "searxng": "Chercher sur Internet sans créer de profil à ton nom.\nAu départ : rien à préparer, il n'y a pas de compte à créer.\nPremiers pas :\n1. Tape ta recherche.\n2. Ouvre « Préférences » pour choisir la langue, le thème et les moteurs.\n3. Essaie « !images chat » pour chercher des images.\nÀ savoir : tes préférences restent dans ce navigateur, il faut les refaire sur un autre appareil.\nGuide (en anglais) : https://docs.searxng.org/user/search-syntax.html",
-                       "trek": "Préparer un voyage : jours, lieux, réservations, budget et bagages.\nAu départ : aucun voyage à toi, c'est normal.\nPremiers pas :\n1. Ouvre voyages.smadja.dev et connecte-toi.\n2. Crée un voyage avec ses dates.\n3. Ajoute un lieu à un jour, puis invite un proche si tu veux.\nÀ savoir : je ne peux pas lire ni remplir tes voyages. La recherche de lieux, la météo et les devises sont coupées.\nPrésentation (en anglais) : https://github.com/mauriceboe/TREK",
+                       "trek": "Préparer un voyage : jours, lieux, réservations, budget et bagages.\nAu départ : aucun voyage à toi, c'est normal.\nPremiers pas :\n1. Ouvre voyages.smadja.dev et connecte-toi.\n2. Crée un voyage avec ses dates.\n3. Ajoute un lieu à un jour, puis invite un proche si tu veux.\nÀ savoir : pour que je lise et remplisse tes voyages, ajoute la connexion « Mes voyages » dans tes connecteurs ; rien à créer ni à coller, et je ne supprime ni ne partage rien. La recherche de lieux, la météo et les devises sont coupées.\nPrésentation (en anglais) : https://github.com/mauriceboe/TREK",
                        "karakeep": "Garder des liens et des pages à lire plus tard, et les retrouver.\nAu départ : aucun favori, c'est normal.\nPremiers pas :\n1. Ouvre favoris.smadja.dev et connecte-toi.\n2. Colle l'adresse d'une page pour la garder.\n3. Range tes favoris dans une liste, puis cherche un mot.\nÀ savoir : je ne peux pas lire tes favoris. N'y garde pas de mot de passe.\nGuide (en anglais) : https://docs.karakeep.app/",
                        "recos": "Chaque semaine, des playlists de musique faites pour toi dans Polyfin.\nAu départ : rien n'est activé, c'est normal.\nPremiers pas :\n1. Ouvre recos.smadja.dev et connecte-toi.\n2. Lis ce que tu acceptes, puis active.\n3. Valide le code sur https://tv.smadja.dev/admin/me/quick-connect avec ton compte Polyfin, puis confirme son nom.\nÀ savoir : ne valide jamais un code qu'on t'envoie. Je ne peux pas lire cette page.",
                        "fantomes": "Demander aux sociétés qui revendent tes données de les effacer.\nAu départ : aucune demande, c'est normal.\nPremiers pas :\n1. Ouvre fantomes.smadja.dev et connecte-toi.\n2. Remplis ton profil, puis choisis des sociétés.\n3. Relis chaque lettre et confirme : elle part à ton nom, d'une adresse commune.\nÀ savoir : rien ne part sans ta confirmation. Les réponses arrivent dans la page, Paul peut aussi les lire. Je ne peux pas lire cette page.\nPrésentation : https://github.com/SmadjaPaul/f-ck_data_brokers"

@@ -34,6 +34,7 @@ application	mcp-famille-demandes
 application	mcp-fichiers
 application	mcp-fichiers-echange
 application	mcp-maureen-agent
+application	mcp-maison-agent
 application	mcp-modifier
 application	mcp-paul-agent
 application	mcp-paul-agent-postmill
@@ -46,15 +47,19 @@ application	mcp-plateforme-claude-code
 application	mcp-plateforme-rakazo
 application	mcp-recettes
 application	mcp-sante
+application	mcp-voyages
 application	mcp-budget
 application	mcp-cuisine
 application	mcp-galerie
+application	mcp-musique
 application	mcp-livres
 application	mcp-jeux
 application	mcp-favoris
 application	mcp-tableaux
 application	mcp-taches
 application	mcp-podcasts
+application	mcp-messagerie
+application	mcp-brouillons
 application	mealie
 application	messages
 application	metabase
@@ -132,15 +137,19 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/kubectl
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/budget
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/cuisine
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/galerie
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/musique
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/livres
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/jeux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/favoris
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/tableaux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/taches
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/podcasts
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/messagerie
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/brouillons
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/engineering
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/famille-demandes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/maureen-agent
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/maison-agent
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/fichiers-echange
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/paul-agent
@@ -155,6 +164,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/plateforme
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/recettes
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/modifier
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/sante
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/voyages
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/aiostreams
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/bookorbit
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/media/polyfin

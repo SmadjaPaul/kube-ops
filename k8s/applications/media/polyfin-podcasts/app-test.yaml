@@ -1,0 +1,8 @@
+# Addon Eclipse de podcasts pour Polyfin : service interne, sans authentification propre ni donnée.
+# Joignable seulement par Polyfin (hostAlias vers Gateway/internal) ; aucune route publique.
+auth: none
+backup: none
+exceptions:
+  auth: "addon Eclipse appelé par Polyfin ; catalogue public, aucune donnée de personne ; route Gateway/internal seulement"
+  backup: "sans état : la liste des émissions est dans Git (shows.json), le reste est un cache mémoire"
+  observability: "sans endpoint /metrics ; surveillance par la couverture generique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"

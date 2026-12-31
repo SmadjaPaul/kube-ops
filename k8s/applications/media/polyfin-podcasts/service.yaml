@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: polyfin-podcasts
+  namespace: media
+  labels:
+    app.kubernetes.io/name: polyfin-podcasts
+spec:
+  selector:
+    app.kubernetes.io/name: polyfin-podcasts
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

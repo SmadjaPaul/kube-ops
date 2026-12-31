@@ -7,6 +7,8 @@ dans `config.yaml`, comparée par le test de contrat).
 
 Modèle cible et écarts à combler (Sure, TREK, Karakeep, écriture par défaut) : [assistants-modele-acces.md](assistants-modele-acces.md).
 
+Accueil d'un proche, gestes à supprimer et scénario d'essai : [accueil-libre-service.md](accueil-libre-service.md).
+
 ## Chaîne
 
 ```text
@@ -27,20 +29,21 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 | « Mes applications » `/famille/demandes/mcp` | `mcp-famille-demandes` | `documents`, `actualites`, `recettes` | demandes à Paul, accueil, état, Paperless, Miniflux, Mealie | lecture ; seule écriture : créer une demande | [rakazo](rakazo-plt-985.md), [documents](documents-assistant.md), [actualités](actualites-assistant.md), [recettes](recettes-assistant.md) |
 | « Modifier mes applications » `/modifier/mcp` | `mcp-modifier` | `documents`, `modifier_documents`, `modifier_actualites` | Paperless, Miniflux | écriture bornée, éteinte par défaut | [modifier](modifier-assistant.md) |
 | « Mes photos » `/photos/mcp` | `mcp-photos` | `photos` | Immich | lecture, sans les images | [photos](photos-assistant.md) |
+| « Mes voyages » `/voyages/mcp` | `mcp-voyages` | `voyages` | TREK | lecture et écriture jour par jour, sans suppression ni partage ; jeton calculé, rien à coller | [voyages](voyages-assistant.md) |
 | « Mes albums » `/photos/albums/mcp` | `mcp-photos-albums` | `photos_albums` | Immich | créer un album | [photos](photos-assistant.md) |
 | « Ma santé » `/sante/mcp` | `mcp-sante` | `sante` | SparkyFitness | lecture | [santé](sante-assistant.md) |
 | « Mes fichiers » `/fichiers/mcp` | `mcp-fichiers` | `fichiers` | OpenCloud, dossier `Agent` | lecture (essai) | [fichiers](agent-fichiers.md) |
 | Recettes `/recettes/mcp` | `mcp-recettes` | aucune | Mealie | lecture ; clé collée par la personne | [recettes](recettes-assistant.md) |
-| Budget `/budget/mcp` | `mcp-budget` | aucune | Sure | lecture et écriture courante, sans suppression ; clé de la personne collée | [budget](budget-assistant.md) |
+| Budget `/budget/mcp` | `mcp-budget` | aucune | Sure | lecture et écriture courante, sans suppression ; clé calculée, aucun geste | [budget](budget-assistant.md) |
 
-TREK, Karakeep, « Mes recommandations » (`recos`) et « Chasse aux fantômes » (`fantomes`) n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
+« Mes recommandations » (`recos`) et « Chasse aux fantômes » (`fantomes`) n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
 
 ## Agents du propriétaire et de la plateforme
 
 Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/engineering`,
 `/maureen-agent`, et trois routes à clé fixe (`/optio`, `/claude-cloud`, `/claude-runner`). Elles tiennent des clés du propriétaire ou de la
 plateforme. Aucun proche n'y entre : un client et un groupe par route. TREK ([voyages](voyages-assistant.md)) et
-Karakeep (quatre lectures, [rakazo](rakazo-plt-985.md)) ne servent que `paul-agent`.
+Karakeep sur `paul-agent` : lectures et écritures ordinaires, sans suppression, avec la clé calculée du sujet signé comme la route `favoris` ([rakazo](rakazo-plt-985.md)).
 
 ### Un seul MCP pour les agents techniques
 
@@ -88,7 +91,7 @@ SilverBullet, etc.) sont des clés fixes du propriétaire dans Doppler.
 | SparkyFitness | refusé | pas de compte banni ni de partage familial reçu |
 | Immich | accepté, mêmes deux clés | compte relié à Authentik |
 | Mealie | accepté | portée `recettes`, compte placé dans un foyer autre que « Nouveaux » |
-| TREK | seul compte ouvert : l'unique administrateur (le propriétaire) | |
+| TREK | accepté ; tout compte relié à Authentik, hors invités | connexion « Mes voyages » ajoutée par la personne ; elle s'est connectée une fois à TREK |
 | OpenCloud | hors de `family`, refusé | portée `fichiers` |
 
 Dans tous les cas, la personne doit s'être connectée une fois à l'application.

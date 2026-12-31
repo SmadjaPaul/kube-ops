@@ -21,6 +21,14 @@ grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich:\" + jwt.sub
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different"
 grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich-album:\" + jwt.sub)'" \
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different (albums)"
+grep -qF "'sha256.encode(\"\${IMMICH_ASSISTANT_SEED:-absent}:immich-edition:\" + jwt.sub)'" \
+  k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different (edition)"
+# Le jeton de lecture des personnes doit être de type `api` : un jeton `app_password` ne s'authentifie pas auprès de l'API (403).
+grep -qE '^ +intent: api$' k8s/infrastructure/auth/authentik/extra/blueprints/identity-accueil-lecture.yaml ||
+  fail "jeton accueil-lecture : intent api exige (app_password donne 403)"
+if grep -q 'intent: app_password' k8s/infrastructure/auth/authentik/extra/blueprints/identity-accueil-lecture.yaml; then
+  fail "jeton accueil-lecture en app_password"
+fi
 for f in apps-immich.yaml apps-mcp-gateway.yaml; do
   grep -q 'sub_mode: hashed_user_id' "k8s/infrastructure/auth/authentik/extra/blueprints/$f" || fail "sub_mode de $f"
 done
@@ -44,9 +52,10 @@ def ecarts(docs):
     for stmt in (" ".join(x.split()) for x in sql.split(";")):
         if re.match(r"GRANT ", stmt) and "immich_assistant" in stmt and stmt not in (
                 "GRANT CONNECT ON DATABASE immich TO immich_assistant", "GRANT USAGE ON SCHEMA mes_applications TO immich_assistant",
-                "GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO immich_assistant"):
+                "GRANT EXECUTE ON FUNCTION mes_applications.synchroniser(text) TO immich_assistant",
+                "GRANT EXECUTE ON FUNCTION mes_applications.accueillir(text) TO immich_assistant"):
             out.append(f"droit direct : {stmt}")
-    if re.findall(r"ARRAY\[('[^\]]*)\]::character varying\[\]", sql) != ["'album.read', 'asset.read', 'person.read'", "'album.create'"]:
+    if re.findall(r"ARRAY\[('[^\]]*)\]::character varying\[\]", sql) != ["'album.read', 'asset.read', 'person.read'", "'album.create'", "'asset.read', 'album.read', 'person.read', 'asset.update', 'album.create', 'album.update', 'albumAsset.create'"]:
         out.append("droits de cle differents")
     for stmt in re.findall(r"GRANT [^;]*(?:api_key|\"user\"|TRUNCATE)[^;]*;", sql):
         out.append(f"droit sur une table d'Immich : {stmt}")
@@ -54,7 +63,7 @@ def ecarts(docs):
     if spec.get("ingress") != [{}] or spec.get("ingressDeny") or set(spec["endpointSelector"]["matchExpressions"][0]["values"]) != TACHES:
         out.append("entree reseau ouverte")
     if [(sorted(e), [p["port"] for t in e["toPorts"] for p in t["ports"]]) for e in spec["egress"]] \
-            != [(["toEndpoints", "toPorts"], ["53", "53"]), (["toEndpoints", "toPorts"], ["5432"])]:
+            != [(["toEndpoints", "toPorts"], ["53", "53"]), (["toEndpoints", "toPorts"], ["5432"]), (["toEndpoints", "toPorts"], ["9000"])]:
         out.append("sortie reseau elargie")
     pods = [by["Job", "immich-assistant-grants"]["spec"]["template"], by["CronJob", "immich-assistant"]["spec"]["jobTemplate"]["spec"]["template"]]
     for pod in pods:
@@ -153,7 +162,12 @@ CREATE FUNCTION immich_uuid_v7(p_timestamp timestamp with time zone DEFAULT cloc
     placing substring(int8send(floor(extract(epoch from p_timestamp) * 1000)::bigint) from 3) from 1 for 6), 52, 1), 53, 1), 'hex')::uuid $$;
 CREATE FUNCTION updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ DECLARE clock_timestamp TIMESTAMP := clock_timestamp();
 BEGIN new."updatedAt" = clock_timestamp; new."updateId" = immich_uuid_v7(clock_timestamp); RETURN new; END $$;
+CREATE TABLE "cluster_group" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "name" character varying,
+  "createdAt" timestamp with time zone NOT NULL DEFAULT now(), "updatedAt" timestamp with time zone NOT NULL DEFAULT now(),
+  "updateId" uuid NOT NULL DEFAULT immich_uuid_v7());
 CREATE TABLE "user" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "email" character varying NOT NULL UNIQUE,
+  "clusterGroupId" uuid NOT NULL REFERENCES "cluster_group" ("id") ON UPDATE CASCADE,
+  "name" character varying NOT NULL DEFAULT '',
   "password" character varying, "isAdmin" boolean NOT NULL DEFAULT false, "deletedAt" timestamp with time zone,
   "oauthId" character varying, "updatedAt" timestamp with time zone NOT NULL DEFAULT now(),
   "updateId" uuid NOT NULL DEFAULT immich_uuid_v7());
@@ -163,10 +177,12 @@ CREATE TABLE "api_key" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "name" 
   "permissions" character varying[] NOT NULL, "updateId" uuid NOT NULL DEFAULT immich_uuid_v7());
 CREATE TRIGGER "api_key_updatedAt" BEFORE UPDATE ON "api_key" FOR EACH ROW EXECUTE FUNCTION updated_at();
 CREATE TABLE "asset" ("id" uuid PRIMARY KEY);
-INSERT INTO "user"("email", "isAdmin", "deletedAt", "oauthId")
+INSERT INTO "cluster_group" DEFAULT VALUES;
+INSERT INTO "user"("email", "isAdmin", "deletedAt", "oauthId", "clusterGroupId")
 SELECT name || '@exemple.test', name = 'chef', CASE WHEN name = 'parti' THEN now() END,
   CASE WHEN name = 'local' THEN NULL WHEN name ~ '^jumeau' THEN repeat('a', 64) WHEN name = 'court' THEN 'court'
-    ELSE encode(sha256(convert_to(name || '@exemple.test', 'UTF8')), 'hex') END
+    ELSE encode(sha256(convert_to(name || '@exemple.test', 'UTF8')), 'hex') END,
+  (SELECT id FROM cluster_group LIMIT 1)
 FROM unnest(ARRAY['alice', 'bob', 'carol', 'chef', 'parti', 'local', 'court', 'jumeau1', 'jumeau2']) AS name;
 INSERT INTO "api_key" ("name", "key", "userId", "permissions")
   SELECT 'Assistant (Mes applications)', sha256('cle-de-la-personne'), id, ARRAY['all'] FROM "user" WHERE email ~ '^alice';
@@ -182,6 +198,7 @@ job() { # <graine>
   ASSISTANT_KEY_SEED="$1" "$bindir/psql" -X -q -v VERBOSITY=terse -h "$work" -U immich_assistant -d immich -f "$work/provision.sql"
 }
 perms='{album.read,asset.read,person.read}'
+edperms='{asset.read,album.read,person.read,asset.update,album.create,album.update,albumAsset.create}'
 own="$(sql -c "SELECT id FROM api_key")"
 rows() { sql -c "SELECT u.email || ' ' || encode(k.key, 'hex') || ' ' || k.permissions::text FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE k.id <> '$own' AND k.name = 'Assistant (Mes applications)' ORDER BY 1"; }
 who() { rows | cut -d@ -f1 | tr '\n' ' '; }
@@ -225,14 +242,14 @@ job "$s1" >/dev/null
 
 # Administrateur : mêmes droits fixes. Élargie à « all » ou à un droit d'administration, sa clé est ramenée ; jamais « all ».
 chefkeys() { sql -c "SELECT string_agg(k.permissions::text, ' ' ORDER BY k.name COLLATE \"C\" DESC) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE u.\"isAdmin\""; }
-[ "$(chefkeys)" = "{album.create} $perms" ] || fail "droits de l'administrateur : $(chefkeys)"
+[ "$(chefkeys)" = "$edperms {album.create} $perms" ] || fail "droits de l'administrateur : $(chefkeys)"
 widen() { sql -c "UPDATE api_key k SET permissions = $1 FROM \"user\" u WHERE u.id = k.\"userId\" AND u.\"isAdmin\""; }
 widen "k.permissions || ARRAY['all','adminUser.read','apiKey.create']::varchar[]"
 job "$s1" >/dev/null
-[ "$(chefkeys)" = "{album.create} $perms" ] || fail "cle d'administrateur elargie conservee : $(chefkeys)"
+[ "$(chefkeys)" = "$edperms {album.create} $perms" ] || fail "cle d'administrateur elargie conservee : $(chefkeys)"
 widen "ARRAY['all']"
 job "$s1" >/dev/null
-[ "$(chefkeys)" = '{} {}' ] || fail "cle d'administrateur « all » conservee : $(chefkeys)"
+[ "$(chefkeys)" = '{} {} {}' ] || fail "cle d'administrateur « all » conservee : $(chefkeys)"
 # Sa suppression vaut révocation, comme pour les autres : plus aucune clé pour lui dans la suite.
 sql -c 'DELETE FROM api_key k USING "user" u WHERE u.id = k."userId" AND u."isAdmin"'
 job "$s1" >/dev/null
@@ -244,10 +261,10 @@ job "$s1" >/dev/null
 [ "$(rows | grep '^alice' | cut -d' ' -f3)" = '{asset.read}' ] || fail "droits elargis conserves : $(rows)"
 
 # Clé d'album : droits élargis ramenés, clé supprimée jamais recréée, rotation suivie.
-sql -c "UPDATE api_key SET permissions = ARRAY['all','album.create','asset.read'] FROM \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^alice' AND name ~ 'albums'"
+sql -c "UPDATE api_key SET permissions = ARRAY['all','album.create','asset.read'] FROM \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^alice' AND api_key.name ~ 'albums'"
 job "$s1" >/dev/null
 [ "$(albums | grep '^alice' | cut -d' ' -f3)" = '{album.create}' ] || fail "droits d'album elargis conserves : $(albums)"
-sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^carol' AND name ~ 'albums'"
+sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^carol' AND api_key.name ~ 'albums'"
 job "$s2" >/dev/null
 [ "$(albumwho)" = "alice bob " ] || fail "cle d'album revoquee recreee : $(albumwho)"
 [ "$(albums | grep '^alice' | cut -d' ' -f2)" = "$(albumkey "$s2" alice)" ] || fail "rotation de la cle d'album"
@@ -264,7 +281,7 @@ for s in "$s1" "$s2" "$s3"; do
 done
 [ "$(rows | grep '^alice')" = "$(want "$s3" alice | sed 's/{.*}/{asset.read}/')" ] || fail "rotation de la graine"
 # bob a coupé la lecture : sans suivi d'album (compte venu avant « Mes albums »), aucune clé d'écriture ne lui est faite.
-sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^bob' AND name ~ 'albums'"
+sql -c "DELETE FROM api_key USING \"user\" u WHERE u.id = \"userId\" AND u.email ~ '^bob' AND api_key.name ~ 'albums'"
 sql -c 'DELETE FROM mes_applications.cle_assistant c USING "user" u WHERE c.usage = '"'"'album'"'"' AND u.id = c.user_id AND u.email ~ '"'"'^bob'"'"
 job "$s3" >/dev/null
 [ "$(albumwho)" = "alice " ] || fail "cle d'album pour qui a coupe la lecture : $(albumwho)"
@@ -315,9 +332,9 @@ for p in SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER; do
     fail "droit $p sur une table"
 done
 # Une seule fonction exécutable, à un seul paramètre : la graine. Ses droits sont fixés.
-[ "$(sql -c "SELECT string_agg(p.proname || '(' || pg_get_function_arguments(p.oid) || ') ' || p.prosecdef::text || ' ' || array_to_string(p.proconfig, ';'), ' | ')
+[ "$(sql -c "SELECT string_agg(p.proname || '(' || pg_get_function_arguments(p.oid) || ') ' || p.prosecdef::text || ' ' || array_to_string(p.proconfig, ';'), ' | ' ORDER BY p.proname)
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'mes_applications' AND has_function_privilege('immich_assistant', p.oid, 'EXECUTE')")" \
-  = 'synchroniser(seed text) true search_path=pg_catalog, pg_temp;lock_timeout=10s' ] || fail "fonctions executables differentes"
+  = 'accueillir(liste text) true search_path=pg_catalog, pg_temp;lock_timeout=10s | synchroniser(seed text) true search_path=pg_catalog, pg_temp;lock_timeout=10s' ] || fail "fonctions executables differentes"
 # Objets temporaires du même nom et graine piégée : les tables publiques restent les seules touchées, jamais « all ».
 keys_before="$(sql -c 'SELECT count(*) FROM api_key')"
 as immich_assistant -v ON_ERROR_STOP=1 -c "CREATE TEMP TABLE \"user\" (id uuid, \"oauthId\" text, \"isAdmin\" boolean, \"deletedAt\" timestamptz)" \
@@ -325,7 +342,7 @@ as immich_assistant -v ON_ERROR_STOP=1 -c "CREATE TEMP TABLE \"user\" (id uuid, 
 [ "$(sql -c 'SELECT count(*) FROM api_key')" = "$keys_before" ] || fail "objets temporaires pris pour les tables"
 job "x'); DELETE FROM api_key; --$(printf 'y%.0s' {1..40})" >/dev/null || fail "graine avec apostrophe"
 [ "$(sql -c 'SELECT count(*) FROM api_key')" = "$keys_before" ] || fail "graine interpretee"
-[ "$(sql -c "SELECT count(*) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE k.id <> '$own' AND NOT k.permissions <@ CASE WHEN k.name ~ 'albums' THEN ARRAY['album.create']::varchar[] ELSE ARRAY['album.read','asset.read','person.read']::varchar[] END")" = 0 ] ||
+[ "$(sql -c "SELECT count(*) FROM api_key k JOIN \"user\" u ON u.id = k.\"userId\" WHERE k.id <> '$own' AND NOT k.permissions <@ CASE WHEN k.name ~ 'albums' THEN ARRAY['album.create']::varchar[] WHEN k.name ~ 'dition' THEN ARRAY['asset.read','album.read','person.read','asset.update','album.create','album.update','albumAsset.create']::varchar[] ELSE ARRAY['album.read','asset.read','person.read']::varchar[] END")" = 0 ] ||
   fail "droit elargi"
 job "$s3" >/dev/null
 
@@ -360,7 +377,7 @@ done
 
 # Course : la personne supprime une clé et en renouvelle une autre pendant que la tâche remplace ces clés. La transaction
 # de la personne n'est validée qu'une fois la tâche bloquée sur sa ligne (pg_locks), sinon le test échoue.
-sql -c "INSERT INTO \"user\"(email, \"oauthId\") SELECT n || '@exemple.test', encode(sha256(convert_to(n || '@exemple.test', 'UTF8')), 'hex')
+sql -c "INSERT INTO \"user\"(email, \"oauthId\", \"clusterGroupId\") SELECT n || '@exemple.test', encode(sha256(convert_to(n || '@exemple.test', 'UTF8')), 'hex'), (SELECT id FROM cluster_group LIMIT 1)
   FROM unnest(ARRAY['course1', 'course2', 'course3']) n"
 job "$s3" >/dev/null || fail "inscription avant la course"
 sql >/dev/null <<'SQL' &
@@ -389,4 +406,49 @@ wait "$course" || fail "course non jouee"
   fail "cle renouvelee pendant la tache detruite"
 [ "$(rows | grep '^course3')" = "$(want "$s1" course3)" ] || fail "cle voisine non remplacee pendant la course"
 if grep -qE "$s1|$s2|$s3" "$work/data/server.log"; then fail "graine au journal du serveur"; fi
+
+# Compte d'avance : la liste des personnes d'Authentik (fichier de l'init container) crée les comptes absents, puis la clé.
+sed "s#/personnes/personnes.json#$work/personnes.json#" "$work/provision.sql" >"$work/provision-accueil.sql"
+jobp() { # <graine> : comme job, avec la liste des personnes du fichier
+  ASSISTANT_KEY_SEED="$1" "$bindir/psql" -X -q -v VERBOSITY=terse -h "$work" -U immich_assistant -d immich -f "$work/provision-accueil.sql"
+}
+uid() { python3 -c "import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())" "$1@exemple.test"; }
+liste() { # <nom:type:superuser:actif...> -> JSON de l'API des utilisateurs
+  python3 - "$@" <<'PY'
+import hashlib, json, sys
+out = []
+for spec in sys.argv[1:]:
+    name, typ, su, act = spec.split(":")
+    out.append({"uid": hashlib.sha256(f"{name}@exemple.test".encode()).hexdigest(), "email": f"{name}@Exemple.test", "name": name.title(),
+                "type": typ, "is_superuser": su == "1", "is_active": act == "1", "attributes": {"x": "y"}})
+print(json.dumps({"pagination": {}, "results": out}))
+PY
+}
+n_users="$(sql -c 'SELECT count(*) FROM "user"')"
+liste dana:internal:0:1 eve:internal:1:1 robot:service_account:0:1 fred:internal:0:0 alice:internal:0:1 >"$work/personnes.json"
+# Une adresse déjà prise (alice, autre sujet) n'est jamais doublée ; admin, robot et inactif sont ignorés ; dana est créée.
+jobp "$s3" >/dev/null || fail "tache avec liste des personnes"
+[ "$(sql -c 'SELECT count(*) FROM "user"')" = "$((n_users + 1))" ] || fail "comptes d'avance inattendus"
+[ "$(sql -c "SELECT email || ' ' || name || ' ' || \"oauthId\" FROM \"user\" WHERE email ~ '^dana'")" = "dana@exemple.test Dana $(uid dana)" ] || fail "compte de dana"
+[ "$(rows | grep '^dana')" = "$(want "$s3" dana)" ] || fail "cle de dana non inscrite par la meme tache"
+[ "$(sql -c "SELECT count(*) FROM \"user\" u JOIN cluster_group g ON g.id = u.\"clusterGroupId\" WHERE u.email ~ '^dana' AND NOT EXISTS (SELECT 1 FROM \"user\" o WHERE o.\"clusterGroupId\" = g.id AND o.id <> u.id)")" = 1 ] ||
+  fail "dana sans groupe a elle"
+[ "$(sql -c 'SELECT count(*) FROM mes_applications.compte_accueil')" = 1 ] || fail "suivi des comptes d'avance"
+# Rejeu : rien de plus. Compte supprimé par la personne : jamais recréé.
+jobp "$s3" >/dev/null || fail "rejeu des comptes d'avance"
+[ "$(sql -c 'SELECT count(*) FROM "user"')" = "$((n_users + 1))" ] || fail "compte d'avance double"
+sql -c "DELETE FROM \"user\" WHERE email ~ '^dana'"
+jobp "$s3" >/dev/null || fail "tache apres suppression"
+[ "$(sql -c 'SELECT count(*) FROM "user" WHERE email ~ '"'"'^dana'"'"'')" = 0 ] || fail "compte supprime recree"
+# Liste absente, vide, illisible ou piégée : aucun compte, la tâche réussit.
+for contenu in '{}' '' 'pas du json' '{"results": "x"}' "{\"results\": [{\"uid\": \"x'); DROP TABLE api_key; --\", \"email\": \"a@b.c\"}]}"; do
+  printf '%s' "$contenu" >"$work/personnes.json"
+  jobp "$s3" >/dev/null || fail "tache avec liste invalide : $contenu"
+done
+rm -f "$work/personnes.json"
+jobp "$s3" >/dev/null || fail "tache sans fichier"
+[ "$(sql -c 'SELECT count(*) FROM "user"')" = "$n_users" ] || fail "compte cree par une liste invalide"
+[ "$(sql -c "SELECT count(*) FROM pg_class WHERE relname = 'api_key'")" = 1 ] || fail "table touchee par une liste piegee"
+# Le rôle borné ne lit ni n'écrit la table de suivi.
+if as immich_assistant -v ON_ERROR_STOP=1 -c 'SELECT * FROM mes_applications.compte_accueil' >/dev/null 2>&1; then fail "suivi lisible par le role borne"; fi
 echo "IMMICH_ASSISTANT=PASS"

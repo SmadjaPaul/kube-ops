@@ -359,6 +359,19 @@ for triplet in 'polyfin polyfin-data polyfin-db' 'bookorbit bookorbit-data booko
   media "$app" "$volume" "$base" .
   ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: dump, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {containers: [{name: d, command: [pg_dump, -h, $base-rw]}]}}}}}}"
   refus 'CronJob/dump: reads data that is never backed up'
+  # Les tâches des clés des assistants (PLT-1099) : seule la lecture réseau de la base passe ; un nom admis qui copie échoue.
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: polyfin-assistant, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {containers: [{name: d, env: [{name: PGHOST, value: $base-rw}]}]}}}}}}"
+  [[ "$app" != polyfin ]] || python3 "$fixture/scripts/backup-offsite-contract.py" >/dev/null || { echo "tâche des clés refusée" >&2; exit 1; }
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: polyfin-assistant, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {containers: [{name: d, command: [pg_dump, -h, $base-rw]}]}}}}}}"
+  refus 'CronJob/polyfin-assistant: reads data that is never backed up'
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: polyfin-assistant, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {containers: [{name: d, env: [{name: PGHOST, value: bookorbit-postgresql-rw}]}]}}}}}}"
+  refus 'CronJob/polyfin-assistant: reads data that is never backed up'
+  media "$app" "$volume" "$base" .
+  ajout <<<"{apiVersion: batch/v1, kind: Job, metadata: {name: polyfin-assistant-grants, namespace: media}, spec: {template: {spec: {volumes: [{name: d, persistentVolumeClaim: {claimName: $volume}}]}}}}"
+  refus 'Job/polyfin-assistant-grants: reads data that is never backed up'
   media "$app" "$volume" "$base" .
   ajout <<<"{apiVersion: snapshot.storage.k8s.io/v1, kind: VolumeSnapshot, metadata: {name: s, namespace: media}, spec: {source: {persistentVolumeClaimName: $volume}}}"
   refus 'VolumeSnapshot/s: reads data that is never backed up'

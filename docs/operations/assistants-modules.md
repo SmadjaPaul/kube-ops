@@ -8,24 +8,28 @@ Un module est quatre choses, toutes déclarées dans Git : une route `/<nom>/mcp
 
 | Module | Route | Application | Clé de la personne | Lectures | Écritures |
 |---|---|---|---|---|---|
-| Favoris | `/favoris/mcp` | Karakeep 0.36.0 | Réglages, Clés d'API (portées `bookmarks`, `lists`, `tags` en lecture et écriture) | 11 | 6 |
-| Tableaux | `/tableaux/mcp` | Grist 1.7.23 | Paramètres du compte, API Key | 7 (SQL en `SELECT`) | 2 (ajouter, modifier des lignes) |
-| Tâches | `/taches/mcp` | Vikunja 2.8.0 | Réglages, Jetons d'API (ne pas cocher « supprimer ») | 7 | 5 |
-| Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | Paramètres, clés d'API | 10 | 5 |
+| Favoris | `/favoris/mcp` | Karakeep 0.36.0 | aucune : clé `ak2_…` calculée du sujet signé, inscrite par `cle-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 11 | 6 |
+| Tableaux | `/tableaux/mcp` | Grist 1.7.23 | aucune : clé calculée du sujet signé, inscrite par `cle-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7 (SQL en `SELECT`) | 2 (ajouter, modifier des lignes) |
+| Tâches | `/taches/mcp` | Vikunja 2.8.0 | aucune : jeton calculé par la passerelle, inscrit par `vikunja-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 7 | 5 |
+| Podcasts | `/podcasts/mcp` | PinePods 0.9.2 | aucune : clé calculée de l'adresse signée (portée `podcasts`), inscrite par `pinepods-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 10 | 5 |
 | Livres | `/livres/mcp` | BookOrbit 3.13.0 | Vous, Clés d'API (accès lecture et écriture) | 22 | 6 (statut, note, position, collections) |
-| Jeux | `/jeux/mcp` | RomM 5.5.2 | Jeton client `rmm_…` (portées me, roms, platforms, collections, assets, roms.user) | 19 | 4 (état de jeu, favoris, collection) |
-| Cuisine | `/cuisine/mcp` | Mealie 3.33.0 | Profil, Jetons d'API (jeton de 5 ans, droits du compte) | 5 | 7 (recettes, plan de repas, courses) |
-| Galerie | `/galerie/mcp` | Immich 4.0.1 | Réglages, Clés d'API : la personne coche `asset.read`, `album.read`, `person.read`, et pour écrire `asset.update`, `album.create`, `album.update`, `albumAsset.create` | 8 | 4 (favori, description, note, albums) |
+| Jeux | `/jeux/mcp` | RomM 5.5.2 | aucune : jeton `rmm_…` calculé du sujet signé, inscrit par `romm-assistant` ([assistants-enrolement.md](assistants-enrolement.md)) | 19 | 4 (état de jeu, favoris, collection) |
+| Cuisine | `/cuisine/mcp` | Mealie 3.33.0 | aucune : clé calculée, la personne accepte la portée `cuisine` | 5 | 7 (recettes, plan de repas, courses) |
+| Galerie | `/galerie/mcp` | Immich 4.0.1 | aucune : clé calculée (graine + sujet signé), inscrite par la tâche Immich, usage `edition` (30/12, D-2026-12-28-03) | 8 | 4 (favori, description, note, albums) |
 
-Une personne : **un geste par module** (créer la clé, la coller dans son connecteur). Aucune de ces applications n'accepte le jeton Authentik sur son API (lu à la source, tag installé), donc pas de geste unique pour ces quatre.
+Une personne : **un geste par module** (sauf Tâches, et Budget dans [budget-assistant.md](budget-assistant.md), qui n'en demandent aucun) (créer la clé, la coller dans son connecteur). Aucune de ces applications n'accepte le jeton Authentik sur son API (lu à la source, tag installé), donc pas de geste unique pour ces quatre.
 
 ## Écritures : Mealie et Immich par clé collée, SparkyFitness à part
 
-Les routes existantes de Mealie et d'Immich (clé calculée) restent en lecture : leur clé n'a pas les droits d'écriture et les élargir demande un manifeste réservé. L'écriture passe par un module à clé collée (`cuisine`, `galerie`) : la personne choisit elle-même les droits de sa clé, la liste de la passerelle est le plafond. Aucun changement de manifeste.
+Mealie : la route `cuisine` n'a plus de clé collée (30/12, D-2026-12-28-03) ; son traducteur dans le pod de Mealie (`assistant-foyer.py`) porte des écritures sur une liste fermée de chemins, avec les droits du compte. Immich : les routes de clé calculée restent en lecture : leur clé n'a pas les droits d'écriture et les élargir demande un manifeste réservé. L'écriture passe par un module à clé collée (`galerie`) : la personne choisit elle-même les droits de sa clé, la liste de la passerelle est le plafond. Aucun changement de manifeste.
 
 - **Mealie.** `updateRecipe` par PATCH remplace les listes entières (ingrédients, étapes) : un champ omis peut les effacer (`NOT_PROVEN`). Le jeton agit avec les droits du compte (foyer).
-- **Immich.** `getPhoto` et `searchPhotos` rendent l'exif complet, position GPS comprise : filtre de réponse à ajouter avant d'ouvrir à d'autres personnes (`NOT_PROVEN`). `album.update` ne permet pas de partager (`NOT_PROVEN`).
+- **Immich.** `getPhoto`, `searchPhotos`, `searchPhotosByText` et `getAlbum` passent par une liste d'autorisation de la réponse (30/12) : pas de chemin, de nom de fichier ni de somme de contrôle ; ville, pays, position (latitude, longitude, gardée à la demande de po pour la carte, 30/12), description, note et favori (`STATIC` ; `NOT_PROVEN` à l'exécution). `album.update` ne permet pas de partager (`NOT_PROVEN`).
 - **SparkyFitness.** Non fait : MCP natif, sans OpenAPI. Écritures possibles (`log_food`, `log_meal`, `log_water`, `log_exercise`, `log_workout`, `log_biometrics`), mais la clé « lecture » les bloque : une deuxième clé dans `k8s/optional/sparkyfitness/assistant-keys.yaml` (manifeste réservé, accord de po) ; contradiction à lever avec `sante-assistant.md`.
+
+Element (lecture) et Postmill (brouillons) : [assistants-element-postmill.md](assistants-element-postmill.md).
+
+Musique (Polyfin, playlists) : module à part, [assistants-musique.md](assistants-musique.md).
 
 Étude de la clé calculée générique, pour supprimer le geste de clé : [assistants-cle-calculee.md](assistants-cle-calculee.md).
 
@@ -36,7 +40,7 @@ Suppression, retrait d'une liste, administration, utilisateurs, équipes, partag
 ## Limites par module (`NOT_PROVEN` sauf mention)
 
 - **Karakeep.** Une clé `readwrite` permet aussi la suppression côté application : seule la passerelle l'interdit. `createBookmark` fait récupérer l'adresse par le serveur Karakeep (SSRF) ; le serveur Karakeep est interne, aucune garde de plus ici. Rejet d'une portée insuffisante non essayé.
-- **Grist.** La clé donne tous les documents de la personne. `runSql` n'est pas relu en code comme lecture seule. La garde de la cible `grist` (tables `_grist_`, cellules vides) n'est pas recopiée : à faire avant activation. Spécification REST lue dans grist-help (branche `master`).
+- **Grist.** La clé donne tous les documents de la personne. `runSql` n'est pas relu en code comme lecture seule. Gardes recopiées sur la route (30/12) : table d'utilisateur seulement (jamais `_grist_`), 1 à 50 lignes, aucune valeur qui vide une cellule, `runSql` limité à un `SELECT` sans `_grist` ni `;` (`STATIC`, CEL non évalué hors CI). Spécification REST lue dans grist-help (branche `master`).
 - **Vikunja.** `updateTask` est absent : Vikunja remplace toute la tâche et remet à vide un champ omis (remise à zéro de fait) ; à rouvrir avec une garde de relecture. Noms exacts des groupes de droits `tasks_labels` et `tasks_comments` non vérifiés dans l'interface.
 - **PinePods.** Les routes retenues comparent l'identifiant d'utilisateur à celui de la clé (403 sinon). `subscribePodcast` fait lire une adresse libre au serveur (SSRF). `searchNewPodcasts` sort vers `search.pinepods.online`. Id 1 = compte système : à confirmer sur l'instance.
 - Forme exacte de chaque clé (garde d'en-tête de la passerelle) : lue en amont, non essayée ; un format trop strict se corrige dans `config.yaml`.

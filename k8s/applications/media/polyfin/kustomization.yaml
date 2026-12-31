@@ -9,8 +9,11 @@ resources:
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
+  - assistant.yaml
+  - eso-k8s-reader-rbac.yaml
   - ../../../optional/polyfin-nebula
   - tv-http-route.yaml
+  - kitsu-types
 # PLT-394 : Polyfin est une Application Argo dediee (app-polyfin). L'ExternalSecret
 # Nebula et les deux patches ci-dessous (Deployment et CiliumNetworkPolicy polyfin) etaient portes par
 # l'agregat du domaine media ; ils forment un seul rendu avec l'app.
@@ -31,6 +34,10 @@ patches:
       - op: add
         path: /spec/template/spec/hostAliases/0/hostnames/-
         value: auth.smadja.dev
+      # Addon Eclipse de podcasts (Gateway/internal) : meme alias que AIOStreams.
+      - op: add
+        path: /spec/template/spec/hostAliases/0/hostnames/-
+        value: podcasts.smadja.dev
   # Cilium Gateway hairpin: in-cluster egress is checked against the
   # destination backend endpoint identity/port, not only the Gateway VIP.
   # Without this, Envoy can return 403 Access denied after successful TLS.

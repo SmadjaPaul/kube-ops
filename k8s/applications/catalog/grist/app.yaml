@@ -142,6 +142,9 @@ spec:
             - {name: GRIST_ADMIN_EMAIL, valueFrom: {secretKeyRef: {name: grist-oidc, key: ADMIN_EMAIL}}}
             # Sans lui, Grist signe les sessions avec une valeur publique de son code.
             - {name: GRIST_SESSION_SECRET, valueFrom: {secretKeyRef: {name: grist-session, key: GRIST_SESSION_SECRET}}}
+            # Grist garde le sujet Authentik de chaque connexion (users.options.ssoExtraInfo.sub) : le conteneur cle-assistant
+            # en tire la clé API de l'agent personnel de la personne (docs/operations/assistants-enrolement.md). Aucune autre donnée.
+            - {name: GRIST_IDP_EXTRA_PROPS, value: sub}
           ports: [{name: http, containerPort: 8484}]
           # /status?ready=1 repond 200, sans session, une fois Grist pret. Une sonde TCP passait trop tot : la premiere visite apres un
           # reveil KEDA recevait 503 (PLT-1074) ; preuve : `just app-test grist grist --phase runtime`.
@@ -157,7 +160,33 @@ spec:
           # Request 100m : usage nul au repos (pointe 31m sur 7 jours) ; la pointe passe par la limite.
           resources: {requests: {cpu: 100m, memory: 1Gi}, limits: {cpu: "4", memory: 4Gi}}
           volumeMounts: [{name: data, mountPath: /persist}, {name: tmp, mountPath: /tmp}]
-      volumes: [{name: data, persistentVolumeClaim: {claimName: grist-data}}, {name: tmp, emptyDir: {sizeLimit: 512Mi}}]
+        # Inscrit la clé API de l'assistant de chaque personne dans la base de Grist (cle-assistant.py,
+        # docs/operations/assistants-enrolement.md). Sans graine : rien n'est inscrit et Grist démarre quand même.
+        - name: cle-assistant
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: ["python3", "-I", "/scripts/cle-assistant.py"]
+          env:
+            - {name: SQLITE_BASE, value: /persist/home.sqlite3}
+            - {name: ETAT_FICHIER, value: /persist/assistant-cle.json}
+            - {name: GRAINE_FICHIER, value: /graine/seed}
+          # Sur le fichier seulement : une inscription en échec ne retire jamais Grist du service.
+          readinessProbe: {exec: {command: ["test", "-r", "/scripts/cle-assistant.py"]}, periodSeconds: 10}
+          livenessProbe: {exec: {command: ["test", "-r", "/scripts/cle-assistant.py"]}, periodSeconds: 60}
+          resources: {requests: {cpu: 5m, memory: 24Mi}, limits: {cpu: "1", memory: 128Mi}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /persist}
+            - {name: cle-assistant, mountPath: /scripts, readOnly: true}
+            - {name: graine, mountPath: /graine, readOnly: true}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: grist-data}}
+        - {name: tmp, emptyDir: {sizeLimit: 512Mi}}
+        - {name: cle-assistant, configMap: {name: grist-cle-assistant}}
+        # Facultatif : sans graine, rien n'est inscrit et Grist démarre quand même.
+        - {name: graine, secret: {secretName: grist-assistant-seed, optional: true, defaultMode: 0440}}
 ---
 # PLT-825 : structure du document de capture (Templates as Code). Les lignes vivent dans Grist, jamais en
 # Git, Linear ou CI. Ni score global ni de moralite ; reflexions longues dans le second cerveau prive.
