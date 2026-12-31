@@ -81,3 +81,7 @@ Ordre : pilote Immich (fait), puis une application par PR dans l'ordre du tablea
 ### Accord
 
 Accord nommé de po donné le 30/12/2026 pour kube-ops#3458 : lecture des utilisateurs Authentik, écriture de comptes dans les bases des applications. Le jeton est généré dans le cluster : aucune clé Doppler à créer.
+
+## Grist : retour arrière (kube-ops#3474)
+
+Un `git revert` ne retire pas les clés déjà inscrites, et le Secret de graine survit au revert (`CreatedOnce` + `Orphan`). Ordre à suivre : (1) supprimer le Secret `grist-assistant-seed` du namespace `grist` ; (2) attendre que le conteneur `cle-assistant` retire les clés de la tâche (journal « clés retirées ») ; (3) seulement ensuite, revert de la PR. Grist stocke `users.api_key` en clair : à savoir pour les sauvegardes. Faire une sauvegarde fraîche de `grist-data` avant le premier passage de la tâche.
