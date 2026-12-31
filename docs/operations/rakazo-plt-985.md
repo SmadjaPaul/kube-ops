@@ -893,16 +893,21 @@ Code de v0.43.0 puis de v0.50.0, réglages de `rakazo-config`, modèle factice, 
 - Exécution lancée par un webhook ou un e-mail : les outils internes qui agissent (navigateur, ordinateur, shell, mémoire, création de
   bot) ne sont plus tous soumis à un accord.
 - « Ne jamais demander » : ne refuse plus un appel qu'un contenu extérieur a pu provoquer.
-- « Auto », après lecture d'une page ou d'un message : une sauvegarde en mémoire ou dans une compétence, et une action sur
-  l'ordinateur du bot, ne sont plus revues.
+- « Auto », après lecture d'une page ou d'un message : une sauvegarde en mémoire ou dans une compétence, et une saisie
+  sur l'ordinateur du bot, ne sont plus revues. Les commandes shell à effet et l'ouverture d'une adresse le restent.
 - Carte autrefois obligatoire, désormais décidée par le mode : appel téléphonique, réservation d'une adresse e-mail, suppression d'une
   compétence, réponse à une demande de connexion entre agents, instructions d'un bot, SMS au nom de la personne, routine qui surveille
-  un site.
+  un site, premier usage de l'ordinateur de la personne et de chaque application.
 
 Restent toujours soumis à la personne en « Demander » et « Auto » : achats, cartes et identifiants enregistrés.
 
-**Compensation** : « When you're away » sur « Demander » (Paramètres, Approbations), par personne. Ce mode couvre les routines, les
-webhooks et les messages d'autrui. Il ne couvre pas une page lue pendant une conversation directe.
+**Compensation partielle**, par personne (Paramètres, Approbations) :
+
+1. « When you're away » sur « Demander » : les actions à effet des routines, des webhooks et des messages d'autrui redemandent.
+2. Ce mode **ne rétablit pas** la garde des outils internes : `browser_act`, `computer_act`, `sandbox`, `spawn_bot`, `remember`,
+   `save_memory` et `skill_manage` passent sans carte. Seule une règle « Toujours demander » ou « Bloquer » sur chacun les arrête. Elle vaut aussi en
+   conversation directe ; « Ne jamais demander » ignore « Toujours demander ».
+3. Tant que ces règles ne sont pas posées, ne pas créer de routine lancée par un webhook ou un e-mail.
 
 ### Avant la fusion
 
