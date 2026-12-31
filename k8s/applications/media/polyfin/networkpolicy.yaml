@@ -111,8 +111,6 @@ spec:
         # a segment host that differs from these will show as a drop.
         - matchName: live.france24.com
         - matchName: cdn-euronews.akamaized.net
-        - matchName: artesimulcast.akamaized.net
-        - matchName: live-kto.akamaized.net
       toPorts:
         - ports:
             - port: "443"
