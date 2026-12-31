@@ -7,5 +7,6 @@ resources:
   - eso-k8s-reader-rbac.yaml
 configMapGenerator:
   - name: grist-cle-assistant
+    namespace: grist
     files:
       - cle-assistant.py
