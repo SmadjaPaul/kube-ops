@@ -1,4 +1,4 @@
 [
-  { "feed": "https://feeds.npr.org/510318/podcast.xml", "note": "NPR Up First (exemple ; ajouter ici les émissions suivies)" },
-  { "feed": "https://feeds.npr.org/510289/podcast.xml", "note": "Planet Money" }
+  { "apple": 1552365367, "note": "HugoDécrypte - Actus et interviews (id Apple lu sur podbean.com/itunes/1552365367)" },
+  { "feed": "https://feeds.npr.org/510318/podcast.xml", "note": "NPR Up First (exemple)" }
 ]

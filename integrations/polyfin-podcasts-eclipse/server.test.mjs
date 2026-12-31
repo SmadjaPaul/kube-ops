@@ -21,9 +21,14 @@ const ITUNES_SEARCH = JSON.stringify({ results: [
   { collectionId: 43, collectionName: "SansFlux", artistName: "S" },
   { collectionId: 1724311426, collectionName: "Francais", artistName: "F", feedUrl: "https://feeds.example/show.xml" }] });
 
+const EPISODES = JSON.stringify({ results: [
+  { trackId: 900, trackName: "Épisode X", collectionName: "Show", artistName: "A", episodeUrl: "http://cdn/x.mp3", episodeFileExtension: "mp3", trackTimeMillis: 61000, artworkUrl600: "https://a/x.jpg" },
+  { trackId: 901, trackName: "Sans audio" }] });
+
 const fakeFetch = async (url) => {
   const ok = (body) => ({ ok: true, status: 200, text: async () => body });
   if (url === FEED) return ok(RSS);
+  if (url.includes("/search?") && url.includes("entity=podcastEpisode")) return ok(EPISODES);
   if (url.includes("/search?")) return ok(ITUNES_SEARCH);
   if (url.includes("/lookup?id=42")) return ok(JSON.stringify({ results: [{ feedUrl: FEED }] }));
   if (url.includes("/lookup?id=77&") && url.includes("country=FR")) return ok(JSON.stringify({ results: [{ kind: "podcast", feedUrl: FEED }] }));
@@ -32,7 +37,7 @@ const fakeFetch = async (url) => {
 };
 
 async function run(fn) {
-  const svc = createService({ fetchImpl: fakeFetch, shows: [{ feed: FEED }] });
+  const svc = createService({ fetchImpl: fakeFetch, shows: [{ feed: FEED }, { apple: 77 }] });
   const logs = [];
   const srv = createServer(createHandler(svc, (l) => logs.push(l)));
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
@@ -54,8 +59,9 @@ test("manifest : contentType podcast, catalogue d'albums, ressources supportées
 test("catalogue, album, stream de bout en bout", async () => {
   await run(async (logs, get) => {
     const cat = (await get("/catalog/emissions")).body.items;
-    assert.equal(cat.length, 1);
+    assert.equal(cat.length, 2, "flux direct + émission Apple par identifiant");
     assert.equal(cat[0].title, "Mon & show");
+    assert.equal(cat[1].id, "i-77");
     assert.equal(cat[0].artworkURL, "https://img/x.jpg");
     const alb = (await get(`/album/${cat[0].id}`)).body;
     assert.equal(alb.tracks.length, 2, "l'item sans audio est ignoré");
@@ -138,5 +144,16 @@ test("trace de requêtes : méthode, chemin, code, sans paramètres", async () =
     assert.ok(logs.some((l) => /^GET \/search 200 \d+ms$/.test(l)), logs.join("|"));
     assert.ok(logs.some((l) => /^GET \/album\/zzz 404 /.test(l)));
     assert.ok(!logs.join("").includes("secret-terme"));
+  });
+});
+
+test("recherche : les épisodes sortent comme pistes lisibles, sans audio ignoré", async () => {
+  await run(async (logs, get) => {
+    const s = (await get("/search?q=x")).body;
+    assert.equal(s.tracks.length, 1);
+    assert.equal(s.tracks[0].streamURL, "https://cdn/x.mp3");
+    assert.equal(s.tracks[0].duration, 61);
+    assert.equal((await get("/stream/e-900")).body.url, "https://cdn/x.mp3");
+    assert.equal((await get("/stream/e-1")).status, 404);
   });
 });

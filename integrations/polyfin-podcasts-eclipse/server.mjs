@@ -95,7 +95,10 @@ export function parseFeed(xml) {
 
 export function createService({ fetchImpl = fetch, shows = [], now = Date.now } = {}) {
   const cache = new Map(); // feedUrl -> { at, data }
-  const curated = new Map(shows.map((s) => [`s-${sha(s.feed)}`, s.feed]));
+  // shows.json : { feed } (RSS direct) ou { apple } (identifiant Apple Podcasts, flux retrouvé par lookup)
+  const curated = new Map(shows.filter((s) => s.feed).map((s) => [`s-${sha(s.feed)}`, s.feed]));
+  const featured = shows.map((s) => (s.apple ? `i-${s.apple}` : `s-${sha(s.feed)}`));
+  const episodes = new Map(); // "e-<trackId>" -> { url, format }, rempli par la recherche
   const seen = new Map(); // "i-<id>" -> flux, rempli par la recherche (le lookup Apple dépend du pays)
 
   async function getText(url) {
@@ -148,26 +151,50 @@ export function createService({ fetchImpl = fetch, shows = [], now = Date.now } 
 
   async function catalog(id) {
     if (id !== "emissions") return null;
-    const items = await Promise.all([...curated].map(async ([aid, feed]) => {
-      try { return albumItem(aid, (await loadFeed(feed)).show, { type: "album" }); } catch { return null; }
+    const items = await Promise.all(featured.map(async (aid) => {
+      try {
+        const feed = await feedFor(aid);
+        return feed ? albumItem(aid, (await loadFeed(feed)).show, { type: "album" }) : null;
+      } catch { return null; }
     }));
     return { items: items.filter(Boolean) };
   }
 
+  async function appleSearch(q, entity) {
+    const u = `${ITUNES}/search?media=podcast&entity=${entity}&country=FR&limit=25&term=${encodeURIComponent(q)}`;
+    try { return JSON.parse(await getText(u)).results ?? []; } catch { return []; }
+  }
+
   async function search(q) {
     if (!q) return { albums: [], tracks: [] };
-    const u = `${ITUNES}/search?media=podcast&entity=podcast&country=FR&limit=25&term=${encodeURIComponent(q)}`;
-    const j = JSON.parse(await getText(u));
-    const found = (j.results ?? []).filter((r) => r.collectionId && r.feedUrl);
+    // Émissions et épisodes ensemble : Polyfin n'affiche pas toujours les deux familles.
+    const [shows_, eps] = await Promise.all([appleSearch(q, "podcast"), appleSearch(q, "podcastEpisode")]);
+    const found = shows_.filter((r) => r.collectionId && r.feedUrl);
     for (const r of found) seen.set(`i-${r.collectionId}`, httpsOnly(r.feedUrl));
     const albums = found.map((r) => ({
       id: `i-${r.collectionId}`, title: r.collectionName, artist: r.artistName,
       artworkURL: httpsOnly(r.artworkUrl600 || r.artworkUrl100), trackCount: r.trackCount,
     }));
-    return { albums, tracks: [] };
+    const tracks = [];
+    for (const r of eps) {
+      const url = httpsOnly(r.episodeUrl);
+      if (!r.trackId || !url) continue;
+      const format = /m4a|mp4|aac/i.test(r.episodeFileExtension ?? "") ? "m4a" : "mp3";
+      episodes.set(`e-${r.trackId}`, { url, format });
+      tracks.push({
+        id: `e-${r.trackId}`, title: r.trackName, artist: r.artistName ?? r.collectionName, album: r.collectionName,
+        duration: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : undefined,
+        artworkURL: httpsOnly(r.artworkUrl600 || r.artworkUrl160), format, streamURL: url,
+      });
+    }
+    return { albums, tracks };
   }
 
   async function stream(trackId) {
+    if (trackId.startsWith("e-")) {
+      const e = episodes.get(trackId);
+      return e ? { url: e.url, format: e.format } : null; // après un redémarrage, Polyfin rejoue la recherche ; streamURL est aussi dans la piste
+    }
     const [aid, key] = trackId.split("~");
     const a = aid && key ? await album(aid) : null;
     const t = a?.tracks.find((x) => x.id === trackId);
