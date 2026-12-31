@@ -147,13 +147,18 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
         $llm.policies | tostring | select(contains("response.body"))] == [];
       "a shared policy must not read the response body: it would hold back the streams of every key"),
     check([$keys[] | select(.metadata.name == "rakazo-famille") | [.key, .allowedModels]]
-        == [["$RAKAZO_FAMILLE_AGENTGATEWAY_KEY", ["personal/famille"]]];
-      "the rakazo-famille key must exist once and admit personal/famille only"),
+        == [["$RAKAZO_FAMILLE_AGENTGATEWAY_KEY", ["personal/famille", "images/rakazo"]]];
+      "the rakazo-famille key must exist once and admit personal/famille and images/rakazo only"),
     check([$keys[] | select(.metadata.name == "rakazo-famille") | .budgets[] | del(.name)]
         == [{limit: {unit: "Tokens", amount: 10000000}, window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
       "the rakazo-famille key must have one blocking budget of 10,000,000 tokens per 24 h window"),
     check([$keys[] | select((.allowedModels // []) | index("personal/famille")) | .metadata.name] == ["rakazo-famille"];
       "personal/famille must be admitted by the rakazo-famille key only"),
+    check([$keys[] | select((.allowedModels // ["images/rakazo"]) | any(. == "images/rakazo" or contains("*"))) | .metadata.name] == ["rakazo-famille"];
+      "images/rakazo must be admitted by the rakazo-famille key only"),
+    check([$c.policies[]?.policy.localRateLimit?.conditional[]? | select(.condition | contains("rakazo-famille")) | del(.condition)]
+        == [{type: "requests", maxTokens: 40, tokensPerFill: 40, fillInterval: "24h"}];
+      "the images of Rakazo must have one cap of 40 requests per 24 h"),
     check([$llm.models[] | select(.name == "personal/famille") | .params]
         == [{baseUrl: "https://api.minimax.io/v1", model: "DeepSeek-Flash", apiKey: "$MINIMAX_API_KEY"}]
         and ([$llm.virtualModels[]? | select(.name == "personal/famille")] == []);
@@ -258,6 +263,7 @@ with open(f"{work}/gateway.log", "w") as log:
             except OSError: time.sleep(0.1)
         for name, alias, allowed in (("rakazo-famille", "personal/famille", True), ("rakazo", "personal/rakazo", True),
                                      ("rakazo-famille", "personal/rakazo", False),
+                                     ("rakazo", "images/rakazo", False),
                                      ("rakazo-famille", "personal/rakazo-claude", False),
                                      ("rakazo-famille", "personal/rakazo-minimax", False),
                                      ("rakazo", "personal/famille", False)):

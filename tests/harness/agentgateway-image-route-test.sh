@@ -27,7 +27,7 @@ delivered = yaml.safe_load(next(d for d in resources if d["kind"] == "ConfigMap"
                                 and d["metadata"]["name"] == "agentgateway-config")["data"]["config.yaml"])
 LINUX = platform.system() == "Linux"
 JPEG, PNG, WEBP, GIF = "/9j/4AAQSkZJRg", "iVBORw0KGgoAAAA", "UklGRiQAAABXRUJQ", "R0lGODlhAQAB"
-calls, first_chunk_read, held = [], threading.Event(), []
+calls, paths, first_chunk_read, held = [], [], threading.Event(), []
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -42,7 +42,8 @@ class Fake(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         calls.append(body)
-        if self.path.endswith("/images/generations"):
+        paths.append(self.path)
+        if self.path.endswith(("/images/generations", "/images/edits")):
             return self.reply("application/json", json.dumps({"created": 1, "data": [{"b64_json": body["prompt"]}]}).encode())
         answer = {"id": "c1", "created": 1, "model": body["model"]}
         if not body.get("stream"):
@@ -132,6 +133,15 @@ def picture(port, prompt=JPEG, key="postmill", **extra):
     return post(port, "/v1/images/generations", body, key)
 
 
+# Ce que Rakazo v0.43.0 envoie : ni taille ni format ; une retouche ajoute `images` en data:.
+PHOTO = {"image_url": "data:image/jpeg;base64," + JPEG}
+
+
+def rakazo(port, edit=False, key="rakazo-famille", path=None, **extra):
+    body = {"model": "images/rakazo", "prompt": JPEG, "n": 1, **({"images": [PHOTO]} if edit else {}), **extra}
+    return post(port, path or f"/v1/images/{'edits' if edit else 'generations'}", body, key)
+
+
 TEXT = {"model": "text/fast", "messages": [{"role": "user", "content": "hi"}]}
 try:
     port = start()
@@ -156,6 +166,30 @@ try:
         expected = f"data:image/{mime};base64,{start_of}" if mime else start_of
         got = (answer or {}).get("data", [{}])[0].get("b64_json")
         check(got == expected, f"image {mime or 'inconnue'} : {status} {got}")
+    # Images de Rakazo : 1K et base64 imposés en amont, base64 rendu nu (Rakazo refuse le préfixe data:).
+    forced = {"model": "MiniMax-H3-Image", "prompt": JPEG, "n": 1, "response_format": "b64_json", "area": "1K"}
+    for edit, sent in ((False, forced), (True, dict(forced, images=[PHOTO]))):
+        status, answer = rakazo(port, edit)
+        check(status == 200 and answer["data"] == [{"b64_json": JPEG}], f"rakazo edit={edit} : {status} {answer}")
+        check(calls[-1] == sent and paths[-1] == f"/v1/images/{'edits' if edit else 'generations'}",
+              f"rakazo edit={edit}, requête amont : {paths[-1]} {calls[-1]}")
+    # Une vraie photo jointe : jusqu'à 10 Mio, soit 13,4 Mo en base64.
+    heavy = [{"image_url": "data:image/jpeg;base64," + "A" * 13_981_016}]
+    status, _ = rakazo(port, True, images=heavy)
+    check(status == 200 and calls[-1].get("images") == heavy, f"rakazo, photo de 10 Mio : {status}")
+    before = len(calls)
+    for what, change in [(f"clé {k['metadata']['name']}", {"key": k["metadata"]["name"]})
+                         for k in delivered["llm"]["policies"]["apiKey"]["keys"] if k["metadata"]["name"] != "rakazo-famille"] + [
+            ("n=2", {"n": 2}), ("area 4K", {"area": "4K"}), ("size", {"size": "4096x4096"}), ("stream", {"stream": True}),
+            ("génération avec images", {"images": [PHOTO]}), ("retouche sans image", {"path": "/v1/images/edits"}),
+            ("retouche par URL", {"edit": True, "images": [{"image_url": "https://example.com/a.jpg"}]}),
+            ("retouche, une URL parmi des photos", {"edit": True, "images": [PHOTO, {"image_url": "https://example.com/a.jpg"}]}),
+            ("retouche de 5 photos", {"edit": True, "images": [PHOTO] * 5})]:
+        status, _ = rakazo(port, **change)
+        check(status == 403, f"rakazo, {what} : {status} au lieu de 403")
+    status, _ = post(port, "/v1/images/edits", {"model": "chatgpt-image-latest", "prompt": JPEG, "size": "1024x1024"})
+    check(status == 403, f"postmill sur la retouche : {status} au lieu de 403")
+    check(len(calls) == before, f"rakazo, un refus a appelé l'amont : {calls[before:]}")
     # Ciblage du seul backend image : réponse texte inchangée, flux non retenu.
     status, answer = post(port, "/v1/chat/completions", TEXT)
     check(status == 200 and answer.get("data") == [{"b64_json": JPEG}], f"réponse texte modifiée : {status} {answer}")
@@ -206,6 +240,11 @@ try:
     statuses.append(picture(port)[0])
     check(statuses == [200, 403, 200, 429] and len(calls) == before, f"plafond de requêtes image : {statuses}")
     check(post(port, "/v1/chat/completions", TEXT)[0] == 200, "le plafond image bloque le texte")
+    # Rakazo : un seul compteur pour la génération et la retouche.
+    statuses = [rakazo(port)[0], rakazo(port, True)[0], rakazo(port)[0], rakazo(port, True)[0]]
+    check(statuses == [200, 200, 200, 429], f"plafond des images de Rakazo : {statuses}")
+    family = dict(TEXT, model="personal/famille")
+    check(post(port, "/v1/chat/completions", family, "rakazo-famille")[0] == 200, "le plafond des images de Rakazo bloque le texte")
 finally:
     fake.shutdown()
 if errors:

@@ -308,6 +308,12 @@ chez MiniMax, comme le texte. Un proche qui relie son ordinateur Mac ou Windows 
 d'écran que son assistant regarde. L'approbation automatique de son compte utilise le même modèle, DeepSeek-Flash.
 Photo jointe par un proche, et texte piégé avec DeepSeek-Flash : NOT_TESTED.
 
+**Images créées ou retouchées** : l'outil natif `generate_image` est réglé pour toute l'instance (`MEDIA_GENERATION_*`),
+sans clé à coller. Il crée une image, ou retouche jusqu'à 4 photos jointes au chat. Rakazo demande une confirmation
+avant chaque image. Il est absent des tâches de fond. Plafond : 40 demandes par 24 h pour tous les comptes. Retour
+arrière : `MEDIA_GENERATION_PROVIDER: disabled`. Limites et modèle :
+[agentgateway-rakazo.md](agentgateway-rakazo.md#images-imagesrakazo). Image réelle et retouche : NOT_TESTED.
+
 **Photos jointes, propriétaire** : la connexion déclare que `personal/rakazo` lit les images (« Supports images »). Rakazo les envoie
 alors au modèle, sans ordinateur ni sandbox. Une connexion nouvelle le porte dès sa création. Sur une connexion déjà là,
 le Job pose ce seul réglage du modèle, garde les limites en service et journalise `RAKAZO_MODELE_IMAGES=POSEES`. Git

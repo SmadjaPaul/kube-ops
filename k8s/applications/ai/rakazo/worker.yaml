@@ -51,6 +51,7 @@ spec:
           env:
             - {name: ENCRYPTION_KEY, valueFrom: {secretKeyRef: {name: rakazo-secrets, key: ENCRYPTION_KEY}}}
             - {name: BETTER_AUTH_SECRET, valueFrom: {secretKeyRef: {name: rakazo-secrets, key: BETTER_AUTH_SECRET}}}
+            - {name: MEDIA_GENERATION_API_KEY, valueFrom: {secretKeyRef: {name: rakazo-llm-famille, key: RAKAZO_LOCAL_MODELS_API_KEY}}}
           # Pas de liveness (amont) : le controle echoue aussi quand la base est arretee, et le worker
           # sort de lui-meme si son runner reste coupe.
           readinessProbe:

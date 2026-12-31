@@ -45,8 +45,8 @@ data:
     gateways:
       default:
         port: 4000
-    # PLT-499: a media route (speech, image, video) comes with the dedicated key of its consumer. One exists:
-    # image generation for Postmill (PLT-1084, model chatgpt-image-latest).
+    # PLT-499: a media route (speech, image, video) comes with the dedicated key of its consumer. Two exist:
+    # image generation for Postmill (PLT-1084, model chatgpt-image-latest) and images of Rakazo (images/rakazo).
     llm:
       gateways: default
       policies:
@@ -194,6 +194,7 @@ data:
                 owner: famille
               allowedModels:
                 - personal/famille
+                - images/rakazo
               budgets:
                 - name: rakazo-famille-daily-tokens
                   limit:
@@ -450,6 +451,36 @@ data:
                   (!has(json(request.body).n) || json(request.body).n == 1) &&
                   has(json(request.body).size) &&
                   json(request.body).size in ["1024x1024", "1536x1024", "1024x1536"]
+        # Images of the Rakazo agents (native tool generate_image): a new picture, or the edit of a picture attached to
+        # the chat. Separate from the Postmill model: Rakazo sends no `size`, edits pictures, and refuses the `data:`
+        # prefix that Postmill needs. Same MiniMax subscription. Proof on the pinned image: agentgateway-image-route-test.sh.
+        - name: images/rakazo
+          id: rakazo-image
+          provider:
+            custom:
+              formats:
+                - type: completions
+          params:
+            baseUrl: https://api.minimax.io/v1
+            model: MiniMax-H3-Image
+            apiKey: "$MINIMAX_API_KEY"
+          # `area` is imposed: without it, MiniMax renders 4K. The client cannot send it (closed list below).
+          transformation:
+            model: '"MiniMax-H3-Image"'
+            response_format: '"b64_json"'
+            area: '"1K"'
+          # Only what Rakazo v0.43.0 sends (images-api.ts, openai-media.ts): one image, at most 4 source pictures, given
+          # inline. A URL is refused: MiniMax would fetch an address chosen by the content the agent read.
+          authorization:
+            rules:
+              - require: >-
+                  apiKey.name == "rakazo-famille" &&
+                  json(request.body).all(k, k in ["model", "prompt", "n", "images"]) &&
+                  has(json(request.body).n) && json(request.body).n == 1 &&
+                  (request.path == "/v1/images/generations" ? !has(json(request.body).images) :
+                  request.path == "/v1/images/edits" && has(json(request.body).images) &&
+                  size(json(request.body).images) <= 4 &&
+                  json(request.body).images.all(i, i.image_url.startsWith("data:image/")))
       virtualModels:
         - name: personal/rakazo
           routing:
@@ -488,6 +519,12 @@ data:
                 type: requests
                 maxTokens: 20
                 tokensPerFill: 20
+                fillInterval: 24h
+              # Images of Rakazo: 40 requests per 24 h, one bucket for all the accounts of the instance.
+              - condition: 'request.path in ["/v1/images/generations", "/v1/images/edits"] && apiKey.name == "rakazo-famille"'
+                type: requests
+                maxTokens: 40
+                tokensPerFill: 40
                 fillInterval: 24h
       # PLT-1084: Postmill 2.0.0 reads data[].b64_json as a URL and refuses bare base64. Attached to the backend
       # of the image model (`id: postmill-image`) only: on the shared route, reading the response body buffers
@@ -530,7 +567,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-1101-default-deepseek-v1-plt-978-sentinel-retired-librechat-hermes-retired-v1-review-gate-700k-v1-famille-deepseek-flash-v1-review-deepseek-v1-plt-985-rakazo-deepseek-first-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-1101-default-deepseek-v1-plt-978-sentinel-retired-librechat-hermes-retired-v1-review-gate-700k-v1-famille-deepseek-flash-v1-review-deepseek-v1-plt-985-rakazo-deepseek-first-v1-rakazo-images-v1
         # PLT-1115: the persons and their daily cap, copied from the keys above. A changed level or a revoked key
         # restarts the gateway; the test refuses a difference.
         checksum/agentgateway-personnes: p-38a9e05a83a2=200000
