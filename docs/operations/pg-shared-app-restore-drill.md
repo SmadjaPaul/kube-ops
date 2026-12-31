@@ -138,13 +138,16 @@ de l'API et s'arrête en code 1. Il faut garder les propriétaires du dump.
    CREATE ROLE orilue_api NOLOGIN;
    ```
 
-2. La base, neuve et vide, propriété de `orilue`. Garder l'API à `replicas: 0`.
+2. La base, neuve et vide, propriété de `orilue`. D'abord, fusionner `replicas: 0` pour l'API (`k8s/optional/orilue-api/deployment.yaml`) :
+   Argo CD annule un arrêt fait à la main.
 3. En superutilisateur, sans `--no-owner` ni `--role` :
 
    ```
    pg_restore --exit-on-error -d orilue orilue.dump
    ```
 
+   Garder `--exit-on-error` : sans lui, une erreur sur le `USER MAPPING` écrit son mot de passe dans la sortie et
+   dans le journal du serveur. Ne pas copier la sortie d'erreur.
    Le dump pose lui-même l'extension `postgres_fdw`, son droit d'usage, les propriétaires, les droits et la RLS.
 4. Remettre ce qu'un dump d'une seule base ne contient pas, puis contrôler :
 
@@ -158,7 +161,8 @@ de l'API et s'arrête en code 1. Il faut garder les propriétaires du dump.
 
    Attendu : cinq tables, toutes à `orilue_owner` ; `private_record`, `share_grant` et `agent_delegation` à `t`.
    L'appartenance à `orilue_runtime` vient aussi de `inRoles` sur un cluster rendu par Git.
-5. Remettre `replicas: 1` : l'API refuse de démarrer si ses droits sont faux.
+5. Remettre `replicas: 1` seulement si le contrôle de l'étape 4 est conforme. L'API ne le remplace pas : au démarrage,
+   elle vérifie les appartenances de son rôle, pas les propriétaires des tables, ni la RLS, ni les droits.
 
 Preuve, `STATIC` : le 31/12/2026, neuf migrations d'Orilue (`6346374`) et données fictives sur deux PostgreSQL 16
 locaux jetables ; code 0 et `pg_dump --schema-only` identique avant et après. L'ancienne commande y échoue. `NOT_TESTED` :

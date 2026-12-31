@@ -156,6 +156,12 @@ run_case ok 0 "$work/parameters" "$work/job.sh" 1
   grep -qx "public.articles=3" "$work/ok/out" && grep -qx "orilue.private_record=2" "$work/ok/out"; } || fail "reason=nominal $(tail -1 "$work/ok/out")"
 if leaks "$work/ok/server.all"; then fail "reason=password_in_server_log_on_success"; fi
 
+# Témoin négatif : une copie qui perd les propriétaires est refusée, même avec des comptes égaux.
+sed 's|pg_restore -d orilue_relu|pg_restore --no-owner -d orilue_relu|' "$work/job.sh" >"$work/job.no-owner.sh"
+if cmp -s "$work/job.sh" "$work/job.no-owner.sh"; then fail "reason=owner_mutation_did_not_apply"; fi
+run_case sans-proprietaires 0 "$work/parameters" "$work/job.no-owner.sh" 0
+grep -qx "ORILUE_RESTORE=FAIL reason=owners_differ" "$work/sans-proprietaires/out" || fail "reason=lost_owners_not_seen"
+
 # Chaque réglage de durée ou d'échantillonnage, retiré de PGOPTIONS, fait fuir une restauration réussie.
 for setting in log_min_duration_statement log_min_duration_sample log_transaction_sample_rate; do
   sed "/^export PGOPTIONS=/s| -c $setting=[-0-9]*||" "$work/job.sh" >"$work/job.$setting.sh"
