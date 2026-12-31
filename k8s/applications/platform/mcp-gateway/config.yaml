@@ -4238,6 +4238,8 @@ binds:
                         backendAuth:
                           key:
                             expression: '"hwat_" + sha256.encode("${HIGHWATER_MCP_SEED:-absent}:highwater:plateforme")'
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
                         http:
                           requestTimeout: 15s
           # Admin IA (D-2026-12-29-02, PLT-705): the external harnesses of Paul's Mac (Claude Code, Codex, Pi) share this

@@ -1714,7 +1714,7 @@ for route in routes:
             errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     # Ces adaptateurs refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
-    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire", "contacts") and "mcp-protocol-version" not in
+    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire", "contacts", "highwater") and "mcp-protocol-version" not in
            t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
         errors.append(f"{name}: les cibles pl, bookorbit, romm, sure, mail et memoire doivent retirer l'en-tete mcp-protocol-version")
     if name in RAKAZO:
@@ -3548,7 +3548,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             tls = target.get("policies", {}).get("backendTLS")  # CA du controleur UniFi : fichier du depot, pas /config
             if tls and "root" in tls: tls["root"] = os.path.abspath(f"{app}/{os.path.basename(tls['root'])}")
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web"):
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web", "highwater"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"
