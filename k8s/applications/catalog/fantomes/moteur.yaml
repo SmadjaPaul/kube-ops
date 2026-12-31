@@ -1,0 +1,94 @@
+# Moteur de recherche OpenOSINT (f-ck_data_brokers, dossier moteur/). Seul composant qui envoie une valeur donnée par une
+# personne (courriel, pseudo) à des sites tiers. Sans base, sans volume, sans jeton d'API Kubernetes, sans secret
+# d'autre application : il ne reçoit que la clé de l'appli (SONDE_CLE). Réseau : voir networkpolicy.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fantomes-moteur
+  namespace: fantomes
+  annotations:
+    secret.reloader.stakater.com/reload: "fantomes-sonde"
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: fantomes-moteur }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: fantomes-moteur }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: moteur
+          image: ghcr.io/smadjapaul/f-ck_data_brokers-moteur:0.1.0@sha256:d3bcf366a107dc65fc83971924cc61b2faadc071a1e9d9f6643a64b66702abf5
+          env:
+            - name: SONDE_CLE
+              valueFrom: { secretKeyRef: { name: fantomes-sonde, key: SONDE_CLE } }
+          ports:
+            - { name: http, containerPort: 8080 }
+          startupProbe:
+            httpGet: { path: /sante, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /sante, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /sante, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fantomes-moteur
+  namespace: fantomes
+spec:
+  selector: { app.kubernetes.io/name: fantomes-moteur }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+# Clé partagée entre l'appli (qui appelle) et le moteur (qui la vérifie), faite dans le cluster : aucune copie hors de lui.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: fantomes-sonde
+  namespace: fantomes
+spec: { length: 48, digits: 12, symbols: 0, allowRepeat: true }
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: fantomes-sonde
+  namespace: fantomes
+  annotations: { kube-ops.io/secret-class: T3 }
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: fantomes-sonde
+    creationPolicy: Orphan
+    template: { engineVersion: v2, data: { SONDE_CLE: "{{ .password }}" } }
+  dataFrom:
+    - sourceRef:
+        generatorRef: { apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: fantomes-sonde }

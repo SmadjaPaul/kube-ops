@@ -5,7 +5,7 @@ metadata:
   name: fantomes
   namespace: fantomes
   annotations:
-    secret.reloader.stakater.com/reload: "fantomes-oidc,fantomes-cle,fantomes-messagerie,fantomes-assistant-seed"
+    secret.reloader.stakater.com/reload: "fantomes-oidc,fantomes-cle,fantomes-messagerie,fantomes-assistant-seed,fantomes-sonde"
 spec:
   # Une seule copie, toujours : la file d'envoi vit dans un seul processus.
   replicas: 1
@@ -58,6 +58,10 @@ spec:
             # Graine commune avec la passerelle MCP : elle en calcule la clé de chaque personne (docs/operations/fantomes.md).
             - name: PASSERELLE_GRAINE
               valueFrom: { secretKeyRef: { name: fantomes-assistant-seed, key: seed, optional: true } }
+            # Moteur de recherche isolé (moteur.yaml) : seul lui envoie une valeur à des sites tiers.
+            - { name: SONDE_URL, value: "http://fantomes-moteur:8080" }
+            - name: SONDE_CLE
+              valueFrom: { secretKeyRef: { name: fantomes-sonde, key: SONDE_CLE, optional: true } }
           ports:
             - { name: http, containerPort: 8080 }
             - { name: mesures, containerPort: 9090 }

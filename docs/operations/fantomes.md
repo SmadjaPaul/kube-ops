@@ -42,3 +42,12 @@ Velero rend tout le volume, y compris `/data/repere` et la copie cohérente `/da
 ## Revenir en arrière
 
 Un revert retire le service et garde le volume (`Prune=false`). La base ne se rétrograde pas : pour une version plus ancienne, restaurer.
+
+## Moteur de recherche (OpenOSINT)
+
+`moteur.yaml` déploie `fantomes-moteur`, l'image `f-ck_data_brokers-moteur` (dossier `moteur/` du dépôt de l'appli), par empreinte. C'est le seul composant qui envoie une valeur donnée par une personne (courriel ou pseudo, page « Mes adresses ») à des sites tiers.
+
+- Isolation imposée par le réseau, pas par la confiance : entrée de l'appli `fantomes` seule sur 8080 ; sortie DNS et TCP 80/443 vers l'Internet public, hors 10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16 (cluster, LAN, métadonnées cloud). Pas de jeton d'API Kubernetes, pas de volume, pas de base.
+- Clé `fantomes-sonde` (`SONDE_CLE`, classe T3) faite dans le cluster, lue par l'appli et le moteur ; la perdre ne coûte rien (régénérée). L'appli compte et journalise chaque recherche avant l'appel (10 par jour et par personne).
+- Mise à jour : nouveau tag `moteur-vX.Y.Z` dans le dépôt de l'appli, puis l'empreinte ici. Licence : holehe est sous GPL-3.0, le code est public.
+- `NOT_TESTED` : recherche réelle du moteur, effet du filtre sortant sur un site réel.
