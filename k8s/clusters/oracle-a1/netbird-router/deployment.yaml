@@ -26,8 +26,9 @@ spec:
       # new key is issued.
       # nodeName bypasses the scheduler: it works on the cordoned node and does not
       # depend on a label (the node object name 10.0.2.170 is read from kube-state-metrics).
-      # Unpin BEFORE deleting that node, or the pod stays Pending.
-      nodeName: 10.0.2.170
+      # Unpin BEFORE deleting that node, or the pod stays Pending. The peer state was copied
+      # from 10.0.2.170 to 10.0.2.9 (PRD-236): the identity now lives on 10.0.2.9 only.
+      nodeName: 10.0.2.9
       hostNetwork: false
       hostPID: false
       hostIPC: false
