@@ -111,3 +111,17 @@ test("français et anglais seulement : filtre de langue, une requête par langue
     assert.ok(calls.every((u) => !u.includes("tagList")));
   });
 });
+
+test("rangée complète : jusqu'à 2000 stations demandées, servie par pages de 100", async () => {
+  const many = Array.from({ length: 250 }, (_, i) => st({ stationuuid: `u${i}`, name: `Radio ${i}` }));
+  const svc = createService({ fetchImpl: async (u) => ({ ok: true, status: 200, text: async () => JSON.stringify(u.includes("language=french") ? many : []) }) });
+  const srv = createServer(createHandler(svc, () => {}));
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    const page = async (skip) => (await (await fetch(`${base}/catalog/top-fr?skip=${skip}`)).json()).items;
+    assert.equal((await page(0)).length, 100);
+    assert.equal((await page(200)).length, 50);
+    assert.equal((await page(300)).length, 0);
+  } finally { srv.close(); }
+});

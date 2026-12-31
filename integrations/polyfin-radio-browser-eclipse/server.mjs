@@ -5,15 +5,16 @@
 
 const HOSTS = ["de1.api.radio-browser.info", "de2.api.radio-browser.info", "fi1.api.radio-browser.info"];
 const TTL_MS = 60 * 60 * 1000;
-const PAGE = 100;
+const PAGE = 100; // taille d'une page rendue à Polyfin ; une rangée en garde jusqu'à ROW_LIMIT, servies par pages (skip)
+const ROW_LIMIT = 2000;
 
 // Contenu en français et en anglais seulement (choix du propriétaire) : l'annuaire est interrogé par langue.
 export const LANGS = ["french", "english"];
 
 // Rangées = bibliothèques Polyfin : peu nombreuses, le reste se trouve par la recherche (nom, genre).
 export const ROWS = [
-  { id: "top-fr", name: "Radios · top France", params: { countrycode: "FR" }, langs: ["french"] },
-  { id: "top-en", name: "Radios · top anglophone", params: {}, langs: ["english"] },
+  { id: "top-fr", name: "Radios · France", params: { countrycode: "FR" }, langs: ["french"] },
+  { id: "top-en", name: "Radios · anglophones", params: {}, langs: ["english"] },
   { id: "pop-rock", name: "Radios · pop et rock", variants: [{ tag: "pop" }, { tag: "rock" }] },
   { id: "jazz-classique", name: "Radios · jazz et classique", variants: [{ tag: "jazz" }, { tag: "classical" }] },
   { id: "electro-hiphop", name: "Radios · électro et hip-hop", variants: [{ tag: "electronic" }, { tag: "hip hop" }] },
@@ -74,7 +75,7 @@ export function createService({ fetchImpl = fetch, now = Date.now, log = () => {
         });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const t = await r.text();
-        if (t.length > 4 * 1024 * 1024) throw new Error("réponse trop grosse");
+        if (t.length > 8 * 1024 * 1024) throw new Error("réponse trop grosse");
         return JSON.parse(t);
       } catch (e) { last = e; log(`annuaire ${host}: ${String(e.message).slice(0, 80)}`); }
     }
@@ -108,16 +109,17 @@ export function createService({ fetchImpl = fetch, now = Date.now, log = () => {
   async function catalog(id) {
     const row = ROWS.find((r) => r.id === id);
     if (!row) return null;
-    // Deux fois plus que PAGE : les flux non conformes sont écartés après la requête.
-    return { items: await list(`row:${id}`, "stations/search", { ...row.params, limit: String(PAGE * 2) }, row.langs, row.variants) };
+    // Toute la rangée (jusqu'à ROW_LIMIT par requête, populaires d'abord), pas seulement le haut du classement :
+    // les flux non conformes sont écartés après la requête, Polyfin lit le reste page par page.
+    return { items: await list(`row:${id}`, "stations/search", { ...row.params, limit: String(ROW_LIMIT) }, row.langs, row.variants) };
   }
 
   async function search(q) {
     if (!q) return { albums: [], tracks: [] };
-    const tracks = await list(`q:${q.toLowerCase()}`, "stations/search", { name: q, limit: "60" });
-    if (tracks.length >= 20) return { albums: [], tracks };
+    const tracks = await list(`q:${q.toLowerCase()}`, "stations/search", { name: q, limit: "200" });
+    if (tracks.length >= 50) return { albums: [], tracks };
     // Pas assez de résultats par le nom : on cherche aussi par genre.
-    const byTag = await list(`t:${q.toLowerCase()}`, "stations/search", { tag: q, limit: "60" });
+    const byTag = await list(`t:${q.toLowerCase()}`, "stations/search", { tag: q, limit: "200" });
     const ids = new Set(tracks.map((t) => t.id));
     return { albums: [], tracks: [...tracks, ...byTag.filter((t) => !ids.has(t.id))] };
   }

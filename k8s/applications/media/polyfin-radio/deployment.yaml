@@ -58,7 +58,7 @@ spec:
               memory: 64Mi
             limits:
               cpu: "1"
-              memory: 256Mi
+              memory: 384Mi
           volumeMounts:
             - name: code
               mountPath: /app
