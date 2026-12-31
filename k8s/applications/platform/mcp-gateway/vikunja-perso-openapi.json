@@ -504,7 +504,7 @@
   "/v2/tasks/{task}": {
    "patch": {
     "operationId": "updateTask",
-    "summary": "Mark a task done or not done, or change its due date, repetition or priority. Fields left out keep their value. A repeating task marked done comes back open at its next date.",
+    "summary": "Mark a task done or not done, or change its due date, repetition or priority. Fields left out keep their value. A repeating task marked done comes back open at its next date, so mark it done once only. Status 304 means nothing changed.",
     "responses": {
      "200": {
       "description": "OK"
