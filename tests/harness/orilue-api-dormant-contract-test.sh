@@ -15,8 +15,8 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/orilue-api.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 api=k8s/optional/orilue-api
 clusterwide=k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml
-# 1 = dormante. Seule la PR d'activation decidee par Paul met 0 ; les autres regles restent.
-dormant=1
+# 1 = dormante. Activation decidee par Paul le 31/12/2026 (PLT-1179) ; les autres regles restent.
+dormant=0
 loaded=k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml
 
 violation() { echo "VIOLATION $1" >>"$tmp/violations.txt"; }

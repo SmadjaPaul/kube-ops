@@ -103,6 +103,18 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--src}
+      # PLT-1179 : API de lecture Orilue. Trois roles sans connexion exiges par ses migrations, puis le role de service.
+      # Sans inRoles a ce stade : la migration 0001 refuse un membre de orilue_runtime (docs/operations/orilue-api.md).
+      - {name: orilue_owner, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
+      - {name: orilue_runtime, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
+      - {name: orilue_ingestion, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
+      - name: orilue_api
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-orilue--api}
       # PLT-1075: Postmill et son Inngest (namespace postmill).
       - name: postmill
         ensure: present

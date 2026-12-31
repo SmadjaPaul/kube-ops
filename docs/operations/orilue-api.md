@@ -1,7 +1,7 @@
-# API de lecture Orilue : préparée, dormante (PLT-1021)
+# API de lecture Orilue (PLT-1021, activation PLT-1179)
 
-Statut : **DORMANT**. Aucune racine Argo CD n'importe `k8s/optional/orilue-api`. Le Deployment porte
-zéro replica. L'image est publiée et épinglée par digest. Rien n'a tourné dans le cluster : `NOT_TESTED`.
+Statut : **activation en cours, étape 1 sur 3** (go de Paul le 31/12/2026, données fictives seulement). Git déclare les rôles de base,
+leur mot de passe et le réseau. L'API garde zéro replica et aucune racine n'importe son Deployment : `NOT_TESTED` dans le cluster.
 La preuve d'isolation est le ticket PLT-1022.
 
 Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
@@ -72,10 +72,12 @@ PostgreSQL ou dans la passerelle.
 
 ## Activation (décision de Paul)
 
-Tout ce qui suit est `NOT_TESTED` dans le cluster. La séquence SQL a passé sur un PostgreSQL 16 local jetable, sans données.
-La production utilise PostgreSQL 18 ; la CI d'Orilue y joue les mêmes migrations.
+Tout ce qui suit est `NOT_TESTED` dans le cluster. La séquence SQL des étapes 2 et 3 a passé le 31/12/2026 sur un PostgreSQL 18.4 local
+jetable, sans données : neuf migrations, cinq tables à `orilue_owner`, `orilue` et `orilue_api` gardent `CONNECT`.
 
-### 1. Première PR : rôles et réseau
+Le pipeline existant utilise les schémas `fdw`, `landing` et `mart` de la même base ; les migrations créent le schéma `orilue`. Aucun nom commun.
+
+### 1. Première PR : rôles et réseau (faite dans PLT-1179)
 
 1. Mettre `dormant=0` dans le contrat : c'est la levée visible du verrou. Garder `replicas: 0`.
 2. Ajouter `../../../optional/orilue-api/database` à `k8s/infrastructure/database/pg-shared-homelab/kustomization.yaml`.
