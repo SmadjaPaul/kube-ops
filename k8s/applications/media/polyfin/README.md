@@ -355,19 +355,29 @@ recording intentionally moves bytes through the server. Therefore:
 - The initial Cilium policy **does not permit CDN or arbitrary IPTV/media
   hosts**. This is intentional staging, not fully functional playback.
   Qualify any egress change from real Hubble observations; never grant world:443.
-- **Live TV (2026-12-31, owner request).** The single IPTV source is the file
-  `/iptv/tv.m3u` (ConfigMap `polyfin-free-radios`, key `tv.m3u`): France 24
-  (FR, EN), Euronews (FR, EN), Africanews (FR, EN), Arte and KTO, all streamed
-  openly by their broadcasters, no account in any address. Register it once:
-  Content > Sources > Add a source > IPTV source > M3U > file
-  `/iptv/tv.m3u`, "Used by" the family groups only. With "Send apps to the
-  source" = Everyone, apps read the broadcaster's CDN directly; browsers still
-  get an HLS relay through the pod. No paid or re-streamed list is admitted.
-  The rule below applies to any other IPTV source.
-- Only enable IPTV within LAN/VPN. `tv.smadja.dev` is now public (2026-12-06), so IPTV stays disabled: if a public `tv.smadja.dev` endpoint is
-  later created, a public user cannot merely be shown a hidden TV tab:
-  Jellyfin API + playback paths need enforceable access isolation. Do not
-  publish until remote IPTV *cannot* use the server as video relay.
+- **Live TV (2026-12-31, owner request): the only IPTV exception.** The single
+  admitted IPTV source is the file `/iptv/tv.m3u` (ConfigMap
+  `polyfin-free-radios`, key `tv.m3u`): France 24 (FR, EN), Euronews (FR, EN),
+  Africanews (FR, EN), Arte and KTO. Reason: these broadcasters stream them
+  openly and no address holds an account, key or token, so a public user
+  gains no credential and no paid content. Every other IPTV source stays
+  refused on this public host: it needs enforceable access isolation first,
+  and a remote user must not be able to use the server as a video relay for
+  an account-bound feed.
+  - Register it once: Content > Sources > Add a source > IPTV source > M3U >
+    file `/iptv/tv.m3u`, "Used by" the family groups only (admin gesture, not
+    in Git). **NOT_PROVEN:** that an account outside the family neither sees
+    the source nor plays a channel. Check once with such an account.
+  - Egress: the four CDN hosts are exact `toFQDNs` entries of the pod policy
+    (no `world:443`). With "Send apps to the source" = Everyone, apps read the
+    CDN directly; browsers get an HLS relay through the pod, which needs those
+    entries. **NOT_PROVEN:** Hubble has not yet shown the real flows.
+  - Addresses: taken from the community list iptv-org (`streams/fr.m3u`),
+    whose hosts for these channels are the broadcasters' own CDNs. Publisher
+    pages: france24.com/fr/direct, fr.euronews.com/live,
+    fr.africanews.com/live, arte.tv/fr/direct, ktotv.com. That each page
+    publishes this exact address is **NOT_PROVEN** (hosts unreachable from the
+    authoring session). Arte may be limited to France.
 - No P2P torrenting, WireGuard, inbound UDP discovery or DLNA in this pilot.
 
 ## Authentik OIDC status

@@ -105,6 +105,14 @@ spec:
         # repository; keep this exact HTTPS FQDN allowlisted instead of
         # granting arbitrary Internet egress.
         - matchName: raw.githubusercontent.com
+        # Free-to-air Live TV (tv.m3u, 2026-12-31): the broadcasters' own CDN
+        # hosts, exact names only. Polyfin reads them to analyse a channel and
+        # to relay HLS to browsers. Hubble flows not observed yet (NOT_PROVEN):
+        # a segment host that differs from these will show as a drop.
+        - matchName: live.france24.com
+        - matchName: cdn-euronews.akamaized.net
+        - matchName: artesimulcast.akamaized.net
+        - matchName: live-kto.akamaized.net
       toPorts:
         - ports:
             - port: "443"
