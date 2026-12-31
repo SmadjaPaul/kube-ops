@@ -146,8 +146,9 @@ de l'API et s'arrête en code 1. Il faut garder les propriétaires du dump.
    pg_restore --exit-on-error -d orilue orilue.dump
    ```
 
-   Garder `--exit-on-error` : sans lui, une erreur sur le `USER MAPPING` écrit son mot de passe dans la sortie et
-   dans le journal du serveur. Ne pas copier la sortie d'erreur.
+   Toute erreur sur le `USER MAPPING` écrit son mot de passe dans la sortie et dans le journal du serveur, qui est
+   collecté. `--exit-on-error` ne l'évite pas. Lancer donc la commande avec les `PGOPTIONS` du Job
+   `k8s/optional/orilue-restore-drill/verify-job.yaml` et sa sortie jetée (`>/dev/null 2>&1`), puis lire le code de sortie.
    Le dump pose lui-même l'extension `postgres_fdw`, son droit d'usage, les propriétaires, les droits et la RLS.
 4. Remettre ce qu'un dump d'une seule base ne contient pas, puis contrôler :
 
