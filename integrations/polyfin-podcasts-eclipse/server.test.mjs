@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHandler, createService, manifest, parseDuration } from "./server.mjs";
+import { createHandler, createService, manifest, parseDuration, GENRES } from "./server.mjs";
 
 const RSS = `<?xml version="1.0"?><rss xmlns:itunes="x"><channel><title>Mon &amp; show</title>
 <itunes:author>Radio</itunes:author><itunes:image href="http://img/x.jpg"/>
@@ -25,7 +25,12 @@ const EPISODES = JSON.stringify({ results: [
   { trackId: 900, trackName: "Épisode X", collectionName: "Show", artistName: "A", episodeUrl: "http://cdn/x.mp3", episodeFileExtension: "mp3", trackTimeMillis: 61000, artworkUrl600: "https://a/x.jpg" },
   { trackId: 901, trackName: "Sans audio" }] });
 
+const CHART = JSON.stringify({ feed: { entry: [
+  { "im:name": { label: "Show A" }, "im:artist": { label: "Art A" }, "im:image": [{ label: "http://i/55.png" }, { label: "http://i/170.png" }], id: { attributes: { "im:id": "555" } } },
+  { "im:name": { label: "Mauvais" }, id: { attributes: { "im:id": "pas-un-nombre" } } }] } });
+
 const fakeFetch = async (url) => {
+  if (url.includes("/fr/rss/toppodcasts/") && url.includes("genre=1489")) return { ok: true, status: 200, text: async () => CHART };
   const ok = (body) => ({ ok: true, status: 200, text: async () => body });
   if (url === FEED) return ok(RSS);
   if (url.includes("/search?") && url.includes("entity=podcastEpisode")) return ok(EPISODES);
@@ -155,5 +160,17 @@ test("recherche : les épisodes sortent comme pistes lisibles, sans audio ignor�
     assert.equal(s.tracks[0].duration, 61);
     assert.equal((await get("/stream/e-900")).body.url, "https://cdn/x.mp3");
     assert.equal((await get("/stream/e-1")).status, 404);
+  });
+});
+
+test("rangées par genre : manifeste et classement France, id invalides ignorés", async () => {
+  await run(async (logs, get) => {
+    const m = (await get("/manifest.json")).body;
+    assert.ok(m.catalogs.some((c) => c.id === "top-1489" && c.type === "album" && c.name.startsWith("Actualités")));
+    assert.equal(m.catalogs.length, 1 + GENRES.length);
+    const items = (await get("/catalog/top-1489")).body.items;
+    assert.deepEqual(items.map((i) => [i.id, i.title, i.artworkURL]), [["i-555", "Show A", "https://i/170.png"]]);
+    assert.equal((await get("/catalog/top-9999")).status, 404);
+    assert.equal((await get("/catalog/top-1303")).status, 502, "classement indisponible : erreur amont, pas de crash");
   });
 });

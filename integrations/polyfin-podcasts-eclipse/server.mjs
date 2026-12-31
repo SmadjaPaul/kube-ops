@@ -8,6 +8,14 @@ const TTL_MS = 30 * 60 * 1000;
 const MAX_EPISODES = 100;
 const MAX_FEED_BYTES = 8 * 1024 * 1024;
 
+// Classements Apple Podcasts France par genre (identifiants des genres Apple) : une rangée par genre.
+export const GENRES = [
+  ["1489", "Actualités"], ["1324", "Société et culture"], ["1487", "Histoire"], ["1533", "Sciences"],
+  ["1303", "Humour"], ["1545", "Sport"], ["1321", "Business"], ["1304", "Éducation"], ["1318", "Technologie"],
+  ["1512", "Santé et bien-être"], ["1488", "Faits divers"], ["1301", "Arts"], ["1309", "TV et cinéma"],
+  ["1310", "Musique"], ["1305", "Enfants et famille"],
+];
+
 export const manifest = {
   id: "dev.smadja.podcasts",
   name: "Podcasts",
@@ -16,7 +24,10 @@ export const manifest = {
   contentType: "podcast",
   resources: ["search", "stream", "catalog"],
   types: ["album", "track"],
-  catalogs: [{ id: "emissions", type: "album", name: "Mes podcasts" }],
+  catalogs: [
+    { id: "emissions", type: "album", name: "Mes podcasts" },
+    ...GENRES.map(([id, name]) => ({ id: `top-${id}`, type: "album", name: `${name} · top France` })),
+  ],
 };
 
 const sha = (s) => createHash("sha1").update(s).digest("hex").slice(0, 12);
@@ -149,7 +160,25 @@ export function createService({ fetchImpl = fetch, shows = [], now = Date.now } 
     };
   }
 
+  const charts = new Map(); // genre -> { at, items }
+  async function chart(genre) {
+    const hit = charts.get(genre);
+    if (hit && now() - hit.at < 6 * TTL_MS) return hit.items;
+    const j = JSON.parse(await getText(`${ITUNES}/fr/rss/toppodcasts/limit=50/genre=${genre}/json`));
+    const entries = j.feed?.entry ?? [];
+    const items = entries.flatMap((e) => {
+      const cid = e.id?.attributes?.["im:id"];
+      if (!/^\d{1,12}$/.test(cid ?? "")) return [];
+      const img = e["im:image"]?.at(-1)?.label;
+      return [{ type: "album", id: `i-${cid}`, title: e["im:name"]?.label ?? "", artist: e["im:artist"]?.label ?? "", artworkURL: httpsOnly(img) }];
+    });
+    charts.set(genre, { at: now(), items });
+    return items;
+  }
+
   async function catalog(id) {
+    const g = id.match(/^top-(\d{4})$/);
+    if (g) return GENRES.some(([gid]) => gid === g[1]) ? { items: await chart(g[1]) } : null;
     if (id !== "emissions") return null;
     const items = await Promise.all(featured.map(async (aid) => {
       try {
