@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-1021 : contrat de l'API de lecture Orilue, activation en cours (PLT-1179) (docs/operations/orilue-api.md).
+# PLT-1021 : contrat de l'API de lecture Orilue, activee avec PLT-1179 (docs/operations/orilue-api.md).
 # 1. Image epinglee par digest, toujours. Import par une racine, replica ou client Authentik charge : refuse.
 # 2. Client Authentik et reglages de l'API coherents (emetteur, audience, azp, portee, duree).
 # 3. Pod durci, reseau ferme, aucune route ni secret en clair.

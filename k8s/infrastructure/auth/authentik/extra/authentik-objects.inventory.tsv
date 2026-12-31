@@ -82,6 +82,7 @@ application	searxng
 application	sonarr
 application	sparkyfitness
 application	optio
+application	orilue-api
 application	backstage
 application	miniflux
 application	postmill
@@ -177,6 +178,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/herme
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/rustical
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/personal/sparkyfitness
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/optio
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-api
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/backstage
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/miniflux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/postmill

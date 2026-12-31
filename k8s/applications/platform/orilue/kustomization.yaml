@@ -5,3 +5,5 @@ resources:
   - networkpolicy.yaml
   - pipeline.yaml
   - alerts.yaml
+  # PLT-1179 : API de lecture, donnees fictives seulement.
+  - ../../../optional/orilue-api
