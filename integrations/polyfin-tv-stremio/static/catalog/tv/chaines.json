@@ -47,22 +47,6 @@
       "genres": [
         "Info"
       ]
-    },
-    {
-      "id": "smadjatv-arte-fr",
-      "type": "tv",
-      "name": "Arte",
-      "genres": [
-        "Culture"
-      ]
-    },
-    {
-      "id": "smadjatv-kto",
-      "type": "tv",
-      "name": "KTO",
-      "genres": [
-        "Culture"
-      ]
     }
   ]
 }
