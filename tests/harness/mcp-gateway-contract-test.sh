@@ -1162,6 +1162,8 @@ CALCULEES = {
     "budget": ("SURE", {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                         "backendAuth": {"key": {"expression": 'sha256.encode("${SURE_ASSISTANT_SEED:-absent}:sure:" + jwt.sub)',
                                                 "location": {"header": {"name": "x-api-key"}}}}}),
+    "tableaux": ("GRIST", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
+                           "backendAuth": {"key": {"expression": 'sha256.encode("${GRIST_ASSISTANT_SEED:-absent}:grist:" + jwt.sub)'}}}),
     "taches": ("VIKUNJA", {"requestHeaderModifier": {"remove": ["x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                            "backendAuth": {"key": {"expression": 'sha256.encode("${VIKUNJA_ASSISTANT_SEED:-absent}:vikunja:" + jwt.sub)',
                                                    "location": {"header": {"name": "authorization", "prefix": "Bearer tk_"}}}}}),
@@ -1244,8 +1246,6 @@ CLES_POLITIQUES = {
     "messagerie": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "brouillons": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "50s"},
-               "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
-    "tableaux": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]'}}},
     "livres": {"requestHeaderModifier": {"remove": ["authorization", "x-cle-personnelle", "x-recettes-key"]}, "http": {"requestTimeout": "19s"},
                "backendAuth": {"key": {"expression": 'request.headers["x-cle-personnelle"]', "location": {"header": {"name": "X-Api-Key"}}}}},
@@ -1557,7 +1557,7 @@ for route in routes:
     # Modules a cle collee avec garde ou filtre de reponse en plus de la garde de cle (D-2026-12-29-03) : la cle reste en tete,
     # les autres processeurs sont verifies sur des elements exiges (le CEL n'est pas evalue ici).
     if name in MODULE_EXTRAS:
-        extras, processors = (processors, []) if name == "galerie" else (processors[1:], processors[:1])
+        extras, processors = (processors, []) if name in ("galerie", "tableaux") else (processors[1:], processors[:1])
         wanted = MODULE_EXTRAS[name]
         if len(extras) != len(wanted) or any(
                 g.get("kind") != "expression" or not all(w in " ".join((g.get("condition", "") + " " + g.get("transform", "")).split()) for w in req)
@@ -2615,12 +2615,13 @@ routes = {r["name"]: r for b in config["binds"] for l in b["listeners"] for r in
 RULE = re.compile(r'^mcp\.tool\.target == "([a-z]+)" && mcp\.tool\.name in \[(.+)\]$')
 TREK_GUARD = ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32'
 KARAKEEP_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "KARAKEEP_ASSISTANT_SEED")
+GRIST_GUARD = TREK_GUARD.replace("TREK_ASSISTANT_SEED", "GRIST_ASSISTANT_SEED")
 
 
 def allowed(name):
     found = set()
     for rule in routes[name]["policies"]["mcpAuthorization"]["rules"]:
-        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(
+        target, tools = RULE.match(" ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD).removesuffix(
             ' && has(jwt.apps) && type(jwt.apps) == list && "mealie" in jwt.apps')).groups()
         found |= {f"{target}_{tool}" for tool in re.findall(r'"([^"]+)"', tools)}
     return found
@@ -3496,7 +3497,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
     # Limite de debit (verifiee plus haut) levee ici : sinon elle refuserait les derniers cas a la place des gardes.
     route["policies"].pop("localRateLimit", None)
     for rule in route["policies"]["mcpAuthorization"]["rules"]:
-        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD)
+        rule["allow"] = " ".join(rule["allow"].split()).removesuffix(TREK_GUARD).removesuffix(KARAKEEP_GUARD).removesuffix(GRIST_GUARD)
     for target in route["backends"][0]["mcp"]["targets"]:
         if target["name"] == "karakeep" and "expression" in target["policies"].get("backendAuth", {}).get("key", {}):
             target["policies"]["backendAuth"] = {"key": {"value": "${KARAKEEP_MCP_TOKEN:-absent}"}}  # cle calculee : jouee avec la cle fixe de l'essai

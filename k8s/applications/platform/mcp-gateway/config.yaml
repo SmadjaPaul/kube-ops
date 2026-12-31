@@ -1530,9 +1530,11 @@ binds:
                             location: {header: {name: authorization, prefix: "Bearer ak2_"}}
                         http:
                           requestTimeout: 19s
-          # Mes tableaux (Grist) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. Same model as `budget`: the
-          # person creates their own key once (Paramètres du compte, API Key, Créer) and puts it in their own connector (X-Cle-Personnelle); the key
-          # names the account. Allow list only; delete and administration are absent from grist-perso-openapi.json. docs/operations/assistants-modules.md.
+          # Mes tableaux (Grist) of the person (PLT-1107, D-2026-12-29-03, D-2026-12-28-03): reads and ordinary writes, no delete, and no key to
+          # paste: the gateway computes the API key of the person, sha256(seed:grist:sub), from a seed made in the cluster and her signed
+          # Authentik subject; the container cle-assistant of the Grist pod (k8s/applications/catalog/grist/cle-assistant.py) writes it in
+          # users.api_key of the account whose Authentik subject Grist kept (GRIST_IDP_EXTRA_PROPS=sub), and never replaces a key of her own.
+          # Allow list only; delete and administration are absent from grist-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: tableaux
             matches:
               - path: {exact: /tableaux/mcp}
@@ -1555,14 +1557,12 @@ binds:
                 rules:
                   - allow: >-
                       mcp.tool.target == "tableaux" && mcp.tool.name in ["listOrgs", "listWorkspaces", "describeDoc", "listTables", "listColumns", "listRecords", "runSql"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${GRIST_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
                       mcp.tool.target == "tableaux" && mcp.tool.name in ["addRecords", "modifyRecords"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${GRIST_ASSISTANT_SEED:-absent}") >= 32
               mcpGuardrails:
                 processors:
-                  - kind: expression
-                    methods: {"tools/call": request}
-                    condition: '!default(request.headers["x-cle-personnelle"], "").matches(r"^[0-9a-fA-F]{20,64}$")'
-                    reject: "Clé absente ou mal collée : dans ce connecteur, l'en-tête X-Cle-Personnelle doit porter la clé seule (Paramètres du compte, API Key, Créer)."
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
@@ -1602,7 +1602,7 @@ binds:
                       mcp.params.arguments.body.sql.matches(r"^\s*(?i:select)\s") && !mcp.params.arguments.body.sql.matches(r"(?i)_grist|;|attach|pragma"))
                     reject: only one SELECT on a user table, never a _grist_ table
               localRateLimit: *limits
-              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key]}
+              requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
             backends:
               - mcp:
@@ -1615,10 +1615,10 @@ binds:
                         schema: {file: /config/grist-perso-openapi.json}
                       policies:
                         requestHeaderModifier:
-                          remove: [authorization, x-cle-personnelle, x-recettes-key]
+                          remove: [x-cle-personnelle, x-recettes-key]  # not `authorization`: the key of backendAuth goes there
                         backendAuth:
                           key:
-                            expression: request.headers["x-cle-personnelle"]
+                            expression: 'sha256.encode("${GRIST_ASSISTANT_SEED:-absent}:grist:" + jwt.sub)'
                         http:
                           requestTimeout: 19s
           # Mes tâches (Vikunja) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or
