@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createHandler, createService, manifest, toTrack, formatOf, ROWS } from "./server.mjs";
+import { createHandler, createService, manifest, toTrack, formatOf, ROWS, LANGS } from "./server.mjs";
 
 const U1 = "11111111-1111-1111-1111-111111111111";
 const U2 = "22222222-2222-2222-2222-222222222222";
-const st = (o) => ({ stationuuid: U1, name: "FIP", url_resolved: "https://icecast.example/fip.mp3", codec: "MP3", country: "France", tags: "jazz,pop,eclectic,rock", lastcheckok: 1, ...o });
+const st = (o) => ({ stationuuid: U1, name: "FIP", url_resolved: "https://icecast.example/fip.mp3", codec: "MP3", country: "France", tags: "jazz,pop,eclectic,rock", language: "french", lastcheckok: 1, ...o });
 
 const calls = [];
 const fakeFetch = async (url) => {
@@ -90,5 +90,24 @@ test("stream : station connue en mémoire, sinon relue par uuid ; identifiant in
   await run(async (_l, get) => {
     assert.deepEqual((await get(`/stream/r-${U2}`)).body, { url: "https://icecast.example/fip.mp3", format: "aac" });
     assert.equal((await get("/stream/r-pas-un-uuid")).status, 404);
+  });
+});
+
+test("français et anglais seulement : filtre de langue, une requête par langue, un genre par requête", async () => {
+  assert.deepEqual(LANGS, ["french", "english"]);
+  assert.equal(toTrack(st({ language: "german" })), null);
+  assert.equal(toTrack(st({ language: "" })), null);
+  assert.ok(toTrack(st({ language: "German, English" })));
+  calls.length = 0;
+  await run(async (_l, get) => {
+    await get("/catalog/top-en");
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].includes("language=english") && !calls[0].includes("countrycode"));
+    calls.length = 0;
+    await get("/catalog/pop-rock");
+    assert.equal(calls.length, 4, "2 langues x 2 genres");
+    assert.ok(calls.some((u) => u.includes("tag=pop") && u.includes("language=french")));
+    assert.ok(calls.some((u) => u.includes("tag=rock") && u.includes("language=english")));
+    assert.ok(calls.every((u) => !u.includes("tagList")));
   });
 });

@@ -17,21 +17,24 @@ data:
     const TTL_MS = 60 * 60 * 1000;
     const PAGE = 100;
 
-    // Rangées = bibliothèques Polyfin : peu nombreuses, le reste se trouve par la recherche (nom, genre, pays).
+    // Contenu en français et en anglais seulement (choix du propriétaire) : l'annuaire est interrogé par langue.
+    export const LANGS = ["french", "english"];
+
+    // Rangées = bibliothèques Polyfin : peu nombreuses, le reste se trouve par la recherche (nom, genre).
     export const ROWS = [
-      { id: "top-fr", name: "Radios · top France", params: { countrycode: "FR" } },
-      { id: "top-monde", name: "Radios · top monde", params: {} },
-      { id: "pop-rock", name: "Radios · pop et rock", params: { tagList: "pop,rock" } },
-      { id: "jazz-classique", name: "Radios · jazz et classique", params: { tagList: "jazz,classical" } },
-      { id: "electro-hiphop", name: "Radios · électro et hip-hop", params: { tagList: "electronic,hip hop" } },
-      { id: "info-parole", name: "Radios · info et parole", params: { tagList: "news,talk" } },
+      { id: "top-fr", name: "Radios · top France", params: { countrycode: "FR" }, langs: ["french"] },
+      { id: "top-en", name: "Radios · top anglophone", params: {}, langs: ["english"] },
+      { id: "pop-rock", name: "Radios · pop et rock", variants: [{ tag: "pop" }, { tag: "rock" }] },
+      { id: "jazz-classique", name: "Radios · jazz et classique", variants: [{ tag: "jazz" }, { tag: "classical" }] },
+      { id: "electro-hiphop", name: "Radios · électro et hip-hop", variants: [{ tag: "electronic" }, { tag: "hip hop" }] },
+      { id: "info-parole", name: "Radios · info et parole", variants: [{ tag: "news" }, { tag: "talk" }] },
     ];
 
     export const manifest = {
       id: "dev.smadja.radios",
       name: "Radios",
       version: "0.1.0",
-      description: "Annuaire radio-browser.info : radios du monde, flux directs HTTPS ; recherche par nom, genre ou pays.",
+      description: "Annuaire radio-browser.info : radios en français et en anglais, flux directs HTTPS ; recherche par nom ou genre.",
       contentType: "music",
       resources: ["search", "stream", "catalog"],
       types: ["track"],
@@ -52,6 +55,8 @@ data:
       const url = httpsOnly(s.url_resolved || s.url);
       const format = formatOf(s.codec);
       if (!s.stationuuid || !url || !format || s.lastcheckok === 0) return null;
+      const langs = String(s.language ?? "").toLowerCase().split(/[,;/]/).map((l) => l.trim());
+      if (!langs.some((l) => LANGS.includes(l))) return null;
       const tags = String(s.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 3).join(" · ");
       return {
         id: `r-${s.stationuuid}`,
@@ -91,13 +96,22 @@ data:
         return items;
       }
 
-      async function list(key, path, params) {
+      // Une requête par langue (français, anglais), résultats entrelacés par popularité, doublons de nom retirés.
+      // `variants` : plusieurs requêtes à fusionner (un genre chacune : l'annuaire exige tous les genres d'une liste).
+      async function list(key, path, params, langs = LANGS, variants = [{}]) {
         const hit = cache.get(key);
         if (hit && now() - hit.at < TTL_MS) return hit.items;
-        const raw = await api(path, params);
+        const queries = langs.flatMap((language) => variants.map((v) => ({ ...params, ...v, language })));
+        const lists = await Promise.all(queries.map(async (q) => (await api(path, q)).map(toTrack).filter(Boolean)));
         const seen = new Set();
-        const items = remember(raw.map(toTrack).filter(Boolean).filter((t) => (seen.has(t.title.toLowerCase()) ? false : seen.add(t.title.toLowerCase()))));
-        cache.set(key, { at: now(), items });
+        const items = [];
+        for (let i = 0; lists.some((l) => i < l.length); i++) {
+          for (const l of lists) {
+            const t = l[i];
+            if (t && !seen.has(t.title.toLowerCase())) { seen.add(t.title.toLowerCase()); items.push(t); }
+          }
+        }
+        cache.set(key, { at: now(), items: remember(items) });
         return items;
       }
 
@@ -105,7 +119,7 @@ data:
         const row = ROWS.find((r) => r.id === id);
         if (!row) return null;
         // Deux fois plus que PAGE : les flux non conformes sont écartés après la requête.
-        return { items: await list(`row:${id}`, "stations/search", { ...row.params, limit: String(PAGE * 2) }) };
+        return { items: await list(`row:${id}`, "stations/search", { ...row.params, limit: String(PAGE * 2) }, row.langs, row.variants) };
       }
 
       async function search(q) {
