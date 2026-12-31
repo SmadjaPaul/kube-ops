@@ -134,7 +134,9 @@ Il n'y a ni Service ni route. PLT-1022 joint le pod par `port-forward`.
 
 ## Retour arrière
 
-- Avant l'activation : revert de la PR. Aucun objet du cluster ne change.
+- Après l'étape 1 seule : revert de la PR. Argo CD retire `Password`, `ExternalSecret` et la politique réseau. Les quatre rôles restent, dont
+  `orilue_api` avec son mot de passe, ainsi que le Secret `pg-orilue--api` (`Orphan`). Pour tout retirer, avant les migrations : passer les
+  quatre rôles à `ensure: absent`, puis supprimer le Secret à la main.
 - Après, arrêt immédiat : `replicas: 0`, fusionné dans Git. Argo CD supprime le pod.
 - Après, image fautive : remettre dans Git la référence précédente, digest compris. Pour la première image, il n'y en a pas :
   `replicas: 0`.
