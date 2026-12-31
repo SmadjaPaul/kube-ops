@@ -41,7 +41,7 @@ spec:
                 matchLabels: {smadja.dev/rakazo-data: "true"}
       containers:
         - name: worker
-          image: ghcr.io/elie222/rakazo/app:v0.43.0@sha256:f6f76d8557fa9bf9bd6d02cbedc5ae6e302e8b911cd64e3071fade16a4feb2d0
+          image: ghcr.io/elie222/rakazo/app:v0.50.0@sha256:297a5f6671e714a4a34f7248134a46329b9fda88e8468c07490306b5de4a5a4e
           command: [node, --enable-source-maps, --max-semi-space-size=64, dist/index.js]
           workingDir: /app/apps/worker
           envFrom:

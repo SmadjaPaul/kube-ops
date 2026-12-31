@@ -1,6 +1,6 @@
 # PLT-985 — Rakazo : instance isolée (ai.smadja.dev)
 
-**Conclusion : Rakazo v0.43.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
+**Conclusion : Rakazo v0.50.0 est déclaré en phase 1 (API, worker, web, PostgreSQL, Gateway interne, computers
 désactivés). Niveau de preuve : STATIC.** Depuis le 24/12/2026, une route Internet s'y ajoute, sans Cloudflare Access
 depuis D-2026-12-25-03 (voir « Exposition publique »). Les computers restent hors de la phase 1 ; OIDC : PLT-988, ci-dessous.
 
@@ -20,9 +20,9 @@ image) :
 | Web | `vite preview` (commande amont), `asset-archive` en emptyDir | PVC `rakazo-web-assets` |
 | Racine en lecture seule | `readOnlyRootFilesystem: true` + `/tmp` emptyDir (règle du dépôt) | non posé en amont : NOT_PROVEN |
 
-Images (tag ET digest d'index, résolus sur ghcr.io le 2026-12-25, linux/amd64 et arm64) :
-`app:v0.43.0@sha256:f6f76d8557fa9bf9bd6d02cbedc5ae6e302e8b911cd64e3071fade16a4feb2d0`.
-Computer (phase 2) : `computer:v0.43.0@sha256:556089841fbee3ece4e06b2ca9c0f213fdc704492109e39f7b560afa180a0822`.
+Images (tag ET digest d'index, résolus sur ghcr.io le 2026-12-31, linux/amd64 et arm64) :
+`app:v0.50.0@sha256:297a5f6671e714a4a34f7248134a46329b9fda88e8468c07490306b5de4a5a4e`.
+Computer (phase 2) : `computer:v0.50.0@sha256:e2081371355f5e1508b9b28898122bbba5dea9178cd84702b50457ace8e43de6`.
 Amont exige une paire app/computer de la même release. Aucune extension PostgreSQL requise (aucun `CREATE EXTENSION`
 dans les migrations).
 
@@ -216,7 +216,7 @@ Contenu : `k8s/applications/ai/rakazo-sandboxes/` (namespace `baseline`, un pod,
 La PR de bascule (cette section en décrit le contenu ; elle suit la fusion du lot, avec l'accord nommé de Paul) fait, dans cet ordre :
 1. Garde d'admission : `validationActions: [Deny]`, `botsAdmis` vide au départ (`failurePolicy: Fail`) ; la politique doit être active avant tout pod.
 2. Côté `rakazo` : `automountServiceAccountToken: true` sur l'API et le worker seulement, une règle `toEntities: [kube-apiserver]` sur 6443 pour eux, egress de l'API, du worker et du web vers les pods `app.kubernetes.io/name=rakazo-computer` du namespace `rakazo-sandboxes` (6080, 6100-6199), et l'ingress correspondant dans `rakazo-sandboxes`.
-3. Configuration : `SANDBOX_PROVIDER=kubernetes`, `KUBERNETES_SANDBOX_NAMESPACE=rakazo-sandboxes`, `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME=gvisor`, `KUBERNETES_SANDBOX_COMPUTER_IMAGE` au digest de v0.43.0, limites 2 CPU, 3 Gi, 8 Gi, `COMPUTER_MAX_ACTIVE_UNBILLED_MS` borné.
+3. Configuration : `SANDBOX_PROVIDER=kubernetes`, `KUBERNETES_SANDBOX_NAMESPACE=rakazo-sandboxes`, `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME=gvisor`, `KUBERNETES_SANDBOX_COMPUTER_IMAGE` au digest de la release en service, limites 2 CPU, 3 Gi, 8 Gi, `COMPUTER_MAX_ACTIVE_UNBILLED_MS` borné.
 4. Réglages d'interface de Rakazo : « Allow Never ask mode » et « Allow permanent approvals » désactivés, plafond de dépense à 0, règles Ask sur la navigation et les actions du navigateur, Block sur le shell et les fichiers.
 5. Preuves `RUNTIME` avec le compte de test : pod sous gVisor, écran distant, site de démonstration joignable, nœud, API Kubernetes, LAN et métadonnées injoignables (Hubble), second bot refusé, identifiant canari absent des journaux, paiement refusé.
 
@@ -802,6 +802,95 @@ demandé la montée immédiate, sans nouvelle sauvegarde, avant la fin du délai
    `rakazo` (dump d'avant la montée) et le volume `rakazo-data`, avec les clés inchangées. Les écritures faites depuis
    la sauvegarde sont perdues. Ne pas restaurer tout le cluster `pg-shared-homelab` : d'autres applications l'utilisent.
 
+## Montée de version : v0.43.0 vers v0.50.0 (PLT-1191)
+
+Statut : essai local PASS sur PostgreSQL 18.4 jetable, données fictives (STATIC) ; déploiement NOT_TESTED.
+v0.50.0 est publiée le 31/12/2026. Accord de Paul le 31/12/2026, mise en service au plus tôt le lundi 04/01/2027 (délai de
+3 jours). L'amont ne corrige plus les failles que dans la dernière version stable.
+
+### Base : 32 migrations nouvelles, 25 jouées, 7 retenues
+
+Le Job retient huit migrations : les sept ci-dessous et celle déjà retenue en v0.43.0. Elles portent `-- deferred` ;
+`RAKAZO_DEPLOYED_MIGRATIONS` vide les retient à chaque passage (rejoué deux fois). **Ne pas renseigner cette variable** tant
+que le retour en v0.43.0 doit rester possible.
+
+| Retenue (préfixe) | Ce qu'elle supprimerait |
+|---|---|
+| `…313000000_drop_trial_model_picker` | une colonne du compte (déjà retenue) |
+| `…316000000_drop_routine_items` | suivi d'éléments des routines |
+| `…316000001_external_trigger_old_key_drop` | un index remplacé |
+| `…316010000_drop_legacy_boards` | anciens tableaux de tâches ; le worker les copie dans « Collections » à son démarrage |
+| `…319000001_drop_ai_data_legacy` | anciennes tables de consentement |
+| `…319010001_drop_routine_trigger_columns` | anciennes colonnes de déclencheur |
+| `…320000003_retire_tasks` | table `tasks`, recopiée dans `runs` |
+| `…325000000_drop_computer_allowance_grants` | crédits d'ordinateur |
+
+Les autres ajoutent des colonnes, des tables, des index et la sécurité par ligne sur 15 tables. Trois s'arrêtent d'elles-mêmes
+sur des données incohérentes. **Contrôle avant la fusion**, en lecture seule, sur la base `rakazo` : chaque ligne doit rendre 0.
+
+```sql
+SELECT 'taches orphelines', count(*) FROM tasks t LEFT JOIN runs r ON r."taskId" = t.id
+ WHERE r.id IS NULL OR (r."spaceId", r."threadId", r."botId", r."userId")
+   IS DISTINCT FROM (t."spaceId", t."threadId", t."botId", t."userId")
+UNION ALL
+SELECT 'taches en double', count(*) FROM (SELECT 1 FROM runs GROUP BY "taskId" HAVING count(*) > 1) d
+UNION ALL
+SELECT 'declencheurs inconnus', count(*) FROM routines r, jsonb_array_elements(r.subscriptions) s
+ WHERE coalesce(s->>'kind', '') NOT IN ('webhook', 'git', 'email', 'chat', 'event', 'app')
+UNION ALL
+SELECT 'filtres invalides', count(*) FROM routines WHERE jsonb_typeof("eventFilters") <> 'object';
+```
+
+Ces quatre lignes ne couvrent pas tous les refus de `…319010000_routine_trigger_storage`. Si le Job échoue, l'ancienne version
+continue de servir : lire son journal, ne pas relancer à l'aveugle (voir « Verrou » ci-dessous).
+
+### Essai local
+
+Code de v0.43.0 puis de v0.50.0, réglages de `rakazo-config`, modèle factice, aucun ordinateur.
+
+| Contrôle | Résultat |
+|---|---|
+| Base v0.43.0 avec un compte, un bot, un fil, une routine à webhook et un tableau, puis Job v0.50.0 | PASS, 9 s ; huit retenues |
+| API v0.43.0 encore en marche sur la base migrée | PASS : lecture et envoi |
+| API v0.50.0 : `/ready`, `rakazo-bootstrap`, `rakazo-owner-model` (`DEJA_PRESENT`), routine et fil relus | PASS |
+| Worker v0.50.0 : réponse d'un modèle factice, tableau copié dans « Collections » | PASS |
+| Retour : Job v0.43.0 (rien à jouer), API v0.43.0, lecture et envoi | PASS |
+| `conso.releve()` recréée sur la base migrée | PASS |
+| Interface web, SSO Authentik, connecteurs OAuth, ordinateur sous gVisor, données réelles | NOT_TESTED |
+
+### Ce qui change pour l'usage
+
+| Sujet | Effet |
+|---|---|
+| Accords, plus de demandes | une lecture de connecteur **avec arguments** et l'ouverture d'une adresse comptent désormais comme des actions : en « Ask » elles demandent, en « Auto » le modèle d'approbation les juge (appels de modèle en plus). Une routine peut s'arrêter sur une demande |
+| Accords, protections retirées | l'amont supprime la règle « contenu extérieur lu » : en « Auto », une sauvegarde en mémoire ou dans une compétence n'est plus revue après la lecture d'une page ou d'un message. Changer les instructions d'un bot, ou une routine qui surveille un site, ne demande plus toujours une carte : le mode et les règles décident |
+| Accords, protections ajoutées | commandes shell analysées une par une, commandes destructrices toujours bloquées, mode distinct « When you're away » pour les routines et les messages reçus |
+| Garde de la passerelle | l'heuristique `READ_ONLY_CONNECTOR_PATTERN` est identique en v0.43.0 et v0.50.0 |
+| MCP Apps | annoncées aux serveurs depuis v0.49.0 ; une carte ne peut pas appeler d'outil |
+| Images | même requête ; réponse admise plus grande |
+| Ordinateur | image du même tag ; `KUBERNETES_SANDBOX_NETWORK_CHECK` est facultatif et non posé |
+| Variables | aucune obligatoire nouvelle ; `/ready` est vert avec la configuration en place |
+
+Après la montée, chaque personne qui a des routines choisit « When you're away » dans Paramètres, Approbations.
+
+### Avant la fusion
+
+1. Trois jours depuis la publication : pas avant le 04/01/2027.
+2. Dump logique, Barman et `velero-daily-rakazo` de la nuit réussis. Copie des clés déjà confirmée par Paul (25/12/2026).
+3. Requête de contrôle ci-dessus à 0, et aucun tour d'agent en cours.
+
+### Après la fusion
+
+Application Synced et Healthy ; journal du Job de migration avec huit retenues ; un message envoyé et répondu ; une routine
+lancée à la main ; un connecteur lu ; connexion SSO. Sinon, retour arrière.
+
+### Retour arrière
+
+1. **Images seules** : annuler le commit. Essayé en local (tableau ci-dessus), NOT_TESTED en service. Les réglages propres à
+   v0.50.0 ne sont plus lus.
+2. **Restauration de la base**, seulement si v0.43.0 ne fonctionne pas sur la base migrée : procédure de la section suivante, avec
+   les images v0.43.0. Accord de Paul requis ; les écritures faites depuis le dump sont perdues.
+
 ## Montée de version : v0.41.0 vers v0.43.0 (PLT-1109)
 
 Statut : migrations jouées en local depuis le schéma v0.39.0 (14 appliquées, 1 retenue) ; déploiement NOT_TESTED.
@@ -889,7 +978,7 @@ Le volume `rakazo-data`, la base, les rôles et leurs mots de passe restent. Leu
 
 ## Points de l'audit amont (PLT-984), état dans cette PR
 
-- Version : tag de release `v0.43.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
+- Version : tag de release `v0.50.0`, images `app` (et `computer`, phase 2) du même tag, par digest. L'exemple amont
   reste sur v0.32.0 ; il sert de modèle de structure, pas de pin.
 - Configuration d'instance : ConfigMap `rakazo-config` et ExternalSecrets seulement ; les réglages d'inscription sont relus à
   chaque démarrage. Aucun réglage par l'interface comme source de vérité.
