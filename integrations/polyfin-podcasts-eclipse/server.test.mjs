@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHandler, createService, manifest, parseDuration } from "./server.mjs";
+import { createHandler, createService, manifest, parseDuration, GENRES } from "./server.mjs";
 
 const RSS = `<?xml version="1.0"?><rss xmlns:itunes="x"><channel><title>Mon &amp; show</title>
 <itunes:author>Radio</itunes:author><itunes:image href="http://img/x.jpg"/>
@@ -21,9 +21,19 @@ const ITUNES_SEARCH = JSON.stringify({ results: [
   { collectionId: 43, collectionName: "SansFlux", artistName: "S" },
   { collectionId: 1724311426, collectionName: "Francais", artistName: "F", feedUrl: "https://feeds.example/show.xml" }] });
 
+const EPISODES = JSON.stringify({ results: [
+  { trackId: 900, trackName: "Épisode X", collectionName: "Show", artistName: "A", episodeUrl: "http://cdn/x.mp3", episodeFileExtension: "mp3", trackTimeMillis: 61000, artworkUrl600: "https://a/x.jpg" },
+  { trackId: 901, trackName: "Sans audio" }] });
+
+const CHART = JSON.stringify({ feed: { entry: [
+  { "im:name": { label: "Show A" }, "im:artist": { label: "Art A" }, "im:image": [{ label: "http://i/55.png" }, { label: "http://i/170.png" }], id: { attributes: { "im:id": "555" } } },
+  { "im:name": { label: "Mauvais" }, id: { attributes: { "im:id": "pas-un-nombre" } } }] } });
+
 const fakeFetch = async (url) => {
+  if (url.includes("/fr/rss/toppodcasts/") && url.includes("genre=1489")) return { ok: true, status: 200, text: async () => CHART };
   const ok = (body) => ({ ok: true, status: 200, text: async () => body });
   if (url === FEED) return ok(RSS);
+  if (url.includes("/search?") && url.includes("entity=podcastEpisode")) return ok(EPISODES);
   if (url.includes("/search?")) return ok(ITUNES_SEARCH);
   if (url.includes("/lookup?id=42")) return ok(JSON.stringify({ results: [{ feedUrl: FEED }] }));
   if (url.includes("/lookup?id=77&") && url.includes("country=FR")) return ok(JSON.stringify({ results: [{ kind: "podcast", feedUrl: FEED }] }));
@@ -32,7 +42,7 @@ const fakeFetch = async (url) => {
 };
 
 async function run(fn) {
-  const svc = createService({ fetchImpl: fakeFetch, shows: [{ feed: FEED }] });
+  const svc = createService({ fetchImpl: fakeFetch, shows: [{ feed: FEED }, { apple: 77 }] });
   const logs = [];
   const srv = createServer(createHandler(svc, (l) => logs.push(l)));
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
@@ -54,8 +64,9 @@ test("manifest : contentType podcast, catalogue d'albums, ressources supportées
 test("catalogue, album, stream de bout en bout", async () => {
   await run(async (logs, get) => {
     const cat = (await get("/catalog/emissions")).body.items;
-    assert.equal(cat.length, 1);
+    assert.equal(cat.length, 2, "flux direct + émission Apple par identifiant");
     assert.equal(cat[0].title, "Mon & show");
+    assert.equal(cat[1].id, "i-77");
     assert.equal(cat[0].artworkURL, "https://img/x.jpg");
     const alb = (await get(`/album/${cat[0].id}`)).body;
     assert.equal(alb.tracks.length, 2, "l'item sans audio est ignoré");
@@ -138,5 +149,28 @@ test("trace de requêtes : méthode, chemin, code, sans paramètres", async () =
     assert.ok(logs.some((l) => /^GET \/search 200 \d+ms$/.test(l)), logs.join("|"));
     assert.ok(logs.some((l) => /^GET \/album\/zzz 404 /.test(l)));
     assert.ok(!logs.join("").includes("secret-terme"));
+  });
+});
+
+test("recherche : les épisodes sortent comme pistes lisibles, sans audio ignoré", async () => {
+  await run(async (logs, get) => {
+    const s = (await get("/search?q=x")).body;
+    assert.equal(s.tracks.length, 1);
+    assert.equal(s.tracks[0].streamURL, "https://cdn/x.mp3");
+    assert.equal(s.tracks[0].duration, 61);
+    assert.equal((await get("/stream/e-900")).body.url, "https://cdn/x.mp3");
+    assert.equal((await get("/stream/e-1")).status, 404);
+  });
+});
+
+test("rangées par genre : manifeste et classement France, id invalides ignorés", async () => {
+  await run(async (logs, get) => {
+    const m = (await get("/manifest.json")).body;
+    assert.ok(m.catalogs.some((c) => c.id === "top-1489" && c.type === "album" && c.name.startsWith("Actualités")));
+    assert.equal(m.catalogs.length, 1 + GENRES.length);
+    const items = (await get("/catalog/top-1489")).body.items;
+    assert.deepEqual(items.map((i) => [i.id, i.title, i.artworkURL]), [["i-555", "Show A", "https://i/170.png"]]);
+    assert.equal((await get("/catalog/top-9999")).status, 404);
+    assert.equal((await get("/catalog/top-1303")).status, 502, "classement indisponible : erreur amont, pas de crash");
   });
 });
