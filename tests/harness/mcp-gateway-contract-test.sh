@@ -1214,6 +1214,10 @@ if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade
 
 # Modules par personne (assistants-modules.md) : meme modele que `budget`, cle collee dans X-Cle-Personnelle, lectures et ecritures courantes, aucune suppression.
 MODULE_EXTRAS = {
+    "taches": [  # PLT-1196 : PATCH de la seule liste de champs revue, jamais le titre ni le texte
+        ("request", ['endsWith("updateTask")', 'k in ["path", "body"]', 'k == "task"', 'size(mcp.params.arguments.body) >= 1',
+                     'k in ["done", "due_date", "repeat_after", "repeat_mode", "priority"] && mcp.params.arguments.body[k] != null']),
+    ],
     "tableaux": [
         ("request", ['endsWith("addRecords")', '^[A-Z][A-Za-z0-9_]{0,99}$', '<= 50', 'c != "id"']),
         ("request", ['endsWith("modifyRecords")', '^[A-Z][A-Za-z0-9_]{0,99}$', '<= 50', 'x{FEFF}']),
@@ -1231,7 +1235,7 @@ MODULES['favoris'] = ('karakeep-perso-openapi.json', '/api/v1', ['listBookmarks'
 RAKAZO['favoris'] = ('favoris', 'mcp-favoris', {'favoris': (' '.join(MODULES['favoris'][2] + MODULES['favoris'][3]), 'openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-perso-openapi.json', None)})
 MODULES['tableaux'] = ('grist-perso-openapi.json', '/api', ['listOrgs', 'listWorkspaces', 'describeDoc', 'listTables', 'listColumns', 'listRecords', 'runSql'], ['addRecords', 'modifyRecords'], '^[0-9a-fA-F]{20,64}$', None)
 RAKAZO['tableaux'] = ('tableaux', 'mcp-tableaux', {'tableaux': (' '.join(MODULES['tableaux'][2] + MODULES['tableaux'][3]), 'openapi https://grist.smadja.dev /config/grist-perso-openapi.json', None)})
-MODULES['taches'] = ('vikunja-perso-openapi.json', '/api/v1', ['listProjects', 'getProject', 'listTasks', 'getTask', 'listLabels', 'listTaskLabels', 'listTaskComments'], ['createProject', 'createTask', 'createLabel', 'addLabelToTask', 'createTaskComment'], '^tk_[0-9a-f]{20,}$', None)
+MODULES['taches'] = ('vikunja-perso-openapi.json', '/api', ['listProjects', 'getProject', 'listTasks', 'getTask', 'listLabels', 'listTaskLabels', 'listTaskComments'], ['createProject', 'createTask', 'createLabel', 'addLabelToTask', 'createTaskComment', 'updateTask'], '^tk_[0-9a-f]{20,}$', None)
 RAKAZO['taches'] = ('taches', 'mcp-taches', {'taches': (' '.join(MODULES['taches'][2] + MODULES['taches'][3]), 'openapi https://tasks.smadja.dev /config/vikunja-perso-openapi.json', None)})
 MODULES['podcasts'] = ('pinepods-perso-openapi.json', '/api/data', ['getMyUserId', 'listPodcasts', 'listRecentEpisodes', 'listPodcastEpisodes', 'listHistory', 'listQueue', 'listSaved', 'homeOverview', 'searchSubscribed', 'searchNewPodcasts'], ['subscribePodcast', 'queueEpisode', 'saveEpisode', 'markEpisodeCompleted', 'markEpisodeUncompleted'], '^[A-Za-z0-9]{16,128}$', 'Api-Key')
 RAKAZO['podcasts'] = ('podcasts', 'mcp-podcasts', {'podcasts': (' '.join(MODULES['podcasts'][2] + MODULES['podcasts'][3]), 'openapi https://podcasts.smadja.dev /config/pinepods-perso-openapi.json', None)})
@@ -1590,7 +1594,7 @@ for route in routes:
     # Modules a cle collee avec garde ou filtre de reponse en plus de la garde de cle (D-2026-12-29-03) : la cle reste en tete,
     # les autres processeurs sont verifies sur des elements exiges (le CEL n'est pas evalue ici).
     if name in MODULE_EXTRAS:
-        extras, processors = (processors, []) if name in ("galerie", "tableaux") else (processors[1:], processors[:1])
+        extras, processors = (processors, []) if name in ("galerie", "tableaux", "taches") else (processors[1:], processors[:1])
         wanted = MODULE_EXTRAS[name]
         if len(extras) != len(wanted) or any(
                 g.get("kind") != "expression" or not all(w in " ".join((g.get("condition", "") + " " + g.get("transform", "")).split()) for w in req)
