@@ -4055,7 +4055,7 @@ binds:
                     allow: >-
                       mcp.tool.target == "highwater" && mcp.tool.name in [
                       "spend_summary", "forecast", "budget_status", "service_spend", "subscription_spend",
-                      "list_alerts", "data_freshness", "card_transactions"]
+                      "list_alerts", "data_freshness"]
               mcpGuardrails:
                 processors:
                   # One memory is added, never replaced: no document_id (it would overwrite a document), no metadata,

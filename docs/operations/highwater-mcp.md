@@ -3,7 +3,7 @@
 Décision de po, 31/12/2026 : le MCP de Highwater est une capacité de la passerelle `plateforme`, pas une connexion directe.
 
 ## Chemin
-- Agents : routes `/plateforme/rakazo/mcp` et `/plateforme/admin-ia/mcp`, cible `highwater`, huit outils en lecture (`spend_summary`, `forecast`, `budget_status`, `service_spend`, `subscription_spend`, `list_alerts`, `data_freshness`, `card_transactions`). Aucun outil `operate` ni admin.
+- Agents : routes `/plateforme/rakazo/mcp` et `/plateforme/admin-ia/mcp`, cible `highwater`, sept outils en lecture (`spend_summary`, `forecast`, `budget_status`, `service_spend`, `subscription_spend`, `list_alerts`, `data_freshness`). Aucun outil `operate` ni admin, et pas `card_transactions` (transactions de cartes : finances, réservé par D-2026-12-22-10 ; à rouvrir seulement avec l'accord de po).
 - Identité et droits : Authentik fixe le propriétaire de la route (Paul) ; Highwater vérifie le grant `highwater:read` de cette personne à chaque appel et écrit chaque appel dans `mcp_audit`.
 - Jeton : `hwat_` + sha256 hexadécimal de `graine:highwater:plateforme`. La graine est `APP_HIGHWATER_MCP_SEED` (Doppler `cluster/prd`, créée par homelab-infra). La passerelle calcule le jeton ; la tâche `highwater-mcp-enrol` (namespace `highwater`, toutes les 6 h) écrit son seul sha256 dans `mcp_token`, avec un grant de 8 jours. Les jetons d'une ancienne graine sont fermés.
 - Base : rôle `highwater_mcp` (tables `mcp_*` seulement, `mcp_audit` en insertion seule), droits posés par l'initContainer de la tâche, sous le propriétaire de la base.

@@ -615,8 +615,8 @@ PLATFORM = {
              "get_annotation_tags generate_deeplink",
              "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp", "/secrets/grafana/token"),
     # Highwater (suivi des couts), lecture seule : la cle n'est pas un fichier, elle est calculee de la graine (HIGHWATER_CLE).
-    "highwater": ("spend_summary forecast budget_status service_spend subscription_spend list_alerts data_freshness "
-                  "card_transactions", "http://highwater.highwater.svc.cluster.local/mcp", None),
+    "highwater": ("spend_summary forecast budget_status service_spend subscription_spend list_alerts data_freshness",
+                  "http://highwater.highwater.svc.cluster.local/mcp", None),
 }
 HIGHWATER_CLE = '"hwat_" + sha256.encode("${HIGHWATER_MCP_SEED:-absent}:highwater:plateforme")'
 # Meme formule dans la tache d'inscription de Highwater : un ecart ferme le MCP sans bruit.

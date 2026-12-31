@@ -95,7 +95,7 @@ spec:
             - {protocol: TCP, port: "53"}
           rules:
             dns:
-              - matchPattern: "*"
+              - matchName: pg-shared-homelab-rw.databases.svc.cluster.local
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
       toPorts:
