@@ -28,6 +28,36 @@ spec:
     - sourceRef:
         generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: pg-highwater}
 ---
+# Rôle highwater_mcp (MCP de Highwater) : mot de passe généré dans le cluster.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: pg-highwater-mcp, namespace: databases}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pg-highwater-mcp
+  namespace: databases
+  annotations: {kube-ops.io/secret-class: T1}
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    name: pg-highwater-mcp
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      type: kubernetes.io/basic-auth
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      data:
+        username: highwater_mcp
+        password: "{{ .password }}"
+  dataFrom:
+    - sourceRef:
+        generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: pg-highwater-mcp}
+---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata: {name: highwater, namespace: databases}

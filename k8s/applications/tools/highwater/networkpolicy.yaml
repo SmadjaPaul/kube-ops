@@ -12,6 +12,12 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "8080"}
+    # MCP des agents : la passerelle plateforme seulement (jeton propre, lecture seule).
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "8080"}
   egress:
     - toEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
@@ -71,3 +77,27 @@ spec:
       toPorts:
         - ports:
             - {protocol: TCP, port: "443"}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: highwater-mcp-enrol, namespace: highwater}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: highwater, app.kubernetes.io/component: mcp-enrol}
+  ingressDeny:
+    - fromEntities: [all]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports:
+            - {protocol: UDP, port: "53"}
+            - {protocol: TCP, port: "53"}
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}

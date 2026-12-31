@@ -614,7 +614,15 @@ PLATFORM = {
              "get_dashboard_property get_dashboard_panel_queries list_dashboard_versions get_annotations "
              "get_annotation_tags generate_deeplink",
              "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp", "/secrets/grafana/token"),
+    # Highwater (suivi des couts), lecture seule : la cle n'est pas un fichier, elle est calculee de la graine (HIGHWATER_CLE).
+    "highwater": ("spend_summary forecast budget_status service_spend subscription_spend list_alerts data_freshness "
+                  "card_transactions", "http://highwater.highwater.svc.cluster.local/mcp", None),
 }
+HIGHWATER_CLE = '"hwat_" + sha256.encode("${HIGHWATER_MCP_SEED:-absent}:highwater:plateforme")'
+# Meme formule dans la tache d'inscription de Highwater : un ecart ferme le MCP sans bruit.
+_hw = open("k8s/applications/tools/highwater/workloads.yaml").read()
+if "'hwat_' || encode(sha256(convert_to($1 || ':highwater:plateforme', 'UTF8')), 'hex')" not in _hw or "highwater:read" not in _hw:
+    errors.append("highwater: la tache d'inscription ne calcule plus le jeton comme la passerelle, ou n'est plus en lecture seule")
 # D-2026-12-29-02 : admin IA des harnesses externes, mêmes lectures et gardes que Rakazo, plus trois écritures Optio bornées
 # (noms lus dans optio v0.30.0, apps/api/src/services/controller-mcp.ts : le préfixe optio_ s'ajoute à chaque outil).
 OPTIO_WRITES = "optio_set_work_enabled optio_run_work optio_control_run"
@@ -1815,6 +1823,10 @@ for route in routes:
             continue  # jeton calcule pour la personne : compare a SANTE_TARGET
         if name in ("photos", "photos-albums", "galerie", "musique") and value is None:
             continue  # cle calculee pour la personne : comparee a PHOTOS_TARGET
+        if name in PLATEFORME and target["name"] == "highwater" and value is None:
+            if target.get("policies", {}).get("backendAuth", {}).get("key") != {"expression": HIGHWATER_CLE}:
+                errors.append(f"{name}: la cle Highwater doit etre calculee de la graine (HIGHWATER_CLE)")
+            continue  # jeton calcule : meme formule que la tache highwater-mcp-enrol (verifiee plus haut)
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
         if name in CALCULEES and value is None:
