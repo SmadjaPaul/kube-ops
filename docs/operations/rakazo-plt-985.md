@@ -435,7 +435,7 @@ Grist reste levé, comme Sure. Retour arrière : annuler le commit, puis supprim
 compte de service (`DELETE /api/service-accounts/<id>`) et la clé Doppler.
 
 Karakeep (PLT-806) : la passerelle expose elle-même l'API REST (`karakeep-openapi.json`, préfixe `karakeep_`), sans
-adaptateur. Quatre lectures : recherche, listes, favoris d'une liste, texte d'un favori par tranches. Aucune écriture.
+adaptateur. Depuis le 31/12 : lectures et écritures ordinaires (créer un favori, une liste, des étiquettes), sans suppression, avec le fichier `karakeep-perso-openapi.json` et la clé calculée du sujet signé (aucune clé stockée ; la clé `rakazo` de Doppler n'est plus lue).
 La note consolidée est la réponse de l'agent ; elle n'est pas écrite dans Karakeep. L'agent résume avec son modèle,
 `personal/rakazo` : le texte d'un favori lu part donc vers ce modèle. Mise en service (NOT_TESTED) :
 

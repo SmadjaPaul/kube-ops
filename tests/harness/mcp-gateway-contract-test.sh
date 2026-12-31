@@ -698,7 +698,8 @@ PLATFORM_RESPONSES = [
 MAIL_ON = "mail-mcp.yaml" in yaml.safe_load(open(f"{app}/kustomization.yaml"))["resources"]
 GRIST_ENV = "${GRIST_MCP_TOKEN:-absent}"
 KARAKEEP_ENV = "${KARAKEEP_MCP_TOKEN:-absent}"
-KARAKEEP_URL = "openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-openapi.json"
+KARAKEEP_URL = "openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-perso-openapi.json"  # le meme fichier que la route favoris
+KARAKEEP_CLE = '"ak2_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(0, 20) + "_" + sha256.encode("${KARAKEEP_ASSISTANT_SEED:-absent}:karakeep:" + jwt.sub).substring(20, 52)'
 NOTES_ENV = "${SILVERBULLET_MCP_TOKEN:-absent}"
 NOTES_URL = "openapi http://silverbullet.silverbullet.svc.cluster.local:80 /config/silverbullet-openapi.json"
 # Espace personnel : par la Gateway interne, pour que Host porte son nom.
@@ -813,7 +814,7 @@ ROMM_TOOLS = ("romm_stats romm_list_platforms romm_browse_roms romm_search_roms 
               "romm_play_history romm_recommendations")
 FAMILLE_ENV = "${FAMILY_LINEAR_API_KEY:-absent}"  # variable d'environnement ; valeur refusee par Linear si vide
 ENV_KEYS = {("paul-agent", "sure"): SURE_ENV, ("paul-agent", "grist"): GRIST_ENV,
-            ("paul-agent", "karakeep"): KARAKEEP_ENV, ("paul-agent", "notes"): NOTES_ENV, ("paul-agent", "notesperso"): NOTES_ENV,
+            ("paul-agent", "notes"): NOTES_ENV, ("paul-agent", "notesperso"): NOTES_ENV,
             ("paul-agent", "mealie"): MEALIE_ENV, ("paul-agent", "miniflux"): MINIFLUX_ENV,
             ("paul-agent", "web"): WEB_ENV, ("plateforme-admin-ia", "unifi"): UNIFI_ENV,
             ("famille-demandes", "demandes"): FAMILLE_ENV}
@@ -851,8 +852,10 @@ RAKAZO = {
         "grist": ("grist_help grist_list_docs grist_get_doc_info grist_get_tables grist_get_table_columns "
                   "grist_list_records grist_query_document grist_add_records grist_update_records",
                   "https://grist.smadja.dev/api/mcp", GRIST_ENV),
-        # Karakeep (PLT-806) : lecture seule, quatre GET d'un fichier OpenAPI reduit.
-        "karakeep": ("searchBookmarks listLists listBookmarksOfList readBookmarkContent", KARAKEEP_URL, KARAKEEP_ENV),
+        # Karakeep : lectures et ecritures ordinaires, sans suppression, cle calculee du sujet signe (comme la route favoris).
+        "karakeep": ("listBookmarks searchBookmarks getBookmark readBookmarkContent getBookmarkLists listLists getList "
+                     "listBookmarksOfList listTags getTag listBookmarksOfTag createBookmark updateBookmark addTagsToBookmark "
+                     "createList updateList addBookmarkToList", KARAKEEP_URL, None),
         "notes": ("createNote readNote listNotes", NOTES_URL, NOTES_ENV),
         "notesperso": ("createNote readNote listNotes", NOTES_PERSO_URL, NOTES_ENV),
         "mealie": (MEALIE_TOOLS, MEALIE_URL, MEALIE_ENV),
@@ -1098,6 +1101,7 @@ TREK_TOOLS = ("list_trips get_trip_summary list_trip_members list_reservations l
               "list_categories update_day_note move_assignment update_assignment_notes update_accommodation")
 RAKAZO["paul-agent"][2]["trek"] = (TREK_TOOLS, "https://voyages.smadja.dev/mcp", None)
 PERSONAL_TARGETS.add("trek")
+KARAKEEP_GUARD = ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${KARAKEEP_ASSISTANT_SEED:-absent}") >= 32'
 TREK_GUARD = (' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${TREK_ASSISTANT_SEED:-absent}") >= 32')
 TREK_TARGET = {"requestHeaderModifier": {"remove": ["mcp-protocol-version"]}, "http": {"requestTimeout": "6s"},
                "backendAuth": {"key": {"expression": '"trekoa_" + sha256.encode("${TREK_ASSISTANT_SEED:-absent}:trek:" + jwt.sub)'}}}
@@ -1408,6 +1412,10 @@ for route in routes:
             if not text.endswith(TREK_GUARD):
                 errors.append(f"{name}: TREK ouvert sans sujet signe ou graine")
             text = text.removesuffix(TREK_GUARD)
+        if 'mcp.tool.target == "karakeep"' in text and name == "paul-agent":
+            if not text.endswith(KARAKEEP_GUARD):
+                errors.append(f"{name}: Karakeep ouvert sans sujet signe ou graine")
+            text = text.removesuffix(KARAKEEP_GUARD)
         match = RULE.match(text)
         if set(rule) != {"allow"} or not match:
             errors.append(f"{name}: seule la forme allow cible && liste d'outils est admise")
@@ -1789,6 +1797,10 @@ for route in routes:
         if name in CALCULEES and value is None:
             continue  # cle calculee pour la personne : comparee a CALCULEES
         if target["name"] in ACCUEIL and value is None:
+            continue
+        if (name, target["name"]) == ("paul-agent", "karakeep") and value is None:
+            if (target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("expression") != KARAKEEP_CLE):
+                errors.append("paul-agent: la cle Karakeep doit etre calculee du sujet signe")
             continue
         if value is not None and value == ENV_KEYS.get((name, target["name"])):
             continue  # variable d'un secret facultatif : verifiee plus bas
