@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHandler, createService, manifest, parseDuration, GENRES } from "./server.mjs";
+// Radio addon checks: loaded here because this file is already played in CI.
+import "../polyfin-radio-browser-eclipse/radio-browser.checks.mjs";
 
 const RSS = `<?xml version="1.0"?><rss xmlns:itunes="x"><channel><title>Mon &amp; show</title>
 <itunes:author>Radio</itunes:author><itunes:image href="http://img/x.jpg"/>
