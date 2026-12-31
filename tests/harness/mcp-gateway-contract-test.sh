@@ -995,6 +995,9 @@ for person in PROCHES + COMMUNS:  # Home Assistant seul ; ni agenda, ni service 
                "/secrets/ha/token")})
 RAKAZO["paul-agent"][2]["contacts"] = ("list_addressbooks search_contacts get_contact",
                                        "http://contacts-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/contacts/token")
+# PLT-1190 : essai de la question a choix, donnees inventees, seule cible de sa route, identite a part.
+RAKAZO["essai-cartes"] = ("essai-cartes", "mcp-essai-cartes", {
+    "essai": ("proposer_creneau", "http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/essai-cartes/token")})
 if MAIL_ON:
     RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
                                     "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
@@ -1597,7 +1600,7 @@ for route in routes:
                        else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
                        else [applications_guard, ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-runner"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "fantomes", "cuisine") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "fantomes", "cuisine", "essai-cartes") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
