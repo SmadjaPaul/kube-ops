@@ -83,6 +83,10 @@ just kubectl -n arc-runners-atlas delete ciliumnetworkpolicy rollback-common-egr
 
 Même manifeste que pour `kube-ops-pr-ci-arc`, avec `namespace: arc-runners-devices`. Le supprimer après le revert Git : `just kubectl -n arc-runners-devices delete ciliumnetworkpolicy rollback-common-egress`.
 
+### Retour arrière de `agent-harness-ci-arc` et `agent-harness-agents-arc`
+
+Les deux scale sets partagent le namespace `arc-runners-agent-harness` : une seule exclusion. Même manifeste que pour `kube-ops-pr-ci-arc`, avec `namespace: arc-runners-agent-harness`. Le supprimer après le revert Git : `just kubectl -n arc-runners-agent-harness delete ciliumnetworkpolicy rollback-common-egress`.
+
 ## API Talos et SSH Proxmox
 
 Les politiques des scale sets ne déclarent ni l'API Talos (TCP 50000) ni SSH (TCP 22) vers l'hôte Proxmox. Un `plan` de `terraform/proxmox` ne s'en sert pas. Un `apply` Talos depuis la CI est interdit (D-2026-11-24) et `tests/harness/arc-runners-no-talos-egress-test.sh` refuse toute règle vers cette API. Un `apply` Proxmox peut se servir de SSH, par exemple pour créer un disque de VM depuis une image : ajouter d'abord une règle précise au scale set et la déclarer dans le test.

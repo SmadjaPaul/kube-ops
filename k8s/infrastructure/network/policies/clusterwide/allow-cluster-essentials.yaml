@@ -122,6 +122,9 @@ spec:
           - arc-runners-atlas
           # PLT-1031: same for the devices runners (k8s/optional/github-actions-arc-devices/egress-networkpolicy.yaml: DNS, GitHub, mise.jdx.dev and PyPI only). Guarded by tests/harness/arc-runners-network-contract-test.sh.
           - arc-runners-devices
+          # PLT-1031: same for the agent-harness runners (both scale sets of the namespace; k8s/optional/github-actions-arc-agent-harness/:
+          # DNS, GitHub, npm, PyPI, ghcr.io, OSV and the agentgateway). Guarded by tests/harness/arc-runners-network-contract-test.sh.
+          - arc-runners-agent-harness
   enableDefaultDeny:
     ingress: false
     egress: false
