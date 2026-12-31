@@ -257,7 +257,7 @@ spec:
             capabilities: {drop: [ALL]}
           resources:
             requests: {cpu: 5m, memory: 32Mi}
-            limits: {cpu: 500m, memory: 128Mi}
+            limits: {cpu: "1", memory: 128Mi}
           volumeMounts:
             - {name: script, mountPath: /script, readOnly: true}
       volumes:
