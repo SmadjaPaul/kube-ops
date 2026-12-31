@@ -1,8 +1,8 @@
 {
   "id": "dev.smadja.radio-france",
   "name": "Radio France — direct",
-  "version": "0.2.0",
-  "description": "Radio France : FIP et ses 12 webradios, France Inter, Info, Musique et Mouv’ ; flux MP3 officiels directs, vignettes statiques.",
+  "version": "0.3.0",
+  "description": "Radio France : FIP et ses 12 webradios, France Inter, Info, Musique et Mouv’ ; flux MP3 officiels directs, vignettes statiques ; une rangée par genre.",
   "contentType": "music",
   "resources": [
     "catalog"
@@ -15,6 +15,21 @@
       "id": "stations",
       "type": "track",
       "name": "Radio"
+    },
+    {
+      "id": "pop-rock-electro",
+      "type": "track",
+      "name": "Radio · Pop, rock, électro"
+    },
+    {
+      "id": "jazz-monde-classique",
+      "type": "track",
+      "name": "Radio · Jazz, monde, classique"
+    },
+    {
+      "id": "info-culture",
+      "type": "track",
+      "name": "Radio · Info et culture"
     }
   ]
 }

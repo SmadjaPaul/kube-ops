@@ -9,9 +9,10 @@ test('static Eclipse manifest needs only catalog and creates no extra My music l
   const m = await file('./static/manifest.json');
   assert.equal(m.contentType, 'music');
   assert.deepEqual(m.resources, ['catalog']);
-  assert.deepEqual(m.catalogs, [{ id:'stations', type:'track', name:'Radio' }]);
+  assert.deepEqual(m.catalogs.map(c => c.id), ['stations', 'pop-rock-electro', 'jazz-monde-classique', 'info-culture']);
+  assert.ok(m.catalogs.every(c => c.type === 'track' && c.name));
   assert.equal(m.id, 'dev.smadja.radio-france');
-  assert.equal(m.version, '0.2.0');
+  assert.equal(m.version, '0.3.0');
   assert.ok(m.name);
 });
 
@@ -56,4 +57,16 @@ test('the static payload has no server endpoints, cookies, credentials or code',
   assert.equal(manifest.resources.includes('search'), false);
   assert.equal(manifest.resources.includes('stream'), false);
   assert.ok(catalog.items.every(x=>typeof x.streamURL === 'string'));
+});
+
+test('genre rows list only stations of the full catalog, each station once overall', async () => {
+  const all = (await file('./static/catalog/stations')).items;
+  const byId = new Map(all.map(t => [t.id, t]));
+  const seen = [];
+  for (const id of ['pop-rock-electro', 'jazz-monde-classique', 'info-culture']) {
+    const row = (await file(`./static/catalog/${id}`)).items;
+    assert.ok(row.length > 0);
+    for (const t of row) { assert.deepEqual(t, byId.get(t.id)); seen.push(t.id); }
+  }
+  assert.deepEqual([...seen].sort(), [...byId.keys()].sort());
 });

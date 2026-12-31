@@ -355,6 +355,15 @@ recording intentionally moves bytes through the server. Therefore:
 - The initial Cilium policy **does not permit CDN or arbitrary IPTV/media
   hosts**. This is intentional staging, not fully functional playback.
   Qualify any egress change from real Hubble observations; never grant world:443.
+- **Live TV (2026-12-31, owner request).** The single IPTV source is the file
+  `/iptv/tv.m3u` (ConfigMap `polyfin-free-radios`, key `tv.m3u`): France 24
+  (FR, EN), Euronews (FR, EN), Africanews (FR, EN), Arte and KTO, all streamed
+  openly by their broadcasters, no account in any address. Register it once:
+  Content > Sources > Add a source > IPTV source > M3U > file
+  `/iptv/tv.m3u`, "Used by" the family groups only. With "Send apps to the
+  source" = Everyone, apps read the broadcaster's CDN directly; browsers still
+  get an HLS relay through the pod. No paid or re-streamed list is admitted.
+  The rule below applies to any other IPTV source.
 - Only enable IPTV within LAN/VPN. `tv.smadja.dev` is now public (2026-12-06), so IPTV stays disabled: if a public `tv.smadja.dev` endpoint is
   later created, a public user cannot merely be shown a hidden TV tab:
   Jellyfin API + playback paths need enforceable access isolation. Do not

@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "type": "track",
+      "id": "france-inter",
+      "title": "France Inter",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/franceinter-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/france-inter.png"
+    },
+    {
+      "type": "track",
+      "id": "france-info",
+      "title": "France Info",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/franceinfo-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/france-info.png"
+    }
+  ]
+}
