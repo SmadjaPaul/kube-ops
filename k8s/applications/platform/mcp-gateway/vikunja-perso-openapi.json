@@ -6,11 +6,11 @@
  },
  "servers": [
   {
-   "url": "/api/v1"
+   "url": "/api"
   }
  ],
  "paths": {
-  "/projects": {
+  "/v1/projects": {
    "get": {
     "operationId": "listProjects",
     "summary": "List the projects the person can access (id, title, parent).",
@@ -91,7 +91,7 @@
     }
    }
   },
-  "/projects/{id}": {
+  "/v1/projects/{id}": {
    "get": {
     "operationId": "getProject",
     "summary": "Get one project.",
@@ -113,7 +113,7 @@
     ]
    }
   },
-  "/tasks": {
+  "/v1/tasks": {
    "get": {
     "operationId": "listTasks",
     "summary": "List or search tasks across all projects. filter example: done = false && due_date < now+7d, or project = 12.",
@@ -176,7 +176,7 @@
     ]
    }
   },
-  "/tasks/{id}": {
+  "/v1/tasks/{id}": {
    "get": {
     "operationId": "getTask",
     "summary": "Get one task with labels, assignees and relations.",
@@ -198,7 +198,7 @@
     ]
    }
   },
-  "/projects/{id}/tasks": {
+  "/v1/projects/{id}/tasks": {
    "put": {
     "operationId": "createTask",
     "summary": "Create a task in a project.",
@@ -259,6 +259,45 @@
          },
          "hex_color": {
           "type": "string"
+         },
+         "repeat_after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 315360000,
+          "description": "Repeat interval in seconds (day 86400). Marking the task done then reopens it at the next date. Use due_date alone when the next date must be exact, such as a legal deadline."
+         },
+         "repeat_mode": {
+          "type": "integer",
+          "enum": [
+           0,
+           1,
+           2
+          ],
+          "description": "0: repeat_after counted from the due date. 1: every month. 2: repeat_after counted from the day the task is marked done."
+         },
+         "reminders": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+           "type": "object",
+           "properties": {
+            "relative_to": {
+             "type": "string",
+             "enum": [
+              "due_date"
+             ]
+            },
+            "relative_period": {
+             "type": "integer",
+             "maximum": 0,
+             "description": "Seconds before the due date, negative: -604800 is one week before."
+            }
+           },
+           "required": [
+            "relative_to",
+            "relative_period"
+           ]
+          }
          }
         },
         "required": [
@@ -270,7 +309,7 @@
     }
    }
   },
-  "/labels": {
+  "/v1/labels": {
    "get": {
     "operationId": "listLabels",
     "summary": "List the labels the person can access.",
@@ -341,7 +380,7 @@
     }
    }
   },
-  "/tasks/{task}/labels": {
+  "/v1/tasks/{task}/labels": {
    "get": {
     "operationId": "listTaskLabels",
     "summary": "List the labels of a task.",
@@ -401,7 +440,7 @@
     }
    }
   },
-  "/tasks/{taskID}/comments": {
+  "/v1/tasks/{taskID}/comments": {
    "get": {
     "operationId": "listTaskComments",
     "summary": "List the comments of a task.",
@@ -456,6 +495,69 @@
         "required": [
          "comment"
         ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v2/tasks/{task}": {
+   "patch": {
+    "operationId": "updateTask",
+    "summary": "Mark a task done or not done, or change its due date, repetition or priority. Fields left out keep their value. A repeating task marked done comes back open at its next date.",
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    },
+    "parameters": [
+     {
+      "name": "task",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      },
+      "description": "Task id."
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+         "done": {
+          "type": "boolean"
+         },
+         "due_date": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+         },
+         "repeat_after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 315360000,
+          "description": "Repeat interval in seconds (day 86400). Marking the task done then reopens it at the next date. Use due_date alone when the next date must be exact, such as a legal deadline."
+         },
+         "repeat_mode": {
+          "type": "integer",
+          "enum": [
+           0,
+           1,
+           2
+          ],
+          "description": "0: repeat_after counted from the due date. 1: every month. 2: repeat_after counted from the day the task is marked done."
+         }
+        }
        }
       }
      }

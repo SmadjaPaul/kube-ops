@@ -88,7 +88,7 @@ data:
   # `mes_applications.synchroniser(graine)`, qui agit avec les droits du propriétaire (SECURITY DEFINER, search_path
   # figé) et ne prend que la graine. Comptes, droits et lignes touchées sont fixés ici. Une clé par compte lié à
   # Authentik, actif, au sujet unique : sha256 du jeton « tk_ » + sha256(graine:vikunja:sujet), la seule valeur que
-  # Vikunja garde (token_sha256, 2.8.0). Les droits sont ceux de `droits()` : jamais de mise à jour ni de suppression.
+  # Vikunja garde (token_sha256, 2.8.0). Les droits sont ceux de `droits()` : jamais de suppression.
   # La table de suivi retient la clé inscrite : un jeton disparu (la personne l'a supprimé) n'est plus jamais recréé.
   # `public` : la restauration d'une sauvegarde de base l'ouvre en écriture à tous ; ce droit est retiré, et la fonction
   # refuse tant qu'il est là. Version relue : Vikunja 2.8.0 ; une colonne de plus ou de moins arrête toute écriture.
@@ -101,11 +101,11 @@ data:
     CREATE TABLE IF NOT EXISTS mes_applications.cle_assistant (
       user_id bigint PRIMARY KEY, key_id bigint NOT NULL, key_hash text NOT NULL);
 
-    -- Les droits du jeton : lecture et création courantes, aucune mise à jour ni suppression (groupes et permissions de
+    -- Les droits du jeton : lecture, création, mise à jour des tâches (champs bornés par la passerelle, PLT-1196), aucune suppression (groupes et permissions de
     -- pkg/models/api_routes.go, 2.8.0). Fixés ici, jamais passés en paramètre.
     CREATE OR REPLACE FUNCTION mes_applications.droits() RETURNS text
     LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $fn$
-      SELECT '{"projects":["read_all","read_one","create"],"tasks":["read_all","read_one","create"],"labels":["read_all","create"],"tasks_labels":["read_all","create"],"tasks_comments":["read_all","create"]}'
+      SELECT '{"projects":["read_all","read_one","create"],"tasks":["read_all","read_one","create","update"],"labels":["read_all","create"],"tasks_labels":["read_all","create"],"tasks_comments":["read_all","create"]}'
     $fn$;
 
     -- Les clés attendues : par compte admissible, l'empreinte du jeton « tk_ » + sha256(graine:vikunja:sujet). Vikunja
