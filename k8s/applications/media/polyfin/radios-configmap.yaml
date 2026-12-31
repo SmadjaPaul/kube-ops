@@ -13,7 +13,9 @@ data:
   #
   # tv.m3u: free-to-air channels that their own broadcasters stream publicly
   # (France 24, Euronews, Africanews, KTO, Arte). No account, key or token in
-  # any address, no re-streamed or pirated feed. Register it as one IPTV
+  # any address. Addresses come from the community list iptv-org (fr.m3u) and
+  # point to the broadcasters' own CDN hosts; no re-streamed relay host is
+  # kept. Exact publication by each broadcaster's page is NOT_PROVEN. Register it as one IPTV
   # source with the file path /iptv/tv.m3u (admin gesture, see README).
   # Sources: https://developers.radiofrance.fr/doc/tutorial-by-example/list-brands
   #          https://developers.radiofrance.fr/doc/tutorial-by-example/list-locals-and-webradios
