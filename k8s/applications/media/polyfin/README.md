@@ -355,19 +355,21 @@ recording intentionally moves bytes through the server. Therefore:
 - The initial Cilium policy **does not permit CDN or arbitrary IPTV/media
   hosts**. This is intentional staging, not fully functional playback.
   Qualify any egress change from real Hubble observations; never grant world:443.
-- **Live TV (2026-12-31, owner request): the only IPTV exception.** The single
-  admitted IPTV source is the file `/iptv/tv.m3u` (ConfigMap
-  `polyfin-free-radios`, key `tv.m3u`): France 24 (FR, EN), Euronews (FR, EN),
-  Africanews (FR, EN), Arte and KTO. Reason: these broadcasters stream them
-  openly and no address holds an account, key or token, so a public user
-  gains no credential and no paid content. Every other IPTV source stays
-  refused on this public host: it needs enforceable access isolation first,
-  and a remote user must not be able to use the server as a video relay for
-  an account-bound feed.
-  - Register it once: Content > Sources > Add a source > IPTV source > M3U >
-    file `/iptv/tv.m3u`, "Used by" the family groups only (admin gesture, not
-    in Git). **NOT_PROVEN:** that an account outside the family neither sees
-    the source nor plays a channel. Check once with such an account.
+- **Live TV (2026-12-31, owner request): a Stremio addon, not an IPTV source.**
+  Channels come from the in-house static addon `integrations/polyfin-tv-stremio`
+  (type `tv`, 8 channels: France 24 FR/EN, Euronews FR/EN, Africanews FR/EN,
+  Arte, KTO; French and English only). IPTV sources stay refused on this public
+  host: they need enforceable access isolation first, and a remote user must
+  not be able to use the server as a video relay for an account-bound feed. The
+  addon holds only open broadcaster addresses, with no account, key or token.
+  - Register it once: Content > Sources > Add a source > Stremio addon >
+    `https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-tv-stremio/static/manifest.json`,
+    "Used by" the family groups only, then enable the `Télé en direct` catalog
+    under Content > Libraries (admin gesture, not in Git). **NOT_PROVEN:** that
+    an account outside the family neither sees the source nor plays a channel.
+    Check once with such an account.
+  - Guide: none. No verified XMLTV or native EPG source exists for these
+    channels; add one only after checking its publisher.
   - Egress: the four CDN hosts are exact `toFQDNs` entries of the pod policy
     (no `world:443`). With "Send apps to the source" = Everyone, apps read the
     CDN directly; browsers get an HLS relay through the pod, which needs those
@@ -378,6 +380,8 @@ recording intentionally moves bytes through the server. Therefore:
     fr.africanews.com/live, arte.tv/fr/direct, ktotv.com. That each page
     publishes this exact address is **NOT_PROVEN** (hosts unreachable from the
     authoring session). Arte may be limited to France.
+  - **NOT_PROVEN:** that Polyfin 0.174 reads these static Stremio paths and
+    plays the streams. Test one channel in a native app and one in a browser.
 - No P2P torrenting, WireGuard, inbound UDP discovery or DLNA in this pilot.
 
 ## Authentik OIDC status

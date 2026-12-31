@@ -108,7 +108,7 @@ spec:
               mountPath: /data/cache
             - name: tmp
               mountPath: /tmp
-            # Curated public radios and free-to-air TV channels (tv.m3u).
+            # Curated public radio playlist (radios.m3u).
             - name: radio-playlist
               mountPath: /iptv
               readOnly: true

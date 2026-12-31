@@ -10,13 +10,6 @@ data:
   # Deliberately NOT imported as a Polyfin source until audio-only Live TV
   # playback is qualified (radio is served by the Eclipse addon
   # integrations/polyfin-radio-eclipse instead). Requires a native admin.
-  #
-  # tv.m3u: free-to-air channels that their own broadcasters stream publicly
-  # (France 24, Euronews, Africanews, KTO, Arte). No account, key or token in
-  # any address. Addresses come from the community list iptv-org (fr.m3u) and
-  # point to the broadcasters' own CDN hosts; no re-streamed relay host is
-  # kept. Exact publication by each broadcaster's page is NOT_PROVEN. Register it as one IPTV
-  # source with the file path /iptv/tv.m3u (admin gesture, see README).
   # Sources: https://developers.radiofrance.fr/doc/tutorial-by-example/list-brands
   #          https://developers.radiofrance.fr/doc/tutorial-by-example/list-locals-and-webradios
   radios.m3u: |
@@ -37,21 +30,3 @@ data:
     https://icecast.radiofrance.fr/franceinfo-midfi.mp3?id=openapi
     #EXTINF:-1 tvg-id="MOUV" group-title="Radios",Mouv'
     https://icecast.radiofrance.fr/mouv-midfi.mp3?id=openapi
-  tv.m3u: |
-    #EXTM3U
-    #EXTINF:-1 tvg-id="France24.fr" group-title="Info",France 24
-    https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master_5000.m3u8
-    #EXTINF:-1 tvg-id="France24English.fr" group-title="Info",France 24 English
-    https://live.france24.com/hls/live/2037218/F24_EN_HI_HLS/master_5000.m3u8
-    #EXTINF:-1 tvg-id="EuronewsFrench.fr" group-title="Info",Euronews
-    https://cdn-euronews.akamaized.net/live/eds/euronews-fr/25026/index.m3u8
-    #EXTINF:-1 tvg-id="EuronewsEnglish.fr" group-title="Info",Euronews English
-    https://cdn-euronews.akamaized.net/live/eds/euronews-en/25002/index.m3u8
-    #EXTINF:-1 tvg-id="AfricanewsFrench.fr" group-title="Info",Africanews
-    https://cdn-euronews.akamaized.net/live/eds/africanews-fr/25050/index.m3u8
-    #EXTINF:-1 tvg-id="AfricanewsEnglish.fr" group-title="Info",Africanews English
-    https://cdn-euronews.akamaized.net/live/eds/africanews-en/25049/index.m3u8
-    #EXTINF:-1 tvg-id="arte.fr" group-title="Culture",Arte
-    https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8
-    #EXTINF:-1 tvg-id="KTO.fr" group-title="Culture",KTO
-    https://live-kto.akamaized.net/hls/live/2033284/KTO/master.m3u8

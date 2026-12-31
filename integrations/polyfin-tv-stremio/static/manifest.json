@@ -1,0 +1,24 @@
+{
+  "id": "dev.smadja.tv",
+  "version": "0.1.0",
+  "name": "Télé en direct — France et anglophone",
+  "description": "Chaînes gratuites diffusées en clair par leurs éditeurs (info, culture), en français et en anglais ; flux HLS officiels directs, sans guide.",
+  "resources": [
+    "catalog",
+    "meta",
+    "stream"
+  ],
+  "types": [
+    "tv"
+  ],
+  "idPrefixes": [
+    "smadjatv-"
+  ],
+  "catalogs": [
+    {
+      "type": "tv",
+      "id": "chaines",
+      "name": "Télé en direct"
+    }
+  ]
+}
