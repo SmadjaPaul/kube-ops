@@ -6,7 +6,7 @@ metadata:
   name: mcp-gateway
   annotations:
     # PLT-1085 : la rotation du jeton de l'atelier redemarre la passerelle ; de meme pour le secret d'echange des fichiers. Sa creation ne la redemarre pas.
-    secret.reloader.stakater.com/reload: mcp-gateway-atelier,mcp-gateway-fichiers,mcp-gateway-mealie-seed,mcp-gateway-paperless-seed,mcp-gateway-miniflux-seed,mcp-gateway-sparkyfitness-seed,mcp-gateway-trek-seed,mcp-gateway-immich-seed,mcp-gateway-rustical-seed,mcp-gateway-vikunja-seed,mcp-gateway-sure-seed,mcp-gateway-romm-seed,mcp-gateway-karakeep-seed,mcp-gateway-grist-seed,mcp-gateway-pinepods-seed,mcp-gateway-polyfin-seed,mcp-gateway-bookorbit-seed
+    secret.reloader.stakater.com/reload: mcp-gateway-atelier,mcp-gateway-fichiers,mcp-gateway-mealie-seed,mcp-gateway-paperless-seed,mcp-gateway-miniflux-seed,mcp-gateway-sparkyfitness-seed,mcp-gateway-trek-seed,mcp-gateway-fantomes-seed,mcp-gateway-immich-seed,mcp-gateway-rustical-seed,mcp-gateway-vikunja-seed,mcp-gateway-sure-seed,mcp-gateway-romm-seed,mcp-gateway-karakeep-seed,mcp-gateway-grist-seed,mcp-gateway-pinepods-seed,mcp-gateway-polyfin-seed,mcp-gateway-bookorbit-seed
 spec:
   replicas: 1
   selector: {matchLabels: {app: mcp-gateway}}
@@ -84,6 +84,9 @@ spec:
             # Optional: without the seed only the TREK tools of the owner's agent are closed.
             - name: TREK_ASSISTANT_SEED
               valueFrom: {secretKeyRef: {name: mcp-gateway-trek-seed, key: seed, optional: true}}
+            # Optional: without the seed only the route « fantomes » gives nothing.
+            - name: FANTOMES_ASSISTANT_SEED
+              valueFrom: {secretKeyRef: {name: mcp-gateway-fantomes-seed, key: seed, optional: true}}
             # Optional: without the seed only the route « Mes photos » gives nothing.
             # Optional: without the seed the RustiCal token of the persons is not computed (contacts, PLT-1155).
             - name: RUSTICAL_ASSISTANT_SEED
