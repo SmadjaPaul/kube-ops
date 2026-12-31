@@ -74,6 +74,7 @@ spec:
             - {protocol: TCP, port: "5432"}
     - toFQDNs:
         - matchName: api.cloudflare.com
+        - matchName: usageapi.eu-paris-1.oci.oraclecloud.com
       toPorts:
         - ports:
             - {protocol: TCP, port: "443"}
