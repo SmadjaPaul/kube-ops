@@ -1124,7 +1124,7 @@ TREK_FAMILY_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "trek" in j
                      + TREK_GUARD)
 # « Ma chasse aux fantomes » (fantomes.md) : serveur MCP de l'application, cle fg_ calculee du sujet signe ; lire et preparer,
 # aucun outil ne confirme, n'envoie ni n'ajoute d'adresse a chercher.
-FANTOMES_TOOLS = ("etat societes fiche_societe demandes demande lettre notes journal traces protection comptes_en_ligne adresses "
+FANTOMES_TOOLS = ("etat societes fiche_societe demandes demande lettre notes journal traces protection comptes_en_ligne adresses risques "
                   "completer_profil preparer_demandes ecarter_lettre preparer_relances preparer_suite ajouter_note noter_trace conseiller_trace "
                   "importer_comptes compte_pret chercher_adresse")
 RAKAZO["fantomes"] = ("fantomes", "mcp-fantomes", {"fantomes": (FANTOMES_TOOLS, "http://fantomes.fantomes.svc.cluster.local:80/mcp", None)})
