@@ -3,7 +3,8 @@
 Point d'entrée unique. Le détail reste dans la page de chaque connexion. La liste exacte des routes et des outils est
 [`config.yaml`](../../k8s/applications/platform/mcp-gateway/config.yaml) (`mcp-gateway`). Les textes montrés aux
 personnes sont [`accueil.json`](../../k8s/applications/platform/mcp-gateway/accueil.json), la source (copie identique
-dans `config.yaml`, comparée par le test de contrat).
+dans `config.yaml`, comparée par le test de contrat). La fiche `lecture` de chaque application dit à la personne comment relier et arrêter sa
+connexion.
 
 Modèle cible et écarts à combler (Sure, TREK, Karakeep, écriture par défaut) : [assistants-modele-acces.md](assistants-modele-acces.md).
 
@@ -35,6 +36,17 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 | « Mes fichiers » `/fichiers/mcp` | `mcp-fichiers` | `fichiers` | OpenCloud, dossier `Agent` | lecture (essai) | [fichiers](agent-fichiers.md) |
 | Recettes `/recettes/mcp` | `mcp-recettes` | aucune | Mealie | lecture ; clé collée par la personne | [recettes](recettes-assistant.md) |
 | Budget `/budget/mcp` | `mcp-budget` | aucune | Sure | lecture et écriture courante, sans suppression ; clé calculée, aucun geste | [budget](budget-assistant.md) |
+| Favoris `/favoris/mcp` | `mcp-favoris` | aucune | Karakeep | lecture et écriture, sans suppression ; clé calculée | [modules](assistants-modules.md) |
+| Tableaux `/tableaux/mcp` | `mcp-tableaux` | aucune | Grist | lecture ; ajouter et modifier des lignes ; clé calculée | [modules](assistants-modules.md) |
+| Tâches `/taches/mcp` | `mcp-taches` | aucune | Vikunja | lecture et écriture, sans suppression ; clé calculée | [modules](assistants-modules.md), [vie courante](vie-courante-assistant.md) |
+| Podcasts `/podcasts/mcp` | `mcp-podcasts` | `podcasts` | PinePods | lecture et écriture, sans suppression ; clé calculée | [modules](assistants-modules.md) |
+| Livres `/livres/mcp` | `mcp-livres` | aucune | BookOrbit | lecture ; statut, note, position, collections ; clé calculée | [modules](assistants-modules.md) |
+| Jeux `/jeux/mcp` | `mcp-jeux` | aucune | RomM | lecture ; état de jeu, favoris, collection ; clé calculée | [modules](assistants-modules.md) |
+| Cuisine `/cuisine/mcp` | `mcp-cuisine` | `cuisine` | Mealie | recettes, menus, courses ; aucune suppression ; clé calculée | [modules](assistants-modules.md) |
+| « Mes photos, édition » `/galerie/mcp` | `mcp-galerie` | `photos_edition` | Immich | favori, description, note, albums ; position des photos lue ; clé calculée | [photos](photos-assistant.md) |
+| Musique `/musique/mcp` | `mcp-musique` | `musique` | Polyfin | playlists ; fermé tant que Polyfin n'autorise pas les applications de musique | [musique](assistants-musique.md) |
+| Messagerie `/messagerie/mcp` | `mcp-messagerie` | aucune | Element | lecture ; clé collée par la personne | [Element et Postmill](assistants-element-postmill.md) |
+| Brouillons `/brouillons/mcp` | `mcp-brouillons` | aucune | Postmill | brouillons seulement ; clé collée par la personne | [Element et Postmill](assistants-element-postmill.md) |
 
 « Mes recommandations » (`recos`) et « Chasse aux fantômes » (`fantomes`) n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
 
@@ -79,8 +91,9 @@ clé à partir d'une valeur **signée** par Authentik.
 | Immich, album | `immich` | `k8s-immich` | `sha256(graine:immich-album:sujet)` | CronJob `immich-assistant` |
 | TREK | `trek` | `k8s-trek` | `trekoa_` + `sha256(graine:trek:sujet)` | conteneur `cle-assistant` du pod TREK (60 s) |
 
-OpenCloud n'a pas de clé : Authentik échange le jeton de la personne. Les autres clés (Karakeep, Sure, Grist,
-SilverBullet, etc.) sont des clés fixes du propriétaire dans Doppler.
+OpenCloud n'a pas de clé : Authentik échange le jeton de la personne. Les clés calculées de Karakeep, Grist, Sure,
+Vikunja, PinePods, BookOrbit, RomM et Polyfin sont décrites dans [assistants-enrolement.md](assistants-enrolement.md).
+Les routes du propriétaire et de la plateforme gardent des clés fixes dans Doppler.
 
 ## Qui est exclu
 

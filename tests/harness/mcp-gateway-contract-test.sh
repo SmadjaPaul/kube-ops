@@ -344,7 +344,7 @@ parcours, noms = mot["parcours"], {f["id"]: f["nom"] for f in json.load(open(f"{
 if sorted((b["id"], b["nom"]) for b in parcours["besoins"]) != sorted((i, n) for i, n in noms.items() if i != "rakazo"):
     errors.append("parcours : un besoin sans fiche, ou une fiche sans besoin")
 lecture = json.load(open(f"{app}/accueil.json"))["lecture"]  # hors du mot d'accueil : rendue par application
-if sorted(lecture) != ["immich", "mealie", "miniflux", "opencloud", "paperless", "sparkyfitness"] or "lecture" in parcours["acces"] \
+if sorted(lecture) != ["bookorbit", "grist", "immich", "karakeep", "mealie", "miniflux", "opencloud", "paperless", "romm", "sparkyfitness", "sure"] or "lecture" in parcours["acces"] \
         or "MiniMax" not in parcours["acces"]["avant"] or "pas encore disponible" not in parcours["acces"]["limites"] or parcours["fin"].count(".") != 1 \
         or parcours["acces"]["limites"].count("Carte bancaire : pas encore disponible ; jamais ton numéro dans la conversation.") != 1 \
         or len(json.dumps(mot, ensure_ascii=False)) > 10000:
@@ -384,6 +384,9 @@ for texte, voulus in (
         (lecture["immich"], ("sans clé à créer", "après ton oui", "pas les images", "Pour arrêter : supprime les connexions Mes photos et Mes albums, et dans Photos les clés Assistant et Assistant albums.")),
         (lecture["mealie"], ("communes à tous", "de chez toi", "Mealie une fois", "de t'y placer chez toi", "Pour arrêter : retire « Mes applications ».", "dis-le à Paul")),
         (lecture["opencloud"], ("En essai.", "après ton oui", "« Ajouter un serveur »", "« Connecter OAuth » et accepte", "supprime « Mes fichiers »")),
+        # Connexions sans cle (D-2026-12-28-03) : consentement avant, aucune suppression, aucune cle, facon d'arreter.
+        *((lecture[k], ("Après ton oui,", "https://mcp.smadja.dev/", "Aucune clé à créer", "Pour arrêter : retire")) for k in ("karakeep", "grist", "bookorbit", "romm", "sure")),
+        (lecture["sure"], ("sans en supprimer", "aucun identifiant bancaire")),
         (parcours["changements"], ("après un oui, je transmets ta demande à Paul",))):
     errors += [f"parcours : consentement ou limite sans « {p} »" for p in voulus if p not in texte]
 # Un guide par application (demande de Paul, 26/12) : la meme liste partout, 600 caracteres, un lien, aucun secret demande.
