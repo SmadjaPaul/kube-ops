@@ -67,8 +67,9 @@ yq eval-all -o=json -I=0 '.' "$rendered" | jq -s '
       namespace:(.metadata.namespace//"default"),
       name:.metadata.name,
       wal:any(.spec.plugins[]?; .isWALArchiver==true),
-      # PLT-1099 (owner decision, 2026-12-26): these two, by name, are never backed up.
-      never:((.metadata.namespace=="media") and (.metadata.name=="polyfin-db" or .metadata.name=="bookorbit-postgresql")),
+      # PLT-1099 (owner decision, 2026-12-26): polyfin-db is never backed up. BookOrbit's database is backed up
+      # by CNPG to R2 (D-2027-01-01-02): it is no longer "never", and must have WAL, a backup and a store.
+      never:((.metadata.namespace=="media") and (.metadata.name=="polyfin-db")),
       native:(.spec.backup!=null),
       drill:(.metadata.labels["backup.smadja.dev/restore-drill"]=="true"),
       crashVelero:((.metadata.annotations["backup.smadja.dev/velero-crash-consistent"])//""),
