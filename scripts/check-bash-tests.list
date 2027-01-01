@@ -276,6 +276,8 @@ tests/harness/orilue-sql-first-contract-test.sh
 tests/harness/orilue-sources-pg-test.sh
 # PLT-1021 : API de lecture Orilue dormante (aucun import sans digest, client Authentik coherent, reseau ferme).
 tests/harness/orilue-api-dormant-contract-test.sh
+# PLT-1185 : la route des outils d'Orilue reste inactive ; jouee par la passerelle si AGENTGATEWAY_BIN est donne.
+tests/harness/orilue-mcp-route-test.sh
 # PLT-835 : contrat de la base `freelance` du cluster partage (role genere dans le cluster,
 # isolation PUBLIC, entree limitee au namespace consommateur, aucun schema applicatif).
 tests/harness/freelance-database-contract-test.sh

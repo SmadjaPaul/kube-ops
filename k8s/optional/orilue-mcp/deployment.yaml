@@ -1,0 +1,51 @@
+# PLT-1185 : les cinq outils MCP, meme image que l'API de lecture, autre point d'entree.
+# Image du commit 9ae4909 : elle precede Orilue#30 et attend l'ancien role de lecture, donc elle refuse de demarrer ici.
+# A remplacer par l'image de la fusion de #30 ; le contrat refuse la mise en service avec celle-ci.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orilue-mcp
+  namespace: orilue
+  labels: {app.kubernetes.io/name: orilue-mcp, app.kubernetes.io/part-of: orilue}
+  annotations: {secret.reloader.stakater.com/reload: orilue-mcp-db}
+spec:
+  # Un seul processus : les limites d'appels sont en memoire. Recreate evite d'en avoir deux pendant une mise a jour.
+  replicas: 1
+  strategy: {type: Recreate}
+  revisionHistoryLimit: 2
+  selector: {matchLabels: {app.kubernetes.io/name: orilue-mcp}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: orilue-mcp, app.kubernetes.io/part-of: orilue}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      dnsConfig: {options: [{name: ndots, value: "1"}]}
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      imagePullSecrets: [{name: orilue-api-ghcr-pull}]  # celui de l'API (k8s/optional/orilue-api/externalsecret.yaml)
+      containers:
+        - name: mcp
+          image: ghcr.io/smadjapaul/orilue-api:9ae490950cb1675dd7c65104c5cf7388b93561fe@sha256:c0b3455ec791f06392e4afda022e8608ca84822d19e144914c2f360254bb505c
+          command: [python, -m, orilue.entrypoints.mcp_process]
+          ports: [{name: http, containerPort: 8080, protocol: TCP}]
+          # ORILUE_OIDC_AUTHORIZED_PARTIES doit rester absent : agents seulement.
+          env:
+            - {name: ORILUE_OIDC_ISSUER, value: "https://auth.smadja.dev/application/o/orilue-agent/"}
+            - {name: ORILUE_OIDC_AUDIENCE, value: orilue-agent}
+            - {name: ORILUE_OIDC_JWKS_URL, value: "https://auth.smadja.dev/application/o/orilue-agent/jwks/"}
+            - {name: ORILUE_OIDC_DELEGATED_PARTIES, value: orilue-agent}
+            - {name: ORILUE_READ_SCOPE, value: orilue.read}
+            - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+            - {name: PGDATABASE, value: orilue}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGSERVICEFILE, value: /secrets/orilue/pg_service.conf}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          volumeMounts: [{name: db, mountPath: /secrets/orilue, readOnly: true}]
+          # Toute route exige un jeton : les sondes testent le port, ouvert apres le controle des deux comptes.
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 10, timeoutSeconds: 3}
+          livenessProbe: {tcpSocket: {port: http}, periodSeconds: 30, timeoutSeconds: 3}
+          resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      volumes: [{name: db, secret: {secretName: orilue-mcp-db, defaultMode: 0440}}]
