@@ -18,6 +18,7 @@ import sys
 import time
 
 DONE_FOLDER = "Traites"
+HEARTBEAT = os.environ.get("HEARTBEAT_FILE", "/tmp/battement")
 CANDIDATE_HEADERS = ("X-Original-To", "Delivered-To", "Envelope-To", "X-Envelope-To", "X-Forwarded-To", "To", "Cc")
 
 
@@ -73,6 +74,8 @@ def cycle(cfg):
             imap.uid("COPY", uid, DONE_FOLDER)
             imap.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
         imap.expunge()
+        with open(HEARTBEAT, "w") as fh:  # lu par la sonde : un tour reussi
+            fh.write(str(int(time.time())))
     finally:
         try:
             imap.logout()
