@@ -13,6 +13,11 @@ import sys
 DESIRED = {"random_alias_suffix": 1, "alias_generator": 1}
 
 
+def _val(v):
+    """Valeur entiere d'un champ, meme si le modele renvoie un membre Enum (`.value`)."""
+    return getattr(v, "value", v)
+
+
 def plan(rows, desired=None):
     """rows : liste de dicts (id, disabled + champs). Retour : [(id, champ, ancien, nouveau)] pour les comptes actifs."""
     desired = desired or DESIRED
@@ -21,8 +26,9 @@ def plan(rows, desired=None):
         if row.get("disabled"):
             continue
         for field, value in desired.items():
-            if row.get(field) != value:
-                changes.append((row["id"], field, row.get(field), value))
+            current = _val(row.get(field))
+            if current != value:
+                changes.append((row["id"], field, current, value))
     return changes
 
 
@@ -31,7 +37,7 @@ def main(argv):
     from app.db import Session  # importe a l'usage : exige DB_URI et FLASK_SECRET
     from app.models import User
     users = Session.query(User).all()
-    rows = [{"id": u.id, "disabled": bool(u.disabled), **{f: getattr(u, f) for f in DESIRED}} for u in users]
+    rows = [{"id": u.id, "disabled": bool(u.disabled), **{f: _val(getattr(u, f)) for f in DESIRED}} for u in users]
     changes = plan(rows)
     by_id = {u.id: u for u in users}
     for uid, field, old, new in changes:

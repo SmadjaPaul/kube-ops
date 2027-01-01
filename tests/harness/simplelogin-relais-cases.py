@@ -41,8 +41,16 @@ class Relais(unittest.TestCase):
 class Reconcile(unittest.TestCase):
     def test_plan_seul_par_defaut(self):
         import os
-        self.assertNotIn("RECONCILE_APPLY", os.environ)
-        self.assertIn('{name: RECONCILE_APPLY, value: "0"}', open(os.path.join(os.path.dirname(__file__), "../../k8s/applications/tools/simplelogin/base/reconcile.yaml")).read())
+        txt = open(os.path.join(os.path.dirname(__file__), "../../k8s/applications/tools/simplelogin/base/reconcile.yaml")).read()
+        self.assertIn('{name: RECONCILE_APPLY, value: "0"}', txt)
+        self.assertNotIn("--apply", txt.split("args:")[1].split("\n")[0])
+
+    def test_membre_enum_normalise(self):
+        class E:  # imite un membre Enum de SimpleLogin
+            def __init__(self, value):
+                self.value = value
+        rows = [{"id": 1, "disabled": False, "random_alias_suffix": E(1), "alias_generator": E(2)}]
+        self.assertEqual(reconcile.plan(rows), [(1, "alias_generator", 2, 1)])
 
     def test_compte_conforme_sans_changement(self):
         rows = [{"id": 1, "disabled": False, "random_alias_suffix": 1, "alias_generator": 1}]
