@@ -248,10 +248,10 @@ spec:
           if [ ! -f controle.bin ]; then
             head -c 209715200 /dev/urandom > controle.bin
             sha256sum controle.bin > controle.sha256
-            sync
+            dd if=controle.bin of=controle.bin conv=notrunc,fsync status=none
           fi
           # une ligne horodatée par seconde, forcée sur disque : un écart de plus d'une seconde = pause d'écriture
-          while true; do date +%s.%N >> pouls.log; sync; sleep 1; done
+          while true; do date +%s.%N | dd of=pouls.log oflag=append conv=notrunc,fsync status=none; sleep 1; done
       resources:
         requests: {cpu: 50m, memory: 64Mi}
         limits: {cpu: 250m, memory: 128Mi}
@@ -292,7 +292,7 @@ spec:
           if [ ! -f controle.bin ]; then
             head -c 209715200 /dev/urandom > controle.bin
             sha256sum controle.bin > controle.sha256
-            sync
+            dd if=controle.bin of=controle.bin conv=notrunc,fsync status=none
           fi
           sha256sum -c controle.sha256
           sleep 3600
@@ -526,17 +526,65 @@ kc get pod meilisearch-0 -n karakeep -o jsonpath='{.metadata.uid} {.status.conta
 
 Relevé du 01/01 à 22:49 UTC (lecture seule) : index `bookmarks`, **4 documents**, `databaseSize` 2 129 920 octets, `/meili_data/data.ms` = 2 236 550 octets, 0 redémarrage. La somme de contrôle du répertoire n'est valable que si l'index est au repos (`isIndexing: false`) ; si le relevé avant et après diffèrent parce que Karakeep a écrit entre-temps, comparer le nombre de documents et les identifiants de la requête témoin, pas la somme.
 
-**Mesure de la pause d'écriture.** Un écrivain dans le Pod écrit une ligne horodatée par seconde, forcée sur disque, dans `/meili_data/pouls-essai.log` (hors de `data.ms`, fichier supprimé à la fin par son nom) :
+**Instantané Longhorn juste avant le patch.** Objet `Snapshot` nommé d'avance, créé puis supprimé par son nom (le CRD `snapshots.longhorn.io` existe, l'identité opérateur a le droit `create`, relevé du 01/01 à 22:55 UTC ; création sur un volume `attached` `NOT_PROVEN` ici) :
 
 ```bash
-kc exec -n karakeep meilisearch-0 -- sh -c 'nohup sh -c "while true; do date +%s.%N >> /meili_data/pouls-essai.log; sync; sleep 1; done" >/dev/null 2>&1 & echo $! > /tmp/pouls.pid'
+kc apply -f - <<'EOF'
+apiVersion: longhorn.io/v1beta2
+kind: Snapshot
+metadata:
+  name: avant-moteur-1-13-1-meili
+  namespace: longhorn-system
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  volume: pvc-ea952b64-42d9-42ac-b65d-585f2474e0f9
+  createSnapshot: true
+EOF
+kc get snapshots.longhorn.io -n longhorn-system avant-moteur-1-13-1-meili -o jsonpath='{.status.readyToUse} {.status.size}{"\n"}'
 ```
 
-Écart maximal : `awk 'NR>1{d=$1-p; if(d>m)m=d} {p=$1} END{print m}' /meili_data/pouls-essai.log` dans le Pod. `PASS` si inférieur à 30 s.
+Le patch ne part que si `readyToUse` vaut `true`. Suppression à la fin, seulement après `PASS` relu (contrôles : `spec.volume` = le volume visé et étiquette `purpose`) : `kc delete snapshots.longhorn.io -n longhorn-system avant-moteur-1-13-1-meili`. Si le test échoue, l'instantané reste jusqu'à la décision de po. Un instantané ne réinstalle pas l'ancien moteur : il sert à restaurer les données si l'index est abîmé.
 
-**Mise à jour** (méthode de « Identité et commandes d'exécution », avec `V=pvc-ea952b64-42d9-42ac-b65d-585f2474e0f9`) : patch de `spec.image`, boucle de contrôle de 10 minutes, relevé de l'heure de chaque étape.
+**Mesure et surveillance de la pause d'écriture (en direct).** Un écrivain dans le Pod écrase toutes les secondes un seul fichier d'essai avec l'heure courante, forcée sur disque **pour ce fichier seulement** (`dd conv=fsync`, jamais `sync` sans argument, qui viderait tous les systèmes de fichiers du nœud). Fichier : `/meili_data/pouls-essai.log` (hors de `data.ms`).
 
-**Arrêt immédiat, sans insister** : volume `degraded` ou `faulted`, réplica non planifiable, pause d'écriture supérieure à 30 s, `meilisearch-0` redémarré sans reprise en moins de 10 minutes, boucle non terminée en 10 minutes. Puis : arrêter l'écrivain (`kill $(cat /tmp/pouls.pid)`), supprimer `/meili_data/pouls-essai.log`, rapporter. Aucun retour arrière du moteur par commande (`NOT_PROVEN`) ; en cas de casse, réindexer Karakeep depuis sa base.
+```bash
+kc exec -n karakeep meilisearch-0 -- sh -c 'command -v dd >/dev/null || exit 1
+  nohup sh -c "while true; do date +%s.%N | dd of=/meili_data/pouls-essai.log conv=fsync status=none; sleep 1; done" >/dev/null 2>&1 &
+  echo $! > /tmp/pouls.pid'
+```
+
+`NOT_PROVEN` : `dd conv=fsync` sous BusyBox 1.37 (`dd` présent à `/bin/dd`, relevé à 22:55 UTC) ; à vérifier au premier battement avant le patch. Le PID de l'écrivain est dans `/tmp/pouls.pid`.
+
+*Contrôle avant le patch (obligatoire).* Le fichier doit avancer : deux lectures à 3 s d'intervalle donnent deux valeurs différentes, la dernière a moins de 3 s d'âge. Sinon : pas de patch.
+
+*Surveillance pendant le patch.* Un second `kc exec` diffuse le fichier chaque seconde vers la Mac, où chaque valeur reçue est horodatée à l'arrivée et le journal local est conservé pour le rapport :
+
+```bash
+kc exec -n karakeep meilisearch-0 -- sh -c 'while true; do cat /meili_data/pouls-essai.log; sleep 1; done' \
+  | while read -r v; do echo "$(date +%s.%N) $v"; done > "$SCRATCH/pouls-meili.log" &
+```
+
+Pendant toute la boucle de contrôle, une vérification toutes les 2 s lit la dernière ligne du journal local : si la valeur du Pod n'a pas changé depuis 30 s, ou si aucune ligne n'est arrivée depuis 30 s, **arrêt immédiat** (plus aucune commande sur ce volume, rapport). L'écart maximal final se calcule sur les valeurs du Pod (colonne 2) : `awk 'NR>1 && $2!=q{d=$2-q; if(d>m)m=d} {q=$2} END{print m}' "$SCRATCH/pouls-meili.log"`. `PASS` si inférieur à 30 s.
+
+**Mise à jour** (méthode de « Identité et commandes d'exécution », avec `V=pvc-ea952b64-42d9-42ac-b65d-585f2474e0f9`) : instantané prêt, écrivain vérifié, surveillance lancée, puis patch de `spec.image`, boucle de contrôle de 10 minutes, relevé de l'heure de chaque étape.
+
+**Arrêt immédiat, sans insister** : volume `degraded` ou `faulted`, réplica non planifiable, pause d'écriture supérieure à 30 s (mesurée en direct), `meilisearch-0` redémarré sans reprise en moins de 10 minutes, boucle non terminée en 10 minutes.
+
+**Nettoyage du fichier d'essai, quoi qu'il arrive** (succès, arrêt ou redémarrage du Pod : le fichier persiste sur le volume, l'écrivain non) : par nom, après contrôle du chemin :
+
+```bash
+kc exec -n karakeep meilisearch-0 -- sh -c 'kill $(cat /tmp/pouls.pid 2>/dev/null) 2>/dev/null; rm -f /meili_data/pouls-essai.log /tmp/pouls.pid; ls /meili_data'
+```
+
+Le relevé final doit montrer `data.ms`, `dumps`, `lost+found` et aucun `pouls-essai.log`. Si le Pod ne répond pas, répéter dès qu'il est `Running`.
+
+**Retour arrière : aucun retour du moteur 1.13.1 vers 1.12.1 n'est décrit ni prouvé, et il n'est pas improvisé.** La voie prévue est la réindexation de Karakeep depuis sa base SQLite. Procédure officielle (page « Meilisearch upgrade » de la documentation Karakeep, `docs/docs/06-administration/10-meilisearch-upgrade.md` du dépôt `karakeep-app/karakeep`, section « Rebuilding the index instead ») :
+1. Arrêter Meilisearch, puis supprimer (ou renommer) le dossier `data.ms` du volume `/meili_data`.
+2. Redémarrer Meilisearch.
+3. Connecté en administrateur : `Admin Settings` → `Background Jobs` → `Reindex All Bookmarks`.
+4. Embeddings : non concernés ici (`EMBEDDING_ENABLE_AUTO_INDEXING=false`, 0 embedding dans l'index, relevé à 22:55 UTC).
+
+`NOT_PROVEN` : le comportement de Karakeep au démarrage quand l'index manque (non documenté), la durée (non documentée ; 4 documents, attendue en secondes), la commande en ligne (la documentation ne cite que l'interface), et le fait qu'Argo CD (`app-karakeep`, `selfHeal: true`) remet un StatefulSet mis à l'échelle à 0 : prévoir de renommer `data.ms` depuis le Pod arrêté par l'administrateur mandaté, ou de faire la réindexation par un Pod éphémère, sur accord de po. La restauration de l'instantané est l'autre voie si les données de l'index sont abîmées (volume détaché, restauration Longhorn, `NOT_PROVEN`).
 
 **Relevé après et critères `PASS`** :
 1. `status.currentImage` = `docker.io/longhornio/longhorn-engine:v1.13.1`, robustesse `healthy`, état `attached`, durée du patch à l'état final notée.
@@ -544,7 +592,7 @@ kc exec -n karakeep meilisearch-0 -- sh -c 'nohup sh -c "while true; do date +%s
 3. `/stats` : 4 documents dans `bookmarks` ; la requête témoin renvoie les mêmes identifiants ; somme de contrôle du répertoire identique si l'index est resté au repos.
 4. Pause d'écriture : écart maximal du journal inférieur à 30 s.
 5. Recherche Karakeep : une recherche depuis l'interface ou `web-0` renvoie un résultat (`NOT_PROVEN` tant qu'elle n'est pas faite).
-6. Arrêt de l'écrivain, suppression de `/meili_data/pouls-essai.log`, relevé final de la mémoire demandée et des Pods `Pending`.
+6. Nettoyage du fichier d'essai (commande ci-dessus), suppression de l'instantané par son nom, relevé final de la mémoire demandée et des Pods `Pending`.
 
 Rapport : `PASS` ou `FAIL` avec durées, empreintes avant et après, pause maximale, état du volume. Pas de phase 1 sans un nouvel accord nommé de po.
 
