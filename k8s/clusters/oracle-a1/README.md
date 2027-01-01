@@ -129,6 +129,7 @@ from the ApplicationSet list is therefore NOT enough. In order:
 - Images must have a `linux/arm64` manifest. Single node: PDBs use `maxUnavailable: 1`.
 - Policies are enforced by Cilium (chaining, `cilium/`), and every pod is denied the OCI IMDS (`baseline/`). Limits: a hostNetwork pod (kube-system only) shares the node stack and is not covered; a pod started before the Cilium agent is not a Cilium endpoint until it restarts (`acceptance.sh` lists them as WARN). A new namespace that must not get the default allow-all egress carries `platform.smadja.dev/egress-isolated=true` and its own default-deny. `policy-check.sh` and `app-test.sh` no longer exempt OKE apps: an OKE app carries its own CiliumNetworkPolicy or NetworkPolicy (PLT-405).
 - Secrets: nothing in Git. External Secrets reads Doppler `oke/prd` (references to `cluster/prd`) through `doppler-cluster` with a read-only token that only Paul creates (gesture above). An ExternalSecret of a new app must name a key present in that config.
+- Separation from the homelab (PLT-763): a key read by an active OKE application and by the homelab is refused by `tests/harness/oke-secret-separation-test.sh`, except the justified list in that file. Each OKE database gets its own R2 bucket and writer identity. The kubeconfig that OKE writes to `identity/agt` is untrusted input: `scripts/lib/kube-preflight.sh` accepts only a server of the OKE VCN, a CA and a token (no `exec`, `tokenFile` or proxy).
 
 ## Proving the privileged-pod denial (PLT-405)
 
