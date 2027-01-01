@@ -276,6 +276,8 @@ tests/harness/mcp-gateway-contract-test.sh
 tests/harness/mcp-gateway-seed-arrival-test.sh
 tests/harness/mcp-gateway-contract-rouge-test.sh
 tests/harness/oke-bootstrap-test.sh
+# PLT-763 : aucune clé partagée entre OKE et le homelab sans raison écrite.
+tests/harness/oke-secret-separation-test.sh
 tests/harness/optio-canceled-pagination-test.sh
 tests/harness/optio-orphan-pvc-janitor-test.sh
 tests/harness/optio-volume-scan-contract-test.sh

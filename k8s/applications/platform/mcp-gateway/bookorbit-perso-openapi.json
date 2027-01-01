@@ -663,9 +663,6 @@
          "description": {
           "type": "string",
           "maxLength": 1000
-         },
-         "isPublic": {
-          "type": "boolean"
          }
         }
        }
@@ -752,9 +749,6 @@
          "description": {
           "type": "string",
           "maxLength": 1000
-         },
-         "isPublic": {
-          "type": "boolean"
          }
         }
        }

@@ -50,13 +50,15 @@ Nothing is committed that needs the cluster: merge to `main` first, the Argo CD 
 `netbird-router` (and any later ExternalSecret) gets no secret until the Secret
 `doppler-access-token` exists in `external-secrets`. It is not in Git. Once the namespace exists
 (created by the Application), create it from a read-only Doppler token of the config that
-`doppler-cluster` serves. The store sets no project: the token decides, and that is `oke/prd`
-(PLT-258: the dedicated config `oke/prd`, only the keys OKE consumes as references to `cluster/prd`, created by `scripts/doppler-oke-config.sh` in homelab-infra; the previous token `oracle-a1-eso-20261115` read all of `cluster/prd` and is revoked once `doppler-cluster` is Ready on the new one). Run it where `kubectl` reaches
+`doppler-cluster` serves. The store sets no project: the token decides. Since
+2027-01-01 (D-2027-01-01-04, PLT-763) that is the root environment `cluster/oke`: only the keys OKE
+consumes, as references to `cluster/prd`, created by `scripts/doppler-oke-config.sh` in homelab-infra
+(`PASS` required before any new token). Never give OKE a token on `cluster/prd`. Run it where `kubectl` reaches
 the API (NetBird or Bastion) and `doppler` is logged in as Paul; the value goes through a pipe,
 never to the terminal or a file; the Secret key must be exactly `token`:
 
 ```
-doppler configs tokens create oracle-a1-eso-oke --project oke --config prd --access read --plain \
+doppler configs tokens create oracle-a1-eso-oke --project cluster --config oke --access read --plain \
   | tr -d '\n' \
   | kubectl --kubeconfig <admin-kubeconfig> -n external-secrets create secret generic doppler-access-token \
       --from-file=token=/dev/stdin
@@ -67,7 +69,7 @@ shows `Valid` / `Ready`, then `kubectl -n netbird get externalsecret netbird-rou
 
 Prerequisite in homelab-infra (not here): `terraform/netbird` writes `NETBIRD_SETUP_KEY_OKE` to
 Doppler `infrastructure/prd` by default (`doppler_project`), not to `cluster/prd`. The ExternalSecret
-reads `cluster/prd`, so the key must exist there (set `doppler_project = "cluster"` for that
+reads `cluster/oke`, a reference to `cluster/prd`, so the key must exist there (set `doppler_project = "cluster"` for that
 secret, or copy it); never widen the OKE token to `infrastructure/prd`, which holds operator
 credentials. The same root creates the setup key bound to the NetBird group `OKE Routers` (one-off,
 `auto_groups`), which is how the pod joins that group; the key must be unused and unexpired when the
@@ -95,7 +97,7 @@ Not in Git, no value shown (pipes only). Until it is done the Job fails without 
 # Doppler free plan: 10 projects max, so `agent-access` is the isolated environment identity/agt (fallback, D-2026-11-24).
 doppler environments create agent-access agt -p identity
 doppler configs tokens create oke-token-renewer --project identity --config agt --access read/write --plain \
-  | tr -d '\n' | bash scripts/doppler-safe.sh set AGENT_ACCESS_DOPPLER_WRITE_TOKEN -p cluster -c prd  # store doppler-cluster serves cluster/prd
+  | tr -d '\n' | bash scripts/doppler-safe.sh set AGENT_ACCESS_DOPPLER_WRITE_TOKEN -p cluster -c prd  # cluster/oke references this key
 bash scripts/oke-admin.sh bash scripts/agent-operator-oke-token.sh --provision  # last manual run; seeds infrastructure/prd
 # then seed identity/agt OKE_API_SERVER (the private https://10.0.x.y of the API) once
 ```
@@ -128,7 +130,8 @@ from the ApplicationSet list is therefore NOT enough. In order:
 - No application data on this cluster until a restore off Oracle is proven (PLT-190, `docs/operations/pg-shared-oke-backup-drill.md`). Enforced by `scripts/check-argo-app-descriptors.sh` (PVC, CNPG `Cluster`, StatefulSet with volumeClaimTemplates refused); exception: `disposableData: "<reason>"` in the descriptor, for disposable and rebuildable data only. A database named in that script may run as `state: replicated-offsite`, archived off Oracle: first as an unreachable restore trial, then with its recorded restore (PRD-231, `docs/operations/argo-app-descriptor.md`).
 - Images must have a `linux/arm64` manifest. Single node: PDBs use `maxUnavailable: 1`.
 - Policies are enforced by Cilium (chaining, `cilium/`), and every pod is denied the OCI IMDS (`baseline/`). Limits: a hostNetwork pod (kube-system only) shares the node stack and is not covered; a pod started before the Cilium agent is not a Cilium endpoint until it restarts (`acceptance.sh` lists them as WARN). A new namespace that must not get the default allow-all egress carries `platform.smadja.dev/egress-isolated=true` and its own default-deny. `policy-check.sh` and `app-test.sh` no longer exempt OKE apps: an OKE app carries its own CiliumNetworkPolicy or NetworkPolicy (PLT-405).
-- Secrets: nothing in Git. External Secrets reads Doppler `oke/prd` (references to `cluster/prd`) through `doppler-cluster` with a read-only token that only Paul creates (gesture above). An ExternalSecret of a new app must name a key present in that config.
+- Secrets: nothing in Git. External Secrets reads Doppler `cluster/oke` through `doppler-cluster` with a read-only token that only Paul creates (gesture above). An ExternalSecret of a new app must name a key present in that config and in `OKE_KEYS` of `scripts/doppler-oke-config.sh` (homelab-infra).
+- Separation from the homelab (PLT-763): a key read by an active OKE application and by the homelab is refused by `tests/harness/oke-secret-separation-test.sh`, except the justified list in that file. Each OKE database gets its own R2 bucket and writer identity. The kubeconfig that OKE writes to `identity/agt` is untrusted input: `scripts/lib/kube-preflight.sh` accepts only a server of the OKE VCN, a CA and a token (no `exec`, `tokenFile` or proxy).
 
 ## Proving the privileged-pod denial (PLT-405)
 

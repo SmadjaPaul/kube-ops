@@ -124,3 +124,6 @@ PROMTOOL="$promtool" bash tests/harness/authentik-alerts-promtool-test.sh
 
 # PRD-237 : meme raison : le test promtool de FantomesMuet.
 PROMTOOL="$promtool" bash tests/harness/fantomes-alertes-promtool-test.sh
+
+# PLT-1115 : meme raison : le test promtool de IaPersonneQuotaEleve.
+PROMTOOL="$promtool" bash tests/harness/agentgateway-quota-alerte-promtool-test.sh

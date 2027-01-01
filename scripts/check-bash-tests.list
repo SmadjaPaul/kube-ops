@@ -109,6 +109,8 @@ tests/harness/argo-app-descriptors-contract-test.sh
 tests/harness/oke-offsite-database-contract-test.sh
 tests/harness/vaultwarden-contract-test.sh
 tests/harness/oke-bootstrap-test.sh
+# PLT-763 : aucune clé partagée entre OKE et le homelab sans raison écrite.
+tests/harness/oke-secret-separation-test.sh
 tests/harness/scaffold-app-secrets-test.sh
 tests/harness/argocd-notifications-contract-test.sh
 tests/harness/argo-health-prune-contract-test.sh
