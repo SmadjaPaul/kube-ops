@@ -69,6 +69,7 @@ scratch_scale_sets=(
   github-actions-arc-agent-harness/runner-application-agents.yaml
   github-actions-arc-atlas/runner-application.yaml
   github-actions-arc-devices/runner-application.yaml
+  github-actions-arc-orilue/runner-application.yaml
   github-actions-arc-homelab-iac-pilot/runner-application.yaml
   github-actions-arc-kube-ops/runner-application.yaml
   github-actions-arc-kube-ops-pr/runner-application.yaml
