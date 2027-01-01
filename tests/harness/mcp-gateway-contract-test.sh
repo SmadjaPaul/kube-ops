@@ -1236,6 +1236,10 @@ MODULE_EXTRAS = {
         ("request", ['endsWith("runSql")', '(?i)_grist', '(?i:select)']),
     ],
     "galerie": [
+        ("request", ['endsWith("createAlbum")', 'k in ["path", "body"]', 'k in ["albumName", "description"]']),
+        ("request", ['endsWith("updateAlbum")', 'k in ["path", "body"]', 'k in ["albumName", "description"]']),
+        ("request", ['endsWith("addToAlbum")', 'k in ["path", "body"]', 'k in ["ids"]']),
+        ("request", ['endsWith("updateAsset")', 'k in ["path", "body"]', 'k in ["isFavorite", "description", "rating"]']),
         ("request", ['"withExif": true']),
         ("response", ['"searchPhotos", "searchPhotosByText"', '"ville"', 'a.exifInfo.city', 'a.exifInfo.latitude']),
         ("response", ['"getPhoto"', '"ville"', 'a.exifInfo.city']),
@@ -1280,6 +1284,15 @@ if re.search("delete|approve|reschedule|upload|design|campaign|stock|image|trigg
     errors.append("brouillons: outil de publication, de suppression, de visuel ou de statistique admis")
 MODULES['musique'] = ('polyfin-musique-openapi.json', '/rest', ['getPlaylists', 'getPlaylist', 'search3', 'getArtists', 'getArtist', 'getAlbum', 'getSong', 'getGenres', 'getAlbumList2', 'getSongsByGenre', 'getRandomSongs', 'getStarred2'], ['createPlaylist', 'updatePlaylist'], '^[A-Za-z0-9]{16}$', None)
 RAKAZO['musique'] = ('musique', 'mcp-musique', {'musique': (' '.join(MODULES['musique'][2] + MODULES['musique'][3]), 'openapi https://tv.smadja.dev /config/polyfin-musique-openapi.json', None)})
+# « Ma cuisine » : seuls les champs annonces sont ecrits (la passerelle ne valide pas le corps, le traducteur le relaie tel quel).
+CUISINE_ARG_GUARDS = [('mcp.params.name.endsWith("%s") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) && '
+                       'has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in %s))') % (tool, json.dumps(fields))
+                      for tool, fields in (("createRecipe", ["name"]),
+                                           ("updateRecipe", ["name", "description", "recipeYield", "recipeIngredient", "recipeInstructions"]),
+                                           ("addMealPlanEntry", ["date", "entryType", "recipeId", "title", "text"]),
+                                           ("createShoppingList", ["name"]),
+                                           ("addShoppingItem", ["shoppingListId", "note", "quantity"]),
+                                           ("checkShoppingItem", ["shoppingListId", "checked", "quantity", "note", "position", "foodId", "unitId", "labelId"]))]
 for _n, (_f, _srv, _r, _w, _rx, _loc) in MODULES.items():
     if re.search("delete|reset|remove|import|export|signup|login|admin|webhook|token|teams?|share", " ".join(_r + _w), re.I):
         errors.append(f"{_n}: suppression, administration, jeton ou utilisateur admis")
@@ -1625,6 +1638,7 @@ for route in routes:
                        if name in PLATEFORME
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else [] if name in CALCULEES or name == "galerie"
                        else MUSIQUE_ARG_GUARDS if name == "musique"
+                       else CUISINE_ARG_GUARDS if name == "cuisine"
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] if name in MODULES
                        else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
