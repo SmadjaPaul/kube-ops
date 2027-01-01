@@ -67,8 +67,14 @@ export function failureDetail(error, stdout, stderr) {
   // La limite posée par ce processus prime sur ce que le harnais a eu le temps d'écrire.
   if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") cause = "buffer_exceeded";
   else if (error?.killed) cause = "timeout";
-  return { cause, exit: Number.isInteger(error?.code) ? error.code : null, signal: /^SIG[A-Z]+$/.test(error?.signal ?? "") ? error.signal : null };
+  // Raison d'arrêt du dernier message du modèle : liste fermée, jamais le texte du modèle. Elle dit si une coupure vient
+  // de la limite de sortie (`length`) ou d'autre chose.
+  const stop = ends.at(-1)?.stopReason;
+  return { cause, exit: Number.isInteger(error?.code) ? error.code : null, signal: /^SIG[A-Z]+$/.test(error?.signal ?? "") ? error.signal : null,
+    stop: STOPS.has(stop) ? stop : null, turns: ends.length };
 }
+const STOPS = new Set(["stop", "length", "toolUse", "error", "aborted"]);
+const EFFORTS = new Set(["low", "medium", "high"]);
 
 // Jetons mesurés : somme des événements `message_end` du harnais (aucun contenu n'est lu).
 export function tokens(stdout) {
@@ -228,7 +234,9 @@ async function review(opt, env, tmp) {
   const child = await new Promise((resolve) => {
     execFile(process.execPath, [job], options, (error, stdout, stderr) => resolve({ error, stdout, stderr })).stdin.end();
   });
-  const detail = () => ({ ...failureDetail(child.error, child.stdout, child.stderr), usage: tokens(child.stdout) });
+  // Modèle demandé et effort configuré : listes fermées, pour prouver une coupure (`output_truncated`) au prochain cas.
+  const detail = () => ({ ...failureDetail(child.error, child.stdout, child.stderr), usage: tokens(child.stdout), model,
+    effort: EFFORTS.has(env.FACTORY_REVIEW_EFFORT) ? env.FACTORY_REVIEW_EFFORT : "default" });
   if (child.error) fail("reviewer_failed", detail());
   const lines = child.stdout.split("\n").filter((line) => line.startsWith(PREFIX));
   if (lines.length !== 1) fail("verdict_missing", detail());
