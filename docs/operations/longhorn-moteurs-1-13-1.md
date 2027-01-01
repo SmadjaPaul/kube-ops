@@ -62,9 +62,9 @@ Les volumes détachés sont surtout des restes d'essais (`drill-*`, `*-restore-*
 
 But : une sauvegarde de base fraîche (moins de 24 h) pour chaque cluster CNPG de la phase 4, juste avant sa mise à jour de moteur. Clusters concernés (13 : les 14 du cluster moins `polyfin-db`, qui n'est pas sauvegardé) : `authentik-postgresql-restored`, `pg-shared-homelab`, `hindsight-db`, `immich-postgresql`, `matrix-mas-postgresql-fast`, `matrix-synapse-postgresql-fast`, `paperless-postgresql`, `pinepods-db`, `romm-postgresql`, `sure-postgresql`, `vikunja-postgresql`, `sparkyfitness-db`, et `bookorbit-postgresql` (après kube-ops#3537).
 
-**Méthode retenue (celle du dépôt).** Une PR ajoute, par cluster, un `ScheduledBackup` à la demande sur le modèle de `k8s/applications/media/immich/immich-server/database-on-demand-backup.yaml` : `immediate: true`, `method: plugin`, `barman-cloud.cloudnative-pg.io`, magasin R2 du cluster (`<app>-r2-store`, rétention 14 jours), `backupOwnerReference: self`, étiquette `backup.smadja.dev/purpose: a-la-demande`. Argo CD l'applique et CNPG lance la sauvegarde. Un objet `Backup` fixe serait effacé par la rétention puis recréé : à éviter. Un `Backup` créé à la main avec un accès en écriture au cluster est possible seulement pour l'administrateur mandaté de Paul, et jamais par un agent en lecture seule (`kubectl-ro`).
+**Méthode retenue.** kube-ops#3539 ajoute, pour 12 clusters, un `ScheduledBackup` à la demande (modèle `immich-postgresql-a-la-demande` : `immediate: true`, plugin `barman-cloud`, magasin R2 du cluster) **suspendu** (`suspend: true`) : la fusion ne lance rien. Les 12 objets se lancent **par vagues de 2** : une petite PR par vague passe `suspend` à `false` pour ses 2 objets. Vagues : 1 `vikunja` + `sure` ; 2 `romm` + `sparkyfitness` ; 3 `paperless` + `hindsight` ; 4 `pinepods` + `matrix-mas` ; 5 `matrix-synapse` + `immich` ; 6 `pg-shared-homelab` + `authentik`. On n'ouvre la PR de la vague N+1 qu'après la preuve de la vague N (critères ci-dessous). `bookorbit-postgresql` est traité par kube-ops#3537 ; `polyfin-db` n'est pas sauvegardé (D-2026-12-26-09). Après la phase 4 : une PR retire les objets ; leurs `Backup` partent avec (`backupOwnerReference: self`), les sauvegardes déjà écrites restent 14 jours dans R2. `NOT_PROVEN` : que la levée de la suspension déclenche la sauvegarde immédiate ; la vague 1 le vérifie ; repli : un `Backup` créé à la main par l'administrateur mandaté de Paul.
 
-**Ordre.** Du moins critique au plus critique, comme les lots : `vikunja`, `sure`, `romm`, `sparkyfitness`, `paperless`, `hindsight`, `pinepods`, `matrix` (mas, puis synapse), `immich`, `bookorbit`, puis `pg-shared-homelab` et `authentik`. Au plus 2 sauvegardes en parallèle (`backup-concurrent-limit` Longhorn à 2, même prudence pour R2).
+**Ordre.** Les 6 vagues ci-dessus, du moins au plus critique ; `bookorbit` après la vague 5 (selon kube-ops#3537), `pg-shared-homelab` et `authentik` en dernier. 2 sauvegardes en parallèle au plus : une vague à la fois.
 
 **Critère de fin, par cluster** (tous requis) :
 1. `kubectl get backups.postgresql.cnpg.io -n <ns>` : la sauvegarde a `phase: completed`.
@@ -72,7 +72,7 @@ But : une sauvegarde de base fraîche (moins de 24 h) pour chaque cluster CNPG d
 3. Test de lecture du catalogue : `kubectl cnpg status <cluster> -n <ns>` (ou lecture du magasin) montre un premier point de récupérabilité et la dernière sauvegarde ; une lecture de la sauvegarde ne suffit pas à prouver une restauration : la preuve de restauration reste celle des exercices déjà faits (`*-restore-drill`).
 4. L'archivage des WAL est sain (`ContinuousArchiving` vrai).
 
-**Délai attendu.** Quelques minutes pour les petites bases, plusieurs dizaines de minutes pour `immich` et `pinepods-db` (`NOT_PROVEN`, à mesurer sur la première sauvegarde). Prévoir 2 heures pour l'ensemble.
+**Délai attendu.** Une vague : 5 à 15 minutes pour les petites bases ; `immich` (vague 5) et `pinepods-db` (vague 4) à mesurer (`NOT_PROVEN`). Les 6 vagues : 1 h à 1 h 30 avec les contrôles.
 
 **Arrêt.** Si une sauvegarde échoue ou reste sans `completed` après 30 minutes : arrêter, ne pas lancer la phase 4 pour ce cluster, rapporter à Paul. Ne jamais mettre à jour le moteur d'un volume de base sans sauvegarde fraîche `completed`.
 
@@ -142,6 +142,32 @@ Un lot de volumes détachés se traite avec la même commande, volume après vol
 6. Les phases suivantes ne s'ouvrent qu'après ces résultats **et** un nouvel accord de Paul.
 
 Conditions communes à chaque phase : sauvegardes vérifiées, aucune sauvegarde ni restauration Longhorn en cours, hors des créneaux de sauvegarde, 3 volumes en parallèle au plus, arrêt si moins de 2 Gio de mémoire.
+
+## Durées et coupures estimées (relevé du 2027-01-01 17:58 UTC)
+
+Données : 116 volumes en moteur 1.12.1. **49 détachés** (56,6 Gio réellement écrits, 498 Gio provisionnés). **67 attachés** (264 Gio écrits, 3 163 Gio provisionnés) : 41 de moins de 1 Gio écrit, 20 entre 1 et 10 Gio, 6 de plus de 10 Gio (`prometheus` 39,6 Gio, `polyfin-data` 38,4, `media-share` 37,2, `polyfin-cache` 34,8, `opencloud-data` 24,1, `trivy` 13,7). Tous en 1 réplica, un seul nœud.
+
+**Hypothèses (toutes `NOT_PROVEN`, la phase 0 les mesure)** : (a) la mise à jour en ligne change le processus moteur et relance le processus réplica sur les mêmes données, sans copie : quelques secondes à une minute par volume, avec une pause d'écriture de quelques secondes ; (b) pire cas si Longhorn copie les données : 264 Gio à environ 100 à 150 Mo/s (débit des disques non mesuré) = 30 à 45 minutes pour tous les volumes attachés, 5 à 7 minutes pour le plus gros ; (c) une pause d'écriture de plus de 30 s peut redémarrer un pod ; dans ce cas, passer à la mise à jour hors ligne (mise à l'échelle à 0, patch, remise à l'échelle) : coupure de 3 à 5 minutes par application.
+
+| Phase | Volumes | Durée estimée (contrôles compris) | Coupure attendue | Applications touchées (pause d'écriture de quelques secondes) |
+|---|---|---|---|---|
+| 0 | 2 jetables + 1 reconstructible | 30 à 45 min | aucune | aucune (volumes d'essai, cache CI) |
+| 1 | 49 détachés (5 en série) + 12 petits attachés | 45 à 60 min | aucune | `ntfy`, `mqtt`, `recos`, `changedetection`, `headwind-mdm`, `open-connector`, `trivy`, `rustical-pilot`, `postmill-valkey`, `silverbullet`, `trek`, `vikunja-files` |
+| 2 | 12 volumes d'applications | 30 à 45 min | aucune | `karakeep`, `grist`, `agentgateway`, `music-assistant`, `optio`, `atelier-video`, `fleet`, `home-assistant`, `sure-storage`, `wellness`, `pinepods-backups`, `paperless-data` |
+| 3 | 8 gros volumes | 1 h à 1 h 30 (un par un, 5 à 10 min chacun) | aucune ; à mesurer sur `media-share` | `polyfin`, `aiostreams`, `rakazo`, `immich` (photos), médias, `opencloud`, `pinepods` |
+| 4 | environ 22 volumes de bases (données puis WAL) | 1 h 30 à 2 h, plus 1 h à 1 h 30 de sauvegardes | aucune attendue ; une base peut redémarrer seule | `vikunja`, `sure`, `romm`, `wellness`, `paperless`, `hindsight`, `matrix`, `immich`, `pinepods`, `bookorbit`, `polyfin`, `pg-shared-homelab` (toutes les applications qui l'utilisent), `authentik` (connexion de tous les services, en dernier) |
+
+Total phases 0 à 4 : 5 h 15 à 7 h 30 de travail, sauvegardes comprises. Rien n'a été mesuré sur ce cluster : `NOT_PROVEN`.
+
+## Calendrier proposé
+
+Le Mac ne sert à rien entre le 02/01 00:00 et 03:30 UTC (aucun essai, aucune action).
+
+- **Samedi 02/01, après-midi (po sur place)** : phase 0 seule d'abord, puis, si elle passe, phases 1 et 2. Durée : 1 h 45 à 2 h 30 au total. Les phases 3 et 4 ne tiennent pas dans la même après-midi sans fatigue ni risque : un cluster à nœud unique ne tolère pas une erreur de rythme.
+- **Autre jour (po sur place)** : phase 3 (gros volumes), puis les sauvegardes par vagues, puis la phase 4 : 3 h 30 à 5 h. Les sauvegardes se font le même jour que la phase 4 (moins de 24 h avant chaque base).
+- **Troisième jour** : Talos 1.14.9 seul (instantané etcd, instantané Proxmox, montée, contrôles) : 1 h 30 à 2 h, avec une coupure complète du nœud de 5 à 20 minutes (`NOT_PROVEN` : seule la coupure ICMP de 11 s est mesurée). Talos 1.15.0 : après l'épreuve sur VM jetable décrite dans homelab-infra#1372, et un accord séparé.
+- Tout samedi (phases 0 à 4 + sauvegardes + Talos) : 7 h à 9 h 30 sans marge : déconseillé.
+
 
 ## Contrôle après chaque lot ou phase
 
