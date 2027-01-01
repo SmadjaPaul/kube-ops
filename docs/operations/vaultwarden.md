@@ -103,6 +103,36 @@ d'essai (accord de Paul) : `longhorn-drill` supprime le volume avec lui.
 Avant de vraies données, retirer les lignes d'essai du service, puis refaire une sauvegarde de base :
 `base -c 'DROP SCHEMA essai CASCADE'`. Ensuite, ne plus jouer `seed.sql` : l'empreinte seule suffit pour rejouer l'essai.
 
+## Reprendre la base sur OKE après une perte
+
+Statut : `NOT_TESTED` en entier. Seule l'étape 2 est prouvée (voir « Prouver la restauration »).
+
+Le quota gratuit de volumes d'Oracle est plein : 200 Go sur 200 le 2027-01-01, sans volume orphelin. Un volume fait 50 Go au
+minimum. Une copie restaurée ne tient donc pas sur OKE à côté de l'ancienne base. Ne pas relever le quota : au-delà, c'est payant.
+
+L'archive R2 est la seule copie une fois le volume perdu. La classe `oci-bv` efface le volume avec son PVC. D'où cet ordre :
+
+1. **Arrêter**, par une PR : `replicas: 0` au Deployment et `cnpg.io/hibernation: "on"` au Cluster. Noter l'heure de la dernière
+   donnée saine : l'archive ne garde que 14 jours.
+2. **Vérifier la copie sur le homelab** : appliquer `k8s/optional/vaultwarden-restore-drill`, sans jouer `seed.sql`. Attendre le
+   Job `fingerprint`, puis démarrer l'application et faire relire un élément à une personne (`COFFRE_RELU`). Base abîmée et
+   non perdue : ajouter à l'essai un `recoveryTarget.targetTime` antérieur au dégât. Copie non relue : s'arrêter ici.
+3. **Préparer la reprise**, par une PR qui garde l'hibernation. Dans le Cluster `vaultwarden-db` :
+   - remplacer `bootstrap.initdb` par `bootstrap.recovery`, comme dans `cluster.yaml` de l'essai, avec la même cible de temps ;
+   - `externalClusters` : `barmanObjectName: vaultwarden-archive`, `serverName: vaultwarden-db` ;
+   - greffon d'archive : ajouter un `serverName` neuf, par exemple `vaultwarden-db-AAAAMMJJ`. CNPG refuse d'archiver dans un
+     dossier non vide.
+
+   Fusionner avant l'étape 4 : sinon Argo CD recrée une base vide, qui reprend les 50 Go.
+4. **Libérer l'ancien volume**, s'il existe encore : supprimer le Cluster et son PVC. Irréversible, accord nommé de Paul exigé
+   ce jour-là, étape 2 réussie. Argo CD recrée le Cluster depuis l'archive. Un refus `LimitExceeded` bref est attendu tant
+   qu'Oracle n'a pas rendu la place.
+5. **Rouvrir**, par une PR : retirer l'hibernation, `replicas: 1`. Vérifier : Cluster sain, même nombre de comptes que la copie,
+   `/alive` répond 200, `ContinuousArchiving=True`, une nouvelle sauvegarde `completed`.
+6. **Aligner** `serverName` dans l'essai de restauration sur le nouveau dossier, puis supprimer le namespace d'essai (accord de Paul).
+
+Si OKE ne revient pas, suivre « Changer d'emplacement » : la base passe sur le homelab.
+
 ## Retour arrière
 
 Refuser une population : `state: absent` sur sa liaison dans `apps-vaultwarden.yaml` (retirer l'entrée ne suffit pas), et la
