@@ -43,7 +43,13 @@ def recipients(msg, domain, own_mailbox):
 def envelope_sender(msg):
     rp = msg.get("Return-Path", "").strip()
     addr = email.utils.parseaddr(rp)[1]
-    return addr or "<>"
+    if addr:
+        return addr
+    # Migadu n'ecrit ni Return-Path ni X-Envelope-From dans le message range (essai du 01/01/2027) : sans expediteur,
+    # SimpleLogin traite une reponse a une adresse inverse comme une absence (« SL E206 Out of office ») et la jette.
+    # Repli : l'adresse de l'en-tete From, que SimpleLogin compare a la boite de l'alias pour une reponse.
+    frm = email.utils.parseaddr(msg.get("From", ""))[1]
+    return frm or "<>"
 
 
 def deliver(raw, msg, cfg):

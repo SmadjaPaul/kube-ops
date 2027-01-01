@@ -35,6 +35,8 @@ class Relais(unittest.TestCase):
     def test_expediteur(self):
         self.assertEqual(relais.envelope_sender(msg(Return_Path="<b@x.org>")), "b@x.org")
         self.assertEqual(relais.envelope_sender(msg()), "<>")
+        self.assertEqual(relais.envelope_sender(msg(From="Po <po@exemple.org>")), "po@exemple.org")
+        self.assertEqual(relais.envelope_sender(msg(Return_Path="<b@x.org>", From="c@x.org")), "b@x.org")
 
 
 class Archive(unittest.TestCase):
