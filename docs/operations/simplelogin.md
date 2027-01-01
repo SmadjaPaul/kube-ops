@@ -20,6 +20,16 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 - Entrée : aucune route publique. Le nom `alias.smadja.dev`, son tunnel et l'exception de pays demandent l'accord nommé de po.
 - Connexion : Authentik (`apps-simplelogin.yaml`), administrateurs seulement pour l'instant. L'ouverture à `family`, `friends` et `professional` va avec la fiche du guide d'accueil (`accueil.json` et sa copie) et la route publique, après accord de po. Inscription fermée.
 
+## Règle d'usage des alias (po, 01/01/2027)
+
+- Un alias par site, créé par la personne, Bitwarden ou un agent : nom du site et suffixe aléatoire (`fnac.k7x2@al.smadja.dev`). Le suffixe aléatoire est l'option de création par défaut de SimpleLogin (suffixe signé) ; ne pas la remplacer par un suffixe fixe.
+- Aucune réception générale : `al.smadja.dev` est un domaine d'alias fourni par l'instance (`ALIAS_DOMAINS`), pas un domaine propre d'une personne, donc SimpleLogin n'offre ni « catch-all » ni création automatique par réception. Une adresse sans alias reçoit un 5xx de l'`email_handler`. Le catch-all `*` de Migadu ne sert qu'à tout livrer à `relais@`.
+- Le relais déplace un refus 5xx vers le dossier IMAP `Rejetes` (vérifié par test unitaire, cas « refuse » ; NOT_TESTED sur une vraie boîte). Surveiller la taille de `Rejetes` : un envahissement par du spam n'atteint ni SimpleLogin ni le quota d'envoi.
+- `al.smadja.dev` cloisonne les sites entre eux, mais ne rend pas anonyme : le domaine désigne po. Pour un service où le domaine ne doit pas se relier à po, utiliser un alias d'un domaine public partagé, sur demande expresse.
+- Alias vers la boîte Migadu de po par défaut. Le compte e-mail d'un grand fournisseur n'est plus utilisé. Hors alias (boîte directe) : tout ce qui doit marcher sans le homelab (banque, impôts, comptes d'hébergeurs, récupération de l'accès au coffre).
+- Création par un agent : par l'API de SimpleLogin (clé d'API par personne, créée depuis son compte). NOT_TESTED.
+- Limites Migadu : le plan Micro (200 réceptions et 20 envois par jour) est trop juste pour environ 50 personnes avec une réception généralisée ; Mini (1 000 et 100) est le minimum probable. Le gouverneur plafonne l'envoi à 70 % de `RELAY_DAILY_LIMIT`.
+
 ## Non prouvé (NOT_TESTED)
 
 - Le chemin `/code/.venv/bin/python` dans l'image, `flask db upgrade && python init_app.py` et `/health` : à lire au premier démarrage.
