@@ -33,7 +33,7 @@ assert_contains 'backup.velero.io/backup-volumes-excludes: data,media' "$pkg/app
 assert_contains 'bookorbit-postgresql' "$pkg/database.yaml"
 for file in "$pkg"/*.yaml; do
   case "$(basename "$file")" in
-    database.yaml|backup-r2.yaml|backup.yaml|backup-r2-initial.yaml) continue ;;
+    database.yaml|backup-r2.yaml|backup.yaml|backup-r2-retry.yaml) continue ;;
   esac
   if grep -Eqi 'barman|R2_CNPG|ScheduledBackup' "$file"; then
     echo "BOOKORBIT_BACKUP_SCOPE=FAIL: backup objects outside the database files: $file (D-2027-01-01-02)" >&2
