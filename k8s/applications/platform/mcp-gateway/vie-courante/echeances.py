@@ -93,8 +93,9 @@ def sante(f, r):
         elif vaccin is None or vaccin < age(a):
             r.pose(repere("sante", "dtcap", str(a)), f"Rappel dTcaP des {a} ans", age(a), VACCINS, age(a),
                    "Aucun rappel connu depuis cet âge : à vérifier avec un professionnel de santé.")
-    a = next(a for a in ages if age(a) > r.auj)
-    r.pose(repere("sante", "dtcap", str(a)), f"Rappel dTcaP des {a} ans", age(a), VACCINS, rappel=30)
+    a = next((a for a in ages if age(a) > r.auj), None)
+    if a:
+        r.pose(repere("sante", "dtcap", str(a)), f"Rappel dTcaP des {a} ans", age(a), VACCINS, rappel=30)
 
     for cle, titre, a in (("pneumocoque", "Vaccin pneumocoque (une dose)", 65), ("zona", "Vaccin zona (deux doses à deux mois)", 65),
                           ("vrs", "Vaccin VRS (une dose)", 75)):

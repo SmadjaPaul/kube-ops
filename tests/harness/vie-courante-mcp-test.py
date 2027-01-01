@@ -51,6 +51,7 @@ s, r = ech({"genre": "voiture", "jour": "2027-01-01", "voiture": {"nom": "Auto f
 check(s == "OK" and any(e["repere"] == "echeance:voiture:auto-fictive:controle-technique" and e["echeance"] == "2028-02-29" for e in r["echeances"]), f"contrôle technique : {r}")
 s, r = ech({"genre": "sante", "sante": {"naissance": "1970-05-05", "dernieres": {"dtcap": None}, "suivis": [{"titre": "Dentiste"}]}})
 check(s == "OK" and any(q["sujet"] == "colorectal" for q in r["a_completer"]), "clé absente = question")
+check(ech({"genre": "sante", "jour": "2027-01-01", "sante": {"naissance": "1900-01-01"}})[0] == "OK", "plus de rappel dTcaP après 125 ans")
 s, r = ech({"genre": "objet", "jour": "2027-01-01", "objet": {"nom": "Cafetière", "entretiens": [
     {"titre": "Détartrer", "tous_les_jours": 90, "notice": "Notice fictive", "page": 12, "dernier": "2026-12-01"}]}})
 check(s == "OK" and r["echeances"][0]["tache"]["due_date"] == "2027-03-01T08:00:00Z" and r["echeances"][0]["tache"]["repeat_after"] == 7776000, "tâche prête")

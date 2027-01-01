@@ -2,7 +2,7 @@
 
 Appelé par la passerelle MCP uniquement (règle réseau). Il ne garde aucun secret, n'écrit rien, ni journal ni fichier, et n'appelle
 aucun réseau. /echeances/mcp calcule des dates depuis une fiche donnée par l'assistant.
-echeances.py vient du plugin vie-courante d'agent-harness, sans changement.
+echeances.py vient du plugin vie-courante d'agent-harness ; un correctif se fait ici d'abord.
 """
 import datetime as dt
 import json

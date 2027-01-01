@@ -61,6 +61,7 @@ metadata:
 spec:
   endpointSelector:
     matchLabels: {app.kubernetes.io/name: vie-courante-mcp}
+  enableDefaultDeny: {ingress: true, egress: true}
   ingress:
     - fromEndpoints:
         - matchLabels:
@@ -69,4 +70,7 @@ spec:
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
   egress:
-    - {}  # une regle vide : tout trafic sortant est refuse
+    # Aucune sortie. Pour Cilium, une règle vide n'autorise aucune destination (exemple officiel « deny-all-egress ») :
+    # https://github.com/cilium/cilium/blob/main/examples/policies/l3/egress-default-deny/egress-default-deny.yaml
+    # Le namespace mcp-gateway est exclu de clusterwide-dns-kubeapi : rien ne s'ajoute à cette liste.
+    - {}
