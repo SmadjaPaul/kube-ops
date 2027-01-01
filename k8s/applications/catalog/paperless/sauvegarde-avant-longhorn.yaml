@@ -1,0 +1,23 @@
+# PLT-1114 : une sauvegarde de base prise une seule fois, à la création (`immediate`), juste avant la mise à jour des
+# moteurs Longhorn (kube-ops docs/operations/longhorn-moteurs-1-13-1.md). `schedule` est obligatoire ; une date
+# annuelle (28/12) évite de doubler la sauvegarde hebdomadaire. Elle suit la rétention R2 de 14 jours du magasin.
+# Retour arrière : retirer ce fichier et sa ligne de la kustomization. Les sauvegardes déjà prises restent dans R2
+# jusqu'à la fin de la rétention ; les objets Backup créés par cet objet disparaissent avec lui (`backupOwnerReference: self`).
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: paperless-postgresql-avant-longhorn
+  namespace: paperless
+  labels:
+    backup.smadja.dev/purpose: a-la-demande
+spec:
+  immediate: true
+  schedule: "0 0 3 28 12 *"
+  backupOwnerReference: self
+  cluster:
+    name: paperless-postgresql
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+    parameters:
+      barmanObjectName: paperless-r2-store

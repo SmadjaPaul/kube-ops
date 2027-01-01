@@ -4,6 +4,7 @@ namespace: auth
 resources:
 - database.yaml
 - database-scheduled-backup.yaml
+- sauvegarde-avant-longhorn.yaml
 - database-r2.yaml
 - backup-r2-initial.yaml
 - podmonitor.yaml

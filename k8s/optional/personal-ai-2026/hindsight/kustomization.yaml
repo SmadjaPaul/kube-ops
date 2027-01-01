@@ -7,4 +7,5 @@ resources:
   - database-r2.yaml
   - database-r2-initial-backup.yaml
   - scheduledbackup.yaml
+  - sauvegarde-avant-longhorn.yaml
   - networkpolicy.yaml
