@@ -113,5 +113,4 @@ configMapGenerator:
       - ./blueprints/apps-grist.yaml
       - ./blueprints/apps-opencloud.yaml
       - ./blueprints/apps-agent-fichiers.yaml
-      - ./blueprints/apps-opencloud-essai.yaml
       - ./blueprints/apps-retired.yaml

@@ -162,7 +162,6 @@ tests/harness/factory-cost-report-test.sh
 # Espace Fichiers (OpenCloud) : comptes, quotas, volume garde, sauvegarde coherente.
 tests/harness/opencloud-contract-test.sh
 # Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
-tests/harness/opencloud-essai-contract-test.sh
 # PRD-155 : aucun mot de passe e2e dans un runner de PR (depot public).
 tests/harness/pr-runner-e2e-secrets-test.sh
 

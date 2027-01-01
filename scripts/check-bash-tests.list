@@ -231,7 +231,6 @@ tests/harness/pr-runner-e2e-secrets-test.sh
 # Espace Fichiers (OpenCloud) : comptes, quotas, volume garde, sauvegarde coherente.
 tests/harness/opencloud-contract-test.sh
 # Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
-tests/harness/opencloud-essai-contract-test.sh
 
 # PLT-714 : contrat de qualification QM (revision et images epinglees, backends sandbox
 # supportes en amont, piste cluster bloquee) et garde-fous du ticket sur tout futur
