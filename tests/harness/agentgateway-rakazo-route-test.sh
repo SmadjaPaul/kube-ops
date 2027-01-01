@@ -83,7 +83,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["highwater", "http://highwater.highwater.svc.cluster.local/mcp"],
        ["unifi", "https://10.0.20.1"]]},
      "recettes": {client: "mcp-recettes", targets: [["recettes", "https://mealie.smadja.dev"]]},
-     "budget": {client: "mcp-budget", targets: [["budget", "https://sure.smadja.dev"], ["abonnements", "http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000/abonnements/mcp"]]},
+     "budget": {client: "mcp-budget", targets: [["budget", "https://sure.smadja.dev"], ["abonnements", "http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000/abonnements/mcp"], ["gain", "http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000/gain/mcp"]]},
      "cuisine": {client: "mcp-cuisine", targets: [["cuisine", "http://mealie-assistant.mealie.svc.cluster.local:8080"]]},
      "galerie": {client: "mcp-galerie", targets: [["galerie", "https://photos.smadja.dev"]]},
      "musique": {client: "mcp-musique", targets: [["musique", "https://tv.smadja.dev"]]},

@@ -1,9 +1,10 @@
-"""Serveur MCP « vie courante » (PRD-243 à PRD-246) : deux calculs en lecture seule, bibliothèque standard seule.
+"""Serveur MCP « vie courante » (PRD-243 à PRD-246, PLT-1197) : trois calculs en lecture seule, bibliothèque standard seule.
 
 Appelé par la passerelle MCP uniquement (règle réseau). Il ne garde aucun secret et n'écrit rien, ni journal ni fichier.
 - /abonnements/mcp : lit les dépenses de la personne dans Sure (GET seulement), avec la clé que la passerelle calcule pour elle
   (en-tête x-api-key), puis rend le résultat. Les opérations ne passent pas dans la conversation.
 - /echeances/mcp : calcule des dates depuis une fiche donnée par l'assistant. Aucun réseau.
+- /gain/mcp : compare des options (prix, frais, temps, trajet) données par l'assistant. Aucun réseau.
 abonnements.py et echeances.py viennent du plugin vie-courante d'agent-harness ; un correctif se fait ici d'abord.
 """
 import datetime as dt
@@ -21,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I ne l'ajoute pas
 import abonnements  # noqa: E402
 import echeances  # noqa: E402
+import gain  # noqa: E402
 
 MOIS, PAGES_MAX, PAGE_OCTETS = 25, 60, 4 * 1024 * 1024
 DELAI = 15  # secondes pour toutes les pages : la passerelle coupe à 19 s
@@ -73,6 +75,7 @@ class Sure:
 DATE = {"type": "string", "format": "date"}
 TEXTE = {"type": "string", "maxLength": 200}
 NOMBRE = {"type": "integer", "minimum": 1}
+MONTANT = {"type": "number", "minimum": 0}
 
 
 def objet(props, *requis):
@@ -127,6 +130,21 @@ OUTILS = {
         "inputSchema": objet({"genre": {"enum": list(FICHES)}, **FICHES,
                             "jour": {**DATE, "description": "Date du calcul, aujourd'hui par défaut."}}, "genre"),
         "annotations": {"readOnlyHint": True, "openWorldHint": False}},
+    "/gain/mcp": {
+        "name": "comparer_options",
+        "description": "Est-ce que ça vaut le coup ? Classe des façons de faire (livraison, drive, rayons, garder ou changer un contrat) : "
+                       "prix + frais + km x coût au km + temps de la personne x valeur de l'heure. Ne jamais refaire ce calcul de tête. Les prix "
+                       "portent sur la même chose (même panier, même durée). Frais calculés pour le panier de chaque option (seuils de "
+                       "livraison) ; si une partie reste à livrer après un trajet, l'ajouter aux prix et aux frais. Donnée inconnue : ne pas la "
+                       "mettre (0 veut dire gratuit ou aucun trajet). Ne rien acheter ni résilier.",
+        "inputSchema": objet({
+            "options": {**liste(objet({
+                "nom": TEXTE, "mode": {"enum": list(gain.MODES), "description": "actuel : garder le contrat ; changement : en changer."},
+                "prix": MONTANT, "frais": {**MONTANT, "description": "Livraison, service, résiliation."},
+                "minutes": {**MONTANT, "description": "Temps passé par la personne, trajet compris."},
+                "km": {**MONTANT, "description": "Aller et retour. 0 sans trajet."}, "cout_km": MONTANT}, "nom", "mode")), "minItems": 2},
+            "valeur_heure": {**MONTANT, "description": "Euros par heure, 20 par défaut."}}, "options"),
+        "annotations": {"readOnlyHint": True, "openWorldHint": False}},
 }
 
 
@@ -137,8 +155,8 @@ def valider(schema, v, ou="arguments"):
             raise Refus(f"{ou} : une valeur parmi {', '.join(schema['enum'])}.")
         return
     genres = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
-    vus = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool, "null": type(None)}
-    if not any(isinstance(v, vus[g]) and not (g == "integer" and isinstance(v, bool)) for g in genres):
+    vus = {"object": dict, "array": list, "string": str, "integer": int, "number": (int, float), "boolean": bool, "null": type(None)}
+    if not any(isinstance(v, vus[g]) and not (g in ("integer", "number") and isinstance(v, bool)) for g in genres):
         raise Refus(f"{ou} : type attendu {' ou '.join(genres)}.")
     if isinstance(v, dict):
         if set(v) - set(schema["properties"]):
@@ -149,6 +167,8 @@ def valider(schema, v, ou="arguments"):
         for k, x in v.items():
             valider(schema["properties"][k], x, f"{ou}.{k}")
     elif isinstance(v, list):
+        if len(v) < schema.get("minItems", 0):
+            raise Refus(f"{ou} : {schema['minItems']} éléments au moins.")
         if len(v) > schema["maxItems"]:
             raise Refus(f"{ou} : {schema['maxItems']} éléments au plus.")
         for i, x in enumerate(v):
@@ -162,7 +182,7 @@ def valider(schema, v, ou="arguments"):
                     raise ValueError
             except ValueError:
                 raise Refus(f"{ou} : date AAAA-MM-JJ attendue.") from None
-    elif isinstance(v, int) and not isinstance(v, bool) and not schema.get("minimum", 0) <= v <= schema.get("maximum", 10_000_000):
+    elif isinstance(v, (int, float)) and not isinstance(v, bool) and not schema.get("minimum", 0) <= v <= schema.get("maximum", 10_000_000):
         raise Refus(f"{ou} : nombre hors limites.")
 
 
@@ -209,7 +229,12 @@ def rpc(outil, sure, cle, msg, aujourdhui):
         if params.get("name") != outil["name"]:
             raise Refus("Outil inconnu.")
         valider(outil["inputSchema"], args)
-        r = analyser(sure, cle, args, aujourdhui) if outil["name"] == "analyser_abonnements" else calculer(args, aujourdhui)
+        if outil["name"] == "analyser_abonnements":
+            r = analyser(sure, cle, args, aujourdhui)
+        elif outil["name"] == "comparer_options":
+            r = gain.comparer(**args)
+        else:
+            r = calculer(args, aujourdhui)
         return ok({"content": [{"type": "text", "text": json.dumps(r, ensure_ascii=False)}]})
     except Refus as e:
         texte = str(e)

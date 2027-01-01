@@ -1,5 +1,5 @@
-# PRD-243 à PRD-246 : deux calculs de la vie courante pour les assistants, en lecture seule. Source : vie-courante/ (bibliothèque
-# standard). Appelé par la passerelle MCP seulement : cible `abonnements` de /budget/mcp, cible `echeances` de /taches/mcp.
+# PRD-243 à PRD-246, PLT-1197 : trois calculs de la vie courante pour les assistants, en lecture seule. Source : vie-courante/ (bibliothèque
+# standard). Appelé par la passerelle MCP seulement : cibles `abonnements` et `gain` de /budget/mcp, cible `echeances` de /taches/mcp.
 # Aucun secret ici : la passerelle calcule la clé Sure de la personne à chaque appel. Aucune écriture, aucun journal.
 # docs/operations/vie-courante-assistant.md.
 apiVersion: apps/v1
