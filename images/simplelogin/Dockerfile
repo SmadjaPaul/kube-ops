@@ -13,7 +13,8 @@ WORKDIR /code
 RUN git clone --branch "v${IMAGE_VERSION}" https://github.com/simple-login/app.git . \
     && test "$(git rev-parse --short=7 HEAD)" = "${UPSTREAM_COMMIT}" \
     && rm -rf .git
-RUN cd /code/static && npm ci
+WORKDIR /code/static
+RUN npm ci
 
 FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
 
@@ -63,7 +64,11 @@ ENV PATH="/code/.venv/bin:$PATH"
 
 RUN python -m compileall -q -j 0 -x '/code/(\.venv|static)/' /code
 
+# Utilisateur sans droit : l'entrepot monte le code en lecture seule et le pod fixe runAsUser 65532.
+RUN groupadd --gid 65532 simplelogin && useradd --uid 65532 --gid 65532 --no-create-home --shell /usr/sbin/nologin simplelogin
+
 EXPOSE 7777
+USER 65532:65532
 
 ENTRYPOINT ["/code/scripts/docker-entrypoint.sh"]
 CMD ["gunicorn","wsgi:app","-b","0.0.0.0:7777","-w","2","--timeout","15"]
