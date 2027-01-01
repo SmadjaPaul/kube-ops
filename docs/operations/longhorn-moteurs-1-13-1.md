@@ -497,6 +497,57 @@ kc delete namespace "$NS"
 - **Volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362`** (détaché à 22:29 : aucun runner ne le montait, 0 runner `Running`, 0 Pod `Pending`, CPU 26 %, mémoire demandée 81 %). Mise à jour **hors ligne** (non en ligne comme prévu : le volume était détaché) : avant `detached unknown`, `spec.image` et `status.currentImage` = v1.12.1 ; patch de `spec.image` à 22:29:19 ; à 22:29:22 (3 s) : `status.currentImage` = v1.13.1, `detached`. `PASS` : mise à jour hors ligne de la méthode `spec.image` sur un volume réel, 3 s, sans erreur. `NOT_PROVEN` : l'attachement sous le moteur 1.13.1 et la lecture du cache par un runner (au prochain Pod de runner : contrôler `healthy`) ; la mise à jour **en ligne** ; la pause d'écriture ; les sommes SHA-256 (aucun volume d'essai n'a existé).
 - Conséquence pour la suite : l'essai en ligne demande un volume existant en 1.12.1 : choisir un autre volume reconstructible attaché (par exemple un cache CI monté pendant un créneau) ou un volume `drill-*` encore en 1.12.1 (il en reste parmi les 50 détachés, à attacher par un Pod d'essai).
 
+### Phase 0 bis : mise à jour en ligne d'un seul volume d'index (accord de po du 2027-01-01, 22:48 UTC)
+
+**Accord.** Carte de po du 01/01 à 22:48 UTC : « Oui, index Karakeep » pour la mise à jour en ligne du moteur du seul volume ci-dessous. Aucun autre volume. Pas de phase 1.
+
+| Objet | Nom exact |
+|---|---|
+| Volume Longhorn | `pvc-ea952b64-42d9-42ac-b65d-585f2474e0f9` (5 Gio, 0,27 Gio écrits, 1 réplica, moteur 1.12.1, `attached`, `healthy`, relevé du 01/01 à 22:30 UTC) |
+| PVC / namespace | `meilisearch-data-meilisearch-0` / `karakeep` (StorageClass `longhorn-fast`) |
+| Pod / StatefulSet | `meilisearch-0` (1/1, image `getmeili/meilisearch:v1.46.0`), sonde de disponibilité `/health` toutes les 15 s, échec après 3 essais |
+| Ce qui est perdu si le volume casse | l'index de recherche de Karakeep ; il se reconstruit par réindexation depuis la base de Karakeep (`NOT_PROVEN` : non lu) ; la recherche est coupée le temps de la réindexation |
+
+**Créneau.** Le 02/01 après 03:30 UTC, après les sauvegardes de la nuit **et** après la maintenance Kopia de 05:40 UTC (horaire déduit) ; runners ARC à 0, CPU du nœud sous 60 %, mémoire demandée sous 85 % (3 relevés de suite) ; aucune synchro Argo ; feu vert du coordinateur avant le départ. Hors créneau, rien n'est créé ni modifié. Fin attendue : 15 à 20 minutes.
+
+**Relevé avant** (lecture seule ; la clé Meilisearch reste dans le Pod, elle n'est jamais affichée ; `kc` = `just kubectl`) :
+
+```bash
+kc exec -n karakeep meilisearch-0 -- sh -c '
+  curl -s -H "Authorization: Bearer $MEILI_MASTER_KEY" http://127.0.0.1:7700/stats
+  echo
+  curl -s -H "Authorization: Bearer $MEILI_MASTER_KEY" -H "Content-Type: application/json" \
+    -d "{\"q\":\"\",\"limit\":20,\"attributesToRetrieve\":[\"id\"]}" http://127.0.0.1:7700/indexes/bookmarks/search
+  echo
+  du -sb /meili_data/data.ms
+  find /meili_data/data.ms -type f | sort | xargs sha256sum | sha256sum'
+kc get pod meilisearch-0 -n karakeep -o jsonpath='{.metadata.uid} {.status.containerStatuses[0].restartCount}{"\n"}'
+```
+
+Relevé du 01/01 à 22:49 UTC (lecture seule) : index `bookmarks`, **4 documents**, `databaseSize` 2 129 920 octets, `/meili_data/data.ms` = 2 236 550 octets, 0 redémarrage. La somme de contrôle du répertoire n'est valable que si l'index est au repos (`isIndexing: false`) ; si le relevé avant et après diffèrent parce que Karakeep a écrit entre-temps, comparer le nombre de documents et les identifiants de la requête témoin, pas la somme.
+
+**Mesure de la pause d'écriture.** Un écrivain dans le Pod écrit une ligne horodatée par seconde, forcée sur disque, dans `/meili_data/pouls-essai.log` (hors de `data.ms`, fichier supprimé à la fin par son nom) :
+
+```bash
+kc exec -n karakeep meilisearch-0 -- sh -c 'nohup sh -c "while true; do date +%s.%N >> /meili_data/pouls-essai.log; sync; sleep 1; done" >/dev/null 2>&1 & echo $! > /tmp/pouls.pid'
+```
+
+Écart maximal : `awk 'NR>1{d=$1-p; if(d>m)m=d} {p=$1} END{print m}' /meili_data/pouls-essai.log` dans le Pod. `PASS` si inférieur à 30 s.
+
+**Mise à jour** (méthode de « Identité et commandes d'exécution », avec `V=pvc-ea952b64-42d9-42ac-b65d-585f2474e0f9`) : patch de `spec.image`, boucle de contrôle de 10 minutes, relevé de l'heure de chaque étape.
+
+**Arrêt immédiat, sans insister** : volume `degraded` ou `faulted`, réplica non planifiable, pause d'écriture supérieure à 30 s, `meilisearch-0` redémarré sans reprise en moins de 10 minutes, boucle non terminée en 10 minutes. Puis : arrêter l'écrivain (`kill $(cat /tmp/pouls.pid)`), supprimer `/meili_data/pouls-essai.log`, rapporter. Aucun retour arrière du moteur par commande (`NOT_PROVEN`) ; en cas de casse, réindexer Karakeep depuis sa base.
+
+**Relevé après et critères `PASS`** :
+1. `status.currentImage` = `docker.io/longhornio/longhorn-engine:v1.13.1`, robustesse `healthy`, état `attached`, durée du patch à l'état final notée.
+2. `meilisearch-0` : même UID de Pod, `restartCount` inchangé.
+3. `/stats` : 4 documents dans `bookmarks` ; la requête témoin renvoie les mêmes identifiants ; somme de contrôle du répertoire identique si l'index est resté au repos.
+4. Pause d'écriture : écart maximal du journal inférieur à 30 s.
+5. Recherche Karakeep : une recherche depuis l'interface ou `web-0` renvoie un résultat (`NOT_PROVEN` tant qu'elle n'est pas faite).
+6. Arrêt de l'écrivain, suppression de `/meili_data/pouls-essai.log`, relevé final de la mémoire demandée et des Pods `Pending`.
+
+Rapport : `PASS` ou `FAIL` avec durées, empreintes avant et après, pause maximale, état du volume. Pas de phase 1 sans un nouvel accord nommé de po.
+
 #### Charge du nœud : ce que « 94 % de CPU » et « mémoire pleine » signifient pour les phases 1 à 4
 
 Relevé en lecture seule, 2027-01-01 18:12 UTC :
