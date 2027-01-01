@@ -1693,6 +1693,9 @@ binds:
                   - allow: >-
                       mcp.tool.target == "taches" && mcp.tool.name in ["createProject", "createTask", "createLabel", "addLabelToTask", "createTaskComment", "updateTask"]
                       && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${VIKUNJA_ASSISTANT_SEED:-absent}") >= 32
+                  - allow: >-
+                      mcp.tool.target == "echeances" && mcp.tool.name in ["calculer_echeances"]
+                      && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${VIKUNJA_ASSISTANT_SEED:-absent}") >= 32
               mcpGuardrails:
                 processors:
                   # PATCH of the v2 API (PLT-1196): Vikunja reads the task, applies the fields sent and keeps the others. Title and text stay out.
@@ -1713,6 +1716,7 @@ binds:
               - mcp:
                   statefulMode: stateless
                   prefixMode: always
+                  failureMode: failOpen  # the calculation adapter must not close Vikunja
                   targets:
                     - name: taches
                       openapi:
@@ -1729,6 +1733,15 @@ binds:
                             location: {header: {name: authorization, prefix: "Bearer tk_"}}
                         http:
                           requestTimeout: 19s
+                    # Due dates of health, car and objects (PRD-243 to PRD-245): a calculation, no key, no network, nothing written.
+                    - name: echeances
+                      mcp:
+                        host: http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000/echeances/mcp
+                      policies:
+                        requestHeaderModifier:
+                          remove: [authorization, x-api-key, x-cle-personnelle, x-recettes-key]
+                        http:
+                          requestTimeout: 10s
           # Mes podcasts (PinePods) of the person (PLT-1107, D-2026-12-29-03): reads and ordinary writes, no delete. No key to create or
           # paste (D-2026-12-28-03): PinePods keeps no Authentik subject (it links an account by its address), so the gateway computes the key
           # of the person, sha256(seed:pinepods:address), from a seed made in the cluster and her address signed by Authentik after she

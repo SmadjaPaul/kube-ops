@@ -13,6 +13,7 @@ resources:
   - mail-mcp.yaml
   - contacts-mcp.yaml
   - essai-cartes-mcp.yaml
+  - vie-courante-mcp.yaml
   - famille-demandes-secret.yaml
   - fichiers-secret.yaml
 # The name hash restarts the pod on every config change.
@@ -52,3 +53,7 @@ configMapGenerator:
   - name: essai-cartes-mcp-script
     files:
       - essai_cartes_mcp.py=essai-cartes/essai_cartes_mcp.py
+  - name: vie-courante-mcp-script
+    files:
+      - vie_courante_mcp.py=vie-courante/vie_courante_mcp.py
+      - echeances.py=vie-courante/echeances.py
