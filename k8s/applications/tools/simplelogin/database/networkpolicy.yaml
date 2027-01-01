@@ -10,6 +10,7 @@ spec:
         - matchLabels: {app.kubernetes.io/component: email-handler}
         - matchLabels: {app.kubernetes.io/component: job-runner}
         - matchLabels: {app.kubernetes.io/component: gouverneur}
+        - matchLabels: {app.kubernetes.io/component: reconcile}
       toPorts:
         - ports: [{port: "5432", protocol: TCP}]
     - fromEndpoints: # etat de l'instance, lu par l'operateur

@@ -1,0 +1,66 @@
+# Rapprochement des reglages des comptes SimpleLogin (PRD-236). Suspendu et en plan seul (RECONCILE_APPLY=0) : essai a blanc par
+# `kubectl create job --from=cronjob/simplelogin-reconcile ...` (n'ecrit rien). Appliquer = PR relue qui passe RECONCILE_APPLY a "1" et leve suspend.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: simplelogin-reconcile
+  namespace: simplelogin
+spec:
+  suspend: true
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: reconcile}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: reconcile
+              image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
+              command: [/bin/sh, -c]
+              args: ["cd /code && /code/.venv/bin/python /scripts/reconcile.py"]
+              envFrom:
+                - configMapRef: {name: simplelogin-config}
+              env:
+                - name: DB_URI
+                  valueFrom: {secretKeyRef: {name: simplelogin-db-app, key: uri}}
+                - name: FLASK_SECRET
+                  valueFrom: {secretKeyRef: {name: simplelogin-app, key: flask-secret}}
+                - name: OIDC_CLIENT_SECRET
+                  valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
+                - {name: TEMP_DIR, value: /tmp}
+                # Plan seul par defaut : un Job cree par `kubectl create job --from` n'ecrit rien. Passer a "1" par PR relue pour appliquer.
+                - {name: RECONCILE_APPLY, value: "0"}
+                # Sans -I : /scripts est seul sur sys.path, PYTHONPATH rend `app` importable meme si le paquet n'est pas installe.
+                - {name: PYTHONPATH, value: /code}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 10m, memory: 96Mi}
+                limits: {cpu: "1", memory: 384Mi}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+          volumes:
+            - name: tmp
+              emptyDir: {sizeLimit: 64Mi}
+            - name: scripts
+              configMap: {name: simplelogin-relais-scripts}

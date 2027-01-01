@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, "k8s/applications/tools/simplelogin/base/relais-scripts")
 import gouverneur  # noqa: E402
+import reconcile  # noqa: E402
 import relais  # noqa: E402
 
 
@@ -35,6 +36,33 @@ class Relais(unittest.TestCase):
     def test_expediteur(self):
         self.assertEqual(relais.envelope_sender(msg(Return_Path="<b@x.org>")), "b@x.org")
         self.assertEqual(relais.envelope_sender(msg()), "<>")
+
+
+class Reconcile(unittest.TestCase):
+    def test_plan_seul_par_defaut(self):
+        import os
+        txt = open(os.path.join(os.path.dirname(__file__), "../../k8s/applications/tools/simplelogin/base/reconcile.yaml")).read()
+        self.assertIn('{name: RECONCILE_APPLY, value: "0"}', txt)
+        self.assertNotIn("--apply", txt.split("args:")[1].split("\n")[0])
+
+    def test_membre_enum_normalise(self):
+        class E:  # imite un membre Enum de SimpleLogin
+            def __init__(self, value):
+                self.value = value
+        rows = [{"id": 1, "disabled": False, "random_alias_suffix": E(1), "alias_generator": E(2)}]
+        self.assertEqual(reconcile.plan(rows), [(1, "alias_generator", 2, 1)])
+
+    def test_compte_conforme_sans_changement(self):
+        rows = [{"id": 1, "disabled": False, "random_alias_suffix": 1, "alias_generator": 1}]
+        self.assertEqual(reconcile.plan(rows), [])
+
+    def test_compte_different_corrige(self):
+        rows = [{"id": 2, "disabled": False, "random_alias_suffix": 0, "alias_generator": 1}]
+        self.assertEqual(reconcile.plan(rows), [(2, "random_alias_suffix", 0, 1)])
+
+    def test_compte_desactive_ignore(self):
+        rows = [{"id": 3, "disabled": True, "random_alias_suffix": 0, "alias_generator": 2}]
+        self.assertEqual(reconcile.plan(rows), [])
 
 
 class Archive(unittest.TestCase):
