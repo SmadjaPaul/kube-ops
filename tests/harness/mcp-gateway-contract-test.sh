@@ -1310,6 +1310,10 @@ CUISINE_ARG_GUARDS = [('mcp.params.name.endsWith("%s") && !(has(mcp.params.argum
                                            ("createShoppingList", ["name"]),
                                            ("addShoppingItem", ["shoppingListId", "note", "quantity"]),
                                            ("checkShoppingItem", ["shoppingListId", "checked", "quantity", "note", "position", "foodId", "unitId", "labelId"]))]
+# addRecipeToShoppingList : le corps est une liste, chaque element est borne aux champs annonces.
+CUISINE_ARG_GUARDS.append('mcp.params.name.endsWith("addRecipeToShoppingList") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) && '
+                          'has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == list && '
+                          'mcp.params.arguments.body.all(i, type(i) == map && i.all(k, k in ["recipeId", "recipeIncrementQuantity"])))')
 for _n, (_f, _srv, _r, _w, _rx, _loc) in MODULES.items():
     if re.search("delete|reset|remove|import|export|signup|login|admin|webhook|token|teams?|share", " ".join(_r + _w), re.I):
         errors.append(f"{_n}: suppression, administration, jeton ou utilisateur admis")

@@ -2076,6 +2076,14 @@ binds:
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
                       has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["shoppingListId", "checked", "quantity", "note", "position", "foodId", "unitId", "labelId"]))
                     reject: only the announced fields
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("addRecipeToShoppingList") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == list &&
+                      mcp.params.arguments.body.all(i, type(i) == map && i.all(k, k in ["recipeId", "recipeIncrementQuantity"])))
+                    reject: only the announced fields
               localRateLimit:
                 conditional:
                   - condition: 'request.method != "POST" || json(request.body).method != "tools/call"'

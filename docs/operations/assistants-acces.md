@@ -3,8 +3,9 @@
 Point d'entrée unique. Le détail reste dans la page de chaque connexion. La liste exacte des routes et des outils est
 [`config.yaml`](../../k8s/applications/platform/mcp-gateway/config.yaml) (`mcp-gateway`). Les textes montrés aux
 personnes sont [`accueil.json`](../../k8s/applications/platform/mcp-gateway/accueil.json), la source (copie identique
-dans `config.yaml`, comparée par le test de contrat). La fiche `lecture` de chaque application dit à la personne comment relier et arrêter sa
-connexion.
+dans `config.yaml`, comparée par le test de contrat). Les fiches `lecture` de
+`accueil.json` disent à la personne comment relier et arrêter sa connexion, pour les applications qu'elles couvrent ;
+pour les autres, voir la page de la colonne « Détail ».
 
 Modèle cible et écarts à combler (Sure, TREK, Karakeep, écriture par défaut) : [assistants-modele-acces.md](assistants-modele-acces.md).
 
