@@ -543,7 +543,7 @@ EOF
 kc get snapshots.longhorn.io -n longhorn-system avant-moteur-1-13-1-meili -o jsonpath='{.status.readyToUse} {.status.size}{"\n"}'
 ```
 
-Le patch ne part que si `readyToUse` vaut `true`. Suppression à la fin, seulement après `PASS` relu (contrôles : `spec.volume` = le volume visé et étiquette `purpose`) : `kc delete snapshots.longhorn.io -n longhorn-system avant-moteur-1-13-1-meili`. Si le test échoue, l'instantané reste jusqu'à la décision de po. Un instantané ne réinstalle pas l'ancien moteur : il sert à restaurer les données si l'index est abîmé.
+Le patch ne part que si `readyToUse` vaut `true`, **attendu 5 minutes au plus** (relevé toutes les 15 s) : au-delà, arrêt, suppression bornée de l'instantané par son nom (mêmes contrôles), rapport, aucun patch. Suppression à la fin, seulement après `PASS` relu (contrôles : `spec.volume` = le volume visé et étiquette `purpose`) : `kc delete snapshots.longhorn.io -n longhorn-system avant-moteur-1-13-1-meili`. Si le test échoue, l'instantané reste jusqu'à la décision de po. Un instantané ne réinstalle pas l'ancien moteur : il sert à restaurer les données si l'index est abîmé.
 
 **Mesure et surveillance de la pause d'écriture (en direct).** Un écrivain dans le Pod écrase toutes les secondes un seul fichier d'essai avec l'heure courante, forcée sur disque **pour ce fichier seulement** (`dd conv=fsync`, jamais `sync` sans argument, qui viderait tous les systèmes de fichiers du nœud). Fichier : `/meili_data/pouls-essai.log` (hors de `data.ms`).
 
@@ -592,7 +592,7 @@ Le relevé final doit montrer `data.ms`, `dumps`, `lost+found` et aucun `pouls-e
 3. `/stats` : 4 documents dans `bookmarks` ; la requête témoin renvoie les mêmes identifiants ; somme de contrôle du répertoire identique si l'index est resté au repos.
 4. Pause d'écriture : écart maximal du journal inférieur à 30 s.
 5. Recherche Karakeep : une recherche depuis l'interface ou `web-0` renvoie un résultat (`NOT_PROVEN` tant qu'elle n'est pas faite).
-6. Nettoyage du fichier d'essai (commande ci-dessus), suppression de l'instantané par son nom, relevé final de la mémoire demandée et des Pods `Pending`.
+6. Arrêt explicite du flux de surveillance en tâche de fond sur la Mac (`kill` du processus lancé, contrôle qu'il n'en reste aucun : `jobs`/`pgrep -f pouls-essai`), puis nettoyage du fichier d'essai (commande ci-dessus), suppression de l'instantané par son nom, relevé final de la mémoire demandée et des Pods `Pending`.
 
 Rapport : `PASS` ou `FAIL` avec durées, empreintes avant et après, pause maximale, état du volume. Pas de phase 1 sans un nouvel accord nommé de po.
 
