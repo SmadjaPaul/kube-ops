@@ -43,7 +43,7 @@ des jetons le voie.
 
 - Jeton long-lived Home Assistant de l'utilisateur `agent-maison` (sans droit
   administrateur), nom `agent-maison-mac-<date>`, 90 jours. Propriétaire : Paul.
-  Emplacement logique : Doppler `cluster/prd`, clé `HA_AGENT_TOKEN`. Échéance
+  Emplacement logique : Doppler `cluster/prd` (clé nommée par le skill `ha-token-rotate`). Échéance
   relue : non relue. Renouvellement : manuel, `rotate --confirmed` du plugin
   `homelab-ops` (agent-harness, skill `ha-token-rotate`), tous les 60 à 90 jours ;
   l'outil révoque les anciens `agent-maison-mac-*` et ne touche jamais les
