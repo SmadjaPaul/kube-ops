@@ -53,7 +53,7 @@ spec:
             capabilities: {drop: [ALL]}
           resources:
             requests: {cpu: 10m, memory: 32Mi}
-            limits: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: "1", memory: 128Mi}
 ---
 # Ingress from the application namespace only (filters by source namespace, not by database).
 apiVersion: cilium.io/v2
