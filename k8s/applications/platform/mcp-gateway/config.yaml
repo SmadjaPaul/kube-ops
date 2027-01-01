@@ -1571,10 +1571,44 @@ binds:
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
+                      mcp.params.name.endsWith("createBookmark") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["title", "archived", "favourited", "note", "summary", "createdAt", "crawlPriority", "importSessionId", "source", "type", "url", "precrawledArchiveId", "text", "sourceUrl", "assetType", "assetId", "fileName"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("updateBookmark") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["archived", "favourited", "summary", "note", "title", "createdAt", "url", "description", "author", "publisher", "datePublished", "dateModified", "text", "assetContent"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("addTagsToBookmark") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["tags"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("createList") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["name", "description", "icon", "type", "query", "parentId"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
                       mcp.params.name.endsWith("updateList") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
-                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k != "public"))
-                    reject: a list is never made public
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["name", "description", "icon", "parentId", "query"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("addBookmarkToList") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k == "path"))
+                    reject: only the announced fields, never a public list or collection
               localRateLimit: *limits
               requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
@@ -1858,15 +1892,43 @@ binds:
                     condition: >-
                       mcp.params.name.endsWith("createCollection") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
-                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k != "isPublic"))
-                    reject: a collection is never made public
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["name", "icon", "description"]))
+                    reject: only the announced fields, never a public list or collection
                   - kind: expression
                     methods: {"tools/call": request}
                     condition: >-
                       mcp.params.name.endsWith("updateCollection") &&
                       !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
-                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k != "isPublic"))
-                    reject: a collection is never made public
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["name", "icon", "description"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("addBooksToCollection") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["bookIds"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("setReadStatus") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["bookIds", "status", "startedAt", "finishedAt"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("setRating") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["bookIds", "rating"]))
+                    reject: only the announced fields, never a public list or collection
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("saveFileProgress") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in ["percentage", "cfi", "pageNumber", "source", "positionSeconds"]))
+                    reject: only the announced fields, never a public list or collection
               localRateLimit: *limits
               requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts

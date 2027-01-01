@@ -1226,9 +1226,23 @@ if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade
 
 # Modules par personne (assistants-modules.md) : meme modele que `budget`, cle collee dans X-Cle-Personnelle, lectures et ecritures courantes, aucune suppression.
 MODULE_EXTRAS = {
-    # Ni liste Karakeep ni collection BookOrbit rendue publique par l'assistant.
-    "favoris": [("request", ['endsWith("updateList")', 'k in ["path", "body"]', 'k != "public"'])],
-    "livres": [("request", ['endsWith("createCollection")', 'k != "isPublic"']), ("request", ['endsWith("updateCollection")', 'k != "isPublic"'])],
+    # Favoris et livres : liste blanche des champs, donc ni liste ni collection publique.
+    "favoris": [
+        ("request", ['endsWith("createBookmark")', 'k in ["path", "body"]', 'k in ["title", "archived", "favourited", "note", "summary", "createdAt", "crawlPriority", "importSessionId", "source", "type", "url", "precrawledArchiveId", "text", "sourceUrl", "assetType", "assetId", "fileName"]']),
+        ("request", ['endsWith("updateBookmark")', 'k in ["path", "body"]', 'k in ["archived", "favourited", "summary", "note", "title", "createdAt", "url", "description", "author", "publisher", "datePublished", "dateModified", "text", "assetContent"]']),
+        ("request", ['endsWith("addTagsToBookmark")', 'k in ["path", "body"]', 'k in ["tags"]']),
+        ("request", ['endsWith("createList")', 'k in ["path", "body"]', 'k in ["name", "description", "icon", "type", "query", "parentId"]']),
+        ("request", ['endsWith("updateList")', 'k in ["path", "body"]', 'k in ["name", "description", "icon", "parentId", "query"]']),
+        ("request", ['endsWith("addBookmarkToList")', 'k == "path"']),
+    ],
+    "livres": [
+        ("request", ['endsWith("createCollection")', 'k in ["path", "body"]', 'k in ["name", "icon", "description"]']),
+        ("request", ['endsWith("updateCollection")', 'k in ["path", "body"]', 'k in ["name", "icon", "description"]']),
+        ("request", ['endsWith("addBooksToCollection")', 'k in ["path", "body"]', 'k in ["bookIds"]']),
+        ("request", ['endsWith("setReadStatus")', 'k in ["path", "body"]', 'k in ["bookIds", "status", "startedAt", "finishedAt"]']),
+        ("request", ['endsWith("setRating")', 'k in ["path", "body"]', 'k in ["bookIds", "rating"]']),
+        ("request", ['endsWith("saveFileProgress")', 'k in ["path", "body"]', 'k in ["percentage", "cfi", "pageNumber", "source", "positionSeconds"]']),
+    ],
     "taches": [  # PLT-1196 : PATCH de la seule liste de champs revue, jamais le titre ni le texte
         ("request", ['endsWith("updateTask")', 'k in ["path", "body"]', 'k == "task"', 'size(mcp.params.arguments.body) >= 1',
                      'k in ["done", "due_date", "repeat_after", "repeat_mode", "priority"] && mcp.params.arguments.body[k] != null']),
