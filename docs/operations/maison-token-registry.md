@@ -35,6 +35,20 @@ registre est ouvert le 2026-12-14 en dates **déclarées** (pas d'accès au clus
 | `hassio-oidc-client-secret` — secret client OIDC de Home Assistant (Authentik), et le bundle `secrets.yaml` que l'ExternalSecret en dérive | Paul (Authentik et Home Assistant) | Doppler `cluster/prd`, clé `APP_HASSIO_OAUTH_CLIENT_SECRET`, lue par l'ExternalSecret `hassio-secrets` (namespace `home-assistant`), qui écrit le Secret `hassio-secrets` (clé `secrets.yaml`, template) avec les deux entrées OIDC `ha_oidc_client_id` et `ha_oidc_client_secret` | aucune | aucune | non relue | non relue | `hassio-secrets::secrets.yaml` (bundle), `hassio-secrets::ha_oidc_client_id` et `hassio-secrets::ha_oidc_client_secret` — Secret `hassio-secrets` (namespace `home-assistant`) | Manuel : rotation coordonnée du client OIDC Authentik et de Home Assistant ; l'entrée `ha_oidc_client_id` est publique et ne se rote pas | `k8s/applications/automation/hassio/external-secret.yaml` |
 | `polyfin-oidc-client-secret` — secret client OIDC du fournisseur d'identité Polyfin | Paul (Authentik et Polyfin ; Polyfin est géré par OpenTofu dans homelab-infra) | Doppler `cluster/prd`, clé `APP_POLYFIN_OIDC_CLIENT_SECRET`, lue par l'ExternalSecret `authentik-blueprint-polyfin` (namespace `auth`) ; la même clé est lue par le serveur Polyfin, hors cluster | aucune | aucune | non relue | non relue | `authentik-blueprint-polyfin::POLYFIN_OIDC_CLIENT_SECRET` — Secret `authentik-blueprint-polyfin` (namespace `auth`) | Manuel : rotation coordonnée du client OIDC Authentik et du fournisseur d'identité Polyfin | `k8s/infrastructure/auth/authentik/extra/polyfin-oidc-externalsecret.yaml` ; `k8s/applications/media/polyfin/README.md` |
 
+## Jeton hors manifestes : poste de l'agent (PRD-103)
+
+Un jeton du chantier ne se déclare dans aucun manifeste de ce dépôt, donc le
+contrat ne le collecte pas. Il reste listé ici, sans valeur, pour que la revue
+des jetons le voie.
+
+- Jeton long-lived Home Assistant de l'utilisateur `agent-maison` (sans droit
+  administrateur), nom `agent-maison-mac-<date>`, 90 jours. Propriétaire : Paul.
+  Emplacement logique : Doppler `cluster/prd`, clé `HA_AGENT_TOKEN`. Échéance
+  relue : non relue. Renouvellement : manuel, `rotate --confirmed` du plugin
+  `homelab-ops` (agent-harness, skill `ha-token-rotate`), tous les 60 à 90 jours ;
+  l'outil révoque les anciens `agent-maison-mac-*` et ne touche jamais les
+  jetons `ha-mcp-*` du cluster.
+
 ## Ce que le registre ne porte pas
 
 Aucune valeur de jeton, de secret ou de mot de passe ; aucune valeur
