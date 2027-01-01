@@ -6,7 +6,7 @@ CREATE SCHEMA IF NOT EXISTS mes_applications;
 CREATE TABLE IF NOT EXISTS mes_applications.cle_assistant (
   user_id integer PRIMARY KEY, key_id integer NOT NULL, key_hash text NOT NULL);
 
--- Jeton BookOrbit 3.13.0 (server/src/modules/api-key/api-key-token.ts) : « bok_ » + 43 caracteres base 62 + somme CRC32 en
+-- Jeton BookOrbit 3.14.0 (server/src/modules/api-key/api-key-token.ts) : « bok_ » + 43 caracteres base 62 + somme CRC32 en
 -- 6 caractères base 62. Le secret est le nombre sha256(graine:bookorbit:sujet) lu en hexadécimal (62^43 > 2^256). Le traducteur
 -- de la passerelle (traducteur.py) fait le même calcul : les deux doivent rester identiques.
 CREATE OR REPLACE FUNCTION mes_applications.base62(v numeric, n integer) RETURNS text
