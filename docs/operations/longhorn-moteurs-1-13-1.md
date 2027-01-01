@@ -489,6 +489,14 @@ kc delete namespace "$NS"
 
 `NOT_PROVEN` : que Longhorn accepte de créer un volume sur un moteur qui n'est plus le moteur par défaut, et que le PV statique avec `longhorn-static` lie le PVC sans autre réglage. Le volume reconstructible, lui, n'apparaît jamais dans la suppression.
 
+#### Résultat de la deuxième tentative (2027-01-01, 22:27 à 22:30 UTC) : `BLOCKED` pour les volumes jetables, `PASS` partiel pour le volume reconstructible
+
+- Porte ouverte sur 3 relevés (22:23, 22:25, 22:27 : 0 runner, CPU 29/27/24 %, mémoire demandée 81/82/81 %). Tête de la PR relue : `c965a4e2…`. Namespace, quota et politique créés à 22:27:58 ; objets `Volume`, PV et PVC créés à 22:28:03 (`Bound`). Aucun Pod créé.
+- **Longhorn a remplacé le moteur demandé** : les deux objets `Volume` créés avec `spec.image: …v1.12.1` portent `spec.image` et `status.currentImage` = `…v1.13.1` dès la création (contrôle obligatoire, 5 s après). Conformément à la règle, arrêt sans insister : pas de Pod, pas de mise à jour en ligne testée. Les volumes jetables **ne permettent pas** de tester 1.12.1 → 1.13.1 sur ce gestionnaire.
+- Nettoyage (22:28:22 à 22:28:55) avec la suppression bornée, trois contrôles passés par PVC : PVC, PV, `Volume` supprimés par nom, namespace supprimé. Restant : 0 volume `essai`, 0 PV `essai`, namespace absent.
+- **Volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362`** (détaché à 22:29 : aucun runner ne le montait, 0 runner `Running`, 0 Pod `Pending`, CPU 26 %, mémoire demandée 81 %). Mise à jour **hors ligne** (non en ligne comme prévu : le volume était détaché) : avant `detached unknown`, `spec.image` et `status.currentImage` = v1.12.1 ; patch de `spec.image` à 22:29:19 ; à 22:29:22 (3 s) : `status.currentImage` = v1.13.1, `detached`. `PASS` : mise à jour hors ligne de la méthode `spec.image` sur un volume réel, 3 s, sans erreur. `NOT_PROVEN` : l'attachement sous le moteur 1.13.1 et la lecture du cache par un runner (au prochain Pod de runner : contrôler `healthy`) ; la mise à jour **en ligne** ; la pause d'écriture ; les sommes SHA-256 (aucun volume d'essai n'a existé).
+- Conséquence pour la suite : l'essai en ligne demande un volume existant en 1.12.1 : choisir un autre volume reconstructible attaché (par exemple un cache CI monté pendant un créneau) ou un volume `drill-*` encore en 1.12.1 (il en reste parmi les 50 détachés, à attacher par un Pod d'essai).
+
 #### Charge du nœud : ce que « 94 % de CPU » et « mémoire pleine » signifient pour les phases 1 à 4
 
 Relevé en lecture seule, 2027-01-01 18:12 UTC :
