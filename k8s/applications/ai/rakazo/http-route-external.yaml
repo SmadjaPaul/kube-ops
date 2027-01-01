@@ -13,6 +13,11 @@ spec:
     # le 23/12 sur la Gateway internal : 503). Garde : tests/harness/rakazo-route-contract-test.sh.
     - matches:
         - path: {type: PathPrefix, value: /api/v1/plugin-submissions}
+        # PLT-1146 : lecture sans compte d'une page Rakazo par son lien (« Anyone with the link »), fermee sur Internet
+        # seulement. Les pages ouvertes par un compte connecte passent par d'autres chemins. docs/operations/rakazo-pages.md.
+        - path: {type: PathPrefix, value: /api/v1/pages/shared}
+        # Le meme chemin encode (%73hared) : un identifiant de page n'a jamais de `%`.
+        - path: {type: RegularExpression, value: '/api/v1/pages/[^/]*%.*'}
         # Formes non normalisees du meme chemin : encodage au debut du chemin, `.` et `..`, `\`, `#`, `//`.
         - path: {type: RegularExpression, value: '/(api/(v1/)?)?[^/]*%.*'}
         - path: {type: RegularExpression, value: '.*([\\#]|//).*|.*/(\.|%2[eE]){1,2}(/.*)?'}

@@ -1,4 +1,4 @@
-# HARNESS_COMMIT : commit de merge d’agent-harness#386 (PLT-1167).
+# HARNESS_COMMIT : commit de merge d’agent-harness#398 (PLT-1065).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -71,11 +71,18 @@ spec:
                   sed -n 's/^ERREUR /ERROR factory-dora: /p' /work/*.log
                   [ "$collected" -eq 0 ] || exit 1
                   python3 scripts/factory_dora.py --dir /work/events --format prometheus \
-                    --prometheus http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+                    --prometheus http://kube-prometheus-stack-prometheus.monitoring.svc:9090 > /work/releve.prom
+                  cat /work/releve.prom
+                  # PLT-1065 : la lecture du lundi, en WARNING pour que Grafana Cloud la garde. Son échec ne perd pas le relevé.
+                  if python3 scripts/factory_score.py /work/releve.prom > /work/score.md; then
+                    sed -n 's/^./WARNING factory-score: &/p' /work/score.md
+                  else
+                    echo "ERROR factory-dora: lecture du score en échec"
+                  fi
               env:
                 - {name: HOME, value: /work}
                 - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-                - {name: HARNESS_COMMIT, value: "b16d7716efda55988c086563c4ea2dcd47e18640"}
+                - {name: HARNESS_COMMIT, value: "e2450329ae770729e5bef766ac588bed3e0d6950"}
                 - {name: FACTORY_CLUSTER, value: homelab}
                 # Copie de agentgateway/cost-catalog.yaml (USD/M : entrée, sortie, cache lu) ; le contrat refuse un écart.
                 - name: FACTORY_TARIFF

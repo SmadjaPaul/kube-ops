@@ -1,0 +1,21 @@
+# PLT-399 : seul le webhook GitHub est joignable depuis Internet ; l'interface reste sur la Gateway internal
+# (http-route.yaml). POST sur le chemin exact /api/webhook, signature HMAC verifiee par Argo CD
+# (webhook.github.secret). Retour arriere : retirer ce fichier de kustomization.yaml.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argocd-webhook
+  namespace: argocd
+spec:
+  parentRefs:
+    - name: external
+      namespace: gateway
+  hostnames:
+    - argocd.smadja.dev
+  rules:
+    - matches:
+        - path: {type: Exact, value: /api/webhook}
+          method: POST
+      backendRefs:
+        - name: argocd-server
+          port: 80
