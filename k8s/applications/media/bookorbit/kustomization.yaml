@@ -5,7 +5,7 @@ resources:
   - database.yaml
   - backup-r2.yaml
   - backup.yaml
-  - backup-r2-initial.yaml
+  - backup-r2-retry.yaml
   - external-secret.yaml
   - app.yaml
   - networkpolicy.yaml
