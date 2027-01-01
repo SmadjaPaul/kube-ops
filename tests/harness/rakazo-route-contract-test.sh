@@ -2,7 +2,7 @@
 # PLT-985: /api/v1/plugin-submissions is an upstream public route that this instance does not need.
 # The rendered application must hold exactly two HTTPRoutes, one on Gateway internal and one on Gateway
 # external (no Cloudflare Access, D-2026-12-25-03). In both, the first rule has no backend and stops that path,
-# non-normalized forms included. Only the Gateways and the node reach the web Pod, on its port only.
+# non-normalized forms included. The external route alone also stops pages shared by link (PLT-1146). Only the Gateways and the node reach the web Pod, on its port only.
 # Read-only, no cluster access. Self-test: unsafe copies must be refused.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -20,9 +20,10 @@ routes() {
   yq -o=json -I=0 'select(.kind == "*Route" or .kind == "Ingress")' | jq -sc .
 }
 
-# rules_ok ROUTE_JSON -> exactly two rules: the block without backend, then the catch-all to web.
+# rules_ok ROUTE_JSON SHARED_BLOCKED -> exactly two rules: the block without backend, then the catch-all to web.
+# SHARED_BLOCKED (true or false): whether pages shared by link must be stopped or must pass.
 rules_ok() {
-  jq -e '
+  jq -e --argjson shared "$2" '
     def blocks($path): any(.[].path;
       (.type == "PathPrefix" and (.value as $v | $path == $v or ($path | startswith($v + "/"))))
       or (.type == "RegularExpression" and (.value as $v | $path | test("^(?:" + $v + ")$"))));
@@ -41,7 +42,10 @@ rules_ok() {
              "/api/v1/plugin-submissions#x"); . as $p | $m | blocks($p))
       and all(("/", "/api/v1/models", "/api/v1/bots/a%20b", "/api/mcp", "/rpc/bots/list",
                "/api/auth/callback/oidc", "/assets/a..b.js",
-               "/.well-known/oauth-authorization-server"); . as $p | $m | blocks($p) | not))
+               "/.well-known/oauth-authorization-server",
+               "/page/a", "/api/v1/pages/a/app.webmanifest"); . as $p | $m | blocks($p) | not)
+      and all(("/api/v1/pages/shared/abc", "/api/v1/pages/shared/abc/images/1");
+              . as $p | ($m | blocks($p)) == $shared))
   ' <<<"$1" >/dev/null
 }
 
@@ -51,7 +55,7 @@ active_ok() {
     and (map({(.metadata.name): .spec.parentRefs}) | add) == {
       "rakazo": [{"name": "internal", "namespace": "gateway"}],
       "rakazo-external": [{"name": "external", "namespace": "gateway"}]}' <<<"$1" >/dev/null || return 1
-  rules_ok "$(jq -c '.[0]' <<<"$1")" && rules_ok "$(jq -c '.[1]' <<<"$1")"
+  rules_ok "$(jq -c '.[0]' <<<"$1")" false && rules_ok "$(jq -c '.[1]' <<<"$1")" true
 }
 
 # ingress_ok POLICIES_JSON -> the web Pod accepts the Gateways and the node on 5173, and no policy adds a source.
@@ -82,6 +86,7 @@ mutations=(
   'del(.[1].spec.rules[0])'
   'del(.[1].spec.rules[0].matches[1])'
   'del(.[1].spec.rules[0].matches[2])'
+  'del(.[1].spec.rules[0].matches[3])'
   '.[1].spec.rules[0].matches[0].method = "GET"'
   ".[1].spec.rules[0].backendRefs = $web"
   '.[0].spec.parentRefs[0].name = "external"'
