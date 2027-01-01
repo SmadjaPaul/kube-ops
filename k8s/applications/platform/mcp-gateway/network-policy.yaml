@@ -181,7 +181,7 @@ spec:
             app.kubernetes.io/name: essai-cartes-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
-    # Everyday-life calculations, read only (PRD-243 to PRD-246): routes `budget` and `taches`.
+    # Everyday-life calculations, read only (PRD-243 to PRD-245): route `taches`.
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: mcp-gateway
