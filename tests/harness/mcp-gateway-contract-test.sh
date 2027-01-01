@@ -1210,12 +1210,15 @@ CALCULEES = {
                               "backendAuth": {"key": {"expression": 'sha256.encode("${PINEPODS_ASSISTANT_SEED:-absent}:pinepods:" + jwt.courriel_podcasts)',
                                                       "location": {"header": {"name": "Api-Key"}}}}}),
 }
-# Vie courante (PRD-243 a 245) : un calcul sans cle ni donnee lue, ajoute a la route `taches`.
+# Vie courante (PRD-243 a 246) : deux calculs en lecture seule, ajoutes a des routes existantes. `abonnements` lit Sure avec la meme
+# cle calculee que `budget` ; `echeances` ne recoit aucune cle.
 VIE_URL = "http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000"
 VIE_COURANTE = {
+    "abonnements": ("budget", CALCULEES["budget"][1]),
     "echeances": ("taches", {"requestHeaderModifier": {"remove": ["authorization", "x-api-key", "x-cle-personnelle", "x-recettes-key"]},
                              "http": {"requestTimeout": "10s"}}),
 }
+RAKAZO["budget"][2]["abonnements"] = ("analyser_abonnements", f"{VIE_URL}/abonnements/mcp", None)
 SEED_GUARD = lambda v, route="": (' && has(jwt.courriel_podcasts) && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32' if route == "podcasts"
                                   else ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32')
 if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade", BUDGET_READS + " " + BUDGET_WRITES, re.I):
@@ -1325,8 +1328,8 @@ if {r["name"]: t["policies"] for r in routes for b in r["backends"] for t in b["
     errors.append("budget, taches: cle differente de celle revue (graine:application:sujet signe), ou lue d'un en-tete colle")
 if [(r["name"], t["name"], t["policies"]) for r in routes for b in r["backends"] for t in b["mcp"]["targets"] if t["name"] in VIE_COURANTE] \
         != [(route, cible, politiques) for cible, (route, politiques) in VIE_COURANTE.items()] or any(
-        b["mcp"].get("failureMode") != "failOpen" for r in routes if r["name"] == "taches" for b in r["backends"]):
-    errors.append("vie courante: route, cle ou en-tetes differents de ceux revus, ou calcul en panne qui ferme Vikunja")
+        b["mcp"].get("failureMode") != "failOpen" for r in routes if r["name"] in ("budget", "taches") for b in r["backends"]):
+    errors.append("vie courante: route, cle ou en-tetes differents de ceux revus, ou calcul en panne qui ferme Sure ou Vikunja")
 photos_api = json.load(open(f"{app}/immich-openapi.json"))
 if {(p, m, op["operationId"]) for p, item in photos_api["paths"].items() for m, op in item.items()} != {
         ("/search/metadata", "post", "searchPhotos"), ("/search/smart", "post", "searchPhotosByText"),

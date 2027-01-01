@@ -141,12 +141,12 @@ data:
                 - text/strong
                 - review/default
               budgets:
-                # 700k tokens/UTC day: about 7 % of the MiniMax week per day, about half of the week
-                # (estimate, docs/operations/minimax-quota.md); the last review can exceed it. Past it the gate gives no verdict until 00:00 UTC.
+                # 2M tokens/24 h (was 700k, sized for M4): the reviewer is DeepSeek-Flash, under 1.5 % of the
+                # MiniMax week per million, so at most 3 % per day (docs/operations/minimax-quota.md); the last review can exceed it. Past it the gate gives no verdict until 00:00 UTC.
                 - name: review-gate-daily-tokens
                   limit:
                     unit: Tokens
-                    amount: 700000
+                    amount: 2000000
                   window:
                     rolling: 24h
                   onBudgetExceeded: Block
@@ -568,7 +568,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-1101-default-deepseek-v1-plt-978-sentinel-retired-librechat-hermes-retired-v1-review-gate-700k-v1-famille-deepseek-flash-v1-review-deepseek-v1-plt-985-rakazo-deepseek-first-v1-rakazo-images-v1
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-1101-default-deepseek-v1-plt-978-sentinel-retired-librechat-hermes-retired-v1-review-gate-2m-v1-famille-deepseek-flash-v1-review-deepseek-v1-plt-985-rakazo-deepseek-first-v1-rakazo-images-v1
         # PLT-1115: the persons and their daily cap, copied from the keys above. A changed level or a revoked key
         # restarts the gateway; the test refuses a difference.
         checksum/agentgateway-personnes: p-38a9e05a83a2=200000

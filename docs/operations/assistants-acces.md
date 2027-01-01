@@ -35,7 +35,7 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 | « Ma santé » `/sante/mcp` | `mcp-sante` | `sante` | SparkyFitness | lecture | [santé](sante-assistant.md) |
 | « Mes fichiers » `/fichiers/mcp` | `mcp-fichiers` | `fichiers` | OpenCloud, dossier `Agent` | lecture (essai) | [fichiers](agent-fichiers.md) |
 | Recettes `/recettes/mcp` | `mcp-recettes` | aucune | Mealie | lecture ; clé collée par la personne | [recettes](recettes-assistant.md) |
-| Budget `/budget/mcp` | `mcp-budget` | aucune | Sure | lecture et écriture courante, sans suppression ; clé calculée, aucun geste | [budget](budget-assistant.md) |
+| Budget `/budget/mcp` | `mcp-budget` | aucune | Sure | lecture et écriture courante, sans suppression ; clé calculée, aucun geste | [budget](budget-assistant.md), [abonnements](vie-courante-assistant.md) |
 | Favoris `/favoris/mcp` | `mcp-favoris` | aucune | Karakeep | lecture et écriture, sans suppression ni liste publique ; clé calculée | [modules](assistants-modules.md) |
 | Tableaux `/tableaux/mcp` | `mcp-tableaux` | aucune | Grist | lecture ; ajouter et modifier des lignes ; clé calculée | [modules](assistants-modules.md) |
 | Tâches `/taches/mcp` | `mcp-taches` | aucune | Vikunja | lecture et écriture, sans suppression ; clé calculée | [modules](assistants-modules.md), [vie courante](vie-courante-assistant.md) |
