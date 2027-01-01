@@ -38,6 +38,17 @@ class Relais(unittest.TestCase):
         self.assertEqual(relais.envelope_sender(msg(From="Po <po@exemple.org>")), "po@exemple.org")
         self.assertEqual(relais.envelope_sender(msg(Return_Path="<b@x.org>", From="c@x.org")), "b@x.org")
 
+    def test_expediteur_automatique_reste_vide(self):
+        repondre = ["reply+abc@al.smadja.dev"]
+        self.assertEqual(relais.envelope_sender(msg(From="po@exemple.org"), repondre), "po@exemple.org")
+        self.assertEqual(relais.envelope_sender(msg(From="MAILER-DAEMON@x.org"), repondre), "<>")
+        self.assertEqual(relais.envelope_sender(msg(From="po@exemple.org", Auto_Submitted="auto-replied"), repondre), "<>")
+        self.assertEqual(relais.envelope_sender(msg(From="po@exemple.org"), ["bounce+abc@al.smadja.dev"]), "<>")
+        self.assertEqual(relais.envelope_sender(msg(From="po@exemple.org"), ["sl+abc@al.smadja.dev"]), "<>")
+        m = msg(From="po@exemple.org")
+        m.replace_header("Content-Type", "multipart/report")
+        self.assertEqual(relais.envelope_sender(m, repondre), "<>")
+
 
 class Archive(unittest.TestCase):
     class Imap:
