@@ -40,6 +40,7 @@ spec:
               valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
             - {name: TEMP_DIR, value: /tmp}
             - {name: TLDEXTRACT_CACHE, value: /tmp/tldextract}
+            - {name: TLDEXTRACT_CACHE_TIMEOUT, value: "2"}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -65,6 +66,7 @@ spec:
               valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
             - {name: TEMP_DIR, value: /tmp}
             - {name: TLDEXTRACT_CACHE, value: /tmp/tldextract}
+            - {name: TLDEXTRACT_CACHE_TIMEOUT, value: "2"}
           ports:
             - {name: http, containerPort: 7777}
           securityContext:
@@ -134,6 +136,7 @@ spec:
               valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
             - {name: TEMP_DIR, value: /tmp}
             - {name: TLDEXTRACT_CACHE, value: /tmp/tldextract}
+            - {name: TLDEXTRACT_CACHE_TIMEOUT, value: "2"}
           ports:
             - {name: smtp, containerPort: 20381}
           securityContext:
@@ -198,6 +201,7 @@ spec:
               valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
             - {name: TEMP_DIR, value: /tmp}
             - {name: TLDEXTRACT_CACHE, value: /tmp/tldextract}
+            - {name: TLDEXTRACT_CACHE_TIMEOUT, value: "2"}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
