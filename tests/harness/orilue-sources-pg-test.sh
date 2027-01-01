@@ -64,7 +64,7 @@ for f in sparkyfitness-read sparkyfitness-load vikunja-read vikunja-load; do
 done
 
 run() { # <source> : lecture sous le rôle de la source, puis chargement sous orilue ; job_rc, job_out
-  rm -f "$work/run/"*
+  rm -f "${work:?}/run/"*
   job_rc=0
   job_out="$(cd "$work/run" && as orilue_lecture "$1" -f "$work/sql/$1-read.sql" 2>&1 &&
     as orilue orilue -f "$work/sql/$1-load.sql" 2>&1)" || job_rc=$?
