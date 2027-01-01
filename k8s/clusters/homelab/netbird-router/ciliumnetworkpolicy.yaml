@@ -85,7 +85,7 @@ spec:
                 highwater, immich, karakeep, keda, matrix,
                 mcp-gateway, media, miniflux, monitoring, music-assistant, ntfy, opencloud,
                 optio,
-                paperless, pinepods, rhdh-poc, rustical-pilot, silverbullet, svc-idp-e2e,
+                paperless, pinepods, resume, rhdh-poc, rustical-pilot, silverbullet, svc-idp-e2e,
                 vikunja, wellness]
       toPorts:
         - ports: [{port: "80", protocol: TCP}, {port: "2283", protocol: TCP}, {port: "3000", protocol: TCP},
