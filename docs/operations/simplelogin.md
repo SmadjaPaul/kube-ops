@@ -27,7 +27,7 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 - Le relais déplace un refus 5xx vers le dossier IMAP `Rejetes` (vérifié par test unitaire, cas « refuse », et prouvé RUNTIME le 01/01/2027 : `550 SL E515`, message rangé dans `Rejetes`). Surveiller la taille de `Rejetes` : un envahissement par du spam n'atteint ni SimpleLogin ni le quota d'envoi.
 - `al.smadja.dev` cloisonne les sites entre eux, mais ne rend pas anonyme : le domaine désigne po. Pour un service où le domaine ne doit pas se relier à po, utiliser un alias d'un domaine public partagé, sur demande expresse.
 - Alias vers la boîte Migadu de po par défaut. Le compte e-mail d'un grand fournisseur n'est plus utilisé. Hors alias (boîte directe) : tout ce qui doit marcher sans le homelab (banque, impôts, comptes d'hébergeurs, récupération de l'accès au coffre).
-- Création par un agent : par l'API de SimpleLogin (clé d'API par personne, créée depuis son compte). Prouvé RUNTIME le 01/01/2027 (alias créé par ). Le GET  renvoyait 500 (cache tldextract en lecture seule, correctif #3554).
+- Création par un agent : par l'API de SimpleLogin (clé d'API par personne, créée depuis son compte). Prouvé RUNTIME le 01/01/2027 (alias créé par `POST /api/alias/random/new`). Le `GET /api/v5/alias/options` renvoyait 500 (cache tldextract en lecture seule, correctif #3554).
 - Limites Migadu : le plan Micro (200 réceptions et 20 envois par jour) est trop juste pour environ 50 personnes avec une réception généralisée ; Mini (1 000 et 100) est le minimum probable. Le gouverneur plafonne l'envoi à 70 % de `RELAY_DAILY_LIMIT`.
 
 ## Procédure pour toutes les personnes (validée par po le 01/01/2027, la même pour po)
