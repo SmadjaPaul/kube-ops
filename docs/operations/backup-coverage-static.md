@@ -5,8 +5,8 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 79
-- PVC couverts vers R2 : 53
+- PVC déclarés : 80
+- PVC couverts vers R2 : 54
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -71,6 +71,7 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | postmill | postmill-valkey | longhorn-fast | 2Gi | postmill | Velero(velero-daily-postmill) + Longhorn(persistent-offsite-backup-weekly) | - | USEFUL — Inngest queue with scheduled posts |
 | rakazo | rakazo-data | longhorn-fast | 30Gi | rakazo | Velero(velero-daily-rakazo) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Memoire et fichiers de l agent Rakazo (PLT-985) |
 | recos | recos-data | longhorn-fast | 1Gi | recos | Velero(velero-daily-recos) + Longhorn(persistent-offsite-backup-weekly) | - | USEFUL — Polyfin links and imported Spotify history, rebuilt only if each person links and uploads again (SQLite) |
+| resume | resume-data | longhorn-fast | 2Gi | resume | Velero(velero-daily-resume) + Longhorn(persistent-offsite-backup) | - | USEFUL — Images and files uploaded to the CV editor; CV content itself is in the resume database of pg-shared-homelab |
 | romm | romm-assets | longhorn-fast | 20Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-weekly) | - | USEFUL — Saves, states and screenshots |
 | romm | romm-library | longhorn-bulk | 100Gi | romm | Velero(velero-daily-romm) + Longhorn(persistent-offsite-backup-weekly) | - | USEFUL — ROM library, hard to rebuild |
 | romm | romm-postgresql-1 | longhorn-fast | 10Gi | romm | CNPG(R2) | - | USEFUL — RomM metadata database |

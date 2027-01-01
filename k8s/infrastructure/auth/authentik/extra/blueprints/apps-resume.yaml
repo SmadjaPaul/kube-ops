@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# PRD-176 : OIDC privé de l'éditeur de CV (Reactive Resume). L'identifiant client est un littéral Git ;
+# le secret client naît dans le cluster (source oidc-resume, ESO), aucune valeur dans Git.
+version: 1
+metadata:
+  name: Apps - Resume
+entries:
+  # Groupe dédié : les membres sont ajoutés dans Authentik par Paul ; le blueprint ne pose aucun `users`.
+  - id: resume_group
+    model: authentik_core.group
+    identifiers: {name: resume}
+    attrs: {name: resume, is_superuser: false}
+  - id: resume_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers:
+      name: k8s.smadja.dev/catalog/resume
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: resume
+      client_secret: !Env RESUME_OIDC_CLIENT_SECRET
+      # Callback documenté par Reactive Resume : APP_URL + /api/auth/callback/custom.
+      redirect_uris:
+        - {url: https://cv.smadja.dev/api/auth/callback/custom, matching_mode: strict}
+      sub_mode: hashed_user_id
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "email"]]
+  - id: resume_application
+    model: authentik_core.application
+    identifiers: {slug: resume}
+    attrs:
+      name: Éditeur de CV
+      group: Professionnel
+      meta_launch_url: https://cv.smadja.dev
+      provider: !KeyOf resume_provider
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf resume_application, group: !KeyOf resume_group}
+    attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf resume_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 100}

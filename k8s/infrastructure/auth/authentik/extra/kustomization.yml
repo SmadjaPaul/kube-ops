@@ -32,6 +32,7 @@ resources:
   - oidc-recos.yaml
   - oidc-fantomes.yaml
   - oidc-immich--accueil.yaml
+  - oidc-resume.yaml
 
 generatorOptions:
   disableNameSuffixHash: false
@@ -105,6 +106,7 @@ configMapGenerator:
       - ./blueprints/apps-rakazo.yaml
       - ./blueprints/apps-orilue-api.yaml
       - ./blueprints/apps-postmill.yaml
+      - ./blueprints/apps-resume.yaml
       - ./blueprints/apps-highwater.yaml
       # PLT-805 : OIDC interne SilverBullet (secret client genere par Authentik).
       - ./blueprints/apps-silverbullet.yaml

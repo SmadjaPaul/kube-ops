@@ -59,6 +59,7 @@ recos	recos-data	USEFUL	Polyfin links and imported Spotify history, rebuilt only
 fantomes	fantomes-data	USEFUL	Letters and replies sent to data brokers; the originals stay in each mailbox (SQLite)
 postmill	postmill-uploads	USEFUL	Media uploaded to Postmill before the move to R2; this volume keeps its backup
 postmill	postmill-valkey	USEFUL	Inngest queue with scheduled posts
+resume	resume-data	USEFUL	Images and files uploaded to the CV editor; CV content itself is in the resume database of pg-shared-homelab
 atelier-video	atelier-video-donnees	USEFUL	SQLite database, source videos and renders; consistent DB copy by Velero pre-hook; cluster restore not proven
 atelier-video	atelier-video-modeles	REBUILDABLE	Transcription model, downloaded again with a pinned SHA-256
 romm	romm-assets	USEFUL	Saves, states and screenshots

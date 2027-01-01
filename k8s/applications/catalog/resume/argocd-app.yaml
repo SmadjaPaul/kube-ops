@@ -1,0 +1,4 @@
+name: resume
+namespace: resume
+postMerge: notify
+preview: false
