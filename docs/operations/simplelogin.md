@@ -6,8 +6,8 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 
 - Manifestes : `k8s/applications/tools/simplelogin`. `base` et `database` ne dépendent d'aucun cluster ; `oke` porte le
   volume, le dossier de l'archive et la source des secrets.
-- Image : `images/simplelogin` (l'image officielle est `amd64` seulement, OKE est `arm64`). Le digest est posé dans
-  `base/deployment.yaml` et `base/relais.yaml` après la publication.
+- Image : `images/simplelogin` (l'image officielle est `amd64` seulement, OKE est `arm64`). Le digest de l'index (`4.85.4@sha256:20b3d64e…`, version a448ffb) est posé dans
+  `base/deployment.yaml` et `base/relais.yaml`.
 - Réception : Migadu reçoit `al.smadja.dev` et range tout dans la boîte `relais@al.smadja.dev` (règle `*`). Le relais
   (`relais/relais.py`) lit cette boîte par IMAP et remet chaque message à l'`email_handler`, destinataire d'origine en
   enveloppe. Aucun port 25 ouvert. Le message traité passe dans le dossier `Traites`.

@@ -23,7 +23,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: relais
-          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:A_REMPLACER_PAR_LE_DIGEST_PUBLIE
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
           command: [/code/.venv/bin/python, -I, /scripts/relais.py]
           env:
             - {name: IMAP_HOST, value: imap.migadu.com}
@@ -68,7 +68,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: gouverneur
-          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:A_REMPLACER_PAR_LE_DIGEST_PUBLIE
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
           command: [/code/.venv/bin/python, -I, /scripts/gouverneur.py]
           env:
             - name: DB_URI
