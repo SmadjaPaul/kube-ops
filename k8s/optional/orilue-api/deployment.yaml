@@ -29,14 +29,13 @@ spec:
           image: ghcr.io/smadjapaul/orilue-api:f54a3b6fe84cdb1e31657d1300781f6d9850aaaa@sha256:6eb7403ad12f233e22842cda7204ae378bacaed6700bc05f211fee3125997000
           ports: [{name: http, containerPort: 8080, protocol: TCP}]
           # Noms lus par l'image (src/orilue/entrypoints/api/settings.py) ; libpq lit PG* (Secret).
-          # ORILUE_OIDC_DELEGATED_PARTIES : TEMPORAIRE, client fictif de la preuve (PLT-1182). Absent, tout jeton d'agent est refuse.
+          # ORILUE_OIDC_DELEGATED_PARTIES est absent : tout jeton d'agent est refuse.
           env:
             - {name: ORILUE_OIDC_ISSUER, value: "https://auth.smadja.dev/application/o/orilue-api/"}
             - {name: ORILUE_OIDC_AUDIENCE, value: orilue-api}
             - {name: ORILUE_OIDC_JWKS_URL, value: "https://auth.smadja.dev/application/o/orilue-api/jwks/"}
             - {name: ORILUE_OIDC_AUTHORIZED_PARTIES, value: orilue-api}
             - {name: ORILUE_READ_SCOPE, value: orilue.read}
-            - {name: ORILUE_OIDC_DELEGATED_PARTIES, value: orilue-proof-agent}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
           envFrom: [{secretRef: {name: orilue-api-db}}]
           # Les trois routes exigent un jeton : les sondes testent le port, ouvert apres le controle de la base.
