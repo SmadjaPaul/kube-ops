@@ -74,7 +74,7 @@ def cycle(cfg):
             imap.uid("COPY", uid, DONE_FOLDER)
             imap.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
         imap.expunge()
-        with open(HEARTBEAT, "w") as fh:  # lu par la sonde : un tour reussi
+        with open(HEARTBEAT, "w", encoding="utf-8") as fh:  # lu par la sonde : un tour reussi
             fh.write(str(int(time.time())))
     finally:
         try:

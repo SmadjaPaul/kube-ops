@@ -1,20 +1,20 @@
 # Capacite d'OKE (PLT-760). Pas un manifeste : lu par scripts/check-argo-app-descriptors.sh et
 # scripts/oke-capacity.sh. Budget des apps = allocatable - socle - reserve (aucune limite saisie a la main).
 # CPU en millicores, memoire en Mi.
-nodes: 1                        # Terraform oracle-a1 : pool de taille 1, quota A1 = la taille du noeud
-allocatable:                    # kube_node_status_allocatable{cluster="oracle-a1"}, releve le 2026-12-07
-  cpu: 1830
-  memory: 8650
-  pods: 35
+nodes: 2                        # deux noeuds de 1 OCPU / 6 Go dans le meme quota A1 (homelab-infra#1366, PRD-236)
+allocatable:                    # kube_node_status_allocatable{cluster="oracle-a1"}, somme des deux noeuds, releve le 2027-01-01
+  cpu: 1680
+  memory: 8837
+  pods: 62                      # 31 par noeud (cartes reseau VNIC) ; l'allocatable affiche 70, la limite reelle est 31 par noeud
 socle:
   rendered:                     # verifie contre le rendu par scripts/oke-capacity.sh (dossiers de l'ApplicationSet + bootstrap)
     cpu: 590
     memory: 2238
     pods: 23                    # 20 permanents + 1 runner ARC + 1 listener ARC + 1 place partagee par les CronJobs
   okeManaged:                   # pods kube-system poses par OKE, hors Git
-    cpu: 400                    # NON MESURE : provision de 50m par pod (usage p95 releve : 19m). A remplacer par les requests reelles.
-    memory: 1047                # pic 7 jours de container_memory_working_set_bytes, releve le 2026-12-07
-    pods: 8
+    cpu: 900                    # NON MESURE : provision de 50m par pod (usage p95 kube-system releve le 2027-01-01 : 36m). A remplacer par les requests reelles.
+    memory: 2087                # pic 7 jours de container_memory_working_set_bytes, releve le 2027-01-01 (deux noeuds)
+    pods: 18                    # pods kube-system observes le 2027-01-01
 reserve:
   overrun:                      # usage mesure au-dessus des requests (argocd 166, cilium 97, monitoring 18 Mi)
     cpu: 0                      # usage CPU p95 du cluster entier : 101m, sous les requests

@@ -37,7 +37,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           resources:
-            requests: {cpu: 10m, memory: 64Mi}
+            requests: {cpu: 5m, memory: 48Mi}
             limits: {cpu: "1", memory: 192Mi}
           # Un tour IMAP reussi ecrit /tmp/battement ; la sonde exige un battement de moins de 10 minutes.
           readinessProbe:
@@ -100,7 +100,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           resources:
-            requests: {cpu: 10m, memory: 64Mi}
+            requests: {cpu: 5m, memory: 48Mi}
             limits: {cpu: "1", memory: 192Mi}
           readinessProbe:
             tcpSocket: {port: smtp}
