@@ -24,6 +24,7 @@ resources:
   - daily-paperless.yaml
   - daily-sure.yaml
   - daily-postmill.yaml
+  - daily-resume.yaml
   - daily-changedetection.yaml
   - daily-trek.yaml
   - daily-recos.yaml
