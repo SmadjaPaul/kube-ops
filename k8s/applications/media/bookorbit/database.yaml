@@ -6,7 +6,8 @@ metadata:
   name: bookorbit-postgresql
   namespace: media
 spec:
-  # PLT-1099 : jamais sauvegardée (décision du 26/12/2026) : ni archive WAL, ni ScheduledBackup, ni Longhorn.
+  # Sauvegarde de la base seule, sans les livres (décision de po du 01/01/2027, PRD-124) : archive WAL et
+  # ScheduledBackup vers R2 (backup-r2.yaml, backup.yaml). Longhorn reste exclu : les livres ne sont pas sauvegardés.
   # CNPG ajoute les étiquettes au PVC mais n'en retire pas : `disabled` remplace la valeur déjà posée.
   inheritedMetadata:
     labels:
@@ -43,6 +44,12 @@ spec:
       max_wal_size: "2GB"
       wal_compression: "lz4"
       archive_timeout: "15min"
+  # PLT-221 pattern (vikunja) : une seule archive WAL, sur R2.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: bookorbit-r2-store
   storage:
     size: 10Gi
     storageClass: longhorn-fast

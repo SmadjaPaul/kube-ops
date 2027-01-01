@@ -1,0 +1,69 @@
+# PRD-124 : sauvegarde de la base bookorbit-postgresql seule (sans les livres ni /appdata), archive WAL
+# et sauvegardes de base sur Cloudflare R2, bucket homelab-backup-cnpg, prefixe bookorbit/ (modèle vikunja, PLT-221).
+#
+# Identite : l'ecrivain du bucket (Object Read & Write sur homelab-backup-cnpg), deja utilise par vikunja.
+# Aucun nouveau secret Doppler : memes cles R2_CNPG_WRITER_*, et R2_S3_ENDPOINT pour l'endpoint.
+#
+# Objets : s3://homelab-backup-cnpg/bookorbit/bookorbit-postgresql/ (serverName = nom du Cluster).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: bookorbit-cnpg-r2-credentials
+  namespace: media
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: doppler-cluster
+    kind: ClusterSecretStore
+  target:
+    name: bookorbit-cnpg-r2-credentials
+    creationPolicy: Owner
+  data:
+    - secretKey: AWS_ACCESS_KEY_ID
+      remoteRef:
+        key: R2_CNPG_WRITER_ACCESS_KEY_ID
+    - secretKey: AWS_SECRET_ACCESS_KEY
+      remoteRef:
+        key: R2_CNPG_WRITER_SECRET_ACCESS_KEY
+    - secretKey: AWS_ENDPOINT_URL_S3
+      remoteRef:
+        key: R2_S3_ENDPOINT
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: bookorbit-r2-store
+  namespace: media
+spec:
+  retentionPolicy: "14d"
+  instanceSidecarConfiguration:
+    env:
+      # plugin-barman-cloud : sommes de controle flexibles non prises en charge par R2 (voir vikunja).
+      - name: AWS_REQUEST_CHECKSUM_CALCULATION
+        value: when_required
+      - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+        value: when_required
+      - name: AWS_DEFAULT_REGION
+        value: auto
+      - name: AWS_ENDPOINT_URL_S3
+        valueFrom:
+          secretKeyRef:
+            name: bookorbit-cnpg-r2-credentials
+            key: AWS_ENDPOINT_URL_S3
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+  configuration:
+    destinationPath: s3://homelab-backup-cnpg/bookorbit
+    s3Credentials:
+      accessKeyId:
+        name: bookorbit-cnpg-r2-credentials
+        key: AWS_ACCESS_KEY_ID
+      secretAccessKey:
+        name: bookorbit-cnpg-r2-credentials
+        key: AWS_SECRET_ACCESS_KEY
+    wal:
+      compression: gzip
+      maxParallel: 2
+    data:
+      compression: gzip
