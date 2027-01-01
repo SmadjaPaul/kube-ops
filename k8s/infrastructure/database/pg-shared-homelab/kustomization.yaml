@@ -27,3 +27,5 @@ resources:
   - headwind-database.yaml
   - rakazo-database.yaml
   - rakazo-conso.yaml
+  - pg-resume.yaml
+  - resume-database.yaml

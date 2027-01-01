@@ -6,13 +6,13 @@ metadata:
   name: bookorbit-postgresql
   namespace: media
 spec:
-  # PLT-1099 : jamais sauvegardée (décision du 26/12/2026) : ni archive WAL, ni ScheduledBackup, ni Longhorn.
-  # CNPG ajoute les étiquettes au PVC mais n'en retire pas : `disabled` remplace la valeur déjà posée.
+  # Base seule sauvegardée (D-2027-01-01-02, PRD-124) : archive WAL et ScheduledBackup vers R2 (backup-r2.yaml,
+  # backup.yaml), et Longhorn offsite comme Vikunja (classe IRREPLACEABLE). Les fichiers de livres restent exclus.
   inheritedMetadata:
     labels:
       recurring-job.longhorn.io/source: enabled
-      recurring-job-group.longhorn.io/no-backup: enabled
-      recurring-job-group.longhorn.io/offsite: disabled
+      recurring-job-group.longhorn.io/default: enabled
+      recurring-job-group.longhorn.io/offsite: enabled
   instances: 1
   # Rôle borné de la tâche des clés des assistants (assistant.yaml). Ses droits sont posés par le propriétaire de la
   # base ; mot de passe fait dans le cluster.
@@ -43,6 +43,12 @@ spec:
       max_wal_size: "2GB"
       wal_compression: "lz4"
       archive_timeout: "15min"
+  # PLT-221 pattern (vikunja) : une seule archive WAL, sur R2.
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: bookorbit-r2-store
   storage:
     size: 10Gi
     storageClass: longhorn-fast

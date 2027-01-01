@@ -9,14 +9,15 @@ falcosidekick:
   # already owns the phone receiver (no extra secret here). The dedicated route
   # `alertname = FalcoCritical` lives in monitoring/prometheus-stack/values.yaml.
   # Each event becomes a distinct alert (the event time is a label), so the
-  # route groups them, not falcosidekick. expireafter (2 h) stays above the
-  # route group_interval (1 h). API v1 no longer exists in Alertmanager.
+  # route groups them, not falcosidekick. No expireafter (PLT-1188): with it,
+  # falcosidekick sends endsAt without startsAt and Alertmanager copies endsAt
+  # into startsAt, 2 h in the future. Alert lifetime is the Alertmanager
+  # global.resolve_timeout (2 h). API v1 no longer exists in Alertmanager.
   config:
     alertmanager:
       hostport: http://kube-prometheus-stack-alertmanager.monitoring.svc.cluster.local:9093
       endpoint: /api/v2/alerts
       minimumpriority: critical
-      expireafter: "7200"
       extralabels: "alertname:FalcoCritical,automation:human"
       extraannotations: "runbook_url:https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#falcocritical"
   podSecurityContext:

@@ -42,6 +42,32 @@ _kube_access_not_expired() {
   [[ -z "$exp" ]] || (( exp > $(date -u +%s) ))
 }
 
+# PLT-763 : le cluster OKE écrit lui-même cette copie (et son empreinte) dans Doppler. Elle est donc traitée
+# comme une entrée non fiable : un `exec`, un `tokenFile`, un proxy ou un autre serveur ferait exécuter une
+# commande ou partir un secret du poste de l'agent. Le fichier est reconstruit avec les seuls champs admis ;
+# toute autre clé le fait refuser. Aucune sortie.
+_kube_access_rebuild_oke_kubeconfig() {
+  local file="$1" server
+  jq -e '
+    (keys - ["apiVersion", "clusters", "contexts", "current-context", "kind", "users"] == []) and
+    (.clusters | length == 1) and (.users | length == 1) and (.contexts | length == 1) and
+    (.clusters[0].cluster | keys == ["certificate-authority-data", "server"]) and
+    (.users[0].user | keys == ["token"]) and
+    ([.clusters[0].cluster[], .users[0].user.token] | all(type == "string" and length > 0))
+  ' "$file" >/dev/null 2>&1 || return 1
+  server="$(jq -r '.clusters[0].cluster.server' "$file")" || return 1
+  # shellcheck source=oke-api-server.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/oke-api-server.sh" || return 1
+  oke_api_server_valid "$server" || return 1
+  jq '{
+    apiVersion: "v1", kind: "Config",
+    clusters: [{name: "oracle-a1", cluster: (.clusters[0].cluster | {server, "certificate-authority-data"})}],
+    users: [{name: "agent-operator", user: {token: .users[0].user.token}}],
+    contexts: [{name: "agent-operator", context: {cluster: "oracle-a1", user: "agent-operator"}}],
+    "current-context": "agent-operator"}' "$file" >"$file.rebuilt" 2>/dev/null || return 1
+  mv -f -- "$file.rebuilt" "$file"
+}
+
 kube_access_cleanup() {
   if [[ -n "${KUBE_ACCESS_TMPDIR:-}" && -d "$KUBE_ACCESS_TMPDIR" ]]; then
     rm -rf -- "$KUBE_ACCESS_TMPDIR"
@@ -129,6 +155,10 @@ _materialize_canonical_operator_kubeconfig() {
     fi
     chmod 600 "$kubeconfig"
     fail_present=yes
+    if [[ "$secret" == KUBERNETES_AGENT_OPERATOR_KUBECONFIG_ORACLE_A1 ]]; then
+      fail_reason=oke_kubeconfig_shape_refused
+      _kube_access_rebuild_oke_kubeconfig "$kubeconfig" || continue
+    fi
     fail_reason=canonical_operator_fingerprint_missing
     if ! expected="$(
       DOPPLER_TOKEN="${ctok:-${DOPPLER_TOKEN:-}}" doppler secrets get "${secret}_SHA256" \

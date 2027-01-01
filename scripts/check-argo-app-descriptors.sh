@@ -61,7 +61,7 @@ oke_cluster='oracle-a1'
 oke_root_dir="$repo/k8s/clusters/$oke_cluster/argocd-root"
 oke_allowed_keys="$allowed_keys cluster disposableData"
 # Bases d'application admises sur OKE, "namespace/cluster". Chaque ajout est une decision de Paul (PRD-231).
-oke_offsite_databases='["vaultwarden/vaultwarden-db"]'
+oke_offsite_databases='["vaultwarden/vaultwarden-db", "simplelogin/simplelogin-db"]'
 
 render() { # <dir relatif> -> YAML rendu sur stdout
   local rel="$1"

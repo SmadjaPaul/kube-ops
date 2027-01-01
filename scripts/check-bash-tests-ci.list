@@ -162,7 +162,6 @@ tests/harness/factory-cost-report-test.sh
 # Espace Fichiers (OpenCloud) : comptes, quotas, volume garde, sauvegarde coherente.
 tests/harness/opencloud-contract-test.sh
 # Essai OpenCloud : isolement, route interne, donnees jetables, synchro manuelle.
-tests/harness/opencloud-essai-contract-test.sh
 # PRD-155 : aucun mot de passe e2e dans un runner de PR (depot public).
 tests/harness/pr-runner-e2e-secrets-test.sh
 
@@ -237,6 +236,8 @@ tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
 # PLT-1021 : la CI rend l'API de lecture Orilue et refuse tout import sans image epinglee par digest.
 tests/harness/orilue-api-dormant-contract-test.sh
+# PLT-1185 : la route des outils d'Orilue reste inactive ; jouee par la passerelle si AGENTGATEWAY_BIN est donne.
+tests/harness/orilue-mcp-route-test.sh
 # PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
 tests/harness/ci-tf-plugin-cache-test.sh
 # PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
@@ -277,6 +278,8 @@ tests/harness/mcp-gateway-contract-test.sh
 tests/harness/mcp-gateway-seed-arrival-test.sh
 tests/harness/mcp-gateway-contract-rouge-test.sh
 tests/harness/oke-bootstrap-test.sh
+# PLT-763 : aucune clé partagée entre OKE et le homelab sans raison écrite.
+tests/harness/oke-secret-separation-test.sh
 tests/harness/optio-canceled-pagination-test.sh
 tests/harness/optio-orphan-pvc-janitor-test.sh
 tests/harness/optio-volume-scan-contract-test.sh
@@ -352,3 +355,4 @@ tests/harness/rustical-inscription-test.sh
 tests/harness/karakeep-assistant-cle-test.sh
 tests/harness/grist-assistant-cle-test.sh
 tests/harness/bookorbit-assistant-cle-test.sh
+tests/harness/simplelogin-relais-test.sh

@@ -224,3 +224,35 @@ spec:
         - ports:
             - port: "5432"
               protocol: TCP
+---
+# PRD-124 : archive WAL et sauvegardes de base de bookorbit-postgresql vers Cloudflare R2 (modèle immich-postgresql-backup).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: bookorbit-postgresql-backup
+  namespace: media
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgresql
+      app.kubernetes.io/instance: bookorbit-postgresql
+  description: "Allow PostgreSQL WAL archiving and base backups to Cloudflare R2"
+  egress:
+    - toFQDNs:
+        # R2 EU S3 endpoint, path or virtual-hosted style; the account id stays out of this public repository.
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-cnpg.*.eu.r2.cloudflarestorage.com"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP

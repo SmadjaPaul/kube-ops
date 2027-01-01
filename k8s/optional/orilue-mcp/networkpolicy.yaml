@@ -1,0 +1,25 @@
+# PLT-1185 : entree depuis la passerelle MCP et le noeud local (sondes) ; rien d'autre, ni Gateway ni tunnel. Sortie :
+# celle de l'API de lecture (k8s/optional/orilue-api/networkpolicy.yaml, qui explique chaque regle).
+# A la mise en service : exclure `orilue-mcp` de clusterwide-dns-kubeapi, et admettre ce pod du cote de PostgreSQL.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: orilue-mcp, namespace: orilue}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: orilue-mcp}}
+  ingress:
+    - fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: mcp-gateway, app: mcp-gateway}}]
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+    - fromEntities: [host]
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+  egress:
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
+      toPorts: [{ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}], rules: {dns: [{matchName: pg-shared-homelab-rw.databases.svc.cluster.local}, {matchName: auth.smadja.dev}]}}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}}]
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    - toCIDRSet: [{cidr: 10.0.20.192/32}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik, app.kubernetes.io/component: server}}]
+      toPorts: [{ports: [{port: "9000", protocol: TCP}]}]
+  egressDeny:
+    - toEntities: [kube-apiserver]
+    - toCIDRSet: [{cidr: 10.0.0.0/8, except: [10.0.20.192/32]}]

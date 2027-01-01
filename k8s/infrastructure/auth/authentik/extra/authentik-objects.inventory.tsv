@@ -86,6 +86,7 @@ application	orilue-api
 application	backstage
 application	miniflux
 application	postmill
+application	resume
 application	highwater
 application	silverbullet
 application	lasuite-docs
@@ -112,6 +113,7 @@ application	zigbee2mqtt
 application	grist
 application	rakazo
 application	vaultwarden
+application	simplelogin
 application	hubble
 provider	authentik_providers_oauth2.oauth2provider	cloudflare-provider
 provider	authentik_providers_oauth2.oauth2provider	jellyfin
@@ -182,6 +184,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilu
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/backstage
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/miniflux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/postmill
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/resume
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/tools/highwater
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/silverbullet
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/lasuite-docs
@@ -209,6 +212,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/web/pinepods
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/grist
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/ai/rakazo
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/tools/vaultwarden
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/tools/simplelogin
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-frigate
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-media/prowlarr-proxy
 provider	authentik_providers_proxy.proxyprovider	k8s.smadja.dev/services-media/radarr-proxy
@@ -222,3 +226,7 @@ outpost	authentik Embedded Outpost
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/prowlarr
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/radarr
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/services-media/sonarr
+application	orilue-proof-agent
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-proof-agent
+application	orilue-proof-other
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-proof-other

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Échéances de santé, de voiture et d'objets (PRD-243, 244, 245). Calcul seul : aucun réseau, aucun fichier écrit.
+"""Échéances de santé, de voiture, d'objets (PRD-243, 244, 245) et de micro-entreprise (PRD-164). Calcul seul : aucun réseau, aucun fichier écrit.
 
-Usage : echeances.py sante|voiture|objet [--jour AAAA-MM-JJ] < fiche.json
+Usage : echeances.py sante|voiture|objet|freelance [--jour AAAA-MM-JJ] < fiche.json
 Sortie : {"echeances": [...], "a_completer": [...]}. Chaque échéance porte `tache`, prête pour `createTask` de Vikunja.
-Les règles viennent des pages citées (lues le 31/12/2026). Une fréquence sans source n'est jamais inventée.
+Les règles viennent des pages citées (lues le 31/12/2026 ; micro-entreprise : 01/01/2027). Une fréquence sans source n'est jamais inventée.
 Ce n'est pas un avis médical : un professionnel de santé confirme.
 """
 import argparse
@@ -20,6 +20,13 @@ VACCINS_65 = "https://www.pour-les-personnes-agees.gouv.fr/preserver-son-autonom
 DEPISTAGES = "https://www.sante.fr/agir-pour-ma-sante/depistages-organises"
 COL = "https://www.sante.fr/node/1134912"
 CONTROLE = "https://www.service-public.gouv.fr/particuliers/vosdroits/F33354"
+CA3 = "https://entreprendre.service-public.gouv.fr/vosdroits/F23566"
+FIN_RSI = "https://entreprendre.service-public.gouv.fr/actualites/A19171"
+URSSAF = "https://entreprendre.service-public.gouv.fr/vosdroits/F23257"
+CFE = "https://entreprendre.service-public.gouv.fr/vosdroits/F23547"
+REVENUS = "https://entreprendre.service-public.gouv.fr/vosdroits/F36244"
+EFACTURE = "https://entreprendre.service-public.gouv.fr/actualites/A15683"
+MOIS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 JOUR = dt.timedelta(days=1)
 
 
@@ -225,15 +232,87 @@ def objet(f, r):
                glissante=not (e.get("dernier") or f.get("achat")))
 
 
+def ouvre(d, pas=1):
+    """Le jour même ou le premier jour de semaine suivant (`pas=-1` : précédent). Les jours fériés ne sont pas lus."""
+    while d.weekday() > 4:
+        d += pas * JOUR
+    return d
+
+
+def freelance(f, r):
+    """Micro-entreprise : une tâche par période, sur douze mois. Aucun montant, aucun identifiant, aucun envoi."""
+    horizon = plus_mois(r.auj, 12)
+
+    def pose(cle, periode, titre, date, source, note="", rappel=7, glissante=False):
+        """Les 45 derniers jours restent visibles (`en_retard`). `glissante` : date indicative, une correction n'est pas écrasée."""
+        if r.auj - 45 * JOUR <= date <= horizon:
+            r.pose(repere("freelance", cle, periode), titre, date, source, note=note, rappel=rappel, glissante=glissante)
+
+    def periodes(rythme):
+        """(repère, libellé, dernier mois) : mois ou trimestres finis depuis peu ou à venir."""
+        pas = 1 if rythme == "mensuelle" else 3
+        debut = dt.date(r.auj.year - 1, 10, 1)
+        for i in range(0, 30, pas):
+            d = plus_mois(debut, i)
+            fin = plus_mois(d, pas - 1)
+            if pas == 1:
+                yield f"{d:%Y-%m}", f"{MOIS[d.month - 1]} {d.year}", fin
+            else:
+                t = (d.month + 2) // 3
+                yield f"{d.year}-t{t}", f"T{t} {d.year}", fin
+
+    tva, ancien = f.get("tva"), f.get("reel_simplifie_2026")
+    if ancien is None:
+        r.demande("reel_simplifie_2026", "Étiez-vous au réel simplifié de TVA en 2026 (une CA12 reste alors à déposer, même en franchise en 2027) ?", FIN_RSI)
+    elif ancien:
+        pose("tva-ca12", "2026", "TVA : dernière déclaration annuelle (CA12 2026)", ouvre(ouvre(dt.date(2027, 5, 2)) + JOUR), CA3,
+             "Deuxième jour ouvré après le 1er mai.", rappel=30)
+    if not tva:
+        r.demande("tva", "TVA : franchise, ou déclaration mensuelle ou trimestrielle ?", FIN_RSI)
+    elif tva != "franchise":
+        for cle, libelle, fin in periodes(tva):
+            if ancien is not False and fin.year < 2027:
+                continue  # 2026 : couvert par la CA12, ou réponse attendue
+            pose("tva", cle, f"TVA : déclarer et payer {libelle} (CA3)", plus_mois(fin, 1).replace(day=15), CA3,
+                 "La date exacte (entre le 15 et le 24) est affichée dans l'espace professionnel impots.gouv.fr.", glissante=True)
+
+    if not f.get("urssaf"):
+        r.demande("urssaf", "Déclaration Urssaf : tous les mois ou tous les trimestres ?", URSSAF)
+    else:
+        for cle, libelle, fin in periodes(f["urssaf"]):
+            suivant = plus_mois(fin, 1)
+            pose("urssaf", cle, f"Urssaf : déclarer le chiffre d'affaires {libelle}",
+                 suivant.replace(day=calendar.monthrange(suivant.year, suivant.month)[1]), URSSAF)
+
+    for an in (r.auj.year - 1, r.auj.year, r.auj.year + 1):
+        if f.get("cfe_acompte"):
+            pose("cfe-acompte", str(an), f"CFE {an} : acompte", ouvre(dt.date(an, 6, 15)), CFE,
+                 "Seulement si la CFE de l'an passé dépasse 3 000 EUR.", rappel=14)
+        pose("cfe", str(an), f"CFE {an} : payer", ouvre(dt.date(an, 12, 15)), CFE, "Avis dans l'espace professionnel impots.gouv.fr.", rappel=30)
+        pose("revenus", str(an), f"Déclaration de revenus {an} : vérifier la date limite (2042-C-PRO)", dt.date(an, 4, 15), REVENUS,
+             "Ce n'est pas la date limite : elle est publiée à l'ouverture de la déclaration.", glissante=True)
+    pose("facture-electronique", "emission", "Facturation électronique : être prêt à émettre", dt.date(2027, 9, 1), EFACTURE,
+         "La réception est obligatoire depuis le 01/09/2026 : la vérifier aussi dans l'outil de facturation.", rappel=60)
+
+    if "cra" not in f:
+        r.demande("cra", "Sur quels portails saisir un CRA chaque mois ? Liste vide si aucun.")
+    for cle, libelle, fin in periodes("mensuelle"):
+        dernier = fin.replace(day=calendar.monthrange(fin.year, fin.month)[1])
+        portails = ", ".join(f.get("cra", []))
+        de = "d'" if libelle[0] in "ao" else "de "
+        pose("cra-facture", cle, f"{'CRA et facture' if portails else 'Facture'} {de}{libelle}", ouvre(dernier, -1), "règle de la personne",
+             (f"CRA : {portails}. " if portails else "") + "Brouillon de facture dans l'outil, relu et validé à la main.", rappel=0)
+
+
 def calculer(genre, fiche, aujourdhui):
     r = Registre(aujourdhui)
-    {"sante": sante, "voiture": voiture, "objet": objet}[genre](fiche, r)
+    {"sante": sante, "voiture": voiture, "objet": objet, "freelance": freelance}[genre](fiche, r)
     return r.rendu()
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Échéances de la vie courante")
-    p.add_argument("genre", choices=["sante", "voiture", "objet"])
+    p.add_argument("genre", choices=["sante", "voiture", "objet", "freelance"])
     p.add_argument("--jour", type=jour, default=dt.date.today())
     o = p.parse_args()
     json.dump(calculer(o.genre, json.load(sys.stdin), o.jour), sys.stdout, ensure_ascii=False, indent=1)

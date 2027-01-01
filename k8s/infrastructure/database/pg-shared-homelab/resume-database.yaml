@@ -1,0 +1,70 @@
+# One database per application (template: k8s/infrastructure/database/pg-shared-homelab/app-database.example.tmpl).
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata: {name: resume, namespace: databases}
+spec:
+  name: resume
+  owner: resume
+  cluster: {name: pg-shared-homelab}
+---
+# Isolation, REQUIRED (tests/harness/pg-shared-homelab-isolation-guard-test.sh): the Job fails, so the
+# Argo CD application is not Healthy, if PUBLIC still has CONNECT. Bounded wait: Argo CD has no health
+# check for CNPG kinds, so the Job may start before the role and the database exist.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pg-shared-homelab-resume-isolation
+  namespace: databases
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: isolate
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0
+              until psql -tA -c "SELECT 1" >/dev/null 2>&1; do
+                i=$((i + 1)); [ "$i" -lt 60 ] || { echo "database resume or role not ready" >&2; exit 1; }
+                sleep 5
+              done
+              psql -v ON_ERROR_STOP=1 -c "REVOKE CONNECT ON DATABASE resume FROM PUBLIC"
+              ok=$(psql -v ON_ERROR_STOP=1 -tA -c "SELECT d.datacl IS NOT NULL AND NOT EXISTS (SELECT 1 FROM aclexplode(d.datacl) a WHERE a.grantee = 0 AND a.privilege_type = 'CONNECT') FROM pg_database d WHERE d.datname = 'resume'")
+              test "$ok" = "t" || { echo "PUBLIC still has CONNECT on resume" >&2; exit 1; }
+          env:
+            - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+            - {name: PGDATABASE, value: resume}
+            - {name: PGSSLMODE, value: require}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: pg-resume, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: pg-resume, key: password}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+---
+# Ingress from the application namespace only (filters by source namespace, not by database).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pg-shared-homelab-resume, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: resume
+      toPorts:
+        - ports:
+            - {protocol: TCP, port: "5432"}

@@ -1,0 +1,9 @@
+# PLT-1185 : PostgreSQL accepte les outils d'Orilue, sur son seul port.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pg-shared-homelab-orilue-mcp, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: orilue, app.kubernetes.io/name: orilue-mcp}}]
+      toPorts: [{ports: [{protocol: TCP, port: "5432"}]}]

@@ -142,7 +142,7 @@ jq -rn \
     check(([ $keys[] | select(.metadata.name == "review-gate") | (.allowedModels | sort) ]) != [[$review_alias, "text/strong"]];
           "the review-gate key does not admit exactly text/strong and \($review_alias)"),
     check(([ $keys[] | select(.metadata.name == "review-gate") | .budgets[] ]) != [{
-            name: "review-gate-daily-tokens", limit: {unit: "Tokens", amount: 700000},
+            name: "review-gate-daily-tokens", limit: {unit: "Tokens", amount: 5000000},
             window: {rolling: "24h"}, onBudgetExceeded: "Block"}];
           "the review-gate key budget changed") ] +
   # 5. Les alias existants ne bougent pas.

@@ -1,6 +1,7 @@
-# PRD-243 à PRD-245 : dates d'entretien (santé, voiture, objets) pour les assistants, en lecture seule. Source : vie-courante/
-# (bibliothèque standard). Appelé par la passerelle MCP seulement, cible `echeances` de /taches/mcp. Aucun secret, aucune sortie
-# réseau, aucun journal. docs/operations/vie-courante-assistant.md.
+# PRD-243 à PRD-246, PLT-1197 : trois calculs de la vie courante pour les assistants, en lecture seule. Source : vie-courante/ (bibliothèque
+# standard). Appelé par la passerelle MCP seulement : cibles `abonnements` et `gain` de /budget/mcp, cible `echeances` de /taches/mcp.
+# Aucun secret ici : la passerelle calcule la clé Sure de la personne à chaque appel. Aucune écriture, aucun journal.
+# docs/operations/vie-courante-assistant.md.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,6 +17,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      hostAliases:
+        - ip: 10.0.20.192
+          hostnames: [sure.smadja.dev]
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -27,6 +31,7 @@ spec:
           command: ["python3", "-I", "/app/vie_courante_mcp.py"]
           env:
             - {name: MCP_PORT, value: "3000"}
+            - {name: SURE_URL, value: "https://sure.smadja.dev"}
           ports: [{name: mcp, containerPort: 3000}]
           readinessProbe:
             httpGet: {path: /health, port: mcp}
@@ -42,7 +47,7 @@ spec:
             - {name: app, mountPath: /app, readOnly: true}
           resources:
             requests: {cpu: 5m, memory: 32Mi}
-            limits: {cpu: "1", memory: 128Mi}
+            limits: {cpu: "1", memory: 256Mi}
       volumes:
         - name: app
           configMap: {name: vie-courante-mcp-script}
@@ -70,7 +75,15 @@ spec:
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
   egress:
-    # Aucune sortie. Pour Cilium, une règle vide n'autorise aucune destination (exemple officiel « deny-all-egress ») :
-    # https://github.com/cilium/cilium/blob/main/examples/policies/l3/egress-default-deny/egress-default-deny.yaml
-    # Le namespace mcp-gateway est exclu de clusterwide-dns-kubeapi : rien ne s'ajoute à cette liste.
-    - {}
+    # Ces deux sorties seulement (mcp-gateway est exclu de clusterwide-dns-kubeapi) : pour Sure, l'adresse de la Gateway interne, et l'intercepteur KEDA derrière elle (cilium/cilium#47617).
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: keda
+            app.kubernetes.io/name: http-add-on
+            app.kubernetes.io/component: interceptor
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]

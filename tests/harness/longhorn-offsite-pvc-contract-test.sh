@@ -283,8 +283,9 @@ media() { # <application> <volume> <base> <mutation du volume, du pod et de la b
   jamais REBUILDABLE . '.spec.template.orLabelSelectors = [{"matchLabels": {"app": "autre"}}] | .spec.template.includedNamespaces += ["media"]' . .
   # Le contrôle exige les deux applications : celle qui n'est pas en cause reste saine.
   une_app polyfin polyfin-data polyfin-db .
-  une_app bookorbit bookorbit-data bookorbit-postgresql .
-  printf 'media\t%s\tREBUILDABLE\tfixture\n' polyfin-cache polyfin-data polyfin-db-1 bookorbit-data bookorbit-postgresql-1 \
+  une_app bookorbit bookorbit-data bookorbit-postgresql "select(.kind == \"Cluster\").spec.inheritedMetadata.labels = {\"recurring-job.longhorn.io/source\": \"enabled\", \"recurring-job-group.longhorn.io/offsite\": \"enabled\"}"
+  printf 'media\tbookorbit-postgresql-1\tIRREPLACEABLE\tfixture\n' >>"$fixture/docs/operations/backup-coverage-classes.tsv"
+  printf 'media\t%s\tREBUILDABLE\tfixture\n' polyfin-cache polyfin-data polyfin-db-1 bookorbit-data \
     >>"$fixture/docs/operations/backup-coverage-classes.tsv"
   une_app "$@"
 }
@@ -317,7 +318,7 @@ spec: {instances: 1, storage: {size: 5Gi}, inheritedMetadata: {labels: {recurrin
 YAML
 }
 ajout() { cat >"$fixture/k8s/ajout.yaml"; } # objet ajouté, sur l'entrée standard
-for triplet in 'polyfin polyfin-data polyfin-db' 'bookorbit bookorbit-data bookorbit-postgresql'; do
+for triplet in 'polyfin polyfin-data polyfin-db'; do
   read -r app volume base <<<"$triplet"
   media "$app" "$volume" "$base" .
   python3 "$fixture/scripts/backup-offsite-contract.py" >/dev/null
@@ -381,6 +382,40 @@ for triplet in 'polyfin polyfin-data polyfin-db' 'bookorbit bookorbit-data booko
     >"$fixture/k8s/$app/kustomization.yaml"
   refus 'database backup of Polyfin or BookOrbit, Kustomization'
 done
+
+# BookOrbit (D-2027-01-01-02) : la base est sauvegardée (R2 et Longhorn offsite) ; les fichiers de livres ne le sont jamais.
+bo() { # <mutation ajoutée au fichier de l'application> ; état de base de jamais(), RecurringJob et classes BookOrbit
+  jamais REBUILDABLE . . . .
+  printf 'apiVersion: longhorn.io/v1beta2\nkind: RecurringJob\nmetadata: {name: persistent-offsite-backup-default-group}\nspec: {task: backup, groups: [offsite]}\n' \
+    >"$fixture/k8s/job.yaml"
+  printf 'media\tbookorbit-data\tREBUILDABLE\tfixture\nmedia\tpolyfin-cache\tREBUILDABLE\tfixture\nmedia\tbookorbit-postgresql-1\tIRREPLACEABLE\tfixture\n' \
+    >>"$fixture/docs/operations/backup-coverage-classes.tsv"
+  une_app bookorbit bookorbit-data bookorbit-postgresql "select(.kind == \"Cluster\").spec.inheritedMetadata.labels = {\"recurring-job.longhorn.io/source\": \"enabled\", \"recurring-job-group.longhorn.io/offsite\": \"enabled\"}${1:+ | $1}"
+}
+bo .
+ajout <<'YAML'
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata: {name: bookorbit-postgresql-weekly, namespace: media}
+spec: {cluster: {name: bookorbit-postgresql}, method: plugin}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: {name: bookorbit-r2-store, namespace: media}
+spec: {configuration: {destinationPath: s3://homelab-backup-cnpg/bookorbit}}
+YAML
+python3 "$fixture/scripts/backup-offsite-contract.py" >"$fixture/bo.out" 2>&1 || { cat "$fixture/bo.out" >&2; echo "LONGHORN_OFFSITE_PVC_CONTRACT=FAIL: sauvegarde de la base BookOrbit refusée" >&2; exit 1; }
+bo 'select(.kind == "PersistentVolumeClaim" and .metadata.name == "bookorbit-data").metadata.labels = {"recurring-job-group.longhorn.io/offsite": "enabled"}'
+refus "media/bookorbit-data: not kept, but labelled for a Longhorn backup"
+bo .
+ajout <<<"{apiVersion: barmancloud.cnpg.io/v1, kind: ObjectStore, metadata: {name: copie, namespace: media}, spec: {configuration: {destinationPath: s3://x/bookorbit-data}}}"
+refus 'ObjectStore/copie: backup store of an application that is never backed up'
+bo .
+ajout <<<"{apiVersion: batch/v1, kind: CronJob, metadata: {name: restic, namespace: media}, spec: {jobTemplate: {spec: {template: {spec: {volumes: [{name: d, persistentVolumeClaim: {claimName: bookorbit-data}}]}}}}}}"
+refus 'CronJob/restic: reads data that is never backed up'
+bo .
+ajout <<<"{apiVersion: snapshot.storage.k8s.io/v1, kind: VolumeSnapshot, metadata: {name: s, namespace: media}, spec: {source: {persistentVolumeClaimName: bookorbit-data}}}"
+refus 'VolumeSnapshot/s: reads data that is never backed up'
 
 # Une erreur de rendu recopiée dans la table de couverture ne porte aucun chemin local.
 python3 - "$repo_root" <<'PY'

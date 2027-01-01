@@ -1,0 +1,22 @@
+# PRD-124 : première sauvegarde de base sur R2, nouveau nom. L'objet précédent,
+# bookorbit-postgresql-r2-initial-20270101, a échoué (« plugin not available ») : il a été créé
+# avant que le plugin barman soit disponible, et un Backup CNPG en échec ne se rejoue pas.
+# Règles : (1) ne créer un Backup initial qu'en vague 1, après le Cluster et l'ObjectStore (vague 0) ;
+# (2) après un échec, créer un Backup sous un NOUVEAU nom, jamais réutiliser le nom échoué.
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata:
+  name: bookorbit-postgresql-r2-initial-20270101-retry
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    backup.smadja.dev/purpose: r2-initial
+spec:
+  cluster:
+    name: bookorbit-postgresql
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+    parameters:
+      barmanObjectName: bookorbit-r2-store

@@ -14,7 +14,7 @@ spec:
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 300
   successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 10
   jobTemplate:
     spec:
       backoffLimit: 0
@@ -45,7 +45,7 @@ spec:
               emptyDir: {sizeLimit: 1Gi}
           initContainers:
             - name: fetch-scripts
-              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:e3ac24c815cda0b2ecf222c57fe30da727a35fb1e4fe0308114af9398b05e3ba
+              image: &image ghcr.io/smadjapaul/factory-optio-pi@sha256:8ff13cf65d71e4e94f3df80765052edca978495f2045c8642a54f4eb1417ab6a
               command:
                 - sh
                 - -c
@@ -56,7 +56,7 @@ spec:
                   test "$(git rev-parse HEAD)" = "$GATE_COMMIT"
               env:
                 - {name: HOME, value: /tmp}
-                - {name: GATE_COMMIT, value: "32739def415e15ed4b076121c1d7345a9f261224"}
+                - {name: GATE_COMMIT, value: "717c286c7e6a70b13fe672c6965013bd7ee68d08"}
               securityContext: &csc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -87,7 +87,7 @@ spec:
                 - {name: FACTORY_REVIEW_MODEL, value: review/default}
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "e3ac24c815cd"}
+                - {name: FACTORY_REVIEW_REVISION, value: "8ff13cf65d71"}
                 # PLT-768 : contexte borné au SHA (pr-context.json) pour TOUTES les revues de la porte, filtre de chemins
                 # sensibles inclus (GATE_COMMIT = merge de #2750). Fermé : si le producteur échoue, aucun verdict
                 # (review_context_*). Retour arrière : revert de la PR d'activation ; la revue reprend sur le diff seul.

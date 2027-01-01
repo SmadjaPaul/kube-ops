@@ -28,6 +28,7 @@ rules:
       - pg-headwind-mdm   # PRD-196: role dedie de la base headwind (Headwind MDM)
       - pg-rakazo   # PLT-985: proprietaire de la base rakazo (Job de migration)
       - pg-rakazo--runtime   # PLT-985: login d'execution de Rakazo
+      - pg-resume
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

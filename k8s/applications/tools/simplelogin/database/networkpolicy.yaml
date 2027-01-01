@@ -1,0 +1,29 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-db, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {cnpg.io/cluster: simplelogin-db}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/component: web}
+        - matchLabels: {app.kubernetes.io/component: email-handler}
+        - matchLabels: {app.kubernetes.io/component: job-runner}
+        - matchLabels: {app.kubernetes.io/component: gouverneur}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - fromEndpoints: # etat de l'instance, lu par l'operateur
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": cnpg-system, app.kubernetes.io/name: cloudnative-pg}
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+    - fromEndpoints: # metriques : archive et sauvegarde
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": monitoring}
+      toPorts:
+        - ports: [{port: "9187", protocol: TCP}]
+  egress:
+    - toEntities: [kube-apiserver]
+    - toFQDNs:
+        - matchPattern: "*.eu.r2.cloudflarestorage.com"
+        - matchPattern: "homelab-backup-simplelogin.*.eu.r2.cloudflarestorage.com"
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

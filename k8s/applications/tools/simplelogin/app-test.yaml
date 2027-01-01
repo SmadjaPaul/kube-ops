@@ -1,0 +1,2 @@
+exceptions:
+  observability: "SimpleLogin expose /metrics seulement avec METRICS_SERVER_PORT ; OKE n'a pas le CRD ServiceMonitor. Sante par /health/ready (docs/operations/simplelogin.md)"

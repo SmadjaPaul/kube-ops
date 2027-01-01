@@ -1,0 +1,10 @@
+# PLT-1185 : adresse interne, pour la passerelle MCP seule (networkpolicy.yaml). Aucune HTTPRoute.
+apiVersion: v1
+kind: Service
+metadata:
+  name: orilue-mcp
+  namespace: orilue
+  labels: {app.kubernetes.io/name: orilue-mcp, app.kubernetes.io/part-of: orilue}
+spec:
+  selector: {app.kubernetes.io/name: orilue-mcp}
+  ports: [{name: http, port: 8080, targetPort: 8080, protocol: TCP}]
