@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PLT-1185 : route /orilue/mcp preparee, pas en service (docs/operations/orilue-mcp.md).
-# 1. Dormance : rien, hors de k8s/optional/orilue-mcp, ne nomme ses clients, son service ni ses dossiers.
+# 1. Verrous : serveur, identites, route. Tant qu'un verrou est ferme, aucune source Argo CD ni kustomization n'atteint
+#    ses fichiers et aucun autre fichier ne nomme ses objets. Chaque etape du runbook ouvre le sien.
 # 2. Chaine d'identites : Paul seul, aucune connexion directe au client que lit Orilue, 10 minutes, `act` fixe.
 # 3. Avec AGENTGATEWAY_BIN (version epinglee) : la route prete est jouee par la vraie passerelle, amonts factices.
 #      AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/orilue-mcp-route-test.sh
@@ -8,11 +9,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 python3 - <<'PY'
-import base64, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, yaml
+import base64, json, os, pathlib, posixpath, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-DORMANT = True  # False a la mise en service : levee visible du verrou
+# True = en service. Une etape du runbook = une PR = un verrou, dans cet ordre.
+OPEN = {"serveur": False, "identites": False, "route": False}
 BASE = "k8s/optional/orilue-mcp"
+BEFORE_30 = "9ae490950cb1675dd7c65104c5cf7388b93561fe"  # image sans le role orilue_agent_reader
 OWNER = "hermes-personal-t-6e91c2a8-owner"
 EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
 
@@ -24,18 +27,90 @@ class Loader(yaml.SafeLoader):
 Loader.add_multi_constructor("!", lambda l, s, n: [s, *l.construct_sequence(n, deep=True)] if isinstance(n, yaml.SequenceNode) else [s, l.construct_scalar(n)])
 
 
-def analyze(root):
+# Noms qui trahissent une copie hors du dossier, par etape.
+WORDS = {"serveur": r"orilue-mcp(?!/(auth|gateway))|orilue--?_?mcp_?-?(reader|writer)",
+         "identites": r"mcp-orilue|orilue-agent|mcp-gateway--orilue|MCP_ORILUE|orilue-mcp/auth",
+         "route": r"/orilue/mcp|mcp-gateway-orilue|orilue-mcp/gateway"}
+PARTS = {"auth": "identites", "gateway": "route"}
+GONE = {"{{.path.path}}", "{{path}}"}  # le chemin vient du generateur, lu a part
+
+
+def strings(node, key=""):
+    """Chaque texte d'un objet, avec la cle qui le porte ; une entree `exclude: true` ne designe rien."""
+    if isinstance(node, dict) and node.get("exclude") is not True:
+        for k, v in node.items():
+            yield from strings(v, k)
+    elif isinstance(node, list):
+        for v in node:
+            yield from strings(v, key)
+    elif isinstance(node, str):
+        yield key, node
+
+
+def covers(pattern, folder):
+    """Le chemin ou motif Argo designe-t-il ce dossier ou l'un de ses fichiers ? Un gabarit vaut un joker."""
+    pattern = posixpath.normpath(re.sub(r"\{\{.*?\}\}", "*", pattern.strip(), flags=re.S).lstrip("/"))
+    rule = "".join({"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}.get(p, p if p.startswith("[") else re.escape(p))
+                   for p in re.findall(r"\*\*/|\*\*|\*|\?|\[[^\]]+\]|[^*?\[]+|\[", pattern))
+    return any(re.fullmatch(rule, f) for f in folder)
+
+
+def reached(root):
+    """Etapes qu'une Application, un ApplicationSet, un descripteur ou une kustomization atteint."""
+    base, found = root / BASE, set()
+    inside = {f.relative_to(root).as_posix(): PARTS.get(f.relative_to(base).parts[0] if f != base else "", "serveur") for f in [base, *base.rglob("*")]}
+    above = [p.as_posix() for p in pathlib.PurePosixPath(BASE).parents]
+
+    def target(path, recurse=False):
+        if recurse and covers(path, above):
+            found.update(OPEN)
+        found.update(stage for file, stage in inside.items() if covers(path, [file]))
+
+    for file in (root / "k8s").rglob("*"):
+        if file.suffix not in (".yaml", ".yml", ".json", ".tmpl") and file.name != "Kustomization" or base in file.parents or not file.is_file():
+            continue
+        text, here = file.read_text(errors="replace"), file.relative_to(root).parent.as_posix()
+        found.update(stage for stage, words in WORDS.items() if re.search(words, text))
+        kustomization = file.name in ("kustomization.yaml", "kustomization.yml", "Kustomization")
+        argo = re.search(r"""kind["']?:\s*["']?Application(Set)?\b""", text)
+        if not (kustomization or argo or file.name == "argocd-app.yaml"):
+            continue
+        try:
+            docs = list(yaml.load_all(text, Loader))
+        except yaml.YAMLError:  # gabarit : chaque valeur `path:` est jugee telle quelle
+            docs = [{"kind": "Application", "path": v.strip("\"' ")} for v in re.findall(r"path[\"']?:\s*([^\n,}]+)", text)]
+        for doc in docs:
+            if kustomization:
+                for _, value in strings(doc):
+                    if "\n" not in value and "://" not in value:
+                        target(re.sub(r"([*?\[])", r"[\1]", posixpath.normpath(posixpath.join(here, value.split("=", 1)[-1]))))
+            elif file.name == "argocd-app.yaml" or isinstance(doc, dict) and doc.get("kind") in ("Application", "ApplicationSet"):
+                recurse = bool(re.search(r"recurse[\"']?:\s*[\"']?true", text))
+                for key, value in strings(doc):
+                    if key in ("path", "extraPaths") and re.sub(r"\s", "", value) not in GONE:
+                        target(value, recurse)
+    return found
+
+
+def analyze(root, opened):
     found, base = set(), root / BASE
 
     def need(code, passed):
         if not passed:
             found.add(code)
 
-    if DORMANT:
-        for file in (root / "k8s").rglob("*"):
-            if file.suffix in (".yaml", ".yml", ".json", ".tmpl") and base not in file.parents:
-                text = file.read_text(errors="replace")
-                need("wired-while-dormant", not re.search(r"orilue-mcp|mcp-orilue|mcp-gateway--orilue|orilue-agent|/orilue/mcp|optional/\*", text))
+    wired = reached(root)
+    for stage, is_open in opened.items():
+        need(f"verrou-{stage}", is_open == (stage in wired))
+    need("ordre", list(opened.values()) == sorted(opened.values(), reverse=True))
+    # Une copie en service reste celle que ce test juge.
+    if opened["identites"]:
+        copy = root / "k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml"
+        need("copie-identites", copy.exists() and yaml.load(copy.read_text(), Loader) == yaml.load((base / "auth/authentik-blueprint.staged.yaml").read_text(), Loader))
+    if opened["route"]:
+        live = yaml.safe_load((root / "k8s/applications/platform/mcp-gateway/config.yaml").read_text())
+        need("copie-route", [r for b in live["binds"] for x in b["listeners"] for r in x["routes"] if r["name"] == "orilue"]
+             == yaml.safe_load((base / "gateway/route.staged.yaml").read_text()))
     entries = yaml.load((base / "auth/authentik-blueprint.staged.yaml").read_text(), Loader)["entries"]
     ids = {e["id"]: e for e in entries if "id" in e}
     providers = {e["attrs"]["client_id"]: e["attrs"] for e in entries if e["model"].endswith("oauth2provider")}
@@ -77,11 +152,24 @@ def analyze(root):
             {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "orilue", "app.kubernetes.io/name": "orilue-mcp"}}], "toPorts": port}]})
     need("network-egress", own["spec"]["egress"] == yaml.safe_load((root / "k8s/optional/orilue-api/networkpolicy.yaml").read_text())["spec"]["egress"])
     kinds = {d["kind"] for f in base.rglob("*.yaml") if "staged" not in f.name for d in yaml.safe_load_all(f.read_text())}
-    need("exposed", kinds == {"Kustomization", "Service", "CiliumNetworkPolicy", "ExternalSecret", "Password"})
+    need("exposed", kinds == {"Kustomization", "Deployment", "Service", "CiliumNetworkPolicy", "ExternalSecret", "Password"})
+    server = yaml.safe_load((base / "deployment.yaml").read_text())["spec"]
+    pod, box = server["template"]["spec"], server["template"]["spec"]["containers"][0]
+    env = {e["name"]: e.get("value") for e in box["env"]}
+    issuer = "https://auth.smadja.dev/application/o/orilue-agent/"
+    need("one-process", server["replicas"] == 1 and server["strategy"] == {"type": "Recreate"} and len(pod["containers"]) == 1)
+    need("server-env", {k: v for k, v in env.items() if k.startswith("ORILUE_")} == {
+        "ORILUE_OIDC_ISSUER": issuer, "ORILUE_OIDC_JWKS_URL": issuer + "jwks/", "ORILUE_OIDC_AUDIENCE": "orilue-agent",
+        "ORILUE_OIDC_DELEGATED_PARTIES": "orilue-agent", "ORILUE_READ_SCOPE": "orilue.read"} and "PGPASSWORD" not in env
+        and box["command"] == ["python", "-m", "orilue.entrypoints.mcp_process"])
+    need("image", re.fullmatch(r"ghcr\.io/smadjapaul/orilue-api:[0-9a-f]{40}@sha256:[0-9a-f]{64}", box["image"]))
+    need("old-image", not opened["serveur"] or BEFORE_30 not in box["image"])
+    need("weak-pod", pod["securityContext"]["runAsNonRoot"] is True and pod["automountServiceAccountToken"] is False and box["securityContext"] == {
+        "allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}})
     return found
 
 
-def refused(code, file, old, new):
+def refused(code, file, old, new, opened=dict.fromkeys(OPEN, False)):
     with tempfile.TemporaryDirectory() as work:
         root = pathlib.Path(work)
         for folder in (BASE, "k8s/optional/orilue-api"):
@@ -92,19 +180,34 @@ def refused(code, file, old, new):
         if old not in text:
             sys.exit(f"ORILUE_MCP_ROUTE=FAIL contre-exemple sans effet : {code}")
         path.write_text(text.replace(old, new, 1) if old else new)
-        if code not in analyze(root):
+        if code not in analyze(root, opened):
             sys.exit(f"ORILUE_MCP_ROUTE=FAIL contre-exemple admis : {code} ({new})")
 
 
-errors = sorted(analyze(pathlib.Path(".")))
+errors = sorted(analyze(pathlib.Path("."), OPEN))
 if errors:
     sys.exit("ORILUE_MCP_ROUTE=FAIL " + " ".join(errors))
 blue, staged = f"{BASE}/auth/authentik-blueprint.staged.yaml", f"{BASE}/gateway/route.staged.yaml"
-if DORMANT:
-    refused("wired-while-dormant", "k8s/applications/platform/orilue/kustomization.yaml", "", "resources: [../../../optional/orilue-mcp]")
-    refused("wired-while-dormant", "k8s/applications/platform/mcp-gateway/config.yaml", "", "path: {exact: /orilue/mcp}")
-    refused("wired-while-dormant", "k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml", "", "client_id: orilue-agent")
-    refused("wired-while-dormant", "k8s/bootstrap/argocd-root/x.yaml", "", "- path: k8s/optional/*")
+argo = "k8s/bootstrap/argocd-root/x.yaml"
+refused("verrou-serveur", "k8s/applications/platform/orilue/kustomization.yaml", "", "resources: [../../../optional/orilue-mcp]")
+refused("verrou-serveur", "k8s/infrastructure/database/x/kustomization.yaml", "", "resources: [../../../optional/orilue-mcp/database]")
+refused("verrou-identites", "k8s/infrastructure/auth/authentik/extra/kustomization.yml", "", "resources: [../../../../optional/orilue-mcp/auth]")
+refused("verrou-identites", "k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml", "", "client_id: orilue-agent")
+refused("verrou-route", "k8s/applications/platform/mcp-gateway/config.yaml", "", "path: {exact: /orilue/mcp}")
+refused("verrou-route", "k8s/applications/platform/mcp-gateway/kustomization.yaml", "", "resources: [../../../optional/orilue-mcp/gateway]")
+refused("verrou-serveur", "k8s/applications/platform/x/argocd-app.yaml", "", "name: x\nextraPaths: ['k8s/optional/orilue-mc?']")
+for source in ("{path: k8s/optional, directory: {recurse: true}}", "{path: ./k8s/, directory: {recurse: true}}", "{path: ., directory: {recurse: true}}",
+               "{path: k8s/optional/orilue-m*}"):
+    refused("verrou-route" if "recurse" in source else "verrou-serveur", argo, "", f"kind: Application\nspec: {{source: {source}}}")
+for pattern in ("k8s/optional/*", "k8s/optional/orilue-m*", "k8s/*/*", "k8s/**", "**", "k8s/optional/orilue-[a-m]cp", "k8s/optional/{{ .name }}"):
+    refused("verrou-serveur", argo, "", f"kind: ApplicationSet\nspec: {{generators: [{{git: {{directories: [{{path: '{pattern}'}}]}}}}]}}")
+refused("verrou-serveur", "k8s/x/x.json", "", '{"kind": "Application", "spec": {"sources": [{"path": "k8s/optional/*"}]}}')
+refused("verrou-serveur", "k8s/x/x.tmpl", "", "kind: Application\n{{ range }}\n  path: k8s/optional/*\n")
+refused("ordre", argo, "", "x: 1", {"serveur": False, "identites": True, "route": False})
+tag = re.search(r"orilue-api:[0-9a-f]{40}", open(f"{BASE}/deployment.yaml").read()).group()
+refused("old-image", f"{BASE}/deployment.yaml", tag, f"orilue-api:{BEFORE_30}", {"serveur": True, "identites": False, "route": False})
+refused("one-process", f"{BASE}/deployment.yaml", "replicas: 1", "replicas: 2")
+refused("server-env", f"{BASE}/deployment.yaml", "DELEGATED_PARTIES", "AUTHORIZED_PARTIES")
 refused("agent-grant", blue, "client_id: orilue-agent", "client_id: orilue-agent\n      grant_types: [client_credentials]")
 refused("federation", blue, "[!KeyOf mcp_orilue_echange_provider]", "[!KeyOf mcp_orilue_echange_provider, !KeyOf mcp_orilue_provider]")
 refused("lifetime", blue, "minutes=10", "hours=1")
@@ -115,7 +218,7 @@ refused("guards", staged, 'endsWith("annuler")', 'endsWith("autre")')
 refused("network", f"{BASE}/networkpolicy.yaml", ", app: mcp-gateway", "")
 refused("network-egress", f"{BASE}/networkpolicy.yaml", 'port: "5432"', 'port: "443"')
 refused("exposed", f"{BASE}/service.yaml", "kind: Service", "kind: HTTPRoute")
-print("ORILUE_MCP_ROUTE=PASS " + ("inactive" if DORMANT else "active"))
+print("ORILUE_MCP_ROUTE=PASS " + (" ".join(f"{k}={'ouvert' if v else 'ferme'}" for k, v in OPEN.items())))
 
 LABEL = "ORILUE_MCP_GATEWAY"
 binary = os.environ.get("AGENTGATEWAY_BIN", "")
@@ -225,22 +328,32 @@ def call(sub, tool, arguments, **claims):
 
 UID = "11111111-2222-3333-4444-555555555555"
 amend = {"type": "element", "code": "G1", "ancien_texte": "a", "nouveau_texte": "b", "raison": "r", "version_attendue": UID}
-revert = {"type": "element", "code": "G1", "version_id": UID, "version_attendue": UID, "raison": "r"}
+revert = {"type": "element", "code": "G1", "ancien_texte": "a", "nouveau_texte": "b", "version_id": UID, "version_attendue": UID, "raison": "r"}
+create = {k: v for k, v in amend.items() if k != "version_attendue"} | {"ancien_texte": ""}
+UPPER = "ABCDEFAB-2222-3333-4444-555555555555"
 
 
 def without(given, key):
     return {k: v for k, v in given.items() if k != key}
 
 
-admitted = [("mon_cap", {}), ("mesure", {"code": "G1"}), ("detail", {"type": "element", "code": "G1"}), ("modifier", amend), ("annuler", revert),
+admitted = [("mon_cap", {}), ("mon_cap", {"vue": "export"}), ("mon_cap", {"vue": "export", "fichier": "TELOS.md", "debut": 3}),
+            ("mon_cap", {"vue": "apercu", "fichier": "TELOS.md", "texte": "é" * 25000}),
+            ("modifier", create | {"type": "document", "code": "TELOS.md", "nouveau_texte": "é" * 25000}),
+            ("modifier", create | {"type": "link", "code": "G1 delivers M1", "nouveau_texte": "G1 delivers M1"}),
+            ("modifier", create | {"type": "feedback", "code": "refused", "nouveau_texte": '{"proposal": "p", "verdict": "refused", "correction": null}'}),
+            ("modifier", amend | {"version_attendue": UPPER}), ("annuler", revert | {"version_id": UPPER, "ancien_texte": "é" * 6000, "nouveau_texte": "é" * 6000}),
+            ("mesure", {"code": "G1"}), ("detail", {"type": "element", "code": "G1"}), ("modifier", amend), ("annuler", revert),
             ("modifier", without(amend, "version_attendue") | {"ancien_texte": "", "code": "goal"}), ("modifier", amend | {"version_attendue": None}),
             ("modifier", amend | {"nouveau_texte": "é" * 6000}),
             ("modifier", amend | {"type": "state", "code": "health/" + "é" * 200, "raison": "é" * 1000})]
 rejected = [("modifier", a) for a in (
-    {}, [], amend | {"principal": "bob"}, without(amend, "raison"), amend | {"raison": " "}, amend | {"nouveau_texte": ""}, amend | {"nouveau_texte": "é" * 6001},
+    {}, [], amend | {"principal": "bob"}, without(amend, "raison"), amend | {"raison": " "}, amend | {"nouveau_texte": ""}, amend | {"nouveau_texte": "é" * 6001}, amend | {"ancien_texte": "é" * 6001},
+    amend | {"type": "link", "nouveau_texte": "b" * 12001}, create | {"type": "document", "code": "TELOS.md", "nouveau_texte": "é" * 25001},
     amend | {"type": "person"}, amend | {"code": ["G1", "G2"]}, amend | {"code": ""}, amend | {"version_attendue": "x"}, amend | {"version_attendue": 1},
     amend | {"ancien_texte": None}, [amend, amend])] + [("annuler", a) for a in (
-    {}, revert | {"principal": "bob"}, without(revert, "version_attendue"), revert | {"version_id": None}, revert | {"raison": ""}, revert | {"type": "person"})]
+    {}, revert | {"principal": "bob"}, without(revert, "version_attendue"), without(revert, "ancien_texte"), without(revert, "nouveau_texte"), revert | {"nouveau_texte": " "},
+    revert | {"ancien_texte": "é" * 6001}, revert | {"type": "document", "nouveau_texte": "é" * 6001}, revert | {"version_id": None}, revert | {"raison": ""}, revert | {"type": "person"})]
 
 log = open(f"{work}/log", "w")
 gateway = subprocess.Popen([binary, "-f", f"{work}/c.json"], stdout=log, stderr=log, env={**os.environ, "MCP_ORILUE_CLIENT_SECRET": "factice",

@@ -30,8 +30,9 @@
             mcp.tool.target == "orilue" && mcp.tool.name in ["modifier", "annuler"] && jwt.orilue == true
     mcpGuardrails:
       processors:
-        # Tailles en octets UTF-8 : bornes hautes, Orilue compte ensuite les caracteres.
         # Un seul objet, tous les champs de la carte d'accord, rien d'autre : un champ en plus pourrait nommer une personne.
+        # size() compte ici des octets UTF-8, comme Orilue pour les textes ; `code` et `raison` s'y comptent en caracteres,
+        # donc quatre fois leur limite. Un fichier importe (`document`) est le seul texte de plus de 12 000 octets.
         - kind: expression
           methods: {"tools/call": request}
           condition: >-
@@ -39,26 +40,30 @@
             !(has(mcp.params.arguments) && type(mcp.params.arguments) == map &&
             mcp.params.arguments.all(k, k in ["type", "code", "ancien_texte", "nouveau_texte", "raison", "version_attendue"]) &&
             ["type", "code", "ancien_texte", "nouveau_texte", "raison"].all(k, k in mcp.params.arguments && type(mcp.params.arguments[k]) == string) &&
-            mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review"] &&
+            mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review", "link", "feedback", "document"] &&
             size(mcp.params.arguments.code) >= 1 && size(mcp.params.arguments.code) <= 880 &&
-            size(mcp.params.arguments.ancien_texte) <= 12000 && size(mcp.params.arguments.nouveau_texte) <= 12000 &&
+            size(mcp.params.arguments.ancien_texte) <= 12000 &&
+            size(mcp.params.arguments.nouveau_texte) <= (mcp.params.arguments.type == "document" ? 50000 : 12000) &&
             mcp.params.arguments.nouveau_texte.matches(r"\S") &&
             size(mcp.params.arguments.raison) <= 4000 && mcp.params.arguments.raison.matches(r"\S") &&
             (!("version_attendue" in mcp.params.arguments) || mcp.params.arguments.version_attendue == null ||
             (type(mcp.params.arguments.version_attendue) == string &&
-            mcp.params.arguments.version_attendue.matches(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))))
-          reject: "modifier takes one object: type, code, ancien_texte, nouveau_texte, raison, and version_attendue unless you create"
+            mcp.params.arguments.version_attendue.matches(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"))))
+          reject: "modifier takes one object: type, code, ancien_texte, nouveau_texte (12000 bytes, 50000 for a document), raison, and version_attendue unless you create"
         - kind: expression
           methods: {"tools/call": request}
           condition: >-
             mcp.params.name.endsWith("annuler") &&
-            !(has(mcp.params.arguments) && type(mcp.params.arguments) == map && size(mcp.params.arguments) == 5 &&
-            ["type", "code", "version_id", "version_attendue", "raison"].all(k, k in mcp.params.arguments && type(mcp.params.arguments[k]) == string) &&
-            mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review"] &&
+            !(has(mcp.params.arguments) && type(mcp.params.arguments) == map && size(mcp.params.arguments) == 7 &&
+            ["type", "code", "ancien_texte", "nouveau_texte", "version_id", "version_attendue", "raison"].all(k,
+            k in mcp.params.arguments && type(mcp.params.arguments[k]) == string) &&
+            mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review", "link", "feedback", "document"] &&
             size(mcp.params.arguments.code) >= 1 && size(mcp.params.arguments.code) <= 880 &&
-            ["version_id", "version_attendue"].all(k, mcp.params.arguments[k].matches(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")) &&
+            size(mcp.params.arguments.ancien_texte) <= 12000 && size(mcp.params.arguments.nouveau_texte) <= 12000 &&
+            mcp.params.arguments.nouveau_texte.matches(r"\S") &&
+            ["version_id", "version_attendue"].all(k, mcp.params.arguments[k].matches(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")) &&
             size(mcp.params.arguments.raison) <= 4000 && mcp.params.arguments.raison.matches(r"\S"))
-          reject: "annuler takes type, code, version_id, version_attendue and raison, and nothing else"
+          reject: "annuler takes type, code, ancien_texte, nouveau_texte (12000 bytes), version_id, version_attendue and raison, and nothing else"
     localRateLimit:
       - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
     requestHeaderModifier:

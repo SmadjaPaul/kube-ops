@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # yamllint disable-file
-# PLT-1185 : NON CHARGE par Authentik. A la mise en service, deplacer vers
+# PLT-1185 : NON CHARGE par Authentik. A la mise en service, copier vers
 # k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml (docs/operations/orilue-mcp.md).
 # Trois clients : `mcp-orilue` (la personne s'y connecte depuis Rakazo) -> `mcp-orilue-echange` (la passerelle seule
 # l'utilise) -> `orilue-agent` (le jeton que lit Orilue). Chaque fleche est une federation vers un seul client.

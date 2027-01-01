@@ -1,7 +1,8 @@
 # PLT-1185 : serveur des cinq outils d'Orilue, NON IMPORTE. Mise en service : docs/operations/orilue-mcp.md.
-# Pas de Deployment : aucune image ne lance encore `orilue-mcp` (ADR 0015 d'Orilue). Ici, son adresse et son reseau.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - deployment.yaml
+  - externalsecret.yaml
   - service.yaml
   - networkpolicy.yaml

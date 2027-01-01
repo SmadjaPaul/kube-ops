@@ -49,6 +49,18 @@ def signed_in(user, client):
     return token.token
 
 
+def verified(token):
+    """En-tete et revendications, si la cle du client `orilue-agent` a signe ce jeton pour Orilue ; sinon rien."""
+    provider = OAuth2Provider.objects.get(client_id="orilue-agent")
+    key, _ = provider.jwt_key
+    try:
+        claims = jwt.decode(token, key.public_key(), algorithms=["RS256"], audience="orilue-agent",
+                            issuer="https://auth.smadja.dev/application/o/orilue-agent/")
+        return jwt.get_unverified_header(token), claims
+    except jwt.PyJWTError:
+        return {}, {}
+
+
 def exchange(subject, client="mcp-orilue-echange", password=secret, audience="orilue-agent"):
     return call(client, password, grant_type=EXCHANGE, audience=audience, scope="orilue.read",
                 subject_token=subject, subject_token_type="urn:ietf:params:oauth:token-type:access_token")
@@ -58,7 +70,10 @@ def trial(blueprint):
     # Le blueprint dont celui-ci depend est deja applique : ne pas le rejouer.
     importer = Importer.from_string(blueprint)
     importer.blueprint.entries = [e for e in importer.blueprint.entries if e.model != "authentik_blueprints.metaapplyblueprint"]
-    check("blueprint applique", importer.apply())
+    applied = importer.apply()
+    check("blueprint applique", applied)
+    if not applied:
+        return
     target = OAuth2Provider.objects.get(client_id="orilue-agent")
     check("orilue-agent sans aucun grant_type", target.grant_types == [])
 
@@ -69,15 +84,13 @@ def trial(blueprint):
     for person in people:
         status, body = exchange(signed_in(person, "mcp-orilue"))
         check("echange accepte", status == 200)
-        token = body.get("access_token", "")
-        claims = jwt.decode(token, options={"verify_signature": False}) if token else {}
-        header = jwt.get_unverified_header(token) if token else {}
+        header, claims = verified(body.get("access_token", ""))
+        check("signature RS256 verifiee, avec kid", bool(claims) and bool(header.get("kid")))
         check("sujet = la personne", claims.get("sub") == person.uid)
         check("acteur = la route", claims.get("act") == {"sub": "mcp-orilue"})
         check("emetteur, audience, client, portee", [claims.get(k) for k in ("iss", "aud", "azp", "scope")] == [
             "https://auth.smadja.dev/application/o/orilue-agent/", "orilue-agent", "orilue-agent", "orilue.read"])
         check("10 minutes au plus", 0 < claims.get("exp", 0) - claims.get("iat", 0) <= 600)
-        check("signature RS256 avec kid", header.get("alg") == "RS256" and bool(header.get("kid")))
 
     person, subject = people[0], signed_in(people[0], "mcp-orilue")
     agent_token = exchange(subject)[1].get("access_token", "")
@@ -97,8 +110,11 @@ def trial(blueprint):
 
 blueprint = sys.stdin.read()
 before = OAuth2Provider.objects.filter(client_id__in=NAMES).count(), User.objects.count()
-with transaction_rollback():
-    trial(blueprint)
+try:
+    with transaction_rollback():
+        trial(blueprint)
+except Exception as error:  # noqa: BLE001 — le type seul : un message peut citer une valeur
+    check(f"essai interrompu par {type(error).__name__}", False)
 check("rien ne reste", before == (OAuth2Provider.objects.filter(client_id__in=NAMES).count(), User.objects.count()))
 print("ORILUE_AGENT_ESSAI=" + ("FAIL" if failures else "PASS"))
 sys.exit(1 if failures else 0)

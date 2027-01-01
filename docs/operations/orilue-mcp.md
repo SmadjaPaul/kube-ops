@@ -11,7 +11,9 @@ délégation à chaque appel.
 | Trois clients, Paul seul | `auth/authentik-blueprint.staged.yaml` |
 | Secret d'échange, créé dans le cluster | `auth/oidc-mcp-gateway--orilue.yaml`, `gateway/externalsecret.yaml` |
 | Route, outils et gardes | `gateway/route.staged.yaml` |
-| Réseau | `networkpolicy.yaml`, `gateway/networkpolicy.yaml` |
+| Serveur, un seul processus | `deployment.yaml`, `service.yaml`, `externalsecret.yaml` |
+| Deux comptes PostgreSQL | `database/` |
+| Réseau | `networkpolicy.yaml`, `gateway/networkpolicy.yaml`, `database/networkpolicy.yaml` |
 | Contrat | `tests/harness/orilue-mcp-route-test.sh` |
 
 ## Ce que l'échange sait faire (Authentik 2026.11.1, agentgateway 1.8.1)
@@ -39,30 +41,59 @@ just kubectl -n auth exec -i deploy/authentik-worker -- \
   < $K/k8s/optional/orilue-mcp/auth/authentik-blueprint.staged.yaml
 ```
 
-Attendu : `ORILUE_AGENT_ESSAI=PASS`, code 0. Un `FAIL` arrête le projet de route. Non couverts : la page de connexion, la passerelle
+Attendu : `ORILUE_AGENT_ESSAI=PASS`, code 0. Un `FAIL` arrête la mise en service. Non couverts : la page de connexion, la passerelle
 réelle, Orilue.
+
+## Exposition
+
+La route vit sur `mcp.smadja.dev` (Gateway interne). Mais les pods `cloudflared` atteignent déjà le port 3000 de la passerelle :
+le réseau ne suffit donc pas à fermer la route. La barrière est le jeton Authentik, exigé en mode `strict` pour la seule audience
+`mcp-orilue`, puis la délégation dans Orilue. Le serveur lui-même n'est joignable que par la passerelle et le nœud.
 
 ## Mise en service
 
-Accord de Paul avant l'étape 2. Chaque étape est une PR, appliquée avant la suivante.
+Accord de Paul avant l'étape 2. Le contrat a un verrou par étape, `OPEN` dans `tests/harness/orilue-mcp-route-test.sh` : la PR de
+l'étape met le sien à `True`, dans l'ordre. Le contrat refuse un fichier importé trop tôt, et un verrou ouvert sans import.
 
-0. Prérequis, côté Orilue : une image qui lance `orilue-mcp`, la migration `0010`, les rôles PostgreSQL de l'ADR 0015, et la preuve
-   d'isolation mise à jour pour le lecteur. Aucun n'existe ici.
-1. Serveur : ajouter le Deployment `orilue-mcp` (modèle : `k8s/optional/orilue-api/deployment.yaml`) avec
-   `ORILUE_OIDC_ISSUER=https://auth.smadja.dev/application/o/orilue-agent/`, `ORILUE_OIDC_JWKS_URL` = la même adresse suivie de
-   `jwks/`, `ORILUE_OIDC_AUDIENCE=orilue-agent`, `ORILUE_OIDC_DELEGATED_PARTIES=orilue-agent`, `ORILUE_READ_SCOPE=orilue.read`, et
-   **sans** `ORILUE_OIDC_AUTHORIZED_PARTIES`. Exclure `orilue-mcp` de `clusterwide-dns-kubeapi`, l'admettre côté PostgreSQL, puis
-   importer le dossier dans `k8s/applications/platform/orilue`.
-2. Identités : passer `DORMANT` à `False` dans le contrat ; déplacer le blueprint vers `blueprints/apps-orilue-agent.yaml`, le lister
-   avec le secret dans `extra/kustomization.yml`, l'ajouter à `eso-k8s-reader-rbac.yaml`, à `values.yaml` (`envFrom`, rechargement) et à
-   l'inventaire. Attendre que `https://auth.smadja.dev/application/o/mcp-orilue/jwks/` réponde 200 : sinon la passerelle entière
-   ne démarre plus.
-3. Route : importer `gateway/` dans `mcp-gateway/kustomization.yaml`, lire `MCP_ORILUE_CLIENT_SECRET` dans `deployment.yaml`
-   (`optional: true`), recopier la route dans `config.yaml`, et l'ajouter à `mcp-gateway-contract-test.sh`.
-4. Dans Orilue : relier le sujet de `orilue-agent` au même compte que celui de `orilue-api` (l'émetteur diffère, sinon l'espace est
-   vide), puis créer la délégation de l'agent `mcp-orilue`.
-5. Preuve, avec une personne fictive : `mon_cap` répond, et le journal d'Orilue montre `actor=agent:<délégation>` ; `modifier` demande
-   l'accord dans Rakazo ; révoquer la délégation pendant la session, et mesurer le délai jusqu'au 403.
+### 1. Serveur (`serveur`)
+
+Deux PR, avec les migrations entre elles.
+
+1. Première PR : remplacer l'image par celle de la fusion d'Orilue#30 ou d'une version suivante (le contrat refuse l'actuelle). Importer
+   `database/` dans `pg-shared-homelab/kustomization.yaml`, et ajouter `pg-orilue--mcp-reader` et `pg-orilue--mcp-writer` à son
+   `eso-k8s-reader-rbac.yaml`. Dans `cluster.yaml`, ajouter les rôles sans connexion `orilue_direction_writer` et `orilue_agent_reader`, et
+   les comptes `orilue_mcp_reader` (`inRoles: [orilue_agent_reader]`) et `orilue_mcp_writer` (`inRoles: [orilue_direction_writer]`).
+2. Un administrateur passe les migrations `0010` puis `0011`, comme dans [orilue-api.md](orilue-api.md), et donne `CONNECT` sur la base
+   aux deux comptes. Puis dbt ouvre `health_summary` et `tasks` à `orilue_agent_reader`.
+3. Seconde PR : exclure
+   `orilue-mcp` de `clusterwide-dns-kubeapi`. Importer `k8s/optional/orilue-mcp` dans `k8s/applications/platform/orilue/kustomization.yaml`,
+   et l'ajouter aux `extraPaths` de son `argocd-app.yaml`.
+
+`PGSERVICEFILE` nomme un fichier de deux services, `orilue_mcp_reader` et `orilue_mcp_writer` : chacun donne son compte et son mot de
+passe. Au démarrage, le processus refuse un compte qui a une autre appartenance que la sienne. Garder **un seul replica** : les limites
+d'appels (60 par minute, dont 20 écritures) sont en mémoire, et deux processus les doubleraient. Ensuite, rejouer la preuve d'isolation
+d'Orilue (`access/agent-reader`).
+
+### 2. Identités (`identites`)
+
+Copier le blueprint vers `k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml` (le contrat exige la même
+donnée dans les deux), le lister dans `extra/kustomization.yml`, et y importer `k8s/optional/orilue-mcp/auth`. Ajouter
+`oidc-mcp-gateway--orilue` à `extra/eso-k8s-reader-rbac.yaml` et à `values.yaml` (`envFrom` et rechargement), et les trois clients à
+l'inventaire. Attendre que `https://auth.smadja.dev/application/o/mcp-orilue/jwks/` réponde 200 : sinon la passerelle entière ne
+démarre plus.
+
+### 3. Route (`route`)
+
+Importer `k8s/optional/orilue-mcp/gateway` dans `mcp-gateway/kustomization.yaml`. Lire `MCP_ORILUE_CLIENT_SECRET` dans `deployment.yaml`
+(`optional: true`) et ajouter son Secret au rechargement. Copier la route telle quelle dans `config.yaml`, et l'ajouter à
+`mcp-gateway-contract-test.sh`.
+
+### 4. Ouvrir l'espace et prouver
+
+1. `scripts/person_space.py` d'Orilue relie les deux sujets au même compte (`orilue-api` et `orilue-agent` ont deux émetteurs) et crée la
+   délégation de l'agent `mcp-orilue`. D'abord pour une personne fictive.
+2. Cette personne se connecte : `mon_cap` répond, et le journal montre `actor=agent:<délégation>`. `modifier` demande l'accord dans Rakazo.
+3. Révoquer la délégation pendant la session, et mesurer le délai jusqu'au 403.
 
 ## Couper
 

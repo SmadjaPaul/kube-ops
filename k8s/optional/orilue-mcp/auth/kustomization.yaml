@@ -1,4 +1,4 @@
-# PLT-1185 : secret du client d'echange, NON IMPORTE. Le blueprint se deplace a la mise en service.
+# PLT-1185 : secret du client d'echange, NON IMPORTE. Le blueprint se copie a la mise en service.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
