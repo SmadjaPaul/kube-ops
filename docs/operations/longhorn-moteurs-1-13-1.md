@@ -8,7 +8,26 @@ Statut : **BROUILLON, rien n'est appliqué.** Relevé du 01/01/2027, 18:00 UTC (
 - Le nœud est unique (`homeops-01`). Chaque volume a **1 réplica** : aucune copie de secours ne protège pendant la mise à jour.
 - La mise à jour automatique est désactivée (`concurrent-automatic-engine-upgrade-per-node-limit` vaut 0). Rien ne bouge seul.
 - Méthode retenue : mise à jour **en ligne** des volumes attachés et **hors ligne** des volumes détachés, par lots, sans réglage automatique global.
-- `NOT_PROVEN` : le comportement des mises à jour en ligne avec un seul réplica sur un seul nœud. La documentation lue (1.10) ne le couvre pas. Les 7 volumes déjà en 1.13.1 indiquent que la mise à jour a marché sur des volumes sans importance (à confirmer par l'historique).
+- `NOT_PROVEN` : le comportement de la mise à jour en ligne avec un seul réplica sur un seul nœud. La documentation 1.13 ne le couvre pas. Une **étape 0** (volumes jetables) l'éprouve avant tout volume de données.
+- **Bloquant** : `polyfin-db` et `bookorbit-postgresql` n'ont ni planification ni plugin de sauvegarde CNPG (dernières sauvegardes le 14/12 et le 24/12).
+
+## Ce que dit la documentation officielle Longhorn 1.13
+
+Sources lues le 01/01/2027 : [mise à jour du moteur](https://longhorn.io/docs/1.13.0/deploy/upgrade/upgrade-engine/), [mise à jour](https://longhorn.io/docs/1.13.0/deploy/upgrade/), [mise à jour automatique](https://longhorn.io/docs/1.13.0/deploy/upgrade/auto-upgrade-engine/), [notes importantes](https://longhorn.io/docs/1.13.0/important-notes/). Le site indique 1.13.1 comme dernière version, dont les pages n'ont pas été lues.
+
+| Point | Statut |
+|---|---|
+| Mise à jour en ligne admise de 1.12.x vers 1.13.0 | Documenté |
+| Le frontal iSCSI ne supporte pas la mise à jour en ligne | Documenté. Relevé réel : 122 volumes sur 122 ont `frontend: blockdev`, aucun n'a le frontal iSCSI. |
+| Mise à jour en ligne seulement sur volume sain | Documenté |
+| Pendant la mise à jour en ligne, le nombre de réplicas double un moment | Documenté |
+| Comportement avec 1 seul réplica, 1 seul nœud, espace disque, anti-affinité | **Non documenté** : `NOT_PROVEN`. Réglages réels : `replica-soft-anti-affinity` faux, `replica-disk-soft-anti-affinity` vrai, 2 disques (fast-nvme 326 Go disponibles, bulk-hdd 8,5 To disponibles). Un réplica supplémentaire non planifiable est un risque à éprouver sur un volume jetable. |
+| Mise à jour hors ligne si la mise à jour en ligne est impossible ou si le volume est dégradé | Documenté (détacher, « Upgrade Engine » par lot, reprendre) |
+| Sauvegardes avant la mise à jour, gestionnaire avant moteur | Documenté |
+| Éviter la mise à jour avec des volumes `Faulted` (perte possible de réplicas inutilisables) | Documenté |
+| Mise à jour automatique : limite à 0 désactive, volumes attachés sains en ligne, détachés hors ligne, 3 recommandé | Documenté. Relevé réel : la limite vaut 0. |
+| Aucun retour arrière de Longhorn ; pas de retour de moteur décrit | Documenté pour la version (« downgrade unsupported ») ; retour de moteur : non documenté, traité comme impossible |
+| Durée de support des moteurs 1.12 avec le gestionnaire 1.13, compatibilité Talos | **Non documenté** dans ces pages : `NOT_PROVEN` |
 
 ## Relevé
 
@@ -26,6 +45,27 @@ Les volumes détachés sont surtout des restes d'essais (`drill-*`, `*-restore-*
 3. **Fenêtre** : hors des créneaux de sauvegarde (Velero, copie Longhorn du mercredi 03:22 UTC, sauvegardes CNPG).
 4. **Arrêt du lot** si un volume passe à `degraded` ou `faulted`, si le nœud signale `DiskPressure`, ou si moins de 2 Gio de mémoire restent disponibles.
 5. Aucun changement de Talos ni de Proxmox pendant les lots. Une seule intervention à la fois sur le nœud.
+
+## Préalable bloquant : sauvegardes des bases (relevé du 01/01, 18:00 UTC)
+
+| Base | Sauvegarde CNPG (barman) | Autre copie | Statut |
+|---|---|---|---|
+| `pg-shared-homelab` | quotidienne, dernière le 01/01 03:48 | Velero `databases` | prête |
+| `authentik-postgresql-restored`, `hindsight-db`, `matrix-*` (mas, synapse), `paperless`, `sparkyfitness-db` | hebdomadaire, dernière le 27/12 | Velero `matrix` quotidienne (01/01 02:46) ; Longhorn hors site, dernière copie des volumes `synapse` le 30/12 | à rafraîchir avant le lot 4 (sauvegarde à la demande) |
+| `immich`, `pinepods-db`, `romm`, `sure`, `vikunja` | hebdomadaire, plus une sauvegarde manuelle du 30/12 | Longhorn hors site | à rafraîchir avant le lot 4 |
+| **`polyfin-db`** | **aucune planification ni plugin barman** ; dernière sauvegarde le 14/12 (17 jours) | Longhorn hors site : dernière copie du volume le 30/12 07:48 ; Velero `media` : non trouvée, `NOT_PROVEN` | **bloquant** |
+| **`bookorbit-postgresql`** | **aucune planification ni plugin barman** ; dernière sauvegarde manuelle le 24/12 | Longhorn hors site : dernière copie le 30/12 07:48 | **bloquant** |
+
+`synapse` a bien une sauvegarde hebdomadaire (27/12) : ce n'est pas un blocage, mais il faut la rafraîchir. `polyfin-db` et `bookorbit-postgresql` n'ont ni planification ni plugin de sauvegarde : **leur mise à jour de moteur est bloquée** tant qu'une sauvegarde CNPG fraîche et vérifiée n'existe pas. Une PR brouillon séparée ajoutera le plugin et la planification (non incluse ici).
+
+## Étape 0 : essai sur volumes jetables (avant tout volume de données)
+
+1. **Volume jetable d'essai.** Créer un volume `longhorn-essai-moteur` avec la même StorageClass que les volumes de données, 1 réplica, 1 Gio, attaché à un Pod de test. Y écrire des données de contrôle (par exemple 200 Mo de blocs pseudo-aléatoires) et noter leur somme de contrôle SHA-256.
+2. **Mise à jour en ligne** du volume jetable (volume attaché, Pod en cours d'exécution). Critères `PASS` : moteur 1.13.1, robustesse `healthy`, 1 réplica, Pod sans redémarrage, somme de contrôle identique, écriture et lecture continues pendant la mise à jour. Critères d'arrêt : réplica non planifiable, volume `degraded` ou `faulted`, somme différente, Pod redémarré. Tout arrêt bloque la suite et se rapporte à Paul.
+3. **Mise à jour hors ligne** d'un second volume jetable (Pod supprimé, volume détaché, « Upgrade Engine », rattachement). Mêmes critères.
+4. **Volume reconstructible** : un cache de CI (`optio`, `arc-runners`) ou un volume d'essai (`drill-*`). Mêmes critères, plus la durée.
+5. Supprimer les volumes et Pods jetables, puis consigner les résultats dans `docs/state/CURRENT.md`.
+6. Seulement après ces quatre `PASS` : lot 0, puis lots suivants.
 
 ## Ordre des lots
 
