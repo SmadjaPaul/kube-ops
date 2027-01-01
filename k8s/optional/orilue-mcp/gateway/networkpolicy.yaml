@@ -1,0 +1,10 @@
+# PLT-1185 : sortie de la passerelle vers les outils d'Orilue, et rien d'autre. S'ajoute a la politique `mcp-gateway`,
+# qui ouvre deja Authentik (echange du jeton).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: mcp-gateway-orilue, namespace: mcp-gateway}
+spec:
+  endpointSelector: {matchLabels: {app: mcp-gateway}}
+  egress:
+    - toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: orilue, app.kubernetes.io/name: orilue-mcp}}]
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]

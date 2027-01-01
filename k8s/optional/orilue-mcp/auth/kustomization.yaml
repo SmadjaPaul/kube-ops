@@ -1,0 +1,5 @@
+# PLT-1185 : secret du client d'echange, NON IMPORTE. Le blueprint se deplace a la mise en service.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - oidc-mcp-gateway--orilue.yaml

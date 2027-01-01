@@ -1,0 +1,123 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# yamllint disable-file
+# PLT-1185 : NON CHARGE par Authentik. A la mise en service, deplacer vers
+# k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml (docs/operations/orilue-mcp.md).
+# Trois clients : `mcp-orilue` (la personne s'y connecte depuis Rakazo) -> `mcp-orilue-echange` (la passerelle seule
+# l'utilise) -> `orilue-agent` (le jeton que lit Orilue). Chaque fleche est une federation vers un seul client.
+---
+version: 1
+metadata:
+  name: Apps - Orilue agent
+entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs: {identifiers: {name: "Apps - MCP gateway"}, required: true}
+  # Nommee sur la page de consentement ; la route l'exige.
+  - id: mcp_orilue_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: orilue"}
+    attrs:
+      name: "MCP gateway: orilue"
+      scope_name: orilue
+      description: >-
+        Lire ton cap et tes mesures dans Orilue, et les modifier après ton accord ; ce que ton assistant lit est envoyé au fournisseur de son modèle
+      expression: 'return {"orilue": True}'
+  - id: mcp_orilue_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/orilue}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: public
+      client_id: mcp-orilue
+      grant_types: [authorization_code, refresh_token]
+      redirect_uris:
+        - {url: "https://ai.smadja.dev/mcp/oauth/callback", matching_mode: strict}
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [name, "MCP gateway: offline_access"]]
+        - !KeyOf mcp_orilue_scope
+  - id: mcp_orilue_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-orilue}
+    attrs:
+      name: Mon cap (Orilue)
+      group: IA
+      meta_launch_url: blank://blank
+      provider: !KeyOf mcp_orilue_provider
+      policy_engine_mode: any
+  - id: mcp_orilue_echange_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/mcp/orilue-echange}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      client_id: mcp-orilue-echange
+      client_secret: !Env MCP_ORILUE_CLIENT_SECRET
+      grant_types: ["urn:ietf:params:oauth:grant-type:token-exchange"]
+      redirect_uris: []
+      sub_mode: hashed_user_id
+      access_token_validity: minutes=5
+      jwt_federation_providers: [!KeyOf mcp_orilue_provider]
+  - id: mcp_orilue_echange_application
+    model: authentik_core.application
+    identifiers: {slug: mcp-orilue-echange}
+    attrs:
+      name: Mon cap (échange)
+      group: IA
+      meta_launch_url: blank://blank
+      provider: !KeyOf mcp_orilue_echange_provider
+      policy_engine_mode: any
+  # L'acteur est une constante : il dit « venu par cette route », pas quel assistant appelle. Il ne prouve rien sans
+  # les deux federations et sans l'absence de grant_types ci-dessous.
+  - id: orilue_agent_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "Orilue agent: orilue.read"}
+    attrs:
+      name: "Orilue agent: orilue.read"
+      scope_name: orilue.read
+      description: Agir dans Orilue au nom de la personne
+      expression: 'return {"act": {"sub": "mcp-orilue"}}'
+  - id: orilue_agent_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/platform/orilue-agent}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-explicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      client_id: orilue-agent
+      # Pas de `grant_types`, volontairement : vide par defaut, donc ni connexion, ni renouvellement, ni jeton de
+      # machine. Une liste vide ecrite ici serait refusee, et retirer le champ plus tard ne viderait pas la liste.
+      redirect_uris: []
+      issuer_mode: per_provider
+      sub_mode: hashed_user_id
+      include_claims_in_id_token: true  # sinon le jeton n'a pas `act`, et Orilue le refuse
+      access_token_validity: minutes=10
+      jwt_federation_providers: [!KeyOf mcp_orilue_echange_provider]
+      property_mappings: [!KeyOf orilue_agent_scope]
+  - id: orilue_agent_application
+    model: authentik_core.application
+    identifiers: {slug: orilue-agent}
+    attrs:
+      name: Orilue (agent)
+      group: Platform
+      meta_launch_url: blank://blank
+      provider: !KeyOf orilue_agent_provider
+      policy_engine_mode: any
+  # Paul seul. Authentik relit les liaisons de l'echange et de la cible a chaque echange : sortir quelqu'un du groupe
+  # arrete les nouveaux jetons.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_orilue_application, group: !Find [authentik_core.group, [name, "hermes-personal-t-6e91c2a8-owner"]]}
+    attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_orilue_echange_application, group: !Find [authentik_core.group, [name, "hermes-personal-t-6e91c2a8-owner"]]}
+    attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf orilue_agent_application, group: !Find [authentik_core.group, [name, "hermes-personal-t-6e91c2a8-owner"]]}
+    attrs: {order: 10}

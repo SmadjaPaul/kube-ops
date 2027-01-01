@@ -236,6 +236,8 @@ tests/harness/ci-write-measurement-test.sh
 tests/harness/mise-args-no-shell-reinterpretation-test.sh
 # PLT-1021 : la CI rend l'API de lecture Orilue et refuse tout import sans image epinglee par digest.
 tests/harness/orilue-api-dormant-contract-test.sh
+# PLT-1185 : la route des outils d'Orilue reste inactive ; jouee par la passerelle si AGENTGATEWAY_BIN est donne.
+tests/harness/orilue-mcp-route-test.sh
 # PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
 tests/harness/ci-tf-plugin-cache-test.sh
 # PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
