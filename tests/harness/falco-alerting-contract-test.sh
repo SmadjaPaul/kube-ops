@@ -70,9 +70,12 @@ jq -e '
     and ([$f[0].payload | .. | strings | scan("(?:Labels|Annotations|CommonLabels|CommonAnnotations|GroupLabels)[.a-z0-9_]*")] | unique)
       == ["Labels.alertname", "Labels.k8s_ns_name", "Labels.k8s_pod_name", "Labels.rule", "Labels.severity"]' \
   "$work/am.json" >/dev/null || fail "receiver ntfy-falco : URL, taille ou contenu inattendu"
-# Une alerte doit vivre plus longtemps que group_interval (1 h), sinon un evenement arrive entre deux
-# envois serait deja resolu au suivant.
-(($(get EXPIRESAFTER) > 3600)) || fail "expireafter $(get EXPIRESAFTER) s <= group_interval"
+# PLT-1188 : avec expireafter, falcosidekick envoie endsAt sans startsAt et Alertmanager recopie
+# endsAt dans startsAt (alerte datee du futur). La duree de vie vient donc de resolve_timeout, qui
+# depasse group_interval (1 h) : sinon un evenement entre deux envois serait deja resolu au suivant.
+[[ "$(get EXPIRESAFTER)" =~ ^0?$ ]] || fail "expireafter '$(get EXPIRESAFTER)' : startsAt serait dans le futur"
+jq -e '.global.resolve_timeout == "2h"' "$work/am.json" >/dev/null ||
+  fail "resolve_timeout '$(jq -r '.global.resolve_timeout' "$work/am.json")' : 2h attendu"
 
 # NetworkPolicy : elle selectionne le pod falcosidekick rendu, n'admet que les pods Falco rendus sur
 # le port rendu, et laisse sortir vers le port du pod Alertmanager et le DNS, rien d'autre.
