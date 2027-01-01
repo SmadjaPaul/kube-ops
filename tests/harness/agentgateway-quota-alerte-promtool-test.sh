@@ -19,16 +19,16 @@ yq '.spec | del(.groups[].rules[].annotations)
        {"record": "api_key:agentgateway_personne_plafond:jetons", "expr": "vector(200000)", "labels": {"api_key": "p-bbbbbbbbbbbb"}}] + .[1:])' \
   "$rules" >"$work/rules.yaml"
 
-# Par pas de 5 min, 288 pas par jour : 600 = 172 800 jetons (86 %), 500 = 144 000 (72 %). Entree et sortie s'ajoutent.
+# Par pas de 5 min, 288 pas par jour : 570 = 164 160 jetons (82 %), 541 = 155 808 (78 %). Entree et sortie s'ajoutent.
 cat >"$work/test.yaml" <<'YAML'
 rule_files: [rules.yaml]
 evaluation_interval: 5m
 tests:
   - interval: 5m
     input_series:
-      - {series: 'agentgateway_gen_ai_client_token_usage_sum{api_key="p-aaaaaaaaaaaa", gen_ai_token_type="input"}', values: '0+500x600'}
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{api_key="p-aaaaaaaaaaaa", gen_ai_token_type="input"}', values: '0+470x600'}
       - {series: 'agentgateway_gen_ai_client_token_usage_sum{api_key="p-aaaaaaaaaaaa", gen_ai_token_type="output"}', values: '0+100x600'}
-      - {series: 'agentgateway_gen_ai_client_token_usage_sum{api_key="p-bbbbbbbbbbbb", gen_ai_token_type="input"}', values: '0+500x600'}
+      - {series: 'agentgateway_gen_ai_client_token_usage_sum{api_key="p-bbbbbbbbbbbb", gen_ai_token_type="input"}', values: '0+541x600'}
       - {series: 'agentgateway_gen_ai_client_token_usage_sum{api_key="postmill", gen_ai_token_type="input"}', values: '0+9000x600'}
     alert_rule_test:
       - alertname: IaPersonneQuotaEleve

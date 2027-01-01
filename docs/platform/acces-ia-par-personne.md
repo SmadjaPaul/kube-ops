@@ -70,7 +70,8 @@ Chaque geste est une PR. `tests/harness/agentgateway-personne-test.sh` refuse un
   `<id>=<plafond>` à `checksum/agentgateway-personnes`. La personne peut se connecter avant ou après.
 - **Changer de niveau.** Trois valeurs, contrôlées par le test : dans `resources.yaml`, `amount` de la clé et
   `checksum/agentgateway-personnes` ; dans `agentgateway-usage-rules.yaml`, le plafond de l'alerte. La
-  passerelle redémarre (courte coupure pour tous) et garde la consommation du jour. Elle sait aussi relire son fichier sans redémarrer, mais ce n'est pas assez prouvé pour s'y fier.
+  passerelle redémarre (courte coupure pour tous) et garde la consommation du jour. Elle sait aussi
+  relire son fichier sans redémarrer, mais ce n'est pas assez prouvé pour s'y fier.
 - **Révoquer.** Retirer les mêmes blocs. Pour la dernière personne, retirer aussi `personnes-keys.yaml` (fichier et
   ligne de `kustomization.yaml`), l'annotation `checksum/agentgateway-personnes`, tout l'ExternalSecret
   `postmill-llm-personnes` et `PERSONS_DIR` du Deployment de Postmill (sinon la boucle d'attente réessaie toutes les 10
@@ -133,8 +134,10 @@ les autres : une clé unique ne permet pas de réserver une part par service.
   service ne donne une phrase claire en français.
 - **Débloquer.** Monter le niveau (« Gestes ») : effet dès le redémarrage de la passerelle, sans attendre minuit.
 - **Prévenir à 80 %.** L'alerte `IaPersonneQuotaEleve` (`agentgateway-usage-rules.yaml`) compare la mesure des 24
-  dernières heures au plafond. Elle a la gravité `warning` : elle n'arrive pas au téléphone de Paul, et rien n'écrit à la
-  personne. La mesure est un peu basse après un redémarrage de la passerelle, donc l'alerte peut venir tard. Écarté : un
+  dernières heures au plafond. Gravité `warning` : Paul la reçoit dans le résumé silencieux du téléphone,
+  sans l'identifiant ; rien n'écrit à la personne. Les 24 heures glissantes peuvent additionner deux jours de quota :
+  l'alerte peut donc venir trop tôt. Après un redémarrage de la passerelle, la mesure est basse et l'alerte peut venir
+  tard. Écarté : un
   second budget `onBudgetExceeded: Audit` donne le compte exact, mais écrit seulement dans le journal de la passerelle.
 - **Cache.** Pas de réglage en `Tokens` : la passerelle débite le total rendu par le fournisseur. Pour MiniMax, ce
   total contient les lectures de cache. Un budget en `USD` compterait le cache à son tarif réduit (lu dans le code, non

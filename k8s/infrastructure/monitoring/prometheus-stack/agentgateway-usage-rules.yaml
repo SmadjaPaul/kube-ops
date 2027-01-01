@@ -25,7 +25,8 @@ spec:
           expr: vector(200000)
           labels:
             api_key: p-38a9e05a83a2
-        # 24 h glissantes, alors que le plafond repart a 00:00 UTC : l'alerte peut rester apres minuit.
+        # 24 h glissantes, alors que le plafond repart a 00:00 UTC : elle peut additionner deux jours
+        # de quota et sonner trop tot. Le compte exact n'existe que dans la passerelle.
         - alert: IaPersonneQuotaEleve
           expr: |-
             api_key:agentgateway_tokens:increase1d
@@ -35,7 +36,8 @@ spec:
             automation: human
           annotations:
             runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#iapersonnequotaeleve
-            summary: Une personne a utilisé 80 % ou plus de son quota d'IA.
+            summary: Une personne a utilisé en 24 h l'équivalent de 80 % ou plus de son quota d'IA quotidien.
             description: >-
-              {{ $labels.api_key }} a utilisé {{ $value | humanizePercentage }} de son plafond quotidien sur les dernières
-              24 h. À 100 %, tous ses services d'IA s'arrêtent jusqu'à 00:00 UTC. Les autres personnes ne sont pas touchées.
+              {{ $labels.api_key }} a utilisé en 24 h glissantes {{ $value | humanizePercentage }} de son plafond quotidien.
+              Le quota repart à 00:00 UTC : vérifier la consommation depuis cette heure avant de changer le niveau.
+              Au plafond, tous ses services d'IA s'arrêtent jusqu'à 00:00 UTC ; les autres personnes ne sont pas touchées.
