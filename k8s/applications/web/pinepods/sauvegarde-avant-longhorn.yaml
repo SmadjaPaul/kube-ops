@@ -1,8 +1,11 @@
-# PLT-1114 : une sauvegarde de base prise une seule fois, à la création (`immediate`), juste avant la mise à jour des
-# moteurs Longhorn (kube-ops docs/operations/longhorn-moteurs-1-13-1.md). `schedule` est obligatoire ; une date
-# annuelle (28/12) évite de doubler la sauvegarde hebdomadaire. Elle suit la rétention R2 de 14 jours du magasin.
-# Retour arrière : retirer ce fichier et sa ligne de la kustomization. Les sauvegardes déjà prises restent dans R2
-# jusqu'à la fin de la rétention ; les objets Backup créés par cet objet disparaissent avec lui (`backupOwnerReference: self`).
+# PLT-1114 : sauvegarde de base prise une seule fois, juste avant la mise à jour des moteurs Longhorn
+# (kube-ops docs/operations/longhorn-moteurs-1-13-1.md, phase 4). Les objets naissent SUSPENDUS (`suspend: true`) : la
+# fusion ne lance aucune sauvegarde. On les lance par vagues de 2 (étiquette `backup.smadja.dev/vague`), une PR par vague
+# qui passe `suspend` à `false` pour les 2 objets de la vague. Une sauvegarde part alors à la levée de la suspension
+# (`immediate: true`) ; NOT_PROVEN : la vague 1 (vikunja, sure) le vérifie. `schedule` est obligatoire ; une date annuelle
+# (28/12) évite de doubler la sauvegarde hebdomadaire et la garde sans effet une fois la vague passée.
+# Après la phase 4 : retirer ce fichier et sa ligne de la kustomization. Les objets Backup créés disparaissent avec lui
+# (`backupOwnerReference: self`) ; les sauvegardes déjà écrites restent dans R2 jusqu'à la fin de la rétention (14 jours).
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
@@ -10,7 +13,9 @@ metadata:
   namespace: pinepods
   labels:
     backup.smadja.dev/purpose: a-la-demande
+    backup.smadja.dev/vague: "4"
 spec:
+  suspend: true # vague 4 : passer à false pour la lancer
   immediate: true
   schedule: "0 0 3 28 12 *"
   backupOwnerReference: self
