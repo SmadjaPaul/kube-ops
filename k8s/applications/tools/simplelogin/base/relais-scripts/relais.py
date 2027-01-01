@@ -40,10 +40,34 @@ def recipients(msg, domain, own_mailbox):
     return found
 
 
-def envelope_sender(msg):
+VERP_PREFIXES = ("bounce", "sl+", "sl.", "transactional")  # BOUNCE_PREFIX, VERP_PREFIX, TRANSACTIONAL_BOUNCE_PREFIX de SimpleLogin 4.85.4
+
+
+def automatic(msg, rcpts):
+    """Vrai pour un rebond, une reponse automatique ou un message vers une adresse VERP : l'expediteur reste `<>`."""
+    if msg.get_content_type() == "multipart/report":
+        return True
+    if msg.get("Auto-Submitted", "no").strip().lower() != "no":
+        return True
+    frm = email.utils.parseaddr(msg.get("From", ""))[1].lower()
+    if frm.split("@")[0] in ("mailer-daemon", "postmaster"):
+        return True
+    return any(r.lower().split("@")[0].startswith(VERP_PREFIXES) for r in rcpts)
+
+
+def envelope_sender(msg, rcpts=()):
     rp = msg.get("Return-Path", "").strip()
     addr = email.utils.parseaddr(rp)[1]
-    return addr or "<>"
+    if addr:
+        return addr
+    # Migadu n'ecrit ni Return-Path ni X-Envelope-From dans le message range (essai du 01/01/2027) : sans expediteur,
+    # SimpleLogin traite une reponse a une adresse inverse comme une absence (« SL E206 Out of office ») et la jette.
+    # Repli sur From seulement pour une vraie reponse : un rebond ou un message automatique garde `<>`
+    # (is_bounce exige mail_from == "<>").
+    if automatic(msg, rcpts):
+        return "<>"
+    frm = email.utils.parseaddr(msg.get("From", ""))[1]
+    return frm or "<>"
 
 
 def deliver(raw, msg, cfg):
@@ -52,7 +76,7 @@ def deliver(raw, msg, cfg):
     rcpts = recipients(msg, cfg["domain"], cfg["user"].lower())
     if not rcpts:
         return "sans-destinataire"
-    sender = envelope_sender(msg)
+    sender = envelope_sender(msg, rcpts)
     try:
         with smtplib.SMTP(cfg["handler_host"], cfg["handler_port"], timeout=60) as s:
             s.sendmail(sender if sender != "<>" else "", rcpts, raw)
