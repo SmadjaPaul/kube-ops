@@ -4,6 +4,7 @@ resources:
   - namespace.yaml
   - deployment.yaml
   - relais.yaml
+  - reconcile.yaml
   - service.yaml
   - networkpolicy.yaml
 configMapGenerator:
@@ -12,4 +13,4 @@ configMapGenerator:
     envs: [config.env]
   - name: simplelogin-relais-scripts
     namespace: simplelogin
-    files: [relais-scripts/relais.py, relais-scripts/gouverneur.py]
+    files: [relais-scripts/relais.py, relais-scripts/gouverneur.py, relais-scripts/reconcile.py]

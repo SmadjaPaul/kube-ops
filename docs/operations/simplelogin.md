@@ -1,6 +1,6 @@
 # Alias e-mail (SimpleLogin)
 
-Statut au 2027-01-01 : manifestes en brouillon, rien déployé. Décision de po : SimpleLogin auto-hébergé sur OKE, envoi par
+Statut au 2027-01-01 : déployé sur OKE sans route publique ; réception et rejet prouvés (RUNTIME, 01/01) ; restauration, réponse depuis l'alias et alias par l'API non prouvés. Décision de po : SimpleLogin auto-hébergé sur OKE, envoi par
 Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Conception : homelab-infra,
 `docs/architecture/alias-email-simplelogin.md`.
 
@@ -30,9 +30,30 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 - Création par un agent : par l'API de SimpleLogin (clé d'API par personne, créée depuis son compte). NOT_TESTED.
 - Limites Migadu : le plan Micro (200 réceptions et 20 envois par jour) est trop juste pour environ 50 personnes avec une réception généralisée ; Mini (1 000 et 100) est le minimum probable. Le gouverneur plafonne l'envoi à 70 % de `RELAY_DAILY_LIMIT`.
 
+## Procédure pour toutes les personnes (validée par po le 01/01/2027, la même pour po)
+
+1. Arrivée : le compte SimpleLogin se crée à la première connexion Authentik (OIDC, inscription fermée). Le CronJob `simplelogin-reconcile` (`base/relais-scripts/reconcile.py`, suspendu jusqu'à un essai à blanc) pose sur chaque compte actif le suffixe d'alias aléatoire et le générateur par mots. Aucune liste de personnes dans Git. Il ne crée ni ne supprime aucun compte ni alias. Boîte de destination : celle du compte (son adresse Authentik).
+2. Clé d'API : une par personne, créée par la personne dans SimpleLogin, rangée dans son coffre (collection « Agent », PRD-231), jamais lue par un administrateur. Révocation : suppression dans SimpleLogin. La clé d'amorçage de po (`APP_SIMPLELOGIN_API_KEY_PO`, Doppler cluster/prd) se remplace par une clé de son coffre.
+3. Création d'un alias : par l'agent de la personne, par l'API (voie principale). Le générateur de Bitwarden (`POST {serveur}/api/alias/random/new?hostname=<site>`, en-tête `Authentication`) reste une option : son réglage (adresse, clé) est rangé par utilisateur dans l'état chiffré du client (`simpleLoginForwarder` : `token`, `baseUrl`, `domain`, clients Bitwarden `libs/tools/generator/core/src/integration/simple-login.ts`, lu le 01/01) ; aucun réglage d'organisation ni politique pour le préremplir. Le droit de création d'alias par l'agent d'un proche est un droit nouveau : accord nommé de po.
+4. Départ : compte et alias désactivés 30 jours (courrier refusé en 5xx), puis suppression avec l'accord nommé de po.
+5. Hors de la maison : route publique derrière Authentik, `email_handler` fermé ; accord nommé de po.
+
+## Réseau d'OKE pour la messagerie (homelab-infra#1393, accord de po du 01/01 à 21:53 UTC)
+
+Le NSG des pods d'OKE admet TCP 993 (lecture IMAP) et 587 (envoi) vers Internet, car il ne sait pas nommer Migadu. Cilium borne les pods de `simplelogin` : 993 vers `imap.migadu.com` (relais) et 587 vers `smtp.migadu.com` (gouverneur). Les namespaces SANS isolation d'egress Cilium (kube-system, argocd, external-secrets, cnpg-system, cert-manager, netbird, observabilité, cloudflared, databases, arc-systems) peuvent aussi joindre ces ports : pods d'opérateurs, aucun code d'utilisateur. Isolés : simplelogin, vaultwarden, whoami, agent-token-renewer, arc-runners-oke.
+
+## Preuves du 01/01/2027 (RUNTIME, session Mac)
+
+- Migrations `alembic upgrade head` jusqu'à `d4f7a1b9e620`, `/health` 200, cinq pods Running.
+- Réception : Migadu → `relais@` → relais → `email_handler` → boîte de po ; le gouverneur a envoyé 1 message sur un budget de 14.
+- Rejet : adresse inconnue `550 SL E515 Email not exist`, message déplacé vers `Rejetes`.
+- Sauvegarde : Backup `completed` (objets R2 NOT_PROVEN tant que la restauration n'a pas lu l'archive).
+- Champs relevés : `User.random_alias_suffix`, `alias_generator`, `sender_format`, `default_mailbox_id`, `disabled` ; `AliasSuffixEnum` word=0 random_string=1 ; `AliasGeneratorEnum` word=1 uuid=2.
+- Défauts corrigés au démarrage : `EMAIL_SERVERS_WITH_PRIORITY`, pilote `psycopg` v3, `GNUPGHOME`, `alembic`, NSG.
+
 ## Non prouvé (NOT_TESTED)
 
-- Le chemin `/code/.venv/bin/python` dans l'image, `flask db upgrade && python init_app.py` et `/health` : à lire au premier démarrage.
+- Réponse depuis l'alias, alias créé par l'API, en-têtes de la réponse (l'adresse de po ne doit pas y paraître), restauration (`RESTORE_PROOF`), passage du CronJob `simplelogin-reconcile` (champs `random_alias_suffix` et `alias_generator` relevés, jamais écrits).
 - Migadu : en-tête qui porte l'adresse d'origine après la règle `*` (le relais essaie `X-Original-To`, `Delivered-To`,
   `Envelope-To`, puis `To` et `Cc`) ; expéditeur d'enveloppe accepté (le gouverneur impose `relais@`, ce qui perd le routage des rebonds).
 - Plan Micro : 200 réceptions et 20 envois par jour sont étroits pour 50 personnes ; Mini probable.
@@ -41,7 +62,7 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 ## Avant de vraies données
 
 - [ ] `RESTORE_PROOF=PASS` : base restaurée hors Oracle, copie relue.
-- [ ] Réception réelle : un message à `x@al.smadja.dev` arrive dans la boîte de la personne.
+- [x] Réception réelle : un message à `x@al.smadja.dev` arrive dans la boîte de la personne (01/01, RUNTIME).
 - [ ] Envoi réel : une réponse par l'alias part avec l'alias comme expéditeur.
 - [ ] Accord de po sur le quota (100 alias par personne, proposé) et sur l'entrée publique.
 
