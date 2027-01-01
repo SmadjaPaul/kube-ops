@@ -355,13 +355,26 @@ kc delete namespace "$NS"
 - Nettoyage fait avec la procédure bornée (18:09:21 à 18:10:51) : les trois contrôles ont passé pour chaque PVC, Pods et PVC supprimés par nom, namespace supprimé après `get all,pvc` vide ; les deux volumes Longhorn ont disparu (0 restant). Le volume `pvc-aca051a0-…` est intact : moteur 1.12.1, `attached`, `healthy`.
 - Mémoire de l'hôte Proxmox : non relue (le jeton Proxmox n'existe plus). Mémoire du nœud relevée à 76 %.
 
-**Correction proposée (à valider par po avant relance)** : créer chaque volume d'essai avec le moteur 1.12.1 en passant par un objet Longhorn `Volume` créé à la main, puis un PV statique (`storageClassName: longhorn-static`, `reclaimPolicy: Delete`, `csi.volumeHandle` = nom du volume) et un PVC qui le réclame :
+#### Méthode corrigée (remplace les deux PVC de l'étape 2 et la suppression de l'étape 4)
+
+Validée par le coordinateur le 2027-01-01 à 18:12 UTC, dans le périmètre de la carte de po : phase 0, volumes jetables, aucune donnée touchée. Les Pods, le namespace, le quota et la politique réseau ne changent pas. **Les PVC dynamiques `essai-en-ligne` et `essai-hors-ligne` sont remplacés** par un objet Longhorn `Volume` en moteur 1.12.1, un PV statique et un PVC qui le réclame. Noms fixes :
+
+| Objet | Nom exact |
+|---|---|
+| `Volume` Longhorn 1 (en ligne) | `essai-moteur-en-ligne` (namespace `longhorn-system`) |
+| `Volume` Longhorn 2 (hors ligne) | `essai-moteur-hors-ligne` |
+| PV 1 et 2 | `essai-moteur-en-ligne`, `essai-moteur-hors-ligne` |
+| PVC 1 et 2 | `essai-en-ligne`, `essai-hors-ligne` (namespace `longhorn-moteurs-essai`) |
+
+**Créneau et porte de départ.** L'essai ne démarre que si les trois conditions tiennent au moment du lancement, relevées en lecture seule : (1) aucun Pod de runner ARC `Running` (`kc get pods -A | grep arc-runner`) ; (2) CPU du nœud sous 60 % (`kc top node`) ; (3) mémoire **demandée** (`requests`) du nœud sous 85 % (`kc describe node homeops-01`, « Allocated resources »). Hors de ce créneau, aucun objet n'est créé. Si elles ne tiennent pas avant 00:00 UTC, l'essai est reporté au 02/01 après 03:30 UTC (le Mac reste libre de 00:00 à 03:30). Avant chaque étape : relire la mémoire demandée ; si un Pod d'essai reste `Pending` (« Insufficient memory »), faire une pause et ne rien forcer. On ne touche jamais aux runners.
+
+**Objets** (`essai-volumes-1121.yaml`, à appliquer après `essai-namespace.yaml`, en remplacement des deux PVC de `essai-volumes.yaml` ; les deux Pods de ce fichier restent identiques)
 
 ```yaml
 apiVersion: longhorn.io/v1beta2
 kind: Volume
 metadata:
-  name: essai-moteur-en-ligne        # idem : essai-moteur-hors-ligne
+  name: essai-moteur-en-ligne
   namespace: longhorn-system
   labels: {purpose: plt-1114-essai-moteur-longhorn}
 spec:
@@ -372,10 +385,118 @@ spec:
   dataEngine: v1
   dataLocality: best-effort
   diskSelector: [fast]
+  staleReplicaTimeout: 30
   accessMode: rwo
+---
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: essai-moteur-hors-ligne
+  namespace: longhorn-system
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  size: "1073741824"
+  numberOfReplicas: 1
+  frontend: blockdev
+  image: docker.io/longhornio/longhorn-engine:v1.12.1
+  dataEngine: v1
+  dataLocality: best-effort
+  diskSelector: [fast]
+  staleReplicaTimeout: 30
+  accessMode: rwo
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: essai-moteur-en-ligne
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  capacity: {storage: 1Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: longhorn-static
+  claimRef: {namespace: longhorn-moteurs-essai, name: essai-en-ligne}
+  csi:
+    driver: driver.longhorn.io
+    fsType: ext4
+    volumeHandle: essai-moteur-en-ligne
+    volumeAttributes: {numberOfReplicas: "1", staleReplicaTimeout: "30"}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: essai-moteur-hors-ligne
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  capacity: {storage: 1Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: longhorn-static
+  claimRef: {namespace: longhorn-moteurs-essai, name: essai-hors-ligne}
+  csi:
+    driver: driver.longhorn.io
+    fsType: ext4
+    volumeHandle: essai-moteur-hors-ligne
+    volumeAttributes: {numberOfReplicas: "1", staleReplicaTimeout: "30"}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: essai-en-ligne
+  namespace: longhorn-moteurs-essai
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-static
+  volumeName: essai-moteur-en-ligne
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: essai-hors-ligne
+  namespace: longhorn-moteurs-essai
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-static
+  volumeName: essai-moteur-hors-ligne
+  resources: {requests: {storage: 1Gi}}
 ```
 
-`NOT_PROVEN` : que le webhook de Longhorn accepte la création d'un volume avec un moteur qui n'est plus le moteur par défaut, et le comportement du volume ensuite. Si la création est refusée, la phase 0 ne peut tester la mise à jour que sur le volume reconstructible. Les noms Longhorn des volumes d'essai deviennent fixes (`essai-moteur-en-ligne`, `essai-moteur-hors-ligne`) ; la suppression bornée suit les mêmes contrôles, plus la vérification de l'étiquette `purpose` de l'objet `Volume`. Aucun nouvel objet n'est créé avant l'accord de po sur cette correction.
+**Vérification du moteur au départ (obligatoire, avant tout Pod).** Après application des objets `Volume`, `PV` et `PVC` (sans les Pods) : `kc get volumes.longhorn.io -n longhorn-system essai-moteur-en-ligne -o jsonpath='{.spec.image} {.status.currentImage}'` doit donner `…longhorn-engine:v1.12.1` pour les deux champs, et de même pour `essai-moteur-hors-ligne`. **Si Longhorn refuse de créer le volume, ou s'il prend un autre moteur : arrêt, on n'insiste pas.** On supprime ce qui existe avec la suppression bornée ci-dessous, on rapporte, et on ne garde que l'essai sur le volume reconstructible, CI au repos. Puis appliquer les Pods et reprendre l'étape 3 du déroulé (`V1=essai-moteur-en-ligne`, `V2=essai-moteur-hors-ligne` : les noms sont fixes, plus de recherche dans le PVC).
+
+**Suppression bornée (remplace l'étape 4).** Mêmes trois contrôles (namespace, PVC, volume), plus : l'étiquette `purpose` du PV et de l'objet `Volume`, et le `claimRef` du PV. Ordre : Pod, PVC, PV, `Volume`, chacun par nom explicite, aucun sélecteur, aucun `--all`.
+
+```bash
+NS=longhorn-moteurs-essai
+kc() { just kubectl "$@"; }
+L=plt-1114-essai-moteur-longhorn
+test "$(kc get ns "$NS" -o jsonpath='{.metadata.labels.purpose}')" = "$L" || { echo REFUS namespace; exit 1; }
+for N in en-ligne hors-ligne; do
+  PVC=essai-$N; VOL=essai-moteur-$N
+  test "$(kc get pvc "$PVC" -n "$NS" -o jsonpath='{.metadata.labels.purpose}')" = "$L" || { echo "REFUS pvc $PVC"; exit 1; }
+  test "$(kc get pv "$VOL" -o jsonpath='{.metadata.labels.purpose} {.spec.claimRef.namespace}/{.spec.claimRef.name}')" = "$L $NS/$PVC" || { echo "REFUS pv $VOL"; exit 1; }
+  test "$(kc get volumes.longhorn.io -n longhorn-system "$VOL" -o jsonpath='{.metadata.labels.purpose}')" = "$L" || { echo "REFUS volume $VOL"; exit 1; }
+  kc delete pod "$PVC" -n "$NS" --ignore-not-found
+  kc delete pvc "$PVC" -n "$NS"
+  kc delete pv "$VOL" --ignore-not-found        # reclaimPolicy Delete : supprime normalement le volume Longhorn
+  kc delete volumes.longhorn.io "$VOL" -n longhorn-system --ignore-not-found
+done
+kc get all,pvc -n "$NS"
+kc delete namespace "$NS"
+```
+
+`NOT_PROVEN` : que Longhorn accepte de créer un volume sur un moteur qui n'est plus le moteur par défaut, et que le PV statique avec `longhorn-static` lie le PVC sans autre réglage. Le volume reconstructible, lui, n'apparaît jamais dans la suppression.
+
+#### Charge du nœud : ce que « 94 % de CPU » et « mémoire pleine » signifient pour les phases 1 à 4
+
+Relevé en lecture seule, 2027-01-01 18:12 UTC :
+- **Mémoire réservée : 46 124 Mi sur 47 540 Mi allouables (97 %) ; CPU réservé : 11 105 m sur 11 950 m (92 %).** Les limites dépassent largement (342 % en mémoire) : le nœud est surréservé, non saturé en usage (mémoire utilisée 76 % à 18:04).
+- `kc top node` : CPU utilisé 94 % (11 243 m) à 18:04. Plus gros consommateurs à 18:13 : Cilium 1,6 CPU, runners CI (0,4 à 0,6 CPU chacun), `kyverno-reports-controller` 0,5, `kube-apiserver` 0,4, gestionnaire d'instances Longhorn 0,4 CPU et 3 Gio.
+- Événements `FailedScheduling` « Insufficient memory » (lus à 18:13) : environ 51 pour les runners CI (`arc-runners*`), 4 pour Velero, quelques-uns pour `sure`, `wellness`, `rakazo`, `pinepods`, `miniflux`, `media`, `immich`, `vikunja`. Un seul Pod `Pending` à 18:12:31, un runner. Les horodatages des événements ne sont pas lisibles dans cette sortie : durée du phénomène `NOT_PROVEN`.
+- **Velero n'a pas été touché** : les 4 Pods de maintenance Kopia `Pending` ont fini `Completed` (environ 40 tâches de maintenance par cycle, un cycle toutes les 6 h environ, dernier cycle vers 17:40 UTC d'après leurs noms) ; les sauvegardes du jour relevées sont `Completed` sans erreur. La sauvegarde `fantomes` en échec partiel (03:25 UTC) vient du crochet `copie-sqlite.py`, sans lien avec la mémoire. Inférence, à confirmer : les 40 tâches de maintenance demandent de la mémoire en même temps et créent les pointes de `Pending`.
+- **Pour les phases 1 à 4** : une mise à jour de moteur en ligne relance un processus réplica sur le nœud. Elle demande un peu de mémoire et de CPU au gestionnaire d'instances (3 Gio aujourd'hui) et peut échouer à se planifier ou se ralentir si le nœud est à 97 % de mémoire réservée. Règle ajoutée à chaque phase : créneau sans CI (aucun runner `Running`, CPU du nœud sous 60 %, mémoire demandée sous 85 %), mesuré avant chaque lot, et **hors des heures de maintenance Kopia** (vers 05:40, 11:40, 17:40, 23:40 UTC : horaires déduits des noms de tâches, à confirmer). Un lot n'est pas lancé si le créneau n'est pas tenu. La phase 3 (gros volumes) et la phase 4 (bases) demandent la marge la plus large.
 
 ## Durées et coupures estimées (relevé du 2027-01-01 17:58 UTC)
 
