@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # PRD-236 : connexion aux alias e-mail (SimpleLogin). La premiere connexion OIDC cree le compte ; les liaisons de groupe
-# decident seules qui entre : family, friends, professional et administrateurs, comme le coffre. Jamais un compte de service
-# ou d'agent dans ces groupes.
+# decident seules qui entre. Aujourd'hui administrateurs seulement : l'ouverture a family, friends et professional se fait avec la
+# fiche du guide d'accueil (`accueil.json` et sa copie, exigee par le test des fiches) et la route publique, apres accord de po.
+# Jamais un compte de service ou d'agent dans ces groupes.
 version: 1
 metadata:
   name: Apps - SimpleLogin
@@ -37,12 +38,3 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf simplelogin_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 0}
-  - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf simplelogin_application, group: !Find [authentik_core.group, [name, "family"]]}
-    attrs: {order: 10}
-  - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf simplelogin_application, group: !Find [authentik_core.group, [name, "friends"]]}
-    attrs: {order: 20}
-  - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf simplelogin_application, group: !Find [authentik_core.group, [name, "professional"]]}
-    attrs: {order: 30}

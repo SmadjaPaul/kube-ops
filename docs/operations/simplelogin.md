@@ -9,16 +9,16 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 - Image : `images/simplelogin` (l'image officielle est `amd64` seulement, OKE est `arm64`). Le digest de l'index (`4.85.4@sha256:20b3d64e…`, version a448ffb) est posé dans
   `base/deployment.yaml` et `base/relais.yaml`.
 - Réception : Migadu reçoit `al.smadja.dev` et range tout dans la boîte `relais@al.smadja.dev` (règle `*`). Le relais
-  (`relais/relais.py`) lit cette boîte par IMAP et remet chaque message à l'`email_handler`, destinataire d'origine en
+  (`base/relais-scripts/relais.py`) lit cette boîte par IMAP et remet chaque message à l'`email_handler`, destinataire d'origine en
   enveloppe. Aucun port 25 ouvert. Le message traité passe dans le dossier `Traites`.
-- Envoi : SimpleLogin remet au gouverneur (`relais/gouverneur.py`), qui garde le message dans PostgreSQL (schéma
+- Envoi : SimpleLogin remet au gouverneur (`base/relais-scripts/gouverneur.py`), qui garde le message dans PostgreSQL (schéma
   `gouverneur`, donc dans l'archive R2) et l'envoie par Migadu tant que le budget glissant de 24 h n'est pas atteint
   (70 % de `RELAY_DAILY_LIMIT` : Micro 20, Mini 100). Un message refusé (5xx) reste en file, état `rejete`. Le relais se
   remplace par configuration (`RELAY_HOST`, `RELAY_PORT`, `RELAY_USER`, `RELAY_PASSWORD`).
 - Secrets (Doppler `cluster/prd`) : `APP_SIMPLELOGIN_FLASK_SECRET`, `APP_SIMPLELOGIN_OIDC_CLIENT_SECRET`,
   `APP_SIMPLELOGIN_RELAIS_PASSWORD`, `R2_SIMPLELOGIN_WRITER_*`. Noms seulement ici.
 - Entrée : aucune route publique. Le nom `alias.smadja.dev`, son tunnel et l'exception de pays demandent l'accord nommé de po.
-- Connexion : Authentik (`apps-simplelogin.yaml`), groupes `family`, `friends`, `professional`, administrateurs. Inscription fermée.
+- Connexion : Authentik (`apps-simplelogin.yaml`), administrateurs seulement pour l'instant. L'ouverture à `family`, `friends` et `professional` va avec la fiche du guide d'accueil (`accueil.json` et sa copie) et la route publique, après accord de po. Inscription fermée.
 
 ## Non prouvé (NOT_TESTED)
 

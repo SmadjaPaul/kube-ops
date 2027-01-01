@@ -12,4 +12,4 @@ configMapGenerator:
     envs: [config.env]
   - name: simplelogin-relais-scripts
     namespace: simplelogin
-    files: [../relais/relais.py, ../relais/gouverneur.py]
+    files: [relais-scripts/relais.py, relais-scripts/gouverneur.py]

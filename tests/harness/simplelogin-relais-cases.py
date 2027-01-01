@@ -1,9 +1,11 @@
-"""Tests hors ligne des fonctions pures : `PYTHONPATH=. python3 -m unittest test_relais` depuis ce dossier."""
+"""Cas hors ligne des fonctions pures du relais et du gouverneur (PRD-236), joues par simplelogin-relais-test.sh."""
 import email
+import sys
 import unittest
 
-import gouverneur
-import relais
+sys.path.insert(0, "k8s/applications/tools/simplelogin/base/relais-scripts")
+import gouverneur  # noqa: E402
+import relais  # noqa: E402
 
 
 def msg(**headers):

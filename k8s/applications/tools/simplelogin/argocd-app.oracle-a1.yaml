@@ -7,7 +7,7 @@ postMerge: notify
 placement:
   class: always-on
   state: replicated-offsite
-  exposure: private           # aucune route publique (decision de po requise)
+  exposure: none              # aucune route tant que po n'a pas donne son accord nomme
   survivesHomelabOff: true    # connexion Authentik : le homelab doit etre joignable ; l'envoi des alias ne l'est pas
   arch: arm64
   requests: {cpu: 150m, memory: 640Mi, pods: 4}
