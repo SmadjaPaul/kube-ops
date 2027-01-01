@@ -33,3 +33,56 @@ spec:
     - toCIDR: [1.1.1.1/32]
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+---
+# Reception : le relais remet a l'email_handler. Envoi : SimpleLogin remet au gouverneur, lui seul sort vers Migadu.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-email-handler, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: email-handler}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/component: relais}
+      toPorts:
+        - ports: [{port: "20381", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: gouverneur}
+      toPorts:
+        - ports: [{port: "2525", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-relais, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: relais}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: email-handler}
+      toPorts:
+        - ports: [{port: "20381", protocol: TCP}]
+    - toFQDNs: [{matchName: imap.migadu.com}]
+      toPorts:
+        - ports: [{port: "993", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-gouverneur, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: gouverneur}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/name: simplelogin}
+      toPorts:
+        - ports: [{port: "2525", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: simplelogin-db}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toFQDNs: [{matchName: smtp.migadu.com}]
+      toPorts:
+        - ports: [{port: "587", protocol: TCP}]

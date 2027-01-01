@@ -1,0 +1,55 @@
+"""Tests hors ligne des fonctions pures : `PYTHONPATH=. python3 -m unittest test_relais` depuis ce dossier."""
+import email
+import unittest
+
+import gouverneur
+import relais
+
+
+def msg(**headers):
+    m = email.message.EmailMessage()
+    for k, v in headers.items():
+        m[k.replace("_", "-")] = v
+    m.set_content("x")
+    return m
+
+
+class Relais(unittest.TestCase):
+    def test_enveloppe_prioritaire(self):
+        m = msg(X_Original_To="Shop@al.smadja.dev", To="autre@exemple.org")
+        self.assertEqual(relais.recipients(m, "al.smadja.dev", "relais@al.smadja.dev"), ["shop@al.smadja.dev"])
+
+    def test_repli_sur_to(self):
+        m = msg(To="Moi <a1@al.smadja.dev>, x@exemple.org")
+        self.assertEqual(relais.recipients(m, "al.smadja.dev", "relais@al.smadja.dev"), ["a1@al.smadja.dev"])
+
+    def test_boite_du_relais_exclue(self):
+        m = msg(Delivered_To="relais@al.smadja.dev", To="a2@al.smadja.dev")
+        self.assertEqual(relais.recipients(m, "al.smadja.dev", "relais@al.smadja.dev"), ["a2@al.smadja.dev"])
+
+    def test_aucun_destinataire(self):
+        self.assertEqual(relais.recipients(msg(To="x@exemple.org"), "al.smadja.dev", "relais@al.smadja.dev"), [])
+
+    def test_expediteur(self):
+        self.assertEqual(relais.envelope_sender(msg(Return_Path="<b@x.org>")), "b@x.org")
+        self.assertEqual(relais.envelope_sender(msg()), "<>")
+
+
+class Gouverneur(unittest.TestCase):
+    def test_budget(self):
+        self.assertEqual(gouverneur.budget(20), 14)
+        self.assertEqual(gouverneur.budget(100), 70)
+        self.assertEqual(gouverneur.budget(20, override="5"), 5)
+        self.assertEqual(gouverneur.budget(1), 1)
+
+    def test_alerte(self):
+        self.assertEqual(gouverneur.alert_level(15, 20), "ok")
+        self.assertEqual(gouverneur.alert_level(16, 20), "alerte")
+
+    def test_attente(self):
+        self.assertEqual(gouverneur.next_delay(0), 60)
+        self.assertEqual(gouverneur.next_delay(99), 21600)
+
+
+if __name__ == "__main__":
+    unittest.main()

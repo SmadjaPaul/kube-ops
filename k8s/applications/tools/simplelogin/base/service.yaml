@@ -11,3 +11,10 @@ metadata: {name: simplelogin-email-handler, namespace: simplelogin}
 spec:
   selector: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: email-handler}
   ports: [{name: smtp, port: 20381, targetPort: smtp}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: simplelogin-gouverneur, namespace: simplelogin}
+spec:
+  selector: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: gouverneur}
+  ports: [{name: smtp, port: 2525, targetPort: smtp}]

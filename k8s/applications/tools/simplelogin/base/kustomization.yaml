@@ -3,9 +3,13 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - deployment.yaml
+  - relais.yaml
   - service.yaml
   - networkpolicy.yaml
 configMapGenerator:
   - name: simplelogin-config
     namespace: simplelogin
     envs: [config.env]
+  - name: simplelogin-relais-scripts
+    namespace: simplelogin
+    files: [../relais/relais.py, ../relais/gouverneur.py]

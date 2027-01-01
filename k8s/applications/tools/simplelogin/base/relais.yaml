@@ -1,0 +1,96 @@
+# Relais de reception (IMAP vers email_handler) et gouverneur d'envoi (SimpleLogin vers Migadu, file et budget par jour).
+# Memes binaires Python que l'image SimpleLogin ; scripts dans la ConfigMap `simplelogin-relais-scripts`.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-relais
+  namespace: simplelogin
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: relais}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: relais}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: relais
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:A_REMPLACER_PAR_LE_DIGEST_PUBLIE
+          command: [/code/.venv/bin/python, -I, /scripts/relais.py]
+          env:
+            - {name: IMAP_HOST, value: imap.migadu.com}
+            - {name: IMAP_USER, value: relais@al.smadja.dev}
+            - name: IMAP_PASSWORD
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: relais-password}}
+            - {name: HANDLER_HOST, value: simplelogin-email-handler}
+            - {name: ALIAS_DOMAIN, value: al.smadja.dev}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+      volumes:
+        - name: scripts
+          configMap: {name: simplelogin-relais-scripts}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-gouverneur
+  namespace: simplelogin
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: gouverneur}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: gouverneur}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gouverneur
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:A_REMPLACER_PAR_LE_DIGEST_PUBLIE
+          command: [/code/.venv/bin/python, -I, /scripts/gouverneur.py]
+          env:
+            - name: DB_URI
+              valueFrom: {secretKeyRef: {name: simplelogin-db-app, key: uri}}
+            - {name: RELAY_HOST, value: smtp.migadu.com}
+            - {name: RELAY_PORT, value: "587"}
+            - {name: RELAY_USER, value: relais@al.smadja.dev}
+            - name: RELAY_PASSWORD
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: relais-password}}
+            # Plan Migadu Micro : 20 envois par jour, budget 70 % = 14. Mini : 100 et 70. Regler ici en changeant de plan.
+            - {name: RELAY_DAILY_LIMIT, value: "20"}
+          ports:
+            - {name: smtp, containerPort: 2525}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+      volumes:
+        - name: scripts
+          configMap: {name: simplelogin-relais-scripts}
