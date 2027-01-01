@@ -383,6 +383,11 @@ PLT-664 (top 5 du bruit d'alertes, 30/11/2026) : `ArgoCDOrphanedResourcesPresent
 - **Première vérification** : `bash scripts/kubectl-ro.sh -n agentgateway logs deploy/minimax-quota-exporter` ; la clé est `MINIMAX_API_KEY` du Secret `agentgateway-runtime` (ne jamais l'afficher).
 - **Action** : 1016 : la clé Doppler `APP_MINIMAX_TOKEN_PLAN_API_KEY` est invalide, geste de Paul. Sinon vérifier la politique Cilium `minimax-quota-exporter` (egress `api.minimax.io:443`).
 
+### IaPersonneQuotaEleve
+- **Signal** : une personne (identifiant neutre `p-…`) a utilisé 80 % ou plus de son quota d'IA quotidien, sur 24 h glissantes. Le quota repart à 00:00 UTC : l'alerte peut donc rester après minuit.
+- **Première vérification** : consommation par clé dans le tableau de bord Agentgateway ; niveaux dans [Accès IA par personne](../platform/acces-ia-par-personne.md#niveaux).
+- **Action** : une seule fois, rien. Si elle revient chaque jour, monter le niveau de la personne par une PR (« Gestes » de la même page).
+
 ### NoWorkersConnected
 - **Signal** : Authentik ne voit aucun worker depuis 10 min ; les tâches de fond (synchronisations, e-mails, blueprints) sont arrêtées.
 - **Première vérification** : `bash scripts/kubectl-ro.sh get pods -n auth`, puis `logs` et `describe` du pod `authentik-worker`.

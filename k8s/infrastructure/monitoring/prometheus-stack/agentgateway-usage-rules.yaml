@@ -19,3 +19,23 @@ spec:
       rules:
         - record: api_key:agentgateway_tokens:increase1d
           expr: sum by (api_key) (increase(agentgateway_gen_ai_client_token_usage_sum{gen_ai_token_type=~"input|output"}[1d]))
+        # Plafond du jour de chaque personne, copie de `amount` (agentgateway/resources.yaml) : un enregistrement par
+        # personne. tests/harness/agentgateway-personne-test.sh refuse un ecart.
+        - record: api_key:agentgateway_personne_plafond:jetons
+          expr: vector(200000)
+          labels:
+            api_key: p-38a9e05a83a2
+        # 24 h glissantes, alors que le plafond repart a 00:00 UTC : l'alerte peut rester apres minuit.
+        - alert: IaPersonneQuotaEleve
+          expr: |-
+            api_key:agentgateway_tokens:increase1d
+              / on (api_key) api_key:agentgateway_personne_plafond:jetons >= 0.8
+          labels:
+            severity: warning
+            automation: human
+          annotations:
+            runbook_url: https://github.com/SmadjaPaul/kube-ops/blob/main/docs/operations/alert-runbooks.md#iapersonnequotaeleve
+            summary: Une personne a utilisé 80 % ou plus de son quota d'IA.
+            description: >-
+              {{ $labels.api_key }} a utilisé {{ $value | humanizePercentage }} de son plafond quotidien sur les dernières
+              24 h. À 100 %, tous ses services d'IA s'arrêtent jusqu'à 00:00 UTC. Les autres personnes ne sont pas touchées.
