@@ -134,14 +134,217 @@ Un lot de volumes détachés se traite avec la même commande, volume après vol
 
 ### Phase 0 : essai sur volumes jetables (à accorder seule, en premier)
 
-1. **Volume jetable d'essai.** Créer un volume `longhorn-essai-moteur` avec la même StorageClass que les volumes de données, 1 réplica, 1 Gio, attaché à un Pod de test. Y écrire des données de contrôle (par exemple 200 Mo de blocs pseudo-aléatoires) et noter leur somme de contrôle SHA-256.
-2. **Mise à jour en ligne** du volume jetable, Pod en cours d'exécution (commande ci-dessus). `PASS` : moteur 1.13.1, `healthy`, 1 réplica, Pod sans redémarrage, somme de contrôle identique, écriture et lecture continues pendant la mise à jour. **Arrêt** : réplica non planifiable, `degraded`, `faulted`, somme différente, Pod redémarré.
-3. **Mise à jour hors ligne** d'un second volume jetable (Pod supprimé, volume détaché, même commande, rattachement). Mêmes critères.
-4. **Volume reconstructible** : mêmes critères, plus la durée.
-5. Supprimer les volumes et Pods jetables, puis consigner les résultats dans `docs/state/CURRENT.md`.
-6. Les phases suivantes ne s'ouvrent qu'après ces résultats **et** un nouvel accord de Paul.
+**Écrit seulement : rien n'est lancé.** Accord nommé de Paul exigé, avec le numéro de cette PR. Exécution par l'identité opérateur de l'administrateur mandaté de Paul (`just kubectl`). Rien n'est créé par Argo CD : les fichiers ci-dessous s'appliquent à la main, depuis le document, et ne vont dans aucun dossier `k8s/`.
 
-Conditions communes à chaque phase : sauvegardes vérifiées, aucune sauvegarde ni restauration Longhorn en cours, hors des créneaux de sauvegarde, 3 volumes en parallèle au plus, arrêt si moins de 2 Gio de mémoire.
+**Noms choisis à l'avance (les seuls objets que la phase 0 crée, modifie ou supprime)**
+
+| Objet | Nom exact |
+|---|---|
+| Namespace d'essai | `longhorn-moteurs-essai` |
+| Volume jetable 1 (mise à jour en ligne) | PVC `essai-en-ligne` et Pod `essai-en-ligne` |
+| Volume jetable 2 (mise à jour hors ligne) | PVC `essai-hors-ligne` et Pod `essai-hors-ligne` |
+| Volume reconstructible (mise à jour en ligne, jamais supprimé) | PVC `arc-runners/homelab-infra-ci-tf-plugin-cache`, volume Longhorn `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (relevé du 2027-01-01 18:03 UTC : moteur 1.12.1, `attached`, `healthy`, 10 Gio, monté par un Pod de runner ARC) |
+
+Les volumes Longhorn des deux PVC d'essai portent un nom `pvc-<uid>` connu seulement après la création ; la commande de contrôle ci-dessous le retrouve et vérifie qu'il appartient bien à `longhorn-moteurs-essai/essai-en-ligne` ou `essai-hors-ligne`.
+
+**Pourquoi ce volume reconstructible.** C'est le cache OpenTofu de la CI : écrit une fois par version de fournisseur, relu ensuite, sans sauvegarde, reconstruit à la demande (commentaire de `k8s/optional/github-actions-arc-homelab-infra/tf-plugin-cache-pvc.yaml`). Si le cache est abîmé, on **vide son contenu** (`docs/operations/ci-tf-plugin-cache.md`) ; on ne recrée pas le volume, on ne le supprime pas. Avant : aucune exécution de CI en cours (`gh run list --status in_progress` vide sur homelab-infra et kube-ops) et aucun Pod de runner actif hors écoute, car toutes les exécutions montent ce volume.
+
+**StorageClass.** `longhorn-drill` : mêmes paramètres que `longhorn-fast`, classe des volumes de données (`dataEngine: v1`, `dataLocality: best-effort`, `diskSelector: fast`, `fsType: ext4`, `numberOfReplicas: 1`), plus deux différences voulues : `reclaimPolicy: Delete` (la suppression du PVC supprime le volume : aucun reste) et le groupe de tâches `drill-no-backup` (aucune sauvegarde ni copie hors site d'un volume d'essai). Relevé en lecture seule le 2027-01-01 18:02 UTC.
+
+**1. Namespace, quota, politique réseau** (`essai-namespace.yaml`)
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: longhorn-moteurs-essai
+  labels:
+    purpose: plt-1114-essai-moteur-longhorn
+    homelab/expires-at: "2027-01-08"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: essai
+  namespace: longhorn-moteurs-essai
+spec:
+  hard:
+    pods: "2"
+    persistentvolumeclaims: "2"
+    requests.storage: 2Gi
+    requests.cpu: 200m
+    requests.memory: 128Mi
+    limits.cpu: 500m
+    limits.memory: 256Mi
+---
+# Aucune entrée ni sortie : les Pods d'essai n'ont besoin d'aucun réseau (règle vide = refus par défaut).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: refus-total
+  namespace: longhorn-moteurs-essai
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - {}
+```
+
+Aucune `NetworkPolicy` ouverte : une seule politique Cilium, qui refuse tout.
+
+**2. Volumes et Pods de test** (`essai-volumes.yaml`)
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: essai-en-ligne
+  namespace: longhorn-moteurs-essai
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-drill
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: essai-hors-ligne
+  namespace: longhorn-moteurs-essai
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-drill
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: essai-en-ligne
+  namespace: longhorn-moteurs-essai
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: ecriture
+      image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+      command:
+        - sh
+        - -c
+        - |
+          set -eu
+          cd /data
+          if [ ! -f controle.bin ]; then
+            head -c 209715200 /dev/urandom > controle.bin
+            sha256sum controle.bin > controle.sha256
+            sync
+          fi
+          # une ligne horodatée par seconde, forcée sur disque : un écart de plus d'une seconde = pause d'écriture
+          while true; do date +%s.%N >> pouls.log; sync; sleep 1; done
+      resources:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {cpu: 250m, memory: 128Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: data, mountPath: /data}
+  volumes:
+    - name: data
+      persistentVolumeClaim: {claimName: essai-en-ligne}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: essai-hors-ligne
+  namespace: longhorn-moteurs-essai
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: ecriture
+      image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+      command:
+        - sh
+        - -c
+        - |
+          set -eu
+          cd /data
+          if [ ! -f controle.bin ]; then
+            head -c 209715200 /dev/urandom > controle.bin
+            sha256sum controle.bin > controle.sha256
+            sync
+          fi
+          sha256sum -c controle.sha256
+          sleep 3600
+      resources:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {cpu: 250m, memory: 128Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: data, mountPath: /data}
+  volumes:
+    - name: data
+      persistentVolumeClaim: {claimName: essai-hors-ligne}
+```
+
+Données de contrôle : 200 Mo pseudo-aléatoires (`controle.bin`) et leur somme SHA-256 (`controle.sha256`), écrites par le Pod lui-même. Le quota limite l'essai à 2 Pods, 2 PVC et 2 Gio.
+
+**3. Déroulé et critères** (`kc` = `just kubectl`, depuis homelab-infra)
+
+1. Appliquer `essai-namespace.yaml`, puis `essai-volumes.yaml`. Attendre les deux Pods `Running` et les volumes `attached` (`kc get pods -n longhorn-moteurs-essai`). `PASS` : somme écrite, Pods sans redémarrage.
+2. Relever les noms Longhorn : `V1=$(kc get pvc essai-en-ligne -n longhorn-moteurs-essai -o jsonpath='{.spec.volumeName}')`, idem `V2` pour `essai-hors-ligne`. Vérifier : `kc get volumes.longhorn.io -n longhorn-system "$V1" -o jsonpath='{.status.kubernetesStatus.namespace}/{.status.kubernetesStatus.pvcName} {.status.currentImage}'` donne `longhorn-moteurs-essai/essai-en-ligne` et `…longhorn-engine:v1.12.1`. Sinon : arrêt.
+3. **Mise à jour en ligne de `essai-en-ligne`** pendant que le Pod écrit : commande `patch` de la section « Identité et commandes d'exécution », avec `V=$V1`. `PASS` : moteur 1.13.1 et `healthy` en moins de 10 minutes ; Pod sans redémarrage ; `kc exec -n longhorn-moteurs-essai essai-en-ligne -- sha256sum -c /data/controle.sha256` répond `OK` ; écart maximal du journal `pouls.log` relevé (`awk 'NR>1{d=$1-p; if(d>m)m=d} {p=$1} END{print m}' /data/pouls.log` dans le Pod) inférieur à 30 s. **Arrêt** : réplica non planifiable, `degraded` ou `faulted`, somme différente, Pod redémarré.
+4. **Mise à jour hors ligne de `essai-hors-ligne`** : supprimer le Pod `essai-hors-ligne` (nom explicite), attendre `detached`, patch avec `V=$V2`, recréer le Pod (réappliquer `essai-volumes.yaml`), lire `sha256sum -c` dans ses journaux : `OK`. Mêmes critères d'arrêt.
+5. **Volume reconstructible** : `V=pvc-aca051a0-7332-49c7-9167-212a10eaf362`. Préconditions du paragraphe ci-dessus. Mise à jour en ligne avec la même commande. `PASS` : moteur 1.13.1, `healthy`, Pod de runner sans redémarrage, le dossier du cache se lit encore (`ls` dans le Pod de runner actif, ou lecture d'une exécution de CI suivante), durée de la pause notée. Ce volume n'est **jamais supprimé** par l'essai.
+6. Rapporter à Paul (durées, pause maximale, débit observé), puis nettoyer (section suivante). Les phases 1 à 4 ne s'ouvrent qu'après ces résultats **et** un nouvel accord nommé.
+
+**4. Suppression bornée aux seuls noms d'essai**
+
+Jamais de sélecteur, jamais `--all`, jamais un nom calculé depuis une liste. Chaque suppression cite un nom explicite et ne part que si trois contrôles passent ; sinon la boucle s'arrête (`REFUS`).
+
+```bash
+NS=longhorn-moteurs-essai
+kc() { just kubectl "$@"; }
+# contrôle 1 : le namespace est bien celui de l'essai
+test "$(kc get ns "$NS" -o jsonpath='{.metadata.labels.purpose}')" = plt-1114-essai-moteur-longhorn || { echo REFUS namespace; exit 1; }
+for PVC in essai-en-ligne essai-hors-ligne; do
+  # contrôle 2 : le PVC porte l'étiquette d'essai
+  test "$(kc get pvc "$PVC" -n "$NS" -o jsonpath='{.metadata.labels.purpose}')" = plt-1114-essai-moteur-longhorn || { echo "REFUS pvc $PVC"; exit 1; }
+  # contrôle 3 : le volume Longhorn appartient à ce PVC dans ce namespace
+  V=$(kc get pvc "$PVC" -n "$NS" -o jsonpath='{.spec.volumeName}')
+  test "$(kc get volumes.longhorn.io -n longhorn-system "$V" -o jsonpath='{.status.kubernetesStatus.namespace}/{.status.kubernetesStatus.pvcName}')" = "$NS/$PVC" || { echo "REFUS volume $V"; exit 1; }
+  kc delete pod "$PVC" -n "$NS" --ignore-not-found
+  kc delete pvc "$PVC" -n "$NS"
+done
+# le namespace ne part que s'il ne contient plus que l'essai (aucun autre Pod, PVC ni Secret applicatif)
+kc get all,pvc -n "$NS"
+kc delete namespace "$NS"
+```
+
+`longhorn-drill` a `reclaimPolicy: Delete` : la suppression du PVC supprime le volume Longhorn. Contrôle final : `kc get volumes.longhorn.io -n longhorn-system` ne montre plus `V1` ni `V2`. Le volume reconstructible n'apparaît dans aucune commande de suppression. La commande `delete namespace` est la seule qui supprime plus d'un objet ; elle ne s'exécute qu'après `kc get all,pvc` relu : il ne reste que les objets d'essai.
 
 ## Durées et coupures estimées (relevé du 2027-01-01 17:58 UTC)
 
