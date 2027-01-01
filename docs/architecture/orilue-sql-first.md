@@ -5,7 +5,7 @@ Statut : accepté. Date : 2026-12-08. Cible : cluster `homelab`, base `orilue` d
 ## 1. PostgreSQL d'abord
 
 Orilue lit les bases applicatives déjà hébergées par `postgres_fdw` quand SQL les expose, et n'emploie `dlt` que pour ce que SQL ne sait pas faire (API, fichiers, export non exploitable) : un collecteur devant SQL serait redondant, DuckDB reste ponctuel. DuckLake/S3 analytique, Kafka, Airflow et Dagster sont différés jusqu'à besoin démontré ; l'historique reste dans PostgreSQL.
-Miniflux est exploitable en SQL (`fdw`) : `entries(id, feed_id, published_at, title, url)`. SparkyFitness et Grist ne le sont pas (schéma instable, API d'écriture) : ils passent par `dlt` et un lot dédié, sans forcer FDW.
+Miniflux est exploitable en SQL (`fdw`) : `entries(id, feed_id, published_at, title, url)`. SparkyFitness et Vikunja sont lus en SQL direct (`sql`, PLT-1181, qui remplace le choix `dlt` pour SparkyFitness) : `*-read.sql` sous un rôle de lecture de la source, `*-load.sql` sous `orilue`. Seuls sortent la date et la durée des séances, l'échéance et la date de fin des tâches, avec le sujet Authentik de la personne ; un compte inactif, sans lien ou au sujet partagé est refusé. Aucun lanceur tant que les droits de lecture ne sont pas accordés. Grist passe par `dlt` et un lot dédié.
 
 ## 2. Règles de lecture
 
@@ -13,7 +13,7 @@ Rôle source `orilue_src_miniflux` : `CONNECT`, `USAGE`, `SELECT` sur les seules
 
 ## 3. Lineage, correction, suppression, fraîcheur
 
-Chaque ligne matérialisée porte `source_id` et `extracted_at` (`mart.source_freshness`). Le rejeu est idempotent : le job refait la fenêtre glissante de 90 jours dans une transaction (`DELETE` puis `INSERT`), donc une correction amont est reprise, une suppression amont disparaît ; hors fenêtre, les lignes sont gelées (pas de synchronisation incrémentale sans besoin démontré). Exception : une entrée gelée redatée en amont dans la fenêtre remplace sa copie gelée (PLT-1004). Le SQL livré est exécuté sur un PostgreSQL 18 jetable avec des données fictives (`tests/harness/orilue-pipeline-pg-e2e-test.sh`, niveau CI).
+Chaque ligne matérialisée porte `source_id` et `extracted_at` (`mart.source_freshness`). Le rejeu est idempotent : le job refait la fenêtre glissante de 90 jours dans une transaction (`DELETE` puis `INSERT`), donc une correction amont est reprise, une suppression amont disparaît ; hors fenêtre, les lignes sont gelées (pas de synchronisation incrémentale sans besoin démontré). Exceptions : une entrée gelée redatée en amont dans la fenêtre remplace sa copie gelée (PLT-1004) ; une entrée redatée en amont hors des 90 jours reste, avec sa nouvelle date (PLT-1181). SparkyFitness et Vikunja sont copiés en entier : corrections et suppressions (corbeille de Vikunja comprise) suivent. Chaque chargement retient l'identité de la source (`landing.source_state` : identifiant système du cluster et OID de la base) ; une source recréée arrête le job sans rien effacer (PLT-1181). Une tâche récurrente de Vikunja ne garde que sa dernière date de fin. Le SQL livré est exécuté sur un PostgreSQL 18 jetable avec des données fictives (`tests/harness/orilue-pipeline-pg-e2e-test.sh`, niveau CI).
 
 Le mart `miniflux_daily.entries_90d` filtre lui aussi la fenêtre glissante `[now() - 90 jours, now()]` : les lignes anciennes conservées dans `landing` et les timestamps futurs ne gonflent pas l'indicateur.
 
@@ -28,7 +28,8 @@ Base dans le cluster partagé : sauvegarde barman-cloud vers R2, restauration is
 version: 1
 sources:
   - {id: miniflux, owner: Paul, mode: fdw, freshness: daily, corrections: rejeu fenetre 90 j, deletions: relecture fenetre}
-  - {id: sparkyfitness, owner: Paul, mode: dlt, freshness: daily, corrections: lot dlt versionne, deletions: lot dlt versionne, alternative: API JSON + dlt}
+  - {id: sparkyfitness, owner: Paul, mode: sql, freshness: daily, corrections: copie complete, deletions: copie complete}
+  - {id: vikunja, owner: Paul, mode: sql, freshness: daily, corrections: copie complete, deletions: copie complete}
   - {id: grist, owner: Paul, mode: dlt, freshness: weekly, corrections: lot dlt versionne, deletions: lot dlt versionne, alternative: API Grist + lot dlt dedie}
 projections:
   - {source: miniflux, table: miniflux_entries, columns: [id, feed_id, published_at, title, url]}

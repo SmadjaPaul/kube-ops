@@ -27,7 +27,7 @@ analyze() { # <racine> : analyse l'arbre (reel ou fixture) et remplit $tmp/viola
   # Le contrat des sources vit dans l'ADR, entre deux marqueurs : il reste versionne avec la decision.
   awk '/^<!-- BEGIN CONTRAT SOURCES -->$/{f=1;next} /^<!-- FIN CONTRAT SOURCES -->$/{f=0} f' \
     "$root/$adr" | sed -e '/^```/d' -e '/^[[:space:]]*$/d' >"$tmp/contracts.yaml"
-  check contract-version yq -e '.version == 1' "$tmp/contracts.yaml"; check bad-mode yq -e '[.sources[] | select(.mode != "fdw" and .mode != "dlt")] | length == 0' "$tmp/contracts.yaml"
+  check contract-version yq -e '.version == 1' "$tmp/contracts.yaml"; check bad-mode yq -e '[.sources[] | select(.mode != "fdw" and .mode != "dlt" and .mode != "sql")] | length == 0' "$tmp/contracts.yaml"
   check incomplete-source yq -e '[.sources[] | select((.id == null) or (.owner == null) or (.mode == null) or (.freshness == null) or (.corrections == null) or (.deletions == null))] | length == 0' "$tmp/contracts.yaml"; check no-alternative yq -e '[.sources[] | select(.mode == "dlt" and .alternative == null)] | length == 0' "$tmp/contracts.yaml"
   check write-granted yq -e '[.grants[] | select(.write != false)] | length == 0' "$tmp/contracts.yaml"; check no-select yq -e '[.grants[] | select((.privileges | contains(["SELECT"])) | not)] | length == 0' "$tmp/contracts.yaml"
   for word in miniflux sparkyfitness grist postgres_fdw dlt DuckLake Kafka Airflow Dagster; do
@@ -133,4 +133,4 @@ if command -v shellcheck >/dev/null; then
   shellcheck -s bash "$0" || { echo "ORILUE_SQL_FIRST=FAIL reason=shellcheck" >&2; exit 1; }
 fi
 
-echo "ORILUE_SQL_FIRST=PASS (self-test ok, 3 sources in the contract)"
+echo "ORILUE_SQL_FIRST=PASS (self-test ok, 4 sources in the contract)"

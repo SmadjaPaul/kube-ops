@@ -16,6 +16,8 @@
 #   redatation        job OK ; une ligne gelee redatee dans la fenetre existe une seule fois.
 #   panne-source      job KO (connexion) ; landing intacte, `extracted_at` compris ; puis reprise OK.
 #   colonne-disparue  job KO (colonne absente) ; landing intacte ; puis reprise OK.
+#   redatation-hors-fenetre  job OK ; un article redaté avant les 90 j reste dans landing (PLT-1181).
+#   base-recreee      job KO (base source recréée) ; landing intacte (PLT-1181).
 #   ecriture-refusee  INSERT, UPDATE, DELETE, TRUNCATE sur la source : refuses ; source intacte.
 #   lecture-refusee   colonne `content` et table `users` : refusees, en direct et par postgres_fdw.
 # Autotest : chaque SQL casse ci-dessous doit faire echouer le cas annonce.
@@ -261,6 +263,15 @@ suite() {
   job_ok
   ok
 
+  case_id=redatation-hors-fenetre
+  source_sql <<<"UPDATE public.entries SET published_at = now() - interval '200 days' WHERE id = 5;"
+  job_ok
+  expect landing "1:10:un corrige,2:20:deux,4:20:quatre,5:20:futur,6:10:gelee" "$(landing)"
+  expect mart.miniflux_daily "10:1,20:2" "$(daily)"
+  job_ok
+  expect landing "1:10:un corrige,2:20:deux,4:20:quatre,5:20:futur,6:10:gelee" "$(landing)"
+  ok
+
   case_id=ecriture-refusee
   local statement out rows
   rows="$(admin miniflux <<<'SELECT e::text FROM public.entries e ORDER BY id;')"
@@ -296,6 +307,22 @@ SQL
   out="$(as_orilue 'SELECT username FROM fdw.interdit_table;')" && fail "table users lue : $out"
   grep -q 'permission denied for table users' <<<"$out" || fail "refus inattendu (table) : $out"
   ok
+
+  case_id=base-recreee
+  before="$(landing_raw)"
+  admin postgres <<<'DROP DATABASE miniflux WITH (FORCE); CREATE DATABASE miniflux OWNER miniflux;' >/dev/null || fail "recreation"
+  source_sql <<'SQL'
+SET ROLE miniflux;
+CREATE TABLE public.entries (id bigint PRIMARY KEY, feed_id bigint NOT NULL, published_at timestamptz NOT NULL,
+  title text NOT NULL, url text NOT NULL);
+-- Memes identifiants qu'avant, autres articles : ils ne doivent rien ecraser.
+INSERT INTO public.entries VALUES (1, 30, now(), 'neuf', 'https://exemple.invalid/neuf'),
+  (6, 30, now(), 'neuf six', 'https://exemple.invalid/neuf6');
+SQL
+  grant_source
+  job_ko 'base source miniflux recreee'
+  expect landing "$before" "$(landing_raw)"
+  ok
 }
 
 # --- SQL livre -------------------------------------------------------------------------------------
@@ -316,6 +343,7 @@ mutant chargement extract.sql 's/^CREATE USER MAPPING.*$/SELECT syntaxe cassee;/
 mutant chargement transform.sql 's/ AND published_at <= now()//'
 mutant rejeu extract.sql '/^DELETE FROM landing/d'
 mutant redatation extract.sql 's/^\(DELETE FROM landing.*90 days'\''\) OR id IN .*;$/\1;/'
-mutant colonne-disparue extract.sql '/^BEGIN;$/d'
+mutant redatation-hors-fenetre extract.sql 's/^\(CREATE TEMP TABLE incoming AS .*90 days'\''\) OR id IN .*;$/\1;/'
+mutant base-recreee extract.sql 's/s\.identity <> i\.identity/false/'
 
 echo "ORILUE_PG_E2E=PASS"

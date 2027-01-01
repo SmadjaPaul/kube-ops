@@ -282,6 +282,8 @@ tests/harness/optio-orphan-pvc-janitor-test.sh
 tests/harness/optio-volume-scan-contract-test.sh
 tests/harness/optio-triage-watch-test.sh
 tests/harness/orilue-sql-first-contract-test.sh
+# PLT-1181 : extraction SparkyFitness et Vikunja sur PostgreSQL jetable.
+tests/harness/orilue-sources-pg-test.sh
 tests/harness/pg-shared-homelab-isolation-guard-test.sh
 tests/harness/plan-replay-retry-test.sh
 tests/harness/polyfin-private-pilot-admission-test.sh

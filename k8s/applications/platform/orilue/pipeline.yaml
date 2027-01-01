@@ -13,13 +13,113 @@ data:
     CREATE USER MAPPING FOR orilue SERVER miniflux OPTIONS (user 'orilue_src_miniflux', password :'src_password');
     CREATE FOREIGN TABLE IF NOT EXISTS fdw.miniflux_entries (id bigint, feed_id bigint, published_at timestamptz, title text, url text) SERVER miniflux OPTIONS (schema_name 'public', table_name 'entries');
     CREATE TABLE IF NOT EXISTS landing.miniflux_entries (id bigint, feed_id bigint, published_at timestamptz, title text, url text, source_id text NOT NULL, extracted_at timestamptz NOT NULL DEFAULT now());
+    -- PLT-1181 : identite de chaque source et derniere synchro reussie.
+    CREATE TABLE IF NOT EXISTS landing.source_state (source_id text PRIMARY KEY, identity text NOT NULL, synced_at timestamptz NOT NULL);
     BEGIN;
-    DELETE FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days' OR id IN (SELECT id FROM fdw.miniflux_entries WHERE published_at >= now() - interval '90 days');
-    INSERT INTO landing.miniflux_entries (id, feed_id, published_at, title, url, source_id) SELECT id, feed_id, published_at, title, url, 'miniflux' FROM fdw.miniflux_entries WHERE published_at >= now() - interval '90 days';
+    -- Miniflux partage ce serveur : cluster refait ou base recreee change l'identite, arret sans rien effacer.
+    CREATE TEMP TABLE incoming_identity AS SELECT (SELECT system_identifier FROM pg_control_system())::text || ':' || oid::text AS identity FROM pg_database WHERE datname = 'miniflux';
+    DO $check$ BEGIN
+      IF (SELECT count(*) FROM incoming_identity) <> 1 OR EXISTS (SELECT 1 FROM landing.source_state s, incoming_identity i WHERE s.source_id = 'miniflux' AND s.identity <> i.identity) THEN
+        RAISE EXCEPTION 'base source miniflux recreee ou absente : rien n''est efface';
+      END IF;
+    END $check$;
+    INSERT INTO landing.source_state SELECT 'miniflux', identity, now() FROM incoming_identity ON CONFLICT (source_id) DO UPDATE SET synced_at = excluded.synced_at;
+    -- La fenetre de 90 jours, plus les lignes gardees dans la fenetre qu'un changement de date en amont en a sorties.
+    CREATE TEMP TABLE incoming AS SELECT id, feed_id, published_at, title, url FROM fdw.miniflux_entries WHERE published_at >= now() - interval '90 days' OR id IN (SELECT id FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days');
+    DELETE FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days' OR id IN (SELECT id FROM incoming);
+    INSERT INTO landing.miniflux_entries (id, feed_id, published_at, title, url, source_id) SELECT id, feed_id, published_at, title, url, 'miniflux' FROM incoming;
     COMMIT;
   transform.sql: |
     CREATE OR REPLACE VIEW mart.miniflux_daily AS SELECT date_trunc('day', published_at) AS day, feed_id, count(*) AS entries_90d, max(published_at) AS last_published_at FROM landing.miniflux_entries WHERE published_at >= now() - interval '90 days' AND published_at <= now() GROUP BY 1, 2;
     CREATE OR REPLACE VIEW mart.source_freshness AS SELECT source_id, max(extracted_at) AS extracted_at, count(*) AS rows FROM landing.miniflux_entries GROUP BY source_id;
+  # PLT-1181 : SparkyFitness (date et duree des seances) et Vikunja (echeance et date de fin, jamais le texte).
+  # `*-read.sql` sous le role de lecture de la source, puis `*-load.sql` sous `orilue`, dans le meme repertoire.
+  # Aucun lanceur ici : ces fichiers ne sont joues par aucune tache.
+  sparkyfitness-read.sql: |
+    \set ON_ERROR_STOP on
+    SET statement_timeout = '60s';
+    SET lock_timeout = '10s';
+    SET timezone = 'UTC';
+    -- Une politique RLS qui filtrerait des lignes devient une erreur, jamais un resultat vide pris pour des suppressions.
+    SET row_security = off;
+    -- Seuls les comptes admis sortent de la source : un proprietaire inconnu est refuse.
+    CREATE TEMP VIEW owners AS
+      SELECT u.id, min(a.account_id) AS subject FROM public."user" u JOIN public.account a ON a.user_id = u.id AND a.provider_id = 'authentik'
+      WHERE u.banned IS NOT TRUE
+      GROUP BY u.id HAVING count(DISTINCT a.account_id) = 1 AND min(a.account_id) ~ '^[0-9a-f]{64}$'
+        AND NOT EXISTS (SELECT 1 FROM public.account o WHERE o.provider_id = 'authentik' AND o.account_id = min(a.account_id) AND o.user_id <> u.id);
+    BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+    DO $check$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM owners) THEN
+        RAISE EXCEPTION 'aucun proprietaire admis dans sparkyfitness : rien n''est efface';
+      END IF;
+    END $check$;
+    \copy (SELECT c.system_identifier::text || ':' || d.oid::text FROM pg_control_system() c, pg_database d WHERE d.datname = current_database()) TO 'sparkyfitness-identity' (FORMAT csv)
+    \copy (SELECT o.subject, COALESCE(e.exercise_preset_entry_id, e.id), min(e.entry_date), sum(e.duration_minutes) FROM public.exercise_entries e JOIN owners o ON o.id = e.user_id WHERE e.duration_minutes > 0 AND e.entry_date IS NOT NULL GROUP BY 1, 2) TO 'sparkyfitness-rows' (FORMAT csv)
+    COMMIT;
+  sparkyfitness-load.sql: |
+    \set ON_ERROR_STOP on
+    SET statement_timeout = '60s';
+    SET lock_timeout = '10s';
+    CREATE SCHEMA IF NOT EXISTS landing;
+    CREATE TABLE IF NOT EXISTS landing.source_state (source_id text PRIMARY KEY, identity text NOT NULL, synced_at timestamptz NOT NULL);
+    CREATE TABLE IF NOT EXISTS landing.sparkyfitness_sessions (subject text NOT NULL, session_id uuid PRIMARY KEY, entry_date date NOT NULL, duration_minutes numeric NOT NULL, source_id text NOT NULL DEFAULT 'sparkyfitness', extracted_at timestamptz NOT NULL DEFAULT now());
+    BEGIN;
+    CREATE TEMP TABLE incoming_identity (identity text NOT NULL);
+    \copy incoming_identity FROM 'sparkyfitness-identity' (FORMAT csv)
+    DO $check$ BEGIN
+      IF (SELECT count(*) FROM incoming_identity) <> 1 OR EXISTS (SELECT 1 FROM landing.source_state s, incoming_identity i WHERE s.source_id = 'sparkyfitness' AND s.identity <> i.identity) THEN
+        RAISE EXCEPTION 'base source sparkyfitness recreee : rien n''est efface';
+      END IF;
+    END $check$;
+    INSERT INTO landing.source_state SELECT 'sparkyfitness', identity, now() FROM incoming_identity ON CONFLICT (source_id) DO UPDATE SET synced_at = excluded.synced_at;
+    -- Copie complete de la source : corrections et suppressions suivent, aucune fenetre ou perdre une ligne redatee.
+    DELETE FROM landing.sparkyfitness_sessions;
+    \copy landing.sparkyfitness_sessions (subject, session_id, entry_date, duration_minutes) FROM 'sparkyfitness-rows' (FORMAT csv)
+    COMMIT;
+  vikunja-read.sql: |
+    \set ON_ERROR_STOP on
+    SET statement_timeout = '60s';
+    SET lock_timeout = '10s';
+    SET timezone = 'UTC';
+    -- Une politique RLS qui filtrerait des lignes devient une erreur, jamais un resultat vide pris pour des suppressions.
+    SET row_security = off;
+    -- Seuls les comptes admis sortent de la source : un proprietaire inconnu est refuse.
+    CREATE TEMP VIEW owners AS
+      SELECT u.id, u.subject FROM public.users u
+      WHERE u.subject ~ '^[0-9a-f]{64}$' AND rtrim(u.issuer, '/') = 'https://auth.smadja.dev/application/o/vikunja'
+        AND COALESCE(u.status, 0) = 0 AND COALESCE(u.bot_owner_id, 0) = 0
+        AND COALESCE(u.deletion_scheduled_at, 'epoch'::timestamp) < '2000-01-01'
+        AND NOT EXISTS (SELECT 1 FROM public.users o WHERE o.subject = u.subject AND o.id <> u.id);
+    BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+    DO $check$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM owners) THEN
+        RAISE EXCEPTION 'aucun proprietaire admis dans vikunja : rien n''est efface';
+      END IF;
+    END $check$;
+    \copy (SELECT c.system_identifier::text || ':' || d.oid::text FROM pg_control_system() c, pg_database d WHERE d.datname = current_database()) TO 'vikunja-identity' (FORMAT csv)
+    \copy (SELECT o.subject, t.id, CASE WHEN t.due_date >= '0002-01-01' THEN t.due_date::timestamp AT TIME ZONE 'UTC' END, CASE WHEN t.done_at >= '0002-01-01' THEN t.done_at::timestamp AT TIME ZONE 'UTC' END FROM public.tasks t JOIN owners o ON o.id = t.created_by_id WHERE (t.deleted_at IS NULL OR t.deleted_at < '0002-01-01') AND (t.due_date >= '0002-01-01' OR t.done_at >= '0002-01-01')) TO 'vikunja-rows' (FORMAT csv)
+    COMMIT;
+  vikunja-load.sql: |
+    \set ON_ERROR_STOP on
+    SET statement_timeout = '60s';
+    SET lock_timeout = '10s';
+    CREATE SCHEMA IF NOT EXISTS landing;
+    CREATE TABLE IF NOT EXISTS landing.source_state (source_id text PRIMARY KEY, identity text NOT NULL, synced_at timestamptz NOT NULL);
+    CREATE TABLE IF NOT EXISTS landing.vikunja_tasks (subject text NOT NULL, task_id bigint PRIMARY KEY, due_at timestamptz, done_at timestamptz, source_id text NOT NULL DEFAULT 'vikunja', extracted_at timestamptz NOT NULL DEFAULT now());
+    BEGIN;
+    CREATE TEMP TABLE incoming_identity (identity text NOT NULL);
+    \copy incoming_identity FROM 'vikunja-identity' (FORMAT csv)
+    DO $check$ BEGIN
+      IF (SELECT count(*) FROM incoming_identity) <> 1 OR EXISTS (SELECT 1 FROM landing.source_state s, incoming_identity i WHERE s.source_id = 'vikunja' AND s.identity <> i.identity) THEN
+        RAISE EXCEPTION 'base source vikunja recreee : rien n''est efface';
+      END IF;
+    END $check$;
+    INSERT INTO landing.source_state SELECT 'vikunja', identity, now() FROM incoming_identity ON CONFLICT (source_id) DO UPDATE SET synced_at = excluded.synced_at;
+    -- Copie complete de la source : corrections et suppressions suivent, aucune fenetre ou perdre une ligne redatee.
+    DELETE FROM landing.vikunja_tasks;
+    \copy landing.vikunja_tasks (subject, task_id, due_at, done_at) FROM 'vikunja-rows' (FORMAT csv)
+    COMMIT;
 ---
 apiVersion: batch/v1
 kind: CronJob
