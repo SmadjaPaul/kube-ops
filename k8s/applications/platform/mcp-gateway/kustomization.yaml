@@ -56,4 +56,5 @@ configMapGenerator:
   - name: vie-courante-mcp-script
     files:
       - vie_courante_mcp.py=vie-courante/vie_courante_mcp.py
+      - abonnements.py=vie-courante/abonnements.py
       - echeances.py=vie-courante/echeances.py
