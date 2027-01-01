@@ -6,8 +6,10 @@ spec:
     matchLabels: {cnpg.io/cluster: simplelogin-db}
   ingress:
     - fromEndpoints:
-        - matchExpressions:
-            - {key: app.kubernetes.io/component, operator: In, values: [web, email-handler, job-runner, gouverneur]}
+        - matchLabels: {app.kubernetes.io/component: web}
+        - matchLabels: {app.kubernetes.io/component: email-handler}
+        - matchLabels: {app.kubernetes.io/component: job-runner}
+        - matchLabels: {app.kubernetes.io/component: gouverneur}
       toPorts:
         - ports: [{port: "5432", protocol: TCP}]
     - fromEndpoints: # etat de l'instance, lu par l'operateur

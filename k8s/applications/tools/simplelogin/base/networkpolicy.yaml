@@ -103,8 +103,9 @@ spec:
     matchLabels: {app.kubernetes.io/component: gouverneur}
   ingress:
     - fromEndpoints:
-        - matchExpressions:
-            - {key: app.kubernetes.io/component, operator: In, values: [web, email-handler, job-runner]}
+        - matchLabels: {app.kubernetes.io/component: web}
+        - matchLabels: {app.kubernetes.io/component: email-handler}
+        - matchLabels: {app.kubernetes.io/component: job-runner}
       toPorts:
         - ports: [{port: "2525", protocol: TCP}]
   egress:
