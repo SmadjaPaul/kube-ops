@@ -51,7 +51,7 @@ Nothing is committed that needs the cluster: merge to `main` first, the Argo CD 
 `doppler-access-token` exists in `external-secrets`. It is not in Git. Once the namespace exists
 (created by the Application), create it from a read-only Doppler token of the config that
 `doppler-cluster` serves. The store sets no project: the token decides. Since
-2027-01-01 (D-2027-01-01-02, PLT-763) that is the root environment `cluster/oke`: only the keys OKE
+2027-01-01 (D-2027-01-01-04, PLT-763) that is the root environment `cluster/oke`: only the keys OKE
 consumes, as references to `cluster/prd`, created by `scripts/doppler-oke-config.sh` in homelab-infra
 (`PASS` required before any new token). Never give OKE a token on `cluster/prd`. Run it where `kubectl` reaches
 the API (NetBird or Bastion) and `doppler` is logged in as Paul; the value goes through a pipe,
