@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata: {name: simplelogin, namespace: simplelogin}
+spec:
+  selector: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: web}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: simplelogin-email-handler, namespace: simplelogin}
+spec:
+  selector: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: email-handler}
+  ports: [{name: smtp, port: 20381, targetPort: smtp}]
