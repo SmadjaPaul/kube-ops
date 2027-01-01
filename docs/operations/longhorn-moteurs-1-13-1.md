@@ -9,7 +9,7 @@ Statut : **BROUILLON, rien n'est appliqué.** Relevé du 01/01/2027, 18:00 UTC (
 - La mise à jour automatique est désactivée (`concurrent-automatic-engine-upgrade-per-node-limit` vaut 0). Rien ne bouge seul.
 - Méthode retenue : mise à jour **en ligne** des volumes attachés et **hors ligne** des volumes détachés, par lots, sans réglage automatique global.
 - `NOT_PROVEN` : le comportement de la mise à jour en ligne avec un seul réplica sur un seul nœud. La documentation 1.13 ne le couvre pas. Une **étape 0** (volumes jetables) l'éprouve avant tout volume de données.
-- **Bloquant** : `polyfin-db` et `bookorbit-postgresql` n'ont ni planification ni plugin de sauvegarde CNPG (dernières sauvegardes le 14/12 et le 24/12).
+- **Bases sans sauvegarde** : `polyfin-db` n'a volontairement aucune sauvegarde (D-2026-12-26-09) : la perte est acceptée par Paul. `bookorbit-postgresql` n'en a pas encore : sa sauvegarde vers R2 est ajoutée par kube-ops#3537 (décision D-2027-01-01-02, homelab-infra#1385). Les 12 autres clusters ont une sauvegarde, à rafraîchir avant le lot 4 (section « Sauvegardes à la demande »).
 
 ## Ce que dit la documentation officielle Longhorn 1.13
 
@@ -46,17 +46,35 @@ Les volumes détachés sont surtout des restes d'essais (`drill-*`, `*-restore-*
 4. **Arrêt du lot** si un volume passe à `degraded` ou `faulted`, si le nœud signale `DiskPressure`, ou si moins de 2 Gio de mémoire restent disponibles.
 5. Aucun changement de Talos ni de Proxmox pendant les lots. Une seule intervention à la fois sur le nœud.
 
-## Préalable bloquant : sauvegardes des bases (relevé du 01/01, 18:00 UTC)
+## Préalable : sauvegardes des bases (relevé du 01/01, 18:00 UTC)
 
 | Base | Sauvegarde CNPG (barman) | Autre copie | Statut |
 |---|---|---|---|
 | `pg-shared-homelab` | quotidienne, dernière le 01/01 03:48 | Velero `databases` | prête |
 | `authentik-postgresql-restored`, `hindsight-db`, `matrix-*` (mas, synapse), `paperless`, `sparkyfitness-db` | hebdomadaire, dernière le 27/12 | Velero `matrix` quotidienne (01/01 02:46) ; Longhorn hors site, dernière copie des volumes `synapse` le 30/12 | à rafraîchir avant le lot 4 (sauvegarde à la demande) |
 | `immich`, `pinepods-db`, `romm`, `sure`, `vikunja` | hebdomadaire, plus une sauvegarde manuelle du 30/12 | Longhorn hors site | à rafraîchir avant le lot 4 |
-| **`polyfin-db`** | **aucune planification ni plugin barman** ; dernière sauvegarde le 14/12 (17 jours) | Longhorn hors site : dernière copie du volume le 30/12 07:48 ; Velero `media` : non trouvée, `NOT_PROVEN` | **bloquant** |
-| **`bookorbit-postgresql`** | **aucune planification ni plugin barman** ; dernière sauvegarde manuelle le 24/12 | Longhorn hors site : dernière copie le 30/12 07:48 | **bloquant** |
+| `polyfin-db` | **aucune, par décision** : D-2026-12-26-09 (« aucune sauvegarde ; perte acceptée »). Dernière sauvegarde ancienne : 14/12. | Copie Longhorn hors site du volume : 30/12 07:48 (restes d'avant la décision ; le cluster porte l'étiquette `offsite: disabled`) | **pas un préalable** : Paul accepte la perte. Si Paul veut une sauvegarde avant les moteurs, il doit le décider (nouvelle décision), comme pour BookOrbit. |
+| `bookorbit-postgresql` | aucune planification ; dernière sauvegarde manuelle le 24/12 | Longhorn hors site : dernière copie le 30/12 07:48 | **préalable** : fusion et application de kube-ops#3537 (sauvegarde vers R2, tête `2412dc8892b070cb9ccb9590c5627f02b5a31e9f`), puis une sauvegarde `completed`. Pas de doublon avec cette PR : aucune ligne `bookorbit` n'est ajoutée ici. |
 
-`synapse` a bien une sauvegarde hebdomadaire (27/12) : ce n'est pas un blocage, mais il faut la rafraîchir. `polyfin-db` et `bookorbit-postgresql` n'ont ni planification ni plugin de sauvegarde : **leur mise à jour de moteur est bloquée** tant qu'une sauvegarde CNPG fraîche et vérifiée n'existe pas. Une PR brouillon séparée ajoutera le plugin et la planification (non incluse ici).
+`synapse` a bien une sauvegarde hebdomadaire (27/12) : pas de blocage, à rafraîchir. La décision D-2026-12-26-09 s'applique à `polyfin-db` : aucune PR de sauvegarde n'est proposée tant que Paul n'a pas décidé autrement.
+
+## Sauvegardes à la demande avant le lot 4
+
+But : une sauvegarde de base fraîche (moins de 24 h) pour chaque cluster CNPG du lot 4, juste avant sa mise à jour de moteur. Clusters concernés (13 : les 14 du cluster moins `polyfin-db`, qui n'est pas sauvegardé) : `authentik-postgresql-restored`, `pg-shared-homelab`, `hindsight-db`, `immich-postgresql`, `matrix-mas-postgresql-fast`, `matrix-synapse-postgresql-fast`, `paperless-postgresql`, `pinepods-db`, `romm-postgresql`, `sure-postgresql`, `vikunja-postgresql`, `sparkyfitness-db`, et `bookorbit-postgresql` (après kube-ops#3537).
+
+**Méthode retenue (celle du dépôt).** Une PR ajoute, par cluster, un `ScheduledBackup` à la demande sur le modèle de `k8s/applications/media/immich/immich-server/database-on-demand-backup.yaml` : `immediate: true`, `method: plugin`, `barman-cloud.cloudnative-pg.io`, magasin R2 du cluster (`<app>-r2-store`, rétention 14 jours), `backupOwnerReference: self`, étiquette `backup.smadja.dev/purpose: a-la-demande`. Argo CD l'applique et CNPG lance la sauvegarde. Un objet `Backup` fixe serait effacé par la rétention puis recréé : à éviter. Un `Backup` créé à la main avec un accès en écriture au cluster est possible seulement pour l'administrateur mandaté de Paul, et jamais par un agent en lecture seule (`kubectl-ro`).
+
+**Ordre.** Du moins critique au plus critique, comme les lots : `vikunja`, `sure`, `romm`, `sparkyfitness`, `paperless`, `hindsight`, `pinepods`, `matrix` (mas, puis synapse), `immich`, `bookorbit`, puis `pg-shared-homelab` et `authentik`. Au plus 2 sauvegardes en parallèle (`backup-concurrent-limit` Longhorn à 2, même prudence pour R2).
+
+**Critère de fin, par cluster** (tous requis) :
+1. `kubectl get backups.postgresql.cnpg.io -n <ns>` : la sauvegarde a `phase: completed`.
+2. Son `stoppedAt` date de moins de 24 h, et la taille de la sauvegarde dans le magasin est plausible (comparable à la dernière, pas nulle).
+3. Test de lecture du catalogue : `kubectl cnpg status <cluster> -n <ns>` (ou lecture du magasin) montre un premier point de récupérabilité et la dernière sauvegarde ; une lecture de la sauvegarde ne suffit pas à prouver une restauration : la preuve de restauration reste celle des exercices déjà faits (`*-restore-drill`).
+4. L'archivage des WAL est sain (`ContinuousArchiving` vrai).
+
+**Délai attendu.** Quelques minutes pour les petites bases, plusieurs dizaines de minutes pour `immich` et `pinepods-db` (`NOT_PROVEN`, à mesurer sur la première sauvegarde). Prévoir 2 heures pour l'ensemble.
+
+**Arrêt.** Si une sauvegarde échoue ou reste sans `completed` après 30 minutes : arrêter, ne pas lancer le lot 4 pour ce cluster, rapporter à Paul. Ne jamais mettre à jour le moteur d'un volume de base sans sauvegarde fraîche `completed`.
 
 ## Étape 0 : essai sur volumes jetables (avant tout volume de données)
 
