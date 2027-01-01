@@ -2,7 +2,7 @@
 
 Dossiers de chacun (150 Go par personne), partages et Espaces communs : `https://fichiers.smadja.dev`.
 Code : `k8s/optional/opencloud/`, Application Argo `opencloud` (synchro manuelle), contrat
-`tests/harness/opencloud-contract-test.sh`. L'essai (`opencloud-essai`) reste séparé, jusqu'à son retrait.
+`tests/harness/opencloud-contract-test.sh`.
 
 **Aucun fichier réel avant un `restauration=PASS` (étape 6).**
 

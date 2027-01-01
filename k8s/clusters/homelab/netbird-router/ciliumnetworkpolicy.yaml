@@ -84,7 +84,7 @@ spec:
               values: [argocd, auth, fleet, glance, grist, headwind-mdm,
                 highwater, immich, karakeep, keda, matrix,
                 mcp-gateway, media, miniflux, monitoring, music-assistant, ntfy, opencloud,
-                opencloud-essai, optio,
+                optio,
                 paperless, pinepods, rhdh-poc, rustical-pilot, silverbullet, svc-idp-e2e,
                 vikunja, wellness]
       toPorts:
