@@ -1,0 +1,46 @@
+# PRD-176 : default deny ingress et egress. Sortie : DNS, base pg-shared-homelab, Authentik (OIDC)
+# via la VIP de la Gateway interne. Aucune sortie Internet : pas d'IA, pas de SMTP, pas de polices distantes.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: resume-app, namespace: resume }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: resume }
+  ingress:
+    - fromEntities: [host, remote-node, ingress]
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "3000" }
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: prometheus-blackbox-exporter
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "3000" }
+  egress:
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns }
+      toPorts:
+        - ports:
+            - { protocol: UDP, port: "53" }
+            - { protocol: TCP, port: "53" }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "5432" }
+    # Découverte OIDC et échange de jeton : auth.smadja.dev résout vers la VIP de la Gateway interne.
+    - toCIDRSet:
+        - cidr: 10.0.20.192/32
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "443" }
+    - toEndpoints:
+        - matchLabels: { k8s:io.kubernetes.pod.namespace: auth, app.kubernetes.io/name: authentik, app.kubernetes.io/component: server }
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "9000" }

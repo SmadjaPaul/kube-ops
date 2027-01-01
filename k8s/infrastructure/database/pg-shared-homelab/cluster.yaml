@@ -191,6 +191,14 @@ spec:
         inRoles: [rakazo_app]
         passwordSecret:
           name: pg-rakazo--runtime
+      - name: resume
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-resume
   monitoring:
     # Liste complete, dans l'ordre pose par l'operateur : sans la premiere entree, Argo verrait un ecart permanent.
     customQueriesConfigMap:

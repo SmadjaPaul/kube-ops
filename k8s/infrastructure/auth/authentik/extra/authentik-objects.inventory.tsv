@@ -86,6 +86,7 @@ application	orilue-api
 application	backstage
 application	miniflux
 application	postmill
+application	resume
 application	highwater
 application	silverbullet
 application	lasuite-docs
@@ -182,6 +183,7 @@ provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilu
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/backstage
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/miniflux
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/postmill
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/resume
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/tools/highwater
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/catalog/silverbullet
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/e2e/lasuite-docs

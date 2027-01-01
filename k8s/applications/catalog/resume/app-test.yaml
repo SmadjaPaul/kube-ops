@@ -1,0 +1,5 @@
+# PRD-176 : Reactive Resume avec OIDC Authentik ; la racine est publique (page d'accueil), /api/health répond sans session.
+auth: oidc
+auth_probe: /dashboard
+exceptions:
+  observability: "Reactive Resume n'expose pas de /metrics ; couverture générique kube-prometheus-stack (KubePodCrashLooping, KubePodNotReady)"
