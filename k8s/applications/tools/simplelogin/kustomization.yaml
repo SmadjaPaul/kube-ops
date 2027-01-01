@@ -1,0 +1,6 @@
+# Alias e-mail (PRD-236, docs/operations/simplelogin.md). `base` et `database` ne dependent d'aucun cluster ;
+# `oke` porte tout ce qui depend d'OKE. Meme decoupage que vaultwarden.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [base, database]
+components: [oke]

@@ -35,10 +35,10 @@ declared() {
 }
 
 # shellcheck disable=SC2016
-# exceptions: at most 4 applications (Authentik, Immich, Matrix, Factory)
+# exceptions: at most 5 applications (Authentik, Immich, Matrix, Vaultwarden, SimpleLogin ; le 5e : decision de Paul, PRD-236)
 exc_apps="$(sed -n 's/^| `[^`]*` | \([^|]*\) | exception .*/\1/p' "$inventory" | sed 's/ *$//' | LC_ALL=C sort -u)"
-if [ "$(printf '%s\n' "$exc_apps" | grep -c .)" -gt 4 ]; then
-  echo "ERROR: more than 4 CNPG exception applications (a 5th needs a decision by Paul):" >&2
+if [ "$(printf '%s\n' "$exc_apps" | grep -c .)" -gt 5 ]; then
+  echo "ERROR: more than 5 CNPG exception applications (a 6th needs a decision by Paul):" >&2
   printf '%s\n' "$exc_apps" >&2
   exit 1
 fi

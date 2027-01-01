@@ -229,3 +229,16 @@ entries:
   - model: authentik_core.application
     state: absent
     identifiers: {slug: lasuite-drive-pro}
+  # PLT-1182 : clients temporaires de la preuve d'isolation d'Orilue.
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: orilue-proof-agent}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/platform/orilue-proof-agent"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: orilue-proof-other}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/platform/orilue-proof-other"}

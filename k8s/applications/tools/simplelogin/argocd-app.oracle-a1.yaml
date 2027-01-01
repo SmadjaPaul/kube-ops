@@ -1,0 +1,15 @@
+# PRD-236. Aucune entree publique tant que po n'a pas donne son accord nomme pour l'exposition. `restoreTrial` : essai
+# de restauration sans route, a prouver avant toute vraie donnee (docs/operations/simplelogin.md).
+name: simplelogin
+namespace: simplelogin
+cluster: oracle-a1
+postMerge: notify
+placement:
+  class: always-on
+  state: replicated-offsite
+  exposure: none              # aucune route tant que po n'a pas donne son accord nomme
+  survivesHomelabOff: true    # connexion Authentik : le homelab doit etre joignable ; l'envoi des alias ne l'est pas
+  arch: arm64
+  requests: {cpu: 140m, memory: 896Mi, pods: 6}
+  dependsOn: []
+  restoreTrial: docs/operations/simplelogin.md  # essai sans route ; devient restoreProof apres la ligne RESTORE_PROOF=PASS

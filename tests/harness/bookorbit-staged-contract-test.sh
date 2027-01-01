@@ -26,14 +26,20 @@ fi
 assert_contains 'APP_BOOKORBIT_BOOK_REQUEST_ENCRYPTION_KEY' "$pkg/external-secret.yaml"
 assert_contains 'APP_BOOKORBIT_JWT_SECRET' "$pkg/external-secret.yaml"
 assert_contains 'APP_BOOKORBIT_AI_ENCRYPTION_KEY' "$pkg/external-secret.yaml"
-# PLT-1099 (décision du 26/12/2026) : BookOrbit n'est jamais sauvegardé. Les voies de retour sont
-# refusées par tests/harness/longhorn-offsite-pvc-contract-test.sh.
+# D-2027-01-01-02 : seule la base est sauvegardee (archive R2 de CNPG). Les fichiers (app.yaml : /data, /appdata)
+# restent hors sauvegarde (PLT-1099 pour les fichiers, D-2026-12-26-09). Les voies de retour sont refusees
+# par tests/harness/longhorn-offsite-pvc-contract-test.sh.
 assert_contains 'backup.velero.io/backup-volumes-excludes: data,media' "$pkg/app.yaml"
 assert_contains 'bookorbit-postgresql' "$pkg/database.yaml"
-if grep -Eqi 'barman|R2_CNPG|ScheduledBackup$' "$pkg"/*.yaml; then
-  echo "BOOKORBIT_BACKUP_SCOPE=FAIL: BookOrbit is never backed up (PLT-1099)" >&2
-  exit 1
-fi
+for file in "$pkg"/*.yaml; do
+  case "$(basename "$file")" in
+    database.yaml|backup-r2.yaml|backup.yaml|backup-r2-initial.yaml) continue ;;
+  esac
+  if grep -Eqi 'barman|R2_CNPG|ScheduledBackup' "$file"; then
+    echo "BOOKORBIT_BACKUP_SCOPE=FAIL: backup objects outside the database files: $file (D-2027-01-01-02)" >&2
+    exit 1
+  fi
+done
 # PRD-122 : seule exposition admise = deux HTTPRoute (livres, et book l'ancien nom) sur internal + external,
 # publiee par le tunnel Cloudflare (homelab-infra D-2026-11-30-03 : l'exposition n'exige pas
 # Cloudflare Access, l'authentification BookOrbit reste le seul controle ; Access, MANDAT 28,

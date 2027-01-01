@@ -22,15 +22,16 @@ JOB = 'recurring-job.longhorn.io/persistent-offsite-backup'
 SOURCE = 'recurring-job.longhorn.io/source'
 # Namespaces whose volume names are generated and never backed up.
 DYNAMIC = ('optio', 'arc-runners', 'pr-')
-# PLT-1099 (owner decision, 2026-12-26): never backed up again, by any mechanism. A new data
+# PLT-1099 (owner decision, 2026-12-26, D-2026-12-26-09): never backed up again, by any mechanism. A new data
 # class does not reopen the backup: this list changes only with a new decision.
+# D-2027-01-01-02 lifts it for the BookOrbit database only (bookorbit-postgresql-1, IRREPLACEABLE): its files
+# (bookorbit-data) stay in NEVER, and no Job, snapshot or PVC copy may read them.
 NEVER_NAMESPACES = ('optio', 'monitoring', 'trivy-system', 'arc-runners')
 NEVER = {
     ('gpt-researcher', 'gpt-researcher-logs'),
     ('immich', 'redis-data-immich-redis-master-0'),
     ('karakeep', 'meilisearch-data-meilisearch-0'),
     ('media', 'bookorbit-data'),
-    ('media', 'bookorbit-postgresql-1'),
     ('media', 'polyfin-cache'),
     ('media', 'polyfin-data'),
     ('media', 'polyfin-db-1'),
@@ -41,10 +42,14 @@ NEVER = {
     ('romm', 'romm-resources'),
     ('stirling-pdf', 'stirling-config'),
 }
-# Same decision for all of Polyfin and BookOrbit, databases included: no copy by CNPG or by a job either.
-NEVER_CLUSTERS = {('media', 'polyfin-db'), ('media', 'bookorbit-postgresql')}
+# Same decision for all of Polyfin, databases included: no copy by CNPG or by a job either.
+# BookOrbit: the database is backed up by CNPG to R2 (D-2027-01-01-02, only this ObjectStore and cluster).
+NEVER_CLUSTERS = {('media', 'polyfin-db')}
 NEVER_APPS = re.compile(r'polyfin|bookorbit')
+# Jobs and snapshots still may not read the BookOrbit database: only its CNPG archive to R2 is allowed.
 NEVER_DATA = re.compile(r'\b(polyfin-(data|cache|db)|bookorbit-(data|postgresql))\b')
+# The only backup store of BookOrbit: its database archive (D-2027-01-01-02). Any other store stays refused.
+BOOKORBIT_STORE = ('media', 'bookorbit-r2-store')
 # The key tasks of the assistants write one row per person in the Polyfin database over PostgreSQL (role without table
 # right, k8s/applications/media/polyfin/assistant.yaml). They copy nothing: a name from this list passes only without a
 # volume, a dump, a snapshot or a backup tool in its text.
@@ -300,6 +305,8 @@ def check_never_apps(docs, errors):
                 errors.append(f'{name}: Velero annotation on a database that is never backed up (PLT-1099)')
         elif kind in ('ScheduledBackup', 'Backup') and api.startswith('postgresql.cnpg.io/') and cluster in NEVER_CLUSTERS:
             errors.append(f'{name}: copies a database that is never backed up (PLT-1099)')
+        elif kind == 'ObjectStore' and (meta['namespace'], meta.get('name')) == BOOKORBIT_STORE:
+            pass  # D-2027-01-01-02 : archive de la base BookOrbit seule.
         elif kind == 'ObjectStore' and meta['namespace'] == 'media' and NEVER_APPS.search(text):
             errors.append(f'{name}: backup store of an application that is never backed up (PLT-1099)')
         elif kind in ('Job', 'CronJob', 'VolumeSnapshot') and meta['namespace'] == 'media' and NEVER_DATA.search(text) \

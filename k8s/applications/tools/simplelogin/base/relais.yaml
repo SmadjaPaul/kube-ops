@@ -1,0 +1,115 @@
+# Relais de reception (IMAP vers email_handler) et gouverneur d'envoi (SimpleLogin vers Migadu, file et budget par jour).
+# Memes binaires Python que l'image SimpleLogin ; scripts dans la ConfigMap `simplelogin-relais-scripts`.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-relais
+  namespace: simplelogin
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: relais}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: relais}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: relais
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
+          command: [/code/.venv/bin/python, -I, /scripts/relais.py]
+          env:
+            - {name: IMAP_HOST, value: imap.migadu.com}
+            - {name: IMAP_USER, value: relais@al.smadja.dev}
+            - name: IMAP_PASSWORD
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: relais-password}}
+            - {name: HANDLER_HOST, value: simplelogin-email-handler}
+            - {name: ALIAS_DOMAIN, value: al.smadja.dev}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 5m, memory: 48Mi}
+            limits: {cpu: "1", memory: 192Mi}
+          # Un tour IMAP reussi ecrit /tmp/battement ; la sonde exige un battement de moins de 10 minutes.
+          readinessProbe:
+            exec: {command: [/code/.venv/bin/python, -I, -c, "import os,time,sys; sys.exit(0 if time.time()-os.path.getmtime('/tmp/battement')<600 else 1)"]}
+            periodSeconds: 60
+            timeoutSeconds: 10
+          livenessProbe:
+            exec: {command: [/code/.venv/bin/python, -I, -c, "import os,time,sys; sys.exit(0 if time.time()-os.path.getmtime('/tmp/battement')<1800 else 1)"]}
+            initialDelaySeconds: 300
+            periodSeconds: 120
+            timeoutSeconds: 10
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 8Mi}
+        - name: scripts
+          configMap: {name: simplelogin-relais-scripts}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-gouverneur
+  namespace: simplelogin
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: gouverneur}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: gouverneur}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gouverneur
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
+          command: [/code/.venv/bin/python, -I, /scripts/gouverneur.py]
+          env:
+            - name: DB_URI
+              valueFrom: {secretKeyRef: {name: simplelogin-db-app, key: uri}}
+            - {name: RELAY_HOST, value: smtp.migadu.com}
+            - {name: RELAY_PORT, value: "587"}
+            - {name: RELAY_USER, value: relais@al.smadja.dev}
+            - name: RELAY_PASSWORD
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: relais-password}}
+            # Plan Migadu Micro : 20 envois par jour, budget 70 % = 14. Mini : 100 et 70. Regler ici en changeant de plan.
+            - {name: RELAY_DAILY_LIMIT, value: "20"}
+          ports:
+            - {name: smtp, containerPort: 2525}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 5m, memory: 48Mi}
+            limits: {cpu: "1", memory: 192Mi}
+          readinessProbe:
+            tcpSocket: {port: smtp}
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket: {port: smtp}
+            periodSeconds: 30
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+      volumes:
+        - name: scripts
+          configMap: {name: simplelogin-relais-scripts}

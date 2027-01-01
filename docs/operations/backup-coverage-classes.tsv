@@ -37,7 +37,7 @@ matrix	matrix-synapse-postgresql-fast-1-wal	IRREPLACEABLE	Matrix messages and ro
 mealie	mealie-data	IRREPLACEABLE	Family recipes
 media	aiostreams-data	USEFUL	AIOStreams user configurations (SQLite)
 media	bookorbit-data	REBUILDABLE	BookOrbit app data, never backed up (owner decision, PLT-1099)
-media	bookorbit-postgresql-1	REBUILDABLE	BookOrbit database (users, reading progress), never backed up (owner decision, PLT-1099)
+media	bookorbit-postgresql-1	IRREPLACEABLE	BookOrbit database (users, reading progress), backed up by CNPG to R2 and Longhorn offsite (D-2027-01-01-02)
 media	media-share	REBUILDABLE	Re-downloadable media (2Ti)
 media	polyfin-data	REBUILDABLE	Polyfin files under /data, never backed up (owner decision, PLT-1099)
 media	polyfin-db-1	REBUILDABLE	Polyfin database (users, watch state, settings), never backed up (owner decision, PLT-1099)
@@ -107,3 +107,4 @@ rakazo	rakazo-data	IRREPLACEABLE	Memoire et fichiers de l agent Rakazo (PLT-985)
 postmill-restore-drill	postmill-restore-1	DRILL	Restore proof copy
 vaultwarden	vaultwarden-db-1	IRREPLACEABLE	Coffre de mots de passe de la famille (PRD-231) ; sur OKE, sans Longhorn : archive CNPG vers R2
 vaultwarden-restore-drill	vaultwarden-restore-1	DRILL	Restore proof copy
+simplelogin	simplelogin-db-1	IRREPLACEABLE	Alias e-mail de la famille (PRD-236) ; sur OKE, sans Longhorn : archive CNPG vers R2

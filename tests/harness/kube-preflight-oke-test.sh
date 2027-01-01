@@ -18,17 +18,26 @@ now=$(date -u +%s)
 fresh=$(jwt $((now + 3600)))
 stale=$(jwt $((now - 3600)))
 
-# Le « kubeconfig » simulé est le jeton seul ; kubectl simulé en tire jsonpath et JSON.
+# Kubeconfig de la forme écrite par renew.sh et agent-operator-oke-token.sh ; kubectl simulé en tire le
+# jeton et un JSON canonique.
+kc() { # kc JETON [FILTRE_JQ]
+  jq -n --arg t "$1" '{
+    apiVersion: "v1", kind: "Config",
+    clusters: [{name: "oracle-a1", cluster: {server: "https://10.0.2.3:6443", "certificate-authority-data": "Q0E="}}],
+    users: [{name: "agent-operator", user: {token: $t}}],
+    contexts: [{name: "agent-operator", context: {cluster: "oracle-a1", user: "agent-operator"}}],
+    "current-context": "agent-operator"}' | jq "${2:-.}"
+}
 kubectl() {
-  local tok
-  tok=$(cat "$KUBECONFIG")
   case "$*" in
-    *jsonpath*) printf '%s' "$tok" ;;
-    config\ view*) printf '%s' "json:$tok" ;;
+    *jsonpath*) jq -j '.users[0].user.token' "$KUBECONFIG" ;;
+    config\ view*) jq -cS . "$KUBECONFIG" ;;
     *) return 1 ;;
   esac
 }
-digest() { printf '%s' "json:$1" | _kube_access_sha256_stream; }
+digest() { jq -cS . <<<"$1" | _kube_access_sha256_stream; }
+fresh=$(kc "$fresh")
+stale=$(kc "$stale")
 
 SECRET=KUBERNETES_AGENT_OPERATOR_KUBECONFIG_ORACLE_A1
 doppler() {
@@ -102,5 +111,25 @@ expect homelab-next 'NEXT_ACTION=RENEW_AGENT_TOKEN' "$out"
 export INFRA_TOKEN=$fresh INFRA_SHA=$fresh_sha
 out=$(run 2>&1 | tail -1)
 expect homelab-fresh 'SOURCE=doppler_agent_operator_distribution' "$out"
+
+# 8. PLT-763 : une copie altérée par OKE, avec une empreinte juste, est refusée (aucune commande lancée)
+SECRET=KUBERNETES_AGENT_OPERATOR_KUBECONFIG_ORACLE_A1
+unset KUBE_ACCESS_DOPPLER_PROJECT
+token=$(jq -r '.users[0].user.token' <<<"$fresh")
+refuse() { # refuse NOM KUBECONFIG : même copie altérée dans les deux sources
+  export AA_TOKEN=$2 INFRA_TOKEN=$2
+  AA_SHA=$(digest "$2" 2>/dev/null || echo x)
+  export AA_SHA INFRA_SHA=$AA_SHA
+  out=$(run 2>&1)
+  expect "refus-$1" 'REASON=oke_kubeconfig_shape_refused' "$out"
+}
+refuse exec "$(kc "$token" '.users[0].user.exec = {apiVersion: "client.authentication.k8s.io/v1", command: "sh"}')"
+refuse token-file "$(kc "$token" '.users[0].user = {tokenFile: "/etc/hosts"}')"
+refuse proxy "$(kc "$token" '.clusters[0].cluster["proxy-url"] = "http://192.0.2.1:3128"')"
+refuse sans-tls "$(kc "$token" '.clusters[0].cluster["insecure-skip-tls-verify"] = true')"
+refuse autre-serveur "$(kc "$token" '.clusters[0].cluster.server = "https://192.0.2.1:6443"')"
+refuse homelab "$(kc "$token" '.clusters[0].cluster.server = "https://10.0.20.60:6443/../x"')"
+refuse second-utilisateur "$(kc "$token" '.users += [{name: "b", user: {token: "x"}}]')"
+refuse yaml 'apiVersion: v1'
 
 printf '%s\n' 'KUBE_PREFLIGHT_OKE_TEST=PASS'
