@@ -8,6 +8,16 @@ La preuve d'isolation est le ticket PLT-1022.
 Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
 `src/orilue/entrypoints/api/`, `db/migrations/`, ADR 0011 et 0012.
 
+## Réglages temporaires de la preuve (PLT-1182)
+
+En place le temps de la preuve d'isolation, retirés le jour même par la PR de retrait, quel que soit le verdict :
+
+- `apps-orilue-proof.yaml` : clients publics `orilue-proof-other` et `orilue-proof-agent`, réservés au groupe `test-users` ;
+- règle de la portée `orilue.read` : variantes écrites en dur pour les jetons à refuser ;
+- `ORILUE_OIDC_DELEGATED_PARTIES=orilue-proof-agent`.
+
+Déroulé : dépôt Orilue, `docs/runbooks/isolation-proof-day.md`.
+
 ## Contenu
 
 | Fichier | Rôle à l'activation |
@@ -29,7 +39,7 @@ client Authentik.
 | `jwks_url` | `ORILUE_OIDC_JWKS_URL` | `https://auth.smadja.dev/application/o/orilue-api/jwks/` |
 | `authorized_parties` (`azp`) | `ORILUE_OIDC_AUTHORIZED_PARTIES` | `orilue-api` |
 | `read_scope` | `ORILUE_READ_SCOPE` | `orilue.read` |
-| `delegated_parties` | `ORILUE_OIDC_DELEGATED_PARTIES` | absente : tout jeton d'agent est refusé |
+| `delegated_parties` | `ORILUE_OIDC_DELEGATED_PARTIES` | absente, sauf pendant la preuve : tout jeton d'agent est refusé |
 | `database_conninfo` (vide) | `PGHOST`, `PGDATABASE`, `PGUSER`, `PGSSLMODE` ; `PGPORT`, `PGPASSWORD` | Secret `orilue-api-db` |
 
 Sauf `ORILUE_OIDC_DELEGATED_PARTIES`, `PGPORT` et `PGPASSWORD`, une variable absente ou vide arrête le processus (code 1).
