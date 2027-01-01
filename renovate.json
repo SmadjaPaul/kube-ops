@@ -9,7 +9,7 @@
   "dependencyDashboard": true,
   "automerge": false,
   "timezone": "Europe/Paris",
-  "prConcurrentLimit": 8,
+  "prConcurrentLimit": 3,
   "prHourlyLimit": 2,
   "rangeStrategy": "pin",
   "internalChecksFilter": "strict",
