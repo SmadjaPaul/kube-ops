@@ -68,7 +68,10 @@ CREATE OR REPLACE VIEW mart.source_freshness AS SELECT source_id, max(extracted_
   yq eval-all -e 'select(.kind == "CiliumNetworkPolicy")' "$root/$app/networkpolicy.yaml" >"$tmp/cnp.yaml"
   check no-networkpolicy test -s "$tmp/cnp.yaml"; check ingress-open yq -e '(.spec.ingress | length == 1) and (.spec.ingress[0] | length == 0)' "$tmp/cnp.yaml"
   check no-egress-deny yq -e '([.spec.egressDeny[].toEntities[]?] | contains(["kube-apiserver"])) and ([.spec.egressDeny[].toCIDRSet[]?.cidr] | contains(["10.0.0.0/8"]))' "$tmp/cnp.yaml"
-  check egress-too-wide yq -e '([.spec.egress[] | select(.toCIDRSet != null or .toFQDNs != null or .toEntities != null)] | length == 0) and ([.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace" | select(. != "databases" and . != "kube-system")] | length == 0)' "$tmp/cnp.yaml"
+  check egress-too-wide yq -e '([.spec.egress[] | select(.toCIDRSet != null or .toFQDNs != null or .toEntities != null)] | length == 0) and ([.spec.egress[].toEndpoints[]?.matchLabels."k8s:io.kubernetes.pod.namespace" | select(. != "databases" and . != "kube-system" and . != "wellness" and . != "vikunja")] | length == 0)' "$tmp/cnp.yaml"
+  # PLT-1181 : chaque conteneur est borne comme le premier, et les sources ne rendent que leur mot de passe de lecture.
+  check weak-source-container yq -e '[.spec.jobTemplate.spec.template.spec.containers[] | select((.image | test("@sha256:[0-9a-f]{64}$") | not) or .resources.limits == null or .securityContext.readOnlyRootFilesystem != true or .securityContext.allowPrivilegeEscalation != false)] | length == 0' "$tmp/cronjob.yaml"
+  check bad-source-secret yq eval-all -e '[select(.kind == "ExternalSecret") | .spec.data[] | select((.remoteRef.key | test("^(sparkyfitness|vikunja)-orilue-db$") | not) or .remoteRef.property != "password")] | length == 0' "$root/$app/sources.yaml"
   # Les secrets : le store k8s-databases ne livre que pg-orilue*.
   yq eval-all -e 'select(.kind == "ExternalSecret")' "$root/$app/externalsecret.yaml" >"$tmp/eso.yaml"
   check bad-refresh yq -e '.spec.refreshInterval == "1h"' "$tmp/eso.yaml"; check bad-secret-read yq -e '[.spec.data[].remoteRef.key | select((test("^pg-orilue")) | not)] | length == 0' "$tmp/eso.yaml"
@@ -88,7 +91,7 @@ CREATE OR REPLACE VIEW mart.source_freshness AS SELECT source_id, max(extracted_
 
 fixture() { # <racine> : copie les fichiers du contrat, chemins relatifs preserves
   local root="$1" f
-  for f in "$adr" "$app/pipeline.yaml" "$app/networkpolicy.yaml" "$app/externalsecret.yaml" \
+  for f in "$adr" "$app/pipeline.yaml" "$app/networkpolicy.yaml" "$app/externalsecret.yaml" "$app/sources.yaml" \
     "$db/orilue-database.yaml" "$db/cluster.yaml"; do
     mkdir -p "$root/$(dirname "$f")"
     cp "$repo_root/$f" "$root/$f"
@@ -117,6 +120,7 @@ expect_refused "projection-mismatch" "$adr" 's/columns: \[id, feed_id, published
 expect_refused "write-outside-landing" "$app/pipeline.yaml" 's/INSERT INTO landing.miniflux_entries/INSERT INTO miniflux.entries/'
 expect_refused "bad-secret-read" "$app/externalsecret.yaml" 's|key: pg-orilue|key: pg-miniflux|'
 expect_refused "column-grant-mismatch" "$db/orilue-database.yaml" 's/GRANT SELECT (id, /GRANT SELECT (content, id, /'
+expect_refused "bad-source-secret" "$app/sources.yaml" 's/key: vikunja-orilue-db/key: vikunja-postgresql-app/'
 expect_refused "no-egress-deny" "$app/networkpolicy.yaml" 's|cidr: 10.0.0.0/8|cidr: 192.0.2.0/24|'
 expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/ WHERE published_at >= now().*90 days//'
 expect_refused "mart-window-filter" "$app/pipeline.yaml" 's/ AND published_at <= now()//'

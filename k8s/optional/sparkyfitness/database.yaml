@@ -28,6 +28,17 @@ spec:
         ensure: present
         login: true
         createrole: true
+      # PLT-1181 : lecture par Orilue (orilue-lecture.yaml). bypassrls : SparkyFitness filtre chaque ligne par personne
+      # (RLS) et refait ses politiques au demarrage ; les droits restent bornes colonne par colonne.
+      - name: orilue_lecture
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        bypassrls: true
+        passwordSecret:
+          name: sparkyfitness-orilue-db
   postgresql:
     parameters:
       # PLT-344 lot 0 : WAL réduit (golden path stockage). archive_timeout 5min -> 15min : 96 segments forcés/jour au lieu de 288 (RPO R2 15 min).

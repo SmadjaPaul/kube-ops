@@ -430,6 +430,42 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: wellness-orilue-password
+  namespace: orilue
+spec:
+  data:
+  - remoteRef:
+      key: sparkyfitness-orilue-db
+      property: password
+    secretKey: k
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-wellness
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: wellness-orilue-seed
+  namespace: orilue
+spec:
+  data:
+  - remoteRef:
+      key: sparkyfitness-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-wellness
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: wellness-other-secret
   namespace: mcp-gateway
 spec:
@@ -688,6 +724,42 @@ spec:
   data:
   - remoteRef:
       key: vikunja-assistant-seed
+      property: P
+    secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-vikunja
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-orilue-password
+  namespace: orilue
+spec:
+  data:
+  - remoteRef:
+      key: vikunja-orilue-db
+      property: password
+    secretKey: k
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-vikunja
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-gateway-orilue-password
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: vikunja-orilue-db
       property: P
     secretKey: K0
   refreshInterval: 1h

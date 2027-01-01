@@ -150,6 +150,18 @@ results:
   kind: ExternalSecret
   policy: repo-contract-eso-k8s-store-own-namespace
   resources:
+  - wellness-orilue-password
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - wellness-orilue-seed
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
   - wellness-other-secret
   result: fail
 - isValidatingPolicy: true
@@ -235,6 +247,18 @@ results:
   policy: repo-contract-eso-k8s-store-own-namespace
   resources:
   - vikunja-seed-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - vikunja-orilue-password
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: repo-contract-eso-k8s-store-own-namespace
+  resources:
+  - vikunja-gateway-orilue-password
   result: fail
 - isValidatingPolicy: true
   kind: ExternalSecret

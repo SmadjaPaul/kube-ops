@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# PLT-1181 : les `*-read.sql` et `*-load.sql` de la ConfigMap `orilue-sql`, joués tels quels sur un PostgreSQL
+# PLT-1181 : les `*-read.sql`, `*-load.sql`, la commande du CronJob et les `grants.sql`, joués sur un PostgreSQL
 # jetable (socket Unix, aucun port), données fictives. Colonnes relevées sur SparkyFitness 1.13.2 et Vikunja 2.8.0.
-# Cas : chargement, rejeu, correction, suppression, panne de source, colonne non accordée, colonne disparue,
+# Cas : droits (exacts, un droit en trop refusé), chargement, rejeu, correction, suppression, panne de source, colonne non accordée, colonne disparue,
 # base recréée, aucun propriétaire admis, politique RLS qui filtrerait.
 # Prérequis : binaires serveur PostgreSQL (PG_BINDIR, sinon pg_config, sinon /usr/lib/postgresql). Absents = FAIL.
 # shellcheck disable=SC2016 # les `$` entre apostrophes sont du SQL
@@ -63,11 +63,15 @@ for f in sparkyfitness-read sparkyfitness-load vikunja-read vikunja-load; do
   grep -q '[A-Z]' "$work/sql/$f.sql" || fail "reason=empty_sql file=$f.sql"
 done
 
-run() { # <source> : lecture sous le rôle de la source, puis chargement sous orilue ; job_rc, job_out
+run() { # <source> : la commande du conteneur <source> du CronJob livre ; job_rc, job_out
   rm -f "${work:?}/run/"*
   job_rc=0
-  job_out="$(cd "$work/run" && as orilue_lecture "$1" -f "$work/sql/$1-read.sql" 2>&1 &&
-    as orilue orilue -f "$work/sql/$1-load.sql" 2>&1)" || job_rc=$?
+  local command
+  command="$(yq -r "select(.kind == \"CronJob\") | .spec.jobTemplate.spec.template.spec.containers[] | select(.name == \"$1\") | .args[0]" "$pipeline")"
+  [ -n "$command" ] || fail "conteneur $1 absent du CronJob"
+  command="${command//\/tmp/$work/run}"
+  command="${command//\/sql\//$work/sql/}"
+  job_out="$(env PATH="$bindir:$PATH" PGHOST="$work" PGDATABASE=orilue PGUSER=orilue SRC_HOST="$work" SRC_PASSWORD=fictif sh -ec "$command" 2>&1)" || job_rc=$?
 }
 load_ok() {
   run "$1"
@@ -84,22 +88,33 @@ p1="$(printf '1%.0s' {1..64})"
 p2="$(printf '2%.0s' {1..64})"
 uid() { printf '00000000-0000-0000-0000-%012d' "$1"; }
 
-grant_sources() { # droits de lecture colonne par colonne
-  sql sparkyfitness <<'SQL'
-ALTER ROLE orilue_lecture BYPASSRLS;
-GRANT SELECT (id, banned) ON public."user" TO orilue_lecture;
-GRANT SELECT (user_id, provider_id, account_id) ON public.account TO orilue_lecture;
-GRANT SELECT (id, user_id, entry_date, duration_minutes, exercise_preset_entry_id) ON public.exercise_entries TO orilue_lecture;
-SQL
-  sql vikunja <<'SQL'
-GRANT SELECT (id, subject, issuer, status, bot_owner_id, deletion_scheduled_at) ON public.users TO orilue_lecture;
-GRANT SELECT (id, created_by_id, done_at, due_date, deleted_at) ON public.tasks TO orilue_lecture;
-SQL
+# Droits des manifestes : role tel que database.yaml le declare, grants.sql joue par le proprietaire de la base.
+declare -A owner=([sparkyfitness]=sparky_admin [vikunja]=vikunja)
+declare -A grants_file=([sparkyfitness]=k8s/optional/sparkyfitness/orilue-lecture.yaml [vikunja]=k8s/applications/catalog/vikunja/orilue-lecture.yaml)
+declare -A database_file=([sparkyfitness]=k8s/optional/sparkyfitness/database.yaml [vikunja]=k8s/applications/catalog/vikunja/database.yaml)
+role_flags() { # <source> : superuser createdb createrole bypassrls du role declare
+  yq -r 'select(.kind == "Cluster") | .spec.managed.roles[] | select(.name == "orilue_lecture") | [.superuser, .createdb, .createrole, .bypassrls // false] | join(" ")' "${database_file[$1]}"
+}
+grant_sources() {
+  local db
+  [ "$(role_flags sparkyfitness)" = "false false false true" ] || fail "role sparkyfitness : $(role_flags sparkyfitness)"
+  [ "$(role_flags vikunja)" = "false false false false" ] || fail "role vikunja : $(role_flags vikunja)"
+  sql postgres <<<'ALTER ROLE orilue_lecture BYPASSRLS;' # un seul serveur ici : Vikunja n'active pas la RLS.
+  for db in sparkyfitness vikunja; do
+    yq -r 'select(.kind == "ConfigMap") | .data["grants.sql"]' "${grants_file[$db]}" >"$work/sql/$db-grants.sql"
+    as "${owner[$db]}" "$db" -f "$work/sql/$db-grants.sql" >/dev/null || fail "grants.sql $db"
+  done
+}
+grants_ko() { # <source> : un droit de plus fait echouer la tache de droits
+  local out
+  out="$(as "${owner[$1]}" "$1" -f "$work/sql/$1-grants.sql" 2>&1)" && fail "droit en trop accepte : $1"
+  grep -q 'droits inattendus' <<<"$out" || fail "refus inattendu ($1) : $out"
 }
 
 create_sparkyfitness() {
-  sql postgres <<<'DROP DATABASE IF EXISTS sparkyfitness WITH (FORCE); CREATE DATABASE sparkyfitness;'
+  sql postgres <<<'DROP DATABASE IF EXISTS sparkyfitness WITH (FORCE); CREATE DATABASE sparkyfitness OWNER sparky_admin;'
   sql sparkyfitness <<SQL
+SET ROLE sparky_admin;
 CREATE TABLE "user" (id uuid PRIMARY KEY, email text NOT NULL, banned boolean DEFAULT false);
 CREATE TABLE account (user_id uuid NOT NULL, provider_id text NOT NULL, account_id text NOT NULL, access_token text);
 CREATE TABLE exercise_entries (id uuid PRIMARY KEY, user_id uuid NOT NULL, entry_date date DEFAULT CURRENT_DATE,
@@ -127,8 +142,9 @@ SQL
 
 create_vikunja() {
   local issuer=https://auth.smadja.dev/application/o/vikunja/
-  sql postgres <<<'DROP DATABASE IF EXISTS vikunja WITH (FORCE); CREATE DATABASE vikunja;'
+  sql postgres <<<'DROP DATABASE IF EXISTS vikunja WITH (FORCE); CREATE DATABASE vikunja OWNER vikunja;'
   sql vikunja <<SQL
+SET ROLE vikunja;
 CREATE TABLE users (id bigint PRIMARY KEY, subject text, issuer text, status int DEFAULT 0, bot_owner_id bigint,
   deletion_scheduled_at timestamp, email text);
 CREATE TABLE tasks (id bigint PRIMARY KEY, title text DEFAULT 'titre fictif', description text, done_at timestamp,
@@ -150,6 +166,8 @@ SQL
 sql postgres <<'SQL'
 CREATE ROLE orilue LOGIN;
 CREATE ROLE orilue_lecture LOGIN;
+CREATE ROLE sparky_admin LOGIN;
+CREATE ROLE vikunja LOGIN;
 CREATE DATABASE orilue OWNER orilue;
 SQL
 create_sparkyfitness
@@ -167,6 +185,16 @@ raw() { # toutes les lignes, extracted_at et synced_at compris : prouve que rien
          SELECT t::text FROM landing.vikunja_tasks t ORDER BY task_id;
          SELECT t::text FROM landing.source_state t ORDER BY source_id;"
 }
+
+case_id=droits
+for db in sparkyfitness vikunja; do as "${owner[$db]}" "$db" -f "$work/sql/$db-grants.sql" >/dev/null || fail "rejeu des droits $db"; done
+sql sparkyfitness <<<'GRANT SELECT (email) ON public."user" TO orilue_lecture;'
+grants_ko sparkyfitness
+sql sparkyfitness <<<'REVOKE SELECT (email) ON public."user" FROM orilue_lecture;'
+sql vikunja <<<'GRANT DELETE ON public.tasks TO orilue_lecture;'
+grants_ko vikunja
+sql vikunja <<<'REVOKE DELETE ON public.tasks FROM orilue_lecture;'
+ok
 
 case_id=chargement
 load_ok sparkyfitness

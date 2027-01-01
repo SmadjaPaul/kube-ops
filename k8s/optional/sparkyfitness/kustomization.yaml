@@ -17,3 +17,4 @@ resources:
   - eso-k8s-reader-rbac.yaml
   - assistant-keys.yaml
   - frontend-guard.yaml
+  - orilue-lecture.yaml

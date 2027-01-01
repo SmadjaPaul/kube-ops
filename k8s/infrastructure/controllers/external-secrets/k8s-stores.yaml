@@ -259,12 +259,12 @@ metadata:
   name: k8s-wellness
   annotations:
     smadja.dev/provider: kubernetes
-    kube-ops.io/secret-store-scope: "namespace wellness, read-only, get on the Secret sparkyfitness-assistant-seed only (RBAC next to the source)"
+    kube-ops.io/secret-store-scope: "namespace wellness, read-only, get on the Secrets sparkyfitness-assistant-seed (mcp-gateway) and sparkyfitness-orilue-db (orilue) (RBAC next to the source)"
 spec:
   conditions:
     - namespaceSelector:
         matchExpressions:
-          - {key: kubernetes.io/metadata.name, operator: In, values: [mcp-gateway]}
+          - {key: kubernetes.io/metadata.name, operator: In, values: [mcp-gateway, orilue]}
           - {key: smadja.dev/preview, operator: NotIn, values: ["true"]}
   provider:
     kubernetes:
@@ -434,12 +434,12 @@ metadata:
   name: k8s-vikunja
   annotations:
     smadja.dev/provider: kubernetes
-    kube-ops.io/secret-store-scope: "namespace vikunja, read-only, get on the Secret vikunja-assistant-seed only (RBAC next to the source)"
+    kube-ops.io/secret-store-scope: "namespace vikunja, read-only, get on the Secrets vikunja-assistant-seed (mcp-gateway) and vikunja-orilue-db (orilue) (RBAC next to the source)"
 spec:
   conditions:
     - namespaceSelector:
         matchExpressions:
-          - {key: kubernetes.io/metadata.name, operator: In, values: [mcp-gateway]}
+          - {key: kubernetes.io/metadata.name, operator: In, values: [mcp-gateway, orilue]}
           - {key: smadja.dev/preview, operator: NotIn, values: ["true"]}
   provider:
     kubernetes:

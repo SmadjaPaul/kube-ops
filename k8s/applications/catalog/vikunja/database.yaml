@@ -26,6 +26,15 @@ spec:
         createrole: false
         passwordSecret:
           name: vikunja-assistant-db
+      # PLT-1181 : lecture par Orilue (orilue-lecture.yaml).
+      - name: orilue_lecture
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: vikunja-orilue-db
   bootstrap:
     initdb:
       database: vikunja
