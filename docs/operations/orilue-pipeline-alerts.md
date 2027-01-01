@@ -27,6 +27,12 @@ bash scripts/kubectl-ro.sh events -n orilue
 - **Première vérification** : journaux du Job. `extract.sql` s'arrête à la première erreur : dérive de schéma, droit manquant, délai `statement_timeout` ou `lock_timeout`, base ou réseau indisponible.
 - **Action** : corriger dans Git. L'alerte s'éteint au succès suivant.
 
+## Base source recréée
+
+- **Signal** : Job en échec avec `base source <nom> recreee`. La source a été recréée ou restaurée dans une autre base ; rien n'est effacé dans `orilue` (PLT-1181).
+- **Avant toute reprise** : copier la table `landing` de cette source ; ses identifiants peuvent être réutilisés par la nouvelle base.
+- **Reprise** : seulement après cette copie, supprimer la ligne de cette source dans `landing.source_state`. Le prochain passage retient la nouvelle identité. C'est une écriture en base : accord de Paul.
+
 ## Limites
 
 - **Fraîcheur par source non couverte** : un Job réussi qui lit une source muette ne déclenche rien. `mart.source_freshness` vit dans la base, qu'aucune métrique ne lit.
