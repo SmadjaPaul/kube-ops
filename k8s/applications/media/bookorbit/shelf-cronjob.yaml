@@ -54,8 +54,6 @@ spec:
               image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
               command: ["python3", "-I", "/app/rangement.py"]
               env:
-                - name: BOOKORBIT_URL
-                  value: http://bookorbit.media.svc.cluster.local/api/v1
                 - name: DRY_RUN
                   value: "true"
                 - name: BOOKORBIT_API_KEY

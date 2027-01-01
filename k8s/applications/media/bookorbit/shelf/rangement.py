@@ -6,14 +6,15 @@ puis pose l'étiquette `rayon-*` via bulk-update-tags. Sans modèle de langue : 
 Par défaut en simulation (DRY_RUN=true) : rien n'est écrit, la décision de chaque livre est affichée.
 Stdlib seulement. Ne supprime rien, ne déplace aucun fichier, ne touche qu'aux étiquettes rayon-*.
 """
+import http.client
 import json
 import os
 import re
 import sys
-import urllib.error
-import urllib.request
 
-BASE = os.environ.get("BOOKORBIT_URL", "http://bookorbit.media.svc.cluster.local/api/v1").rstrip("/")
+# Hôte fixe du service interne (namespace media) : pas d'URL dynamique.
+HOST = "bookorbit.media.svc.cluster.local"
+PREFIX = "/api/v1"
 KEY = os.environ.get("BOOKORBIT_API_KEY", "")
 DRY_RUN = os.environ.get("DRY_RUN", "true").lower() != "false"
 PAGE = 100
@@ -46,13 +47,20 @@ TAGS = [tag for tag, _, _, _ in SHELVES]
 
 
 def _req(method, path, body=None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(BASE + path, data=data, method=method)
-    req.add_header("Authorization", f"Bearer {KEY}")
-    if data is not None:
-        req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310 (service interne du cluster)
+    conn = http.client.HTTPConnection(HOST, 80, timeout=TIMEOUT)
+    headers = {"Authorization": "Bearer " + KEY}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    try:
+        conn.request(method, PREFIX + path, body=data, headers=headers)
+        resp = conn.getresponse()
         raw = resp.read()
+    finally:
+        conn.close()
+    if resp.status >= 400:
+        raise RuntimeError(f"BookOrbit {method} {path} : HTTP {resp.status}")
     return json.loads(raw) if raw else None
 
 
