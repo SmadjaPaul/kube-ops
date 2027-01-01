@@ -87,7 +87,7 @@ spec:
                 - {name: FACTORY_REVIEW_MODEL, value: review/default}
                 # Révision du relecteur : début du digest de l'image, puis .N si la consigne ou le contexte changent
                 # (GATE_COMMIT) sans nouvelle image. Un changement relit une fois chaque refus ouvert.
-                - {name: FACTORY_REVIEW_REVISION, value: "e3ac24c815cd"}
+                - {name: FACTORY_REVIEW_REVISION, value: "8ff13cf65d71"}
                 # PLT-768 : contexte borné au SHA (pr-context.json) pour TOUTES les revues de la porte, filtre de chemins
                 # sensibles inclus (GATE_COMMIT = merge de #2750). Fermé : si le producteur échoue, aucun verdict
                 # (review_context_*). Retour arrière : revert de la PR d'activation ; la revue reprend sur le diff seul.
