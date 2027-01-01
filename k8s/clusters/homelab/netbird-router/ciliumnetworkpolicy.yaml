@@ -82,7 +82,7 @@ spec:
             - key: k8s:io.kubernetes.pod.namespace
               operator: In
               values: [argocd, auth, fleet, glance, grist, headwind-mdm,
-                immich, karakeep, keda, matrix,
+                highwater, immich, karakeep, keda, matrix,
                 mcp-gateway, media, miniflux, monitoring, music-assistant, ntfy, opencloud,
                 opencloud-essai, optio,
                 paperless, pinepods, rhdh-poc, rustical-pilot, silverbullet, svc-idp-e2e,

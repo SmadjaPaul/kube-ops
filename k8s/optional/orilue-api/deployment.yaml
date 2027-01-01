@@ -1,5 +1,4 @@
-# PLT-1021 : zero replica et aucun import par Argo CD. Le contrat impose les deux, et une image epinglee par
-# digest, jusqu'a la PR d'activation (docs/operations/orilue-api.md).
+# PLT-1021, PLT-1179 : API en marche, donnees fictives seulement. Arret : `replicas: 0` (docs/operations/orilue-api.md).
 # Pas de Service : aucun client dans le cluster. La preuve PLT-1022 passe par un port-forward.
 apiVersion: apps/v1
 kind: Deployment
@@ -9,7 +8,7 @@ metadata:
   labels: {app.kubernetes.io/name: orilue-api, app.kubernetes.io/part-of: orilue}
   annotations: {secret.reloader.stakater.com/reload: orilue-api-db}
 spec:
-  replicas: 0
+  replicas: 1
   revisionHistoryLimit: 2
   selector: {matchLabels: {app.kubernetes.io/name: orilue-api}}
   template:

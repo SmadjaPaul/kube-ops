@@ -19,6 +19,16 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: netbird-router}
     spec:
+      # PRD-236 (31/12/2026): the peer identity lives in a hostPath of ONE node and
+      # the setup key is one-off. After the 2-node swap the pod could not
+      # re-enroll on the new node ("setup key is invalid"). Pinned back to the
+      # node that holds the identity. Remove the pin only after the identity is copied or a
+      # new key is issued.
+      # nodeName bypasses the scheduler: it works on the cordoned node and does not
+      # depend on a label (the node object name 10.0.2.170 is read from kube-state-metrics).
+      # Unpin BEFORE deleting that node, or the pod stays Pending. The peer state was copied
+      # from 10.0.2.170 to 10.0.2.9 (PRD-236): the identity now lives on 10.0.2.9 only.
+      nodeName: 10.0.2.9
       hostNetwork: false
       hostPID: false
       hostIPC: false

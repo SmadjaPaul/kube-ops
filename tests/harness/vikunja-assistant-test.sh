@@ -147,9 +147,9 @@ for absent in "" absent "$(printf 'x%.0s' {1..31})"; do
 done
 job "$s1" >/dev/null || fail "inscription"
 [ "$(rows)" = "$(want "$s1" alice bob carol chef)" ] || fail "comptes ou empreintes inattendus : $(who)"
-# Droits fixes : lecture et création, ni mise à jour ni suppression, et une échéance lointaine.
+# Droits fixes : lecture, création et mise à jour des tâches, jamais de suppression, et une échéance lointaine.
 [ "$(sql -c "SELECT DISTINCT permissions::jsonb::text FROM api_tokens WHERE title = 'Assistant (Mes applications)'")" = \
-  '{"tasks": ["read_all", "read_one", "create"], "labels": ["read_all", "create"], "projects": ["read_all", "read_one", "create"], "tasks_labels": ["read_all", "create"], "tasks_comments": ["read_all", "create"]}' ] ||
+  '{"tasks": ["read_all", "read_one", "create", "update"], "labels": ["read_all", "create"], "projects": ["read_all", "read_one", "create"], "tasks_labels": ["read_all", "create"], "tasks_comments": ["read_all", "create"]}' ] ||
   fail "droits du jeton : $(sql -c "SELECT DISTINCT permissions::text FROM api_tokens WHERE title = 'Assistant (Mes applications)'")"
 [ "$(sql -c "SELECT count(*) FROM api_tokens WHERE title = 'Assistant (Mes applications)' AND expires_at < now() + interval '50 years'")" = 0 ] || fail "echeance"
 before="$(sql -c 'SELECT string_agg(id::text, chr(44) ORDER BY id) FROM api_tokens')"

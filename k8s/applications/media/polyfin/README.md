@@ -355,10 +355,34 @@ recording intentionally moves bytes through the server. Therefore:
 - The initial Cilium policy **does not permit CDN or arbitrary IPTV/media
   hosts**. This is intentional staging, not fully functional playback.
   Qualify any egress change from real Hubble observations; never grant world:443.
-- Only enable IPTV within LAN/VPN. `tv.smadja.dev` is now public (2026-12-06), so IPTV stays disabled: if a public `tv.smadja.dev` endpoint is
-  later created, a public user cannot merely be shown a hidden TV tab:
-  Jellyfin API + playback paths need enforceable access isolation. Do not
-  publish until remote IPTV *cannot* use the server as video relay.
+- **Live TV (2026-12-31, owner request): a Stremio addon, not an IPTV source.**
+  Channels come from the in-house static addon `integrations/polyfin-tv-stremio`
+  (type `tv`, 6 channels: France 24 FR/EN, Euronews FR/EN, Africanews FR/EN;
+  French and English only. Arte and KTO were tried on 2026-12-31 and removed:
+  Arte returned HTTP 500/404, KTO had no compatible stream). IPTV sources stay refused on this public
+  host: they need enforceable access isolation first, and a remote user must
+  not be able to use the server as a video relay for an account-bound feed. The
+  addon holds only open broadcaster addresses, with no account, key or token.
+  - Register it once: Content > Sources > Add a source > Stremio addon >
+    `https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-tv-stremio/static/manifest.json`,
+    "Used by" the family groups only, then enable the `Télé en direct` catalog
+    under Content > Libraries (admin gesture, not in Git). **NOT_PROVEN:** that
+    an account outside the family neither sees the source nor plays a channel.
+    Check once with such an account.
+  - Guide: none. No verified XMLTV or native EPG source exists for these
+    channels; add one only after checking its publisher.
+  - Egress: the two CDN hosts are exact `toFQDNs` entries of the pod policy
+    (no `world:443`). With "Send apps to the source" = Everyone, apps read the
+    CDN directly; browsers get an HLS relay through the pod, which needs those
+    entries. **NOT_PROVEN:** Hubble has not yet shown the real flows.
+  - Addresses: taken from the community list iptv-org (`streams/fr.m3u`),
+    whose hosts for these channels are the broadcasters' own CDNs. Publisher
+    pages: france24.com/fr/direct, fr.euronews.com/live,
+    fr.africanews.com/live. That each page
+    publishes this exact address is **NOT_PROVEN** (hosts unreachable from the
+    authoring session).
+  - **NOT_PROVEN:** that Polyfin 0.174 reads these static Stremio paths and
+    plays the streams. Test one channel in a native app and one in a browser.
 - No P2P torrenting, WireGuard, inbound UDP discovery or DLNA in this pilot.
 
 ## Authentik OIDC status

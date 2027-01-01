@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# PLT-1182: dedicated ARC scale set for SmadjaPaul/Orilue (private), workflows CI and dbt, because
+# GitHub-hosted runners are not paid for. Same pattern as the devices scale set.
+# Synced from main by the infrastructure ApplicationSet
+# (k8s/bootstrap/argocd-root/infrastructure-applicationset.yaml). The shared controller in
+# arc-systems (github-actions-arc) watches every namespace.
+resources:
+  - namespace.yaml
+  - github-app-secret.yaml
+  - runner-quota.yaml
+  - egress-networkpolicy.yaml
+  - runner-application.yaml

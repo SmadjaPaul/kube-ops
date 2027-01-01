@@ -8,7 +8,8 @@ metadata:
 data:
   # Curated public Radio France live streams; no subscription or API key.
   # Deliberately NOT imported as a Polyfin source until audio-only Live TV
-  # playback is qualified. Requires a native admin, never a family member.
+  # playback is qualified (radio is served by the Eclipse addon
+  # integrations/polyfin-radio-eclipse instead). Requires a native admin.
   # Sources: https://developers.radiofrance.fr/doc/tutorial-by-example/list-brands
   #          https://developers.radiofrance.fr/doc/tutorial-by-example/list-locals-and-webradios
   radios.m3u: |

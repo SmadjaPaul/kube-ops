@@ -103,6 +103,19 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-orilue--src}
+      # PLT-1179 : API de lecture Orilue. Trois roles sans connexion exiges par ses migrations, puis le role de service.
+      # Migrations 0001 a 0009 passees le 31/12/2026, avant inRoles : la 0001 refuse un membre de orilue_runtime.
+      - {name: orilue_owner, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
+      - {name: orilue_runtime, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
+      - {name: orilue_ingestion, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
+      - name: orilue_api
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        inRoles: [orilue_runtime]
+        passwordSecret: {name: pg-orilue--api}
       # PLT-1075: Postmill et son Inngest (namespace postmill).
       - name: postmill
         ensure: present
@@ -126,6 +139,14 @@ spec:
         createdb: false
         createrole: false
         passwordSecret: {name: pg-highwater}
+      # Highwater, MCP : n'écrit que les tables mcp_* (droits donnés par la tâche highwater-mcp-grants).
+      - name: highwater_mcp
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret: {name: pg-highwater--mcp}
       - name: freelance
         ensure: present
         login: true

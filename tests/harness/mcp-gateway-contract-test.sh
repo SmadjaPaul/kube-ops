@@ -236,6 +236,7 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "http://127.0.0.1:8460/callback"},
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
+    "mcp-essai-cartes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-engineering": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
     ],
@@ -453,7 +454,7 @@ EMPTY_LISTINGS = {"conditional": [{
         r'"resources/templates/list": "resourceTemplates"}[json(request.body).method]: []}}) + "\n\n" '
         r': string(response.body)')}}]}
 # PLT-796 : une identite est appliquee avant sa route (la passerelle lit son JWKS au chargement).
-IDENTITIES_FIRST = ["famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante", "voyages", "fantomes"] + [f"{p}-agent" for p in PROCHES + COMMUNS]
+IDENTITIES_FIRST = ["essai-cartes", "famille-demandes", "fichiers", "modifier", "photos", "plateforme-claude-code", "recettes", "sante", "voyages", "fantomes"] + [f"{p}-agent" for p in PROCHES + COMMUNS]
 # PLT-796 : liste propre a cet agent. Un outil ajoute aux autres profils ne s'ouvre pas ici sans revue.
 PAUL_AGENT_HA = set((
     "homeassistant__GetLiveContext llm__GetDateTime todo__get_items media_player__search_media "
@@ -614,7 +615,15 @@ PLATFORM = {
              "get_dashboard_property get_dashboard_panel_queries list_dashboard_versions get_annotations "
              "get_annotation_tags generate_deeplink",
              "http://grafana-mcp.agent-observers.svc.cluster.local:8000/mcp", "/secrets/grafana/token"),
+    # Highwater (suivi des couts), lecture seule : la cle n'est pas un fichier, elle est calculee de la graine (HIGHWATER_CLE).
+    "highwater": ("spend_summary forecast budget_status service_spend subscription_spend list_alerts data_freshness",
+                  "http://highwater.highwater.svc.cluster.local/mcp", None),
 }
+HIGHWATER_CLE = '"hwat_" + sha256.encode("${HIGHWATER_MCP_SEED:-absent}:highwater:plateforme")'
+# Meme formule dans la tache d'inscription de Highwater : un ecart ferme le MCP sans bruit.
+_hw = open("k8s/applications/tools/highwater/workloads.yaml").read()
+if "'hwat_' || encode(sha256(convert_to($1 || ':highwater:plateforme', 'UTF8')), 'hex')" not in _hw or "highwater:read" not in _hw:
+    errors.append("highwater: la tache d'inscription ne calcule plus le jeton comme la passerelle, ou n'est plus en lecture seule")
 # D-2026-12-29-02 : admin IA des harnesses externes, mêmes lectures et gardes que Rakazo, plus trois écritures Optio bornées
 # (noms lus dans optio v0.30.0, apps/api/src/services/controller-mcp.ts : le préfixe optio_ s'ajoute à chaque outil).
 OPTIO_WRITES = "optio_set_work_enabled optio_run_work optio_control_run"
@@ -994,6 +1003,9 @@ for person in PROCHES + COMMUNS:  # Home Assistant seul ; ni agenda, ni service 
                "/secrets/ha/token")})
 RAKAZO["paul-agent"][2]["contacts"] = ("list_addressbooks search_contacts get_contact",
                                        "http://contacts-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/contacts/token")
+# PLT-1190 : essai de la question a choix, donnees inventees, seule cible de sa route, identite a part.
+RAKAZO["essai-cartes"] = ("essai-cartes", "mcp-essai-cartes", {
+    "essai": ("proposer_creneau", "http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/essai-cartes/token")})
 if MAIL_ON:
     RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
                                     "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
@@ -1112,7 +1124,7 @@ TREK_FAMILY_GUARD = (' && has(jwt.apps) && type(jwt.apps) == list && "trek" in j
                      + TREK_GUARD)
 # « Ma chasse aux fantomes » (fantomes.md) : serveur MCP de l'application, cle fg_ calculee du sujet signe ; lire et preparer,
 # aucun outil ne confirme, n'envoie ni n'ajoute d'adresse a chercher.
-FANTOMES_TOOLS = ("etat societes fiche_societe demandes demande lettre notes journal traces protection comptes_en_ligne adresses "
+FANTOMES_TOOLS = ("etat societes fiche_societe demandes demande lettre notes journal traces protection comptes_en_ligne adresses risques "
                   "completer_profil preparer_demandes ecarter_lettre preparer_relances preparer_suite ajouter_note noter_trace conseiller_trace "
                   "importer_comptes compte_pret chercher_adresse")
 RAKAZO["fantomes"] = ("fantomes", "mcp-fantomes", {"fantomes": (FANTOMES_TOOLS, "http://fantomes.fantomes.svc.cluster.local:80/mcp", None)})
@@ -1202,6 +1214,10 @@ if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade
 
 # Modules par personne (assistants-modules.md) : meme modele que `budget`, cle collee dans X-Cle-Personnelle, lectures et ecritures courantes, aucune suppression.
 MODULE_EXTRAS = {
+    "taches": [  # PLT-1196 : PATCH de la seule liste de champs revue, jamais le titre ni le texte
+        ("request", ['endsWith("updateTask")', 'k in ["path", "body"]', 'k == "task"', 'size(mcp.params.arguments.body) >= 1',
+                     'k in ["done", "due_date", "repeat_after", "repeat_mode", "priority"] && mcp.params.arguments.body[k] != null']),
+    ],
     "tableaux": [
         ("request", ['endsWith("addRecords")', '^[A-Z][A-Za-z0-9_]{0,99}$', '<= 50', 'c != "id"']),
         ("request", ['endsWith("modifyRecords")', '^[A-Z][A-Za-z0-9_]{0,99}$', '<= 50', 'x{FEFF}']),
@@ -1219,7 +1235,7 @@ MODULES['favoris'] = ('karakeep-perso-openapi.json', '/api/v1', ['listBookmarks'
 RAKAZO['favoris'] = ('favoris', 'mcp-favoris', {'favoris': (' '.join(MODULES['favoris'][2] + MODULES['favoris'][3]), 'openapi http://web.karakeep.svc.cluster.local:3000 /config/karakeep-perso-openapi.json', None)})
 MODULES['tableaux'] = ('grist-perso-openapi.json', '/api', ['listOrgs', 'listWorkspaces', 'describeDoc', 'listTables', 'listColumns', 'listRecords', 'runSql'], ['addRecords', 'modifyRecords'], '^[0-9a-fA-F]{20,64}$', None)
 RAKAZO['tableaux'] = ('tableaux', 'mcp-tableaux', {'tableaux': (' '.join(MODULES['tableaux'][2] + MODULES['tableaux'][3]), 'openapi https://grist.smadja.dev /config/grist-perso-openapi.json', None)})
-MODULES['taches'] = ('vikunja-perso-openapi.json', '/api/v1', ['listProjects', 'getProject', 'listTasks', 'getTask', 'listLabels', 'listTaskLabels', 'listTaskComments'], ['createProject', 'createTask', 'createLabel', 'addLabelToTask', 'createTaskComment'], '^tk_[0-9a-f]{20,}$', None)
+MODULES['taches'] = ('vikunja-perso-openapi.json', '/api', ['listProjects', 'getProject', 'listTasks', 'getTask', 'listLabels', 'listTaskLabels', 'listTaskComments'], ['createProject', 'createTask', 'createLabel', 'addLabelToTask', 'createTaskComment', 'updateTask'], '^tk_[0-9a-f]{20,}$', None)
 RAKAZO['taches'] = ('taches', 'mcp-taches', {'taches': (' '.join(MODULES['taches'][2] + MODULES['taches'][3]), 'openapi https://tasks.smadja.dev /config/vikunja-perso-openapi.json', None)})
 MODULES['podcasts'] = ('pinepods-perso-openapi.json', '/api/data', ['getMyUserId', 'listPodcasts', 'listRecentEpisodes', 'listPodcastEpisodes', 'listHistory', 'listQueue', 'listSaved', 'homeOverview', 'searchSubscribed', 'searchNewPodcasts'], ['subscribePodcast', 'queueEpisode', 'saveEpisode', 'markEpisodeCompleted', 'markEpisodeUncompleted'], '^[A-Za-z0-9]{16,128}$', 'Api-Key')
 RAKAZO['podcasts'] = ('podcasts', 'mcp-podcasts', {'podcasts': (' '.join(MODULES['podcasts'][2] + MODULES['podcasts'][3]), 'openapi https://podcasts.smadja.dev /config/pinepods-perso-openapi.json', None)})
@@ -1578,7 +1594,7 @@ for route in routes:
     # Modules a cle collee avec garde ou filtre de reponse en plus de la garde de cle (D-2026-12-29-03) : la cle reste en tete,
     # les autres processeurs sont verifies sur des elements exiges (le CEL n'est pas evalue ici).
     if name in MODULE_EXTRAS:
-        extras, processors = (processors, []) if name in ("galerie", "tableaux") else (processors[1:], processors[:1])
+        extras, processors = (processors, []) if name in ("galerie", "tableaux", "taches") else (processors[1:], processors[:1])
         wanted = MODULE_EXTRAS[name]
         if len(extras) != len(wanted) or any(
                 g.get("kind") != "expression" or not all(w in " ".join((g.get("condition", "") + " " + g.get("transform", "")).split()) for w in req)
@@ -1596,7 +1612,7 @@ for route in routes:
                        else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
                        else [applications_guard, ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-runner"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "fantomes", "cuisine") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "fantomes", "cuisine", "essai-cartes") else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1706,7 +1722,7 @@ for route in routes:
             errors.append("engineering: list_applications doit exiger une limite de 1 a 10")
     targets = [t for be in route["backends"] for t in be["mcp"]["targets"]]
     # Ces adaptateurs refusent la version de protocole que Rakazo annonce : la passerelle retire l'en-tete.
-    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire", "contacts") and "mcp-protocol-version" not in
+    if any(t["name"] in ("pl", "bookorbit", "romm", "sure", "mail", "memoire", "contacts", "highwater") and "mcp-protocol-version" not in
            t.get("policies", {}).get("requestHeaderModifier", {}).get("remove", []) for t in targets):
         errors.append(f"{name}: les cibles pl, bookorbit, romm, sure, mail et memoire doivent retirer l'en-tete mcp-protocol-version")
     if name in RAKAZO:
@@ -1815,6 +1831,10 @@ for route in routes:
             continue  # jeton calcule pour la personne : compare a SANTE_TARGET
         if name in ("photos", "photos-albums", "galerie", "musique") and value is None:
             continue  # cle calculee pour la personne : comparee a PHOTOS_TARGET
+        if name in PLATEFORME and target["name"] == "highwater" and value is None:
+            if target.get("policies", {}).get("backendAuth", {}).get("key") != {"expression": HIGHWATER_CLE}:
+                errors.append(f"{name}: la cle Highwater doit etre calculee de la graine (HIGHWATER_CLE)")
+            continue  # jeton calcule : meme formule que la tache highwater-mcp-enrol (verifiee plus haut)
         if name in CLES_POLITIQUES and value is None:
             continue  # cle de la personne : politiques comparees plus haut
         if name in CALCULEES and value is None:
@@ -3536,7 +3556,7 @@ def play(name, work, upstream, mute=None, sure_token="fake", grist_token="fake",
             tls = target.get("policies", {}).get("backendTLS")  # CA du controleur UniFi : fichier du depot, pas /config
             if tls and "root" in tls: tls["root"] = os.path.abspath(f"{app}/{os.path.basename(tls['root'])}")
         # Sure et Grist lisent une variable d'environnement : elle reste, pour prouver sa substitution.
-        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web"):
+        if "backendAuth" in target["policies"] and target["name"] not in ("sure", "grist", "karakeep", "notes", "notesperso", "mealie", "miniflux", "web", "highwater"):
             target["policies"]["backendAuth"]["key"]["value"] = {"file": key}
         if target["name"] == mute:
             target[kind]["host"] = f"http://127.0.0.1:{upstream}/mute"

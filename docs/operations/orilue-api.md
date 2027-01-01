@@ -1,7 +1,8 @@
-# API de lecture Orilue : préparée, dormante (PLT-1021)
+# API de lecture Orilue (PLT-1021, activation PLT-1179)
 
-Statut : **DORMANT**. Aucune racine Argo CD n'importe `k8s/optional/orilue-api`. Le Deployment porte
-zéro replica. L'image est publiée et épinglée par digest. Rien n'a tourné dans le cluster : `NOT_TESTED`.
+Statut : **activée dans Git le 31/12/2026** (go de Paul, données fictives seulement) : rôles, migrations `0001` à `0009`, client
+Authentik et un pod. `RUNTIME` le 31/12/2026 : image tirée, base jointe, pod prêt (`app-orilue` `Synced` et `Healthy`).
+`NOT_TESTED` : un jeton réel d'Authentik. Aucune donnée réelle avant la preuve d'isolation et l'accord de Paul.
 La preuve d'isolation est le ticket PLT-1022.
 
 Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
@@ -13,10 +14,10 @@ Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-ima
 |---|---|
 | `kustomization.yaml` | Deployment, deux ExternalSecret (base, tirage de l'image) et politique réseau (namespace `orilue`) |
 | `database/` | mot de passe du rôle `orilue_api` et accès à PostgreSQL (namespace `databases`) |
-| `authentik-blueprint.staged.yaml` | client Authentik `orilue-api`, portée `orilue.read`, groupe `test-users` |
+| `k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml` | client Authentik `orilue-api`, portée `orilue.read`, groupe `test-users` |
 
 Le contrat `tests/harness/orilue-api-dormant-contract-test.sh` joue en CI. Il exige toujours une image épinglée par digest.
-Tant que sa variable `dormant` vaut 1, il refuse tout import et tout replica. Il compare aussi les réglages de l'API et le
+Sa variable `dormant` vaut 0 depuis l'activation ; à 1, il refuse tout import et tout replica. Il compare aussi les réglages de l'API et le
 client Authentik.
 
 ## Réglages
@@ -55,7 +56,7 @@ Il n'y a pas de route de santé : les sondes testent le port 8080.
 
 Le paquet `ghcr.io/smadjapaul/orilue-api` refuse la lecture anonyme (vérifié le 22/12/2026). L'ExternalSecret `orilue-api-ghcr-pull`
 reprend le modèle de `factory-review` et d'`optio` : clé Doppler existante `APP_FACTORY_ARC_GHCR_READ_TOKEN`, aucun secret à créer.
-`NOT_TESTED` : le droit de ce jeton sur ce paquet. Si le pod reste en `ImagePullBackOff`, Paul contrôle que ce jeton a
+L'image a été tirée le 31/12/2026. Si un pod reste en `ImagePullBackOff`, Paul contrôle que ce jeton a
 `read:packages` et que son compte lit le paquet.
 
 ## Pourquoi un service permanent, et son coût
@@ -70,12 +71,14 @@ PostgreSQL ou dans la passerelle.
   un pic de 290 Mio pour une requête extrême (ADR 0012). Le nombre de requêtes simultanées n'est pas limité. Aucun volume, aucune sauvegarde de plus.
 - Si PLT-1022 échoue ou si aucun client n'arrive : revenir à zéro replica.
 
-## Activation (décision de Paul)
+## Activation (faite dans PLT-1179)
 
-Tout ce qui suit est `NOT_TESTED` dans le cluster. La séquence SQL a passé sur un PostgreSQL 16 local jetable, sans données.
-La production utilise PostgreSQL 18 ; la CI d'Orilue y joue les mêmes migrations.
+Cette section sert aussi à refaire l'activation. La séquence SQL des étapes 2 et 3 a passé le 31/12/2026 sur un PostgreSQL 18.4 local
+jetable, sans données : neuf migrations, cinq tables à `orilue_owner`, `orilue` et `orilue_api` gardent `CONNECT`.
 
-### 1. Première PR : rôles et réseau
+Le pipeline existant utilise les schémas `fdw`, `landing` et `mart` de la même base ; les migrations créent le schéma `orilue`. Aucun nom commun.
+
+### 1. Première PR : rôles et réseau (faite dans PLT-1179)
 
 1. Mettre `dormant=0` dans le contrat : c'est la levée visible du verrou. Garder `replicas: 0`.
 2. Ajouter `../../../optional/orilue-api/database` à `k8s/infrastructure/database/pg-shared-homelab/kustomization.yaml`.
@@ -87,7 +90,7 @@ La production utilise PostgreSQL 18 ; la CI d'Orilue y joue les mêmes migration
    (`k8s/infrastructure/network/policies/clusterwide/allow-cluster-essentials.yaml`). Les politiques Cilium s'additionnent :
    sans cette exclusion, l'API garde le DNS ouvert à tout nom. Le contrat la refuse.
 
-### 2. Migrations `0001` à `0009`
+### 2. Migrations `0001` à `0009` (passées le 31/12/2026)
 
 Un administrateur les passe après la synchronisation de la première PR, dans une session superuser de l'instance, sur la base `orilue`.
 
@@ -117,7 +120,7 @@ Un administrateur les passe après la synchronisation de la première PR, dans u
 4. Toujours en superuser, retirer l'identité de migration : `REVOKE CONNECT, CREATE ON DATABASE orilue FROM orilue_migration`, puis `DROP ROLE orilue_migration`.
    Les tables appartiennent à `orilue_owner` et restent.
 
-### 3. Seconde PR : client et API
+### 3. Seconde PR : client et API (faite dans PLT-1179)
 
 1. Ajouter `inRoles: [orilue_runtime]` à `orilue_api` dans `cluster.yaml`. Sans cette appartenance, l'API refuse de démarrer.
 2. Déplacer le blueprint vers `k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml`, l'ajouter à
@@ -132,7 +135,9 @@ Il n'y a ni Service ni route. PLT-1022 joint le pod par `port-forward`.
 
 ## Retour arrière
 
-- Avant l'activation : revert de la PR. Aucun objet du cluster ne change.
+- Après l'étape 1 seule : revert de la PR. Argo CD retire `Password`, `ExternalSecret` et la politique réseau. Les quatre rôles restent, dont
+  `orilue_api` avec son mot de passe, ainsi que le Secret `pg-orilue--api` (`Orphan`). Pour tout retirer, avant les migrations : passer les
+  quatre rôles à `ensure: absent`, puis supprimer le Secret à la main.
 - Après, arrêt immédiat : `replicas: 0`, fusionné dans Git. Argo CD supprime le pod.
 - Après, image fautive : remettre dans Git la référence précédente, digest compris. Pour la première image, il n'y en a pas :
   `replicas: 0`.

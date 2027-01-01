@@ -951,6 +951,46 @@ binds:
                             value: {file: /secrets/postmill/api-key}
                         http:
                           requestTimeout: 170s
+          # PLT-1190 : essai d'une question a choix (elicitation MCP), donnees inventees. Une seule cible : avec plusieurs
+          # cibles, la passerelle n'annonce pas la version 2026-07-28 et la question devient du texte. Identite a part, pour Paul seul.
+          - name: essai-cartes
+            matches:
+              - path: {exact: /essai-cartes/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/essai-cartes/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/essai-cartes/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-essai-cartes/
+                audiences: [mcp-essai-cartes]
+                clientId: mcp-essai-cartes
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/essai-cartes/mcp
+                  scopesSupported: [openid, offline_access]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  - allow: 'mcp.tool.target == "essai" && mcp.tool.name in ["proposer_creneau"]'
+              localRateLimit: *limits
+              requestHeaderModifier: *headers
+              timeout: {requestTimeout: 20s}
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: essai
+                      mcp:
+                        host: http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            value: {file: /secrets/essai-cartes/token}
+                        http:
+                          requestTimeout: 15s
           # PLT-796 (D-2026-12-22-09, D-2026-12-23-05): Paul's personal agent, its own identity. It
           # receives the owner's personal services, in read and routine write as accepted there, and no
           # platform tool. Same rules, guards and upstreams
@@ -1625,8 +1665,8 @@ binds:
           # paste (D-2026-12-28-03): the gateway computes the token of the person, "tk_" + sha256(seed:vikunja:sub), from a seed made
           # in the cluster and her signed Authentik subject; only its hash is in Vikunja, written by the task of
           # k8s/applications/catalog/vikunja/assistant.yaml on the account linked to that subject, with the rights listed there (no
-          # update, no delete). Allow list only; delete and administration are absent from vikunja-perso-openapi.json.
-          # docs/operations/assistants-modules.md.
+          # delete; update for updateTask only, whose fields are bounded below). Allow list only; delete and administration are absent
+          # from vikunja-perso-openapi.json. docs/operations/assistants-modules.md.
           - name: taches
             matches:
               - path: {exact: /taches/mcp}
@@ -1651,8 +1691,21 @@ binds:
                       mcp.tool.target == "taches" && mcp.tool.name in ["listProjects", "getProject", "listTasks", "getTask", "listLabels", "listTaskLabels", "listTaskComments"]
                       && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${VIKUNJA_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
-                      mcp.tool.target == "taches" && mcp.tool.name in ["createProject", "createTask", "createLabel", "addLabelToTask", "createTaskComment"]
+                      mcp.tool.target == "taches" && mcp.tool.name in ["createProject", "createTask", "createLabel", "addLabelToTask", "createTaskComment", "updateTask"]
                       && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${VIKUNJA_ASSISTANT_SEED:-absent}") >= 32
+              mcpGuardrails:
+                processors:
+                  # PATCH of the v2 API (PLT-1196): Vikunja reads the task, applies the fields sent and keeps the others. Title and text stay out.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("updateTask") &&
+                      !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                      has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "task") &&
+                      has(mcp.params.arguments.path.task) && string(mcp.params.arguments.path.task).matches(r"^[1-9][0-9]{0,17}$") &&
+                      has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && size(mcp.params.arguments.body) >= 1 &&
+                      mcp.params.arguments.body.all(k, k in ["done", "due_date", "repeat_after", "repeat_mode", "priority"] && mcp.params.arguments.body[k] != null))
+                    reject: only done, due_date, repeat_after, repeat_mode and priority of one task, at least one of them
               localRateLimit: *limits
               requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
@@ -3153,7 +3206,7 @@ binds:
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "fantomes" && mcp.tool.name in ["etat", "societes", "fiche_societe", "demandes", "demande", "lettre", "notes", "journal", "traces", "protection", "comptes_en_ligne", "adresses"]
+                      mcp.tool.target == "fantomes" && mcp.tool.name in ["etat", "societes", "fiche_societe", "demandes", "demande", "lettre", "notes", "journal", "traces", "protection", "comptes_en_ligne", "adresses", "risques"]
                       && has(jwt.apps) && type(jwt.apps) == list && "fantomes" in jwt.apps &&
                       has(jwt.fantomes) && jwt.fantomes == true && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${FANTOMES_ASSISTANT_SEED:-absent}") >= 32
                   - allow: >-
@@ -4049,6 +4102,13 @@ binds:
                       "search_dashboards", "search_folders", "get_dashboard_by_uid", "get_dashboard_summary",
                       "get_dashboard_property", "get_dashboard_panel_queries", "list_dashboard_versions",
                       "get_annotations", "get_annotation_tags", "generate_deeplink"]
+                  # Highwater (cost tracking): the read tools of the read scope. Not request_collect or acknowledge_alert
+                  # (operate scope), and not the admin-only tools: the grant of this route holds `highwater:read` only.
+                  - &pfr13
+                    allow: >-
+                      mcp.tool.target == "highwater" && mcp.tool.name in [
+                      "spend_summary", "forecast", "budget_status", "service_spend", "subscription_spend",
+                      "list_alerts", "data_freshness"]
               mcpGuardrails:
                 processors:
                   # One memory is added, never replaced: no document_id (it would overwrite a document), no metadata,
@@ -4220,6 +4280,21 @@ binds:
                             value: {file: /secrets/grafana/token}
                         http:
                           requestTimeout: 15s
+                    # Highwater MCP (cost tracking). Highwater has its own OAuth server; this route does not use it: the
+                    # token is computed from a seed and written, as a hash, into Highwater by its task highwater-mcp-enrol
+                    # (grant `highwater:read` of Paul, 8 days, renewed every 6 hours). Same computation as that task.
+                    - &pf_highwater
+                      name: highwater
+                      mcp:
+                        host: http://highwater.highwater.svc.cluster.local/mcp
+                      policies:
+                        backendAuth:
+                          key:
+                            expression: '"hwat_" + sha256.encode("${HIGHWATER_MCP_SEED:-absent}:highwater:plateforme")'
+                        requestHeaderModifier:
+                          remove: [mcp-protocol-version]  # as for pl
+                        http:
+                          requestTimeout: 15s
           # Admin IA (D-2026-12-29-02, PLT-705): the external harnesses of Paul's Mac (Claude Code, Codex, Pi) share this
           # route and its own Authentik client, so the gateway log (`agent: jwt.aud`) tells them from Rakazo, which keeps
           # /plateforme/rakazo/mcp unchanged. Same reads and guards as Rakazo (anchors pfr*/pfg*), plus bounded Optio writes.
@@ -4256,6 +4331,7 @@ binds:
                   - *memoire_read
                   - *pfr11
                   - *pfr12
+                  - *pfr13
                   # Optio, bounded writes for external harnesses only (never Rakazo): pause or resume a definition, start
                   # one run of an existing definition, retry a run. Names read in optio v0.30.0 apps/api/src/services/controller-mcp.ts.
                   - allow: >-
@@ -4374,6 +4450,7 @@ binds:
                     - *rhdh_target
                     - *memoire_target
                     - *pf_graf
+                    - *pf_highwater
                     # UniFi Network (PLT-705, read only): six GET operations, key of a read-only local user. TLS is verified
                     # with the controller certificate in /config/unifi-ca-certificate.txt (self-signed, unifi.local, SHA-256 321f7878bb4f4e29fa90436b6aa57ca2f33a7c61224c826585aeabeae180b4a3, read on the LAN by the Mac, 29/12/2026).
                     - name: unifi

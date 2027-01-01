@@ -1,0 +1,305 @@
+diff --git a/src/connectors/oracle-cloud/index.ts b/src/connectors/oracle-cloud/index.ts
+new file mode 100644
+index 0000000..435568f
+--- /dev/null
++++ b/src/connectors/oracle-cloud/index.ts
+@@ -0,0 +1,197 @@
++import { createHash, createSign } from "node:crypto";
++import { envName, object, string } from "../../config/schema.ts";
++import { ApiError, fetchWithRetry, unexpectedShape } from "../../http.ts";
++import { addDays, daySpans } from "../../time.ts";
++import { derived, fact, isDay } from "../facts.ts";
++import { historyCap } from "../history.ts";
++import { parseAmount } from "../money.ts";
++import { bucketRecords, bucketRows, viaRaw } from "../raw.ts";
++import { readSpans } from "../read-loop.ts";
++import type { CollectContext, CollectOutput, Connector, DeriveContext, FetchOutput, RawRecord } from "../types.ts";
++
++/**
++ * Oracle Cloud (OCI) cost per service and SKU for one tenancy, from the Usage API (read only):
++ *   POST https://usageapi.{region}.oci.oraclecloud.com/20200107/usage   queryType COST, DAILY, groupBy service + skuName
++ * Requests are signed with an API key (HTTP Signature, rsa-sha256) of a user that holds one policy statement:
++ *   Allow group <group> to read usage-report in tenancy
++ * Days are UTC midnights; the API answers at most 90 days a call (31 here). `computedAmount` is in the tenancy's currency.
++ */
++const SOURCE = "oracle-cloud";
++const DEFAULT_SERVICE = "oracle-cloud";
++const SPAN_DAYS = 31;
++const PAGE_LIMIT = 1000;
++const MAX_PAGES = 100;
++
++export interface OracleOptions {
++  service: string;
++  region: string;
++  auth: { tenancy_env: string; user_env: string; fingerprint_env: string; private_key_env: string };
++}
++
++/** The parts of a Usage API item we read. */
++export interface OracleUsageRow {
++  timeUsageStarted?: string | null;
++  service?: string | null;
++  skuName?: string | null;
++  skuPartNumber?: string | null;
++  computedAmount?: number | string | null;
++  computedQuantity?: number | string | null;
++  unit?: string | null;
++  currency?: string | null;
++}
++
++export const ORACLE_KINDS = { usage: "oracle-cloud.usage" } as const;
++const usageDay = (r: OracleUsageRow) => r.timeUsageStarted?.slice(0, 10) ?? "";
++
++const optionsSchema = object({
++  service: string({ default: DEFAULT_SERVICE }),
++  region: string({ pattern: /^[a-z]{2}-[a-z0-9-]+-\d+$/, hint: "the tenancy's home region, e.g. eu-frankfurt-1" }),
++  auth: object({
++    tenancy_env: envName("OCI_FINOPS_TENANCY"),
++    user_env: envName("OCI_FINOPS_USER"),
++    fingerprint_env: envName("OCI_FINOPS_FINGERPRINT"),
++    private_key_env: envName("OCI_FINOPS_PRIVATE_KEY"),
++  }),
++});
++
++/** Headers of a signed request (OCI HTTP Signature, draft-cavage-12, rsa-sha256) for a POST with a JSON body. */
++export function sign(o: { tenancy: string; user: string; fingerprint: string; privateKey: string; host: string; target: string; body: string; date: Date }): Record<string, string> {
++  const date = o.date.toUTCString();
++  const sha = createHash("sha256").update(o.body).digest("base64");
++  const length = String(Buffer.byteLength(o.body));
++  const names = ["date", "(request-target)", "host", "content-length", "content-type", "x-content-sha256"];
++  const values: Record<string, string> = {
++    date,
++    "(request-target)": `post ${o.target}`,
++    host: o.host,
++    "content-length": length,
++    "content-type": "application/json",
++    "x-content-sha256": sha,
++  };
++  const signingString = names.map((n) => `${n}: ${values[n]}`).join("\n");
++  // A key kept in one env line carries literal "\n" for its line breaks.
++  const pem = o.privateKey.includes("\\n") ? o.privateKey.replace(/\\n/g, "\n") : o.privateKey;
++  const signature = createSign("RSA-SHA256").update(signingString).sign(pem, "base64");
++  return {
++    date,
++    host: o.host,
++    "content-length": length,
++    "content-type": "application/json",
++    "x-content-sha256": sha,
++    authorization: `Signature version="1",keyId="${o.tenancy}/${o.user}/${o.fingerprint}",algorithm="rsa-sha256",headers="${names.join(" ")}",signature="${signature}"`,
++  };
++}
++
++const midnight = (day: string) => `${day}T00:00:00.000Z`;
++
++export async function fetchOracle(ctx: CollectContext<OracleOptions>): Promise<FetchOutput> {
++  const s = ctx.secrets;
++  const host = `usageapi.${ctx.options.region}.oci.oraclecloud.com`;
++  const readPage = async (span: { from: string; to: string }, page: string | null) => {
++    const body = JSON.stringify({
++      tenantId: s.tenancy_env,
++      granularity: "DAILY",
++      queryType: "COST",
++      groupBy: ["service", "skuName"],
++      timeUsageStarted: midnight(span.from),
++      // The end is exclusive.
++      timeUsageEnded: midnight(addDays(span.to, 1)),
++      isAggregateByTime: false,
++    });
++    const target = `/20200107/usage?limit=${PAGE_LIMIT}${page ? `&page=${encodeURIComponent(page)}` : ""}`;
++    const headers = sign({ tenancy: s.tenancy_env, user: s.user_env, fingerprint: s.fingerprint_env, privateKey: s.private_key_env, host, target, body, date: new Date() });
++    const res = await fetchWithRetry(ctx.fetchImpl, SOURCE, `https://${host}${target}`, { method: "POST", headers, body, path: "/20200107/usage", log: ctx.log });
++    let json: unknown;
++    try {
++      json = await res.json();
++    } catch {
++      throw new ApiError(SOURCE, "/20200107/usage", res.status, "response was not JSON");
++    }
++    const items = (json as { items?: unknown } | null)?.items;
++    if (!Array.isArray(items)) throw unexpectedShape(SOURCE, "/20200107/usage");
++    return { items: items as OracleUsageRow[], next: res.headers?.get("opc-next-page") ?? null };
++  };
++  return readSpans<OracleUsageRow>(ctx, {
++    source: SOURCE,
++    kind: ORACLE_KINDS.usage,
++    spans: daySpans(ctx.window.from, ctx.window.to, SPAN_DAYS),
++    read: async (span) => {
++      const rows: OracleUsageRow[] = [];
++      let page: string | null = null;
++      for (let n = 0; n < MAX_PAGES; n++) {
++        const r = await readPage(span, page);
++        rows.push(...r.items);
++        if (!r.next) return { rows, log: { pages: n + 1 } };
++        page = r.next;
++      }
++      throw new ApiError(SOURCE, "/20200107/usage", null, "page cap hit");
++    },
++    dayOf: usageDay,
++    records: (rows) => bucketRecords(ORACLE_KINDS.usage, rows, usageDay, (r) => `${usageDay(r)}|${r.service ?? ""}|${r.skuPartNumber ?? ""}|${r.skuName ?? ""}`),
++  });
++}
++
++/** Stored usage rows -> one fact per day, service and SKU. A row with no numeric amount is counted unreadable, never $0. */
++export function deriveOracle(records: RawRecord[], ctx: DeriveContext<OracleOptions>): CollectOutput {
++  const o = ctx.options;
++  let unreadable = 0;
++  const facts = [];
++  for (const r of bucketRows<OracleUsageRow>(records, ORACLE_KINDS.usage)) {
++    const date = usageDay(r);
++    if (!isDay(date) || date < ctx.window.from || date > ctx.window.to) continue;
++    const net = parseAmount(r.computedAmount);
++    if (net == null) {
++      unreadable++;
++      continue;
++    }
++    if (net === 0) continue;
++    const svc = r.service || "Unknown service";
++    const sku = r.skuName || r.skuPartNumber || "Unknown SKU";
++    const qty = parseAmount(r.computedQuantity);
++    facts.push(
++      fact({
++        service: o.service,
++        date,
++        path: [
++          { kind: "sku", id: svc, name: svc },
++          { kind: "other", id: `${svc}|${r.skuPartNumber ?? sku}`, name: sku },
++        ],
++        net,
++        currency: r.currency || "USD",
++        quantity: qty,
++        unit: qty == null ? null : (r.unit ?? null),
++      }),
++    );
++  }
++  return derived(ctx, "oracle_cloud_derived", { facts, unreadable }, {});
++}
++
++export const oracleCloud: Connector<OracleOptions> = {
++  describe: {
++    type: "oracle-cloud",
++    vendor: "oracle",
++    name: "Oracle Cloud",
++    defaultCategory: "cloud",
++    costType: "metered",
++    kinds: ["sku", "other"],
++    credentials: [
++      { option: "tenancy_env", what: "Tenancy OCID", scope: "identifier, not a secret", readOnly: true, required: true },
++      { option: "user_env", what: "OCID of a dedicated user", scope: "policy: read usage-report in tenancy, nothing else", readOnly: true, required: true },
++      { option: "fingerprint_env", what: "Fingerprint of that user's API key", scope: "same user", readOnly: true, required: true },
++      { option: "private_key_env", what: "PEM private key of that API key", scope: "same user", readOnly: true, required: true },
++    ],
++    everyHours: 6,
++    settleDays: 2,
++    rereadDays: 3,
++    lookback: { days: 3, monthClose: 3 },
++    // https://docs.oracle.com/en-us/iaas/Content/Billing/Concepts/costanalysisoverview.htm : the Usage API serves
++    // up to 12 months of daily data.
++    history: historyCap("OCI documents a 12-month window for the Usage API", 365),
++    onePerType: true,
++  },
++  options: optionsSchema as Connector<OracleOptions>["options"],
++  serviceRefs: (o) => [{ path: "service", id: o.service, builtIn: o.service === DEFAULT_SERVICE }],
++  fetch: fetchOracle,
++  derive: deriveOracle,
++  collect: viaRaw(fetchOracle, deriveOracle),
++};
+diff --git a/src/connectors/registry.ts b/src/connectors/registry.ts
+index 08f84b1..ae0a47b 100644
+--- a/src/connectors/registry.ts
++++ b/src/connectors/registry.ts
+@@ -14,6 +14,7 @@ import { github } from "./github/index.ts";
+ import { langsmith } from "./langsmith/index.ts";
+ import { mercury } from "./mercury/index.ts";
+ import { neon } from "./neon/index.ts";
++import { oracleCloud } from "./oracle-cloud/index.ts";
+ import { openai } from "./openai/index.ts";
+ import { openrouter } from "./openrouter/index.ts";
+ import { plaid } from "./plaid/index.ts";
+@@ -26,7 +27,7 @@ import { xai } from "./xai/index.ts";
+ 
+ /** Every built-in connector, keyed by type. The core reaches vendors only through this table. Runway monitors run in this order. */
+ const REGISTRY: Record<string, Connector> = Object.fromEntries(
+-  [github, awsCostExplorer, depot, brex, ramp, billingMail, openrouter, openai, anthropic, xai, elevenlabs, datadog, vercel, neon, gcpBilling, azureCost, claudeCode, posthog, langsmith, railway, cloudflare, expo, plaid, mercury].map((c) => [c.describe.type, c]),
++  [github, awsCostExplorer, depot, brex, ramp, billingMail, openrouter, openai, anthropic, xai, elevenlabs, datadog, vercel, neon, gcpBilling, azureCost, claudeCode, posthog, langsmith, railway, cloudflare, oracleCloud, expo, plaid, mercury].map((c) => [c.describe.type, c]),
+ );
+ 
+ export function connectorFor(type: string): Connector | null {
+diff --git a/test/connectors.test.ts b/test/connectors.test.ts
+index e4c09cd..ac21417 100644
+--- a/test/connectors.test.ts
++++ b/test/connectors.test.ts
+@@ -21,13 +21,13 @@ const usage = (fixture("github-usage.json") as { usageItems: UsageItem[] }).usag
+ 
+ describe("connector registry", () => {
+   it("knows the built-in connectors and each describes itself", () => {
+-    for (const t of ["github", "aws-cost-explorer", "depot", "brex", "ramp", "billing-mail", "openai", "openrouter", "anthropic", "datadog", "vercel", "neon", "gcp-billing", "azure-cost", "claude-code", "posthog", "langsmith", "railway", "cloudflare", "expo", "plaid", "mercury", "xai", "elevenlabs"]) {
++    for (const t of ["github", "aws-cost-explorer", "depot", "brex", "ramp", "billing-mail", "openai", "openrouter", "anthropic", "datadog", "vercel", "neon", "gcp-billing", "azure-cost", "claude-code", "posthog", "langsmith", "railway", "cloudflare", "oracle-cloud", "expo", "plaid", "mercury", "xai", "elevenlabs"]) {
+       const c = connectorFor(t);
+       assert.ok(c, t);
+       assert.equal(c!.describe.type, t);
+       assert.ok(c!.describe.credentials.length > 0);
+     }
+-    assert.equal(connectorTypes().length, 24);
++    assert.equal(connectorTypes().length, 25);
+     assert.equal(connectorFor("nope"), null);
+   });
+ });
+diff --git a/test/oracle-cloud.test.ts b/test/oracle-cloud.test.ts
+new file mode 100644
+index 0000000..ef6f5b6
+--- /dev/null
++++ b/test/oracle-cloud.test.ts
+@@ -0,0 +1,55 @@
++import assert from "node:assert/strict";
++import { createVerify, generateKeyPairSync } from "node:crypto";
++import { describe, it } from "node:test";
++import { deriveOracle, fetchOracle, oracleCloud, sign, type OracleOptions } from "../src/connectors/oracle-cloud/index.ts";
++import type { CollectContext, DeriveContext } from "../src/connectors/types.ts";
++
++const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
++const PEM = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
++const options: OracleOptions = { service: "oracle-cloud", region: "eu-frankfurt-1", auth: { tenancy_env: "T", user_env: "U", fingerprint_env: "F", private_key_env: "K" } };
++const secrets = { tenancy_env: "ocid1.tenancy.oc1..t", user_env: "ocid1.user.oc1..u", fingerprint_env: "aa:bb", private_key_env: PEM };
++
++describe("oracle-cloud", () => {
++  it("signs a request that the public key verifies, and names the key", () => {
++    const h = sign({ tenancy: "t", user: "u", fingerprint: "f", privateKey: PEM, host: "h", target: "/p?x=1", body: "{}", date: new Date(0) });
++    assert.match(h.authorization ?? "", /keyId="t\/u\/f"/);
++    const sig = /signature="([^"]+)"/.exec(h.authorization ?? "")?.[1] ?? "";
++    const text = [`date: ${h.date}`, "(request-target): post /p?x=1", "host: h", `content-length: 2`, "content-type: application/json", `x-content-sha256: ${h["x-content-sha256"]}`].join("\n");
++    assert.equal(createVerify("RSA-SHA256").update(text).verify(publicKey, sig, "base64"), true);
++  });
++
++  it("an env key with literal \\n line breaks signs too", () => {
++    const h = sign({ tenancy: "t", user: "u", fingerprint: "f", privateKey: PEM.replace(/\n/g, "\\n"), host: "h", target: "/p", body: "{}", date: new Date(0) });
++    assert.ok(h.authorization);
++  });
++
++  it("reads every page, then books one fact per day, service and SKU; a bad amount is unreadable, never $0", async () => {
++    const calls: string[] = [];
++    const pages = [
++      { items: [{ timeUsageStarted: "2026-12-01T00:00:00Z", service: "Compute", skuName: "A1", skuPartNumber: "B1", computedAmount: 1.5, currency: "EUR" }], next: "p2" },
++      { items: [{ timeUsageStarted: "2026-12-01T00:00:00Z", service: "Block", skuName: "V", computedAmount: "nope" }, { timeUsageStarted: "2026-12-02T00:00:00Z", service: "Block", skuName: "V", computedAmount: 0 }], next: null },
++    ];
++    let i = 0;
++    const ctx = {
++      id: "o", options, secrets, window: { from: "2026-12-01", to: "2026-12-02" }, now: new Date("2026-12-03T00:00:00Z"), log: () => {},
++      fetchImpl: async (url: string, init?: { body?: string; headers?: Record<string, string> }) => {
++        calls.push(url);
++        assert.equal(JSON.parse(init?.body ?? "{}").queryType, "COST");
++        const p = pages[i++]!;
++        return { ok: true, status: 200, headers: { get: (n: string) => (n === "opc-next-page" ? p.next : null) }, json: async () => ({ items: p.items }) };
++      },
++    } as unknown as CollectContext<OracleOptions>;
++    const out = await fetchOracle(ctx);
++    assert.equal(calls.length, 2);
++    assert.match(calls[1] ?? "", /page=p2/);
++    const res = deriveOracle(out.records, { ...ctx } as unknown as DeriveContext<OracleOptions>);
++    assert.equal(res.facts.length, 1);
++    assert.equal(res.facts[0]?.net, 1.5);
++    assert.equal(res.facts[0]?.currency, "EUR");
++    assert.equal(res.unreadable, 1);
++  });
++
++  it("is a registered, read-only connector", () => {
++    assert.equal(oracleCloud.describe.credentials.every((c) => c.readOnly), true);
++  });
++});

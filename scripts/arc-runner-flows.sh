@@ -37,7 +37,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/kube-read.sh"
 from=()
 for ns in arc-runners arc-runners-agent-harness arc-runners-atlas arc-runners-devices arc-runners-ha-config \
-  arc-runners-kube-ops arc-runners-kube-ops-pr arc-runners-website; do from+=(--from-namespace "$ns"); done
+  arc-runners-kube-ops arc-runners-kube-ops-pr arc-runners-orilue arc-runners-website; do from+=(--from-namespace "$ns"); done
 tmp=$(mktemp -d); pid=""; trap '[[ -z $pid ]] || kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 table() { # flux JSON (un par ligne) dans $tmp/all
   printf 'count\tnamespace\tscale_set\tdestination\tport\tverdict\tallowed_by\n'

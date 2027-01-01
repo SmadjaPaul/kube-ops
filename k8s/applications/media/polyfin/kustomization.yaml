@@ -38,6 +38,10 @@ patches:
       - op: add
         path: /spec/template/spec/hostAliases/0/hostnames/-
         value: podcasts.smadja.dev
+      # Addon Eclipse de radios (Gateway/internal) : meme alias.
+      - op: add
+        path: /spec/template/spec/hostAliases/0/hostnames/-
+        value: polyfin-radio.smadja.dev
   # Cilium Gateway hairpin: in-cluster egress is checked against the
   # destination backend endpoint identity/port, not only the Gateway VIP.
   # Without this, Envoy can return 403 Access denied after successful TLS.

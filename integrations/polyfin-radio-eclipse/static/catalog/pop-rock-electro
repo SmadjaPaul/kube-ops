@@ -1,0 +1,94 @@
+{
+  "items": [
+    {
+      "type": "track",
+      "id": "fip",
+      "title": "FIP",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/fip-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/fip.png"
+    },
+    {
+      "type": "track",
+      "id": "fip-rock",
+      "title": "FIP Rock",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/fiprock-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/fip-rock.png"
+    },
+    {
+      "type": "track",
+      "id": "fip-pop",
+      "title": "FIP Pop",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/fippop-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/fip-pop.png"
+    },
+    {
+      "type": "track",
+      "id": "fip-nouveautes",
+      "title": "FIP Nouveautés",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/fipnouveautes-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/fip-nouveautes.png"
+    },
+    {
+      "type": "track",
+      "id": "fip-electro",
+      "title": "FIP Electro",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/fipelectro-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/fip-electro.png"
+    },
+    {
+      "type": "track",
+      "id": "fip-groove",
+      "title": "FIP Groove",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/fipgroove-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/fip-groove.png"
+    },
+    {
+      "type": "track",
+      "id": "fip-hip-hop",
+      "title": "FIP Hip-Hop",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/fiphiphop-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/fip-hip-hop.png"
+    },
+    {
+      "type": "track",
+      "id": "fip-metal",
+      "title": "FIP Metal",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/fipmetal-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/fip-metal.png"
+    },
+    {
+      "type": "track",
+      "id": "mouv",
+      "title": "Mouv'",
+      "artist": "Radio France",
+      "album": "Radios en direct",
+      "format": "mp3",
+      "streamURL": "https://icecast.radiofrance.fr/mouv-midfi.mp3?id=openapi",
+      "artworkURL": "https://raw.githubusercontent.com/SmadjaPaul/kube-ops/main/integrations/polyfin-radio-eclipse/static/artwork/mouv.png"
+    }
+  ]
+}

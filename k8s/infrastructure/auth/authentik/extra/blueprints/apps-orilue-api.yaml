@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # yamllint disable-file
-# PLT-1021 : NON CHARGE par Authentik. A l'activation, deplacer vers
-# k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml (docs/operations/orilue-api.md).
+# PLT-1021, PLT-1179 : client de l'API de lecture Orilue (docs/operations/orilue-api.md). Donnees fictives seulement.
 # Client public avec PKCE : aucun secret. Pas de refresh token : la duree du jeton d'acces est le delai
 # reel de revocation (ADR 0011 d'Orilue : 10 minutes au plus). Redirection locale : outil de preuve PLT-1022.
 ---

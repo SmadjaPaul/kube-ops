@@ -1,0 +1,52 @@
+{
+  "metas": [
+    {
+      "id": "smadjatv-france24-fr",
+      "type": "tv",
+      "name": "France 24",
+      "genres": [
+        "Info"
+      ]
+    },
+    {
+      "id": "smadjatv-france24-en",
+      "type": "tv",
+      "name": "France 24 English",
+      "genres": [
+        "Info"
+      ]
+    },
+    {
+      "id": "smadjatv-euronews-fr",
+      "type": "tv",
+      "name": "Euronews",
+      "genres": [
+        "Info"
+      ]
+    },
+    {
+      "id": "smadjatv-euronews-en",
+      "type": "tv",
+      "name": "Euronews English",
+      "genres": [
+        "Info"
+      ]
+    },
+    {
+      "id": "smadjatv-africanews-fr",
+      "type": "tv",
+      "name": "Africanews",
+      "genres": [
+        "Info"
+      ]
+    },
+    {
+      "id": "smadjatv-africanews-en",
+      "type": "tv",
+      "name": "Africanews English",
+      "genres": [
+        "Info"
+      ]
+    }
+  ]
+}

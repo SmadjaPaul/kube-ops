@@ -9,9 +9,10 @@ test('static Eclipse manifest needs only catalog and creates no extra My music l
   const m = await file('./static/manifest.json');
   assert.equal(m.contentType, 'music');
   assert.deepEqual(m.resources, ['catalog']);
-  assert.deepEqual(m.catalogs, [{ id:'stations', type:'track', name:'Radio' }]);
+  assert.deepEqual(m.catalogs.map(c => c.id), ['stations', 'pop-rock-electro', 'jazz-monde-classique', 'info-culture']);
+  assert.ok(m.catalogs.every(c => c.type === 'track' && c.name));
   assert.equal(m.id, 'dev.smadja.radio-france');
-  assert.equal(m.version, '0.2.0');
+  assert.equal(m.version, '0.3.0');
   assert.ok(m.name);
 });
 
@@ -56,4 +57,57 @@ test('the static payload has no server endpoints, cookies, credentials or code',
   assert.equal(manifest.resources.includes('search'), false);
   assert.equal(manifest.resources.includes('stream'), false);
   assert.ok(catalog.items.every(x=>typeof x.streamURL === 'string'));
+});
+
+test('genre rows list only stations of the full catalog, each station once overall', async () => {
+  const all = (await file('./static/catalog/stations')).items;
+  const byId = new Map(all.map(t => [t.id, t]));
+  const seen = [];
+  for (const id of ['pop-rock-electro', 'jazz-monde-classique', 'info-culture']) {
+    const row = (await file(`./static/catalog/${id}`)).items;
+    assert.ok(row.length > 0);
+    for (const t of row) { assert.deepEqual(t, byId.get(t.id)); seen.push(t.id); }
+  }
+  assert.deepEqual([...seen].sort(), [...byId.keys()].sort());
+});
+
+// Live TV addon (integrations/polyfin-tv-stremio): checked here because this file is already played in CI.
+const TV_HOSTS = ['live.france24.com', 'cdn-euronews.akamaized.net'];
+
+test('TV addon: manifest declares one Stremio tv catalog and no guide', async () => {
+  const m = await file('../polyfin-tv-stremio/static/manifest.json');
+  assert.equal(m.id, 'dev.smadja.tv');
+  assert.deepEqual(m.resources, ['catalog', 'meta', 'stream']);
+  assert.deepEqual(m.types, ['tv']);
+  assert.deepEqual(m.catalogs, [{ type: 'tv', id: 'chaines', name: 'Télé en direct' }]);
+  assert.deepEqual(m.idPrefixes, ['smadjatv-']);
+  assert.ok(!m.catalogs.some(c => (c.extra ?? []).some(e => e.name === 'date')), 'no native EPG without a verified source');
+});
+
+test('TV addon: each channel has meta and one direct HTTPS HLS stream on an allowed host', async () => {
+  const { metas } = await file('../polyfin-tv-stremio/static/catalog/tv/chaines.json');
+  assert.equal(metas.length, 6);
+  assert.equal(new Set(metas.map(x => x.id)).size, 6);
+  for (const c of metas) {
+    assert.equal(c.type, 'tv');
+    assert.match(c.id, /^smadjatv-[a-z0-9-]+$/);
+    const { meta } = await file(`../polyfin-tv-stremio/static/meta/tv/${c.id}.json`);
+    assert.equal(meta.id, c.id);
+    assert.equal(meta.name, c.name);
+    const { streams } = await file(`../polyfin-tv-stremio/static/stream/tv/${c.id}.json`);
+    assert.equal(streams.length, 1);
+    const url = new URL(streams[0].url);
+    assert.equal(url.protocol, 'https:');
+    assert.ok(TV_HOSTS.includes(url.hostname), url.hostname);
+    assert.match(url.pathname, /\.m3u8$/);
+    assert.equal(url.search, '', 'no token or query in an address');
+  }
+});
+
+test('TV addon: only French and English channels', async () => {
+  const { metas } = await file('../polyfin-tv-stremio/static/catalog/tv/chaines.json');
+  for (const c of metas) {
+    const { meta } = await file(`../polyfin-tv-stremio/static/meta/tv/${c.id}.json`);
+    assert.ok(['fr', 'en'].includes(meta.language));
+  }
 });

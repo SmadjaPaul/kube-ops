@@ -6,7 +6,7 @@ metadata:
   name: mcp-gateway
   annotations:
     # PLT-1085 : la rotation du jeton de l'atelier redemarre la passerelle ; de meme pour le secret d'echange des fichiers. Sa creation ne la redemarre pas.
-    secret.reloader.stakater.com/reload: mcp-gateway-atelier,mcp-gateway-fichiers,mcp-gateway-mealie-seed,mcp-gateway-paperless-seed,mcp-gateway-miniflux-seed,mcp-gateway-sparkyfitness-seed,mcp-gateway-trek-seed,mcp-gateway-fantomes-seed,mcp-gateway-immich-seed,mcp-gateway-rustical-seed,mcp-gateway-vikunja-seed,mcp-gateway-sure-seed,mcp-gateway-romm-seed,mcp-gateway-karakeep-seed,mcp-gateway-grist-seed,mcp-gateway-pinepods-seed,mcp-gateway-polyfin-seed,mcp-gateway-bookorbit-seed
+    secret.reloader.stakater.com/reload: mcp-gateway-atelier,mcp-gateway-fichiers,mcp-gateway-mealie-seed,mcp-gateway-paperless-seed,mcp-gateway-miniflux-seed,mcp-gateway-sparkyfitness-seed,mcp-gateway-trek-seed,mcp-gateway-fantomes-seed,mcp-gateway-immich-seed,mcp-gateway-rustical-seed,mcp-gateway-vikunja-seed,mcp-gateway-sure-seed,mcp-gateway-romm-seed,mcp-gateway-karakeep-seed,mcp-gateway-grist-seed,mcp-gateway-pinepods-seed,mcp-gateway-polyfin-seed,mcp-gateway-bookorbit-seed,mcp-gateway-highwater-seed
 spec:
   replicas: 1
   selector: {matchLabels: {app: mcp-gateway}}
@@ -117,6 +117,9 @@ spec:
             # Optional: without the seed only the route « livres » gives nothing.
             - name: BOOKORBIT_ASSISTANT_SEED
               valueFrom: {secretKeyRef: {name: mcp-gateway-bookorbit-seed, key: seed, optional: true}}
+            # Optional: without the seed only the Highwater target of the plateforme routes gives nothing.
+            - name: HIGHWATER_MCP_SEED
+              valueFrom: {secretKeyRef: {name: mcp-gateway-highwater-seed, key: seed, optional: true}}
             - name: MINIFLUX_MCP_API_KEY
               valueFrom: {secretKeyRef: {name: mcp-gateway-miniflux, key: token, optional: true}}
             - name: TAVILY_MCP_KEY
@@ -160,6 +163,7 @@ spec:
             - {name: rhdh, mountPath: /secrets/rhdh, readOnly: true}
             - {name: calendar, mountPath: /secrets/calendar, readOnly: true}
             - {name: contacts, mountPath: /secrets/contacts, readOnly: true}
+            - {name: essai-cartes, mountPath: /secrets/essai-cartes, readOnly: true}
             - {name: grafana, mountPath: /secrets/grafana, readOnly: true}
             - {name: memoire, mountPath: /secrets/memoire, readOnly: true}
             - {name: tmp, mountPath: /tmp}
@@ -205,6 +209,10 @@ spec:
         # (contacts-mcp.yaml, sync wave -1). Without the file, only the contacts backend fails, on first use.
         - name: contacts
           secret: {secretName: contacts-mcp-bearer, defaultMode: 0440, optional: true}
+        # Test server with invented data (essai-cartes-mcp.yaml, sync wave -1, PLT-1190). Never optional: the gateway does
+        # not start without the key file. The new pod waits, the old one serves.
+        - name: essai-cartes
+          secret: {secretName: essai-cartes-mcp-bearer, defaultMode: 0440}
         # Never optional: the gateway does not start when a key file is absent. The new pod waits, the old one serves.
         - name: grafana
           secret: {secretName: mcp-gateway-grafana, defaultMode: 0440}
