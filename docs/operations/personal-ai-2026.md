@@ -239,7 +239,7 @@ that single project and imports the LibreChat subtree together. The former
 dormant duplicate AppProject `k8s/optional/personal-ai-2026/project.yaml` was
 removed (PLT-397); do not recreate it.
 
-LibreChat and Hermes were retired on 2026-12-26 (data deleted with Paul's agreement); their activation and restore documents are removed and stay in Git history.
+LibreChat and Hermes were retired on 2026-12-26; their activation and restore documents are removed and stay in Git history. The state of their data and backups is tracked in PLT-776 and OP-134, not here.
 
 ## Rollback and storage
 
