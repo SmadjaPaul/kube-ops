@@ -35,10 +35,11 @@ data:
     CREATE OR REPLACE FUNCTION orilue_lecture.comptes() RETURNS TABLE (id uuid, sujet text)
     LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
     BEGIN
-      RETURN QUERY SELECT u.id, min(a.account_id::text) FROM public."user" u JOIN public.account a ON a.user_id = u.id AND a.provider_id::text = 'authentik'
-          WHERE u.banned IS NOT TRUE
-          GROUP BY u.id HAVING count(DISTINCT a.account_id) = 1 AND min(a.account_id::text) ~ '^[0-9a-f]{64}$'
-            AND NOT EXISTS (SELECT 1 FROM public.account o WHERE o.provider_id::text = 'authentik' AND o.account_id::text = min(a.account_id::text) AND o.user_id <> u.id);
+      RETURN QUERY SELECT c.proprio, c.sujet_lu FROM (
+          SELECT u.id AS proprio, min(a.account_id::text) AS sujet_lu FROM public."user" u JOIN public.account a ON a.user_id = u.id AND a.provider_id::text = 'authentik'
+          WHERE u.banned IS NOT TRUE GROUP BY u.id HAVING count(DISTINCT a.account_id) = 1) c
+          WHERE c.sujet_lu ~ '^[0-9a-f]{64}$'
+            AND NOT EXISTS (SELECT 1 FROM public.account o WHERE o.provider_id::text = 'authentik' AND o.account_id::text = c.sujet_lu AND o.user_id <> c.proprio);
     END
     $fn$;
     -- `row_security = off` : si une politique devait filtrer, erreur, jamais un resultat partiel.
