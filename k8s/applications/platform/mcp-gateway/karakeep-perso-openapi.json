@@ -1120,9 +1120,6 @@
          "query": {
           "type": "string",
           "minLength": 1
-         },
-         "public": {
-          "type": "boolean"
          }
         }
        }

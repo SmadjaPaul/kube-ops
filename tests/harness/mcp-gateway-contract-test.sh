@@ -381,7 +381,7 @@ for texte, voulus in (
         (acces["consigne"], ("Avant toute lecture, dis `avant`, mot pour mot, et attends un oui.",)),
         (acces["guide"], ("si tu autorises l'accès à ton ordinateur, je peux y lire et changer des fichiers",)),
         (acces["limites"], ("L'accès à un ordinateur est à part",)),
-        (lecture["immich"], ("sans clé à créer", "après ton oui", "pas les images", "Pour arrêter : supprime les connexions Mes photos et Mes albums, et dans Photos les clés Assistant et Assistant albums.")),
+        (lecture["immich"], ("sans clé à créer", "après ton oui", "pas les images", "Pour arrêter : supprime les connexions Mes photos et Mes albums, et dans Photos les clés Assistant et Assistant albums.", "la clé Assistant édition", "second oui")),
         (lecture["mealie"], ("communes à tous", "de chez toi", "Mealie une fois", "de t'y placer chez toi", "Pour arrêter : retire « Mes applications ».", "dis-le à Paul")),
         (lecture["opencloud"], ("En essai.", "après ton oui", "« Ajouter un serveur »", "« Connecter OAuth » et accepte", "supprime « Mes fichiers »")),
         # Connexions sans cle (D-2026-12-28-03) : consentement avant, aucune suppression, aucune cle, facon d'arreter.
@@ -1223,6 +1223,9 @@ if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade
 
 # Modules par personne (assistants-modules.md) : meme modele que `budget`, cle collee dans X-Cle-Personnelle, lectures et ecritures courantes, aucune suppression.
 MODULE_EXTRAS = {
+    # Ni liste Karakeep ni collection BookOrbit rendue publique par l'assistant.
+    "favoris": [("request", ['endsWith("updateList")', 'k in ["path", "body"]', 'k != "public"'])],
+    "livres": [("request", ['endsWith("createCollection")', 'k != "isPublic"']), ("request", ['endsWith("updateCollection")', 'k != "isPublic"'])],
     "taches": [  # PLT-1196 : PATCH de la seule liste de champs revue, jamais le titre ni le texte
         ("request", ['endsWith("updateTask")', 'k in ["path", "body"]', 'k == "task"', 'size(mcp.params.arguments.body) >= 1',
                      'k in ["done", "due_date", "repeat_after", "repeat_mode", "priority"] && mcp.params.arguments.body[k] != null']),
@@ -1608,7 +1611,7 @@ for route in routes:
     # Modules a cle collee avec garde ou filtre de reponse en plus de la garde de cle (D-2026-12-29-03) : la cle reste en tete,
     # les autres processeurs sont verifies sur des elements exiges (le CEL n'est pas evalue ici).
     if name in MODULE_EXTRAS:
-        extras, processors = (processors, []) if name in ("galerie", "tableaux", "taches") else (processors[1:], processors[:1])
+        extras, processors = (processors, []) if name in ("galerie", "tableaux", "taches", "favoris", "livres") else (processors[1:], processors[:1])
         wanted = MODULE_EXTRAS[name]
         if len(extras) != len(wanted) or any(
                 g.get("kind") != "expression" or not all(w in " ".join((g.get("condition", "") + " " + g.get("transform", "")).split()) for w in req)

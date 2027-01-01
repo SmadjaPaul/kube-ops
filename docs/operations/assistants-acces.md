@@ -36,11 +36,11 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 | « Mes fichiers » `/fichiers/mcp` | `mcp-fichiers` | `fichiers` | OpenCloud, dossier `Agent` | lecture (essai) | [fichiers](agent-fichiers.md) |
 | Recettes `/recettes/mcp` | `mcp-recettes` | aucune | Mealie | lecture ; clé collée par la personne | [recettes](recettes-assistant.md) |
 | Budget `/budget/mcp` | `mcp-budget` | aucune | Sure | lecture et écriture courante, sans suppression ; clé calculée, aucun geste | [budget](budget-assistant.md) |
-| Favoris `/favoris/mcp` | `mcp-favoris` | aucune | Karakeep | lecture et écriture, sans suppression ; clé calculée | [modules](assistants-modules.md) |
+| Favoris `/favoris/mcp` | `mcp-favoris` | aucune | Karakeep | lecture et écriture, sans suppression ni liste publique ; clé calculée | [modules](assistants-modules.md) |
 | Tableaux `/tableaux/mcp` | `mcp-tableaux` | aucune | Grist | lecture ; ajouter et modifier des lignes ; clé calculée | [modules](assistants-modules.md) |
 | Tâches `/taches/mcp` | `mcp-taches` | aucune | Vikunja | lecture et écriture, sans suppression ; clé calculée | [modules](assistants-modules.md), [vie courante](vie-courante-assistant.md) |
 | Podcasts `/podcasts/mcp` | `mcp-podcasts` | `podcasts` | PinePods | lecture et écriture, sans suppression ; clé calculée | [modules](assistants-modules.md) |
-| Livres `/livres/mcp` | `mcp-livres` | aucune | BookOrbit | lecture ; statut, note, position, collections ; clé calculée | [modules](assistants-modules.md) |
+| Livres `/livres/mcp` | `mcp-livres` | aucune | BookOrbit | lecture ; statut, note, position, collections (jamais publiques) ; clé calculée | [modules](assistants-modules.md) |
 | Jeux `/jeux/mcp` | `mcp-jeux` | aucune | RomM | lecture ; état de jeu, favoris, collection ; clé calculée | [modules](assistants-modules.md) |
 | Cuisine `/cuisine/mcp` | `mcp-cuisine` | `cuisine` | Mealie | recettes, menus, courses ; aucune suppression ; clé calculée | [modules](assistants-modules.md) |
 | « Mes photos, édition » `/galerie/mcp` | `mcp-galerie` | `photos_edition` | Immich | favori, description, note, albums ; position des photos lue ; clé calculée | [photos](photos-assistant.md) |
