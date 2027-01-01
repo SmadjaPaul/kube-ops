@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # PLT-1181 : les `*-read.sql`, `*-load.sql`, la commande du CronJob et les `grants.sql`, joués sur un PostgreSQL
 # jetable (socket Unix, aucun port), données fictives. Colonnes relevées sur SparkyFitness 1.13.2 et Vikunja 2.8.0.
-# Cas : droits (exacts, un droit en trop refusé), chargement, rejeu, correction, suppression, panne de source, colonne non accordée, colonne disparue,
-# base recréée, aucun propriétaire admis, politique RLS qui filtrerait.
+# Cas : droits (exacts, un droit en trop refusé), chargement, rejeu, correction, suppression, sujet en double, panne de source, colonne non accordée, colonne disparue,
+# base recréée, aucun propriétaire admis, fonctions (politiques refaites, ALTER TYPE, RLS forcée).
 # Prérequis : binaires serveur PostgreSQL (PG_BINDIR, sinon pg_config, sinon /usr/lib/postgresql). Absents = FAIL.
 # shellcheck disable=SC2016 # les `$` entre apostrophes sont du SQL
 set -euo pipefail
@@ -97,9 +97,8 @@ role_flags() { # <source> : superuser createdb createrole bypassrls du role decl
 }
 grant_sources() {
   local db
-  [ "$(role_flags sparkyfitness)" = "false false false true" ] || fail "role sparkyfitness : $(role_flags sparkyfitness)"
+  [ "$(role_flags sparkyfitness)" = "false false false false" ] || fail "role sparkyfitness : $(role_flags sparkyfitness)"
   [ "$(role_flags vikunja)" = "false false false false" ] || fail "role vikunja : $(role_flags vikunja)"
-  sql postgres <<<'ALTER ROLE orilue_lecture BYPASSRLS;' # un seul serveur ici : Vikunja n'active pas la RLS.
   for db in sparkyfitness vikunja; do
     yq -r 'select(.kind == "ConfigMap") | .data["grants.sql"]' "${grants_file[$db]}" >"$work/sql/$db-grants.sql"
     as "${owner[$db]}" "$db" -f "$work/sql/$db-grants.sql" >/dev/null || fail "grants.sql $db"
@@ -175,13 +174,13 @@ create_vikunja
 grant_sources
 
 sessions() {
-  query "SELECT coalesce(string_agg(format('%s:%s:%s:%s', left(subject, 1), right(session_id::text, 3), entry_date, duration_minutes), ',' ORDER BY session_id), '') FROM landing.sparkyfitness_sessions;"
+  query "SELECT coalesce(string_agg(format('%s:%s:%s', left(subject, 1), entry_date, duration_minutes), ',' ORDER BY subject, entry_date), '') FROM landing.sparkyfitness_sessions;"
 }
 tasks() {
   query "SET timezone = 'UTC'; SELECT coalesce(string_agg(format('%s:%s:%s:%s', left(subject, 1), task_id, to_char(due_at, 'MM-DD HH24'), to_char(done_at, 'MM-DD HH24')), ',' ORDER BY task_id), '') FROM landing.vikunja_tasks;"
 }
 raw() { # toutes les lignes, extracted_at et synced_at compris : prouve que rien n'a été réécrit
-  query "SELECT t::text FROM landing.sparkyfitness_sessions t ORDER BY session_id;
+  query "SELECT t::text FROM landing.sparkyfitness_sessions t ORDER BY subject, entry_date;
          SELECT t::text FROM landing.vikunja_tasks t ORDER BY task_id;
          SELECT t::text FROM landing.source_state t ORDER BY source_id;"
 }
@@ -191,6 +190,13 @@ for db in sparkyfitness vikunja; do as "${owner[$db]}" "$db" -f "$work/sql/$db-g
 sql sparkyfitness <<<'GRANT SELECT (email) ON public."user" TO orilue_lecture;'
 grants_ko sparkyfitness
 sql sparkyfitness <<<'REVOKE SELECT (email) ON public."user" FROM orilue_lecture;'
+sql postgres <<<'ALTER ROLE orilue_lecture BYPASSRLS;'
+grants_ko sparkyfitness
+sql postgres <<<'ALTER ROLE orilue_lecture NOBYPASSRLS;'
+sql sparkyfitness <<<'GRANT EXECUTE ON FUNCTION orilue_lecture.comptes() TO orilue_lecture;'
+grants_ko sparkyfitness
+sql sparkyfitness <<<'REVOKE EXECUTE ON FUNCTION orilue_lecture.comptes() FROM orilue_lecture;'
+out="$(as orilue_lecture sparkyfitness -c 'SELECT * FROM orilue_lecture.comptes()' 2>&1)" && fail "comptes() ouvert au lecteur"
 sql vikunja <<<'GRANT DELETE ON public.tasks TO orilue_lecture;'
 grants_ko vikunja
 sql vikunja <<<'REVOKE DELETE ON public.tasks FROM orilue_lecture;'
@@ -199,7 +205,7 @@ ok
 case_id=chargement
 load_ok sparkyfitness
 load_ok vikunja
-expect seances "1:103:2026-06-01:30,2:105:2026-12-02:40,1:900:2026-12-01:45" "$(sessions)"
+expect seances "1:2026-06-01:30,1:2026-12-01:45,2:2026-12-02:40" "$(sessions)"
 expect taches "1:1:01-10 08:,1:2::12-20 09,2:6:01-12 00:" "$(tasks)"
 ok
 
@@ -215,7 +221,7 @@ sql sparkyfitness <<<"UPDATE exercise_entries SET duration_minutes = 35, entry_d
 sql vikunja <<<"UPDATE tasks SET due_date = '2025-01-01 07:00' WHERE id = 1; UPDATE tasks SET done_at = NULL, due_date = '2027-02-02' WHERE id = 2;"
 load_ok sparkyfitness
 load_ok vikunja
-expect seances "1:103:2025-01-01:35,2:105:2026-12-02:40,1:900:2026-12-01:45" "$(sessions)"
+expect seances "1:2025-01-01:35,1:2026-12-01:45,2:2026-12-02:40" "$(sessions)"
 expect taches "1:1:01-01 07:,1:2:02-02 00:,2:6:01-12 00:" "$(tasks)"
 ok
 
@@ -224,8 +230,23 @@ sql sparkyfitness <<<"DELETE FROM exercise_entries WHERE id IN ('$(uid 101)', '$
 sql vikunja <<<"DELETE FROM tasks WHERE id = 6; UPDATE tasks SET deleted_at = now() WHERE id = 1;"
 load_ok sparkyfitness
 load_ok vikunja
-expect seances "1:103:2025-01-01:35,1:900:2026-12-01:25" "$(sessions)"
+expect seances "1:2025-01-01:35,1:2026-12-01:25" "$(sessions)"
 expect taches "1:2:02-02 00:" "$(tasks)"
+ok
+
+case_id=sujet-en-double
+before="$(raw)"
+# p1 porté par un second compte, puis un second sujet sur le compte de p1 : arrêt, rien d'effacé ni d'avancé.
+sql sparkyfitness <<<"INSERT INTO account (user_id, provider_id, account_id) VALUES ('$(uid 7)', 'authentik', '$p1');"
+load_ko sparkyfitness 'sujet en double dans sparkyfitness'
+sql sparkyfitness <<<"DELETE FROM account WHERE user_id = '$(uid 7)' AND provider_id = 'authentik';
+  INSERT INTO account (user_id, provider_id, account_id) VALUES ('$(uid 1)', 'authentik', repeat('9', 64));"
+load_ko sparkyfitness 'sujet en double dans sparkyfitness'
+sql sparkyfitness <<<"DELETE FROM account WHERE account_id = repeat('9', 64);"
+sql vikunja <<<"UPDATE users SET subject = '$p1' WHERE id = 8;"
+load_ko vikunja 'sujet en double dans vikunja'
+sql vikunja <<<'UPDATE users SET subject = NULL WHERE id = 8;'
+expect landing "$before" "$(raw)"
 ok
 
 case_id=panne-source
@@ -240,12 +261,35 @@ ok
 
 case_id=colonne-non-accordee
 for refused in 'sparkyfitness SELECT email FROM public."user"' 'sparkyfitness SELECT access_token FROM public.account' \
+  'sparkyfitness SELECT duration_minutes FROM public.exercise_entries' 'sparkyfitness SELECT id FROM public."user"' \
   'sparkyfitness SELECT notes FROM public.exercise_entries' 'vikunja SELECT title FROM public.tasks' \
   'vikunja SELECT description FROM public.tasks' 'vikunja SELECT email FROM public.users' \
   'vikunja UPDATE public.tasks SET due_date = NULL' 'sparkyfitness DELETE FROM public.exercise_entries'; do
   out="$(as orilue_lecture "${refused%% *}" -c "${refused#* }" 2>&1)" && fail "accepte : $refused"
   grep -q 'permission denied' <<<"$out" || fail "refus inattendu ($refused) : $out"
 done
+ok
+
+case_id=fonctions
+# Seules personne, date et durée sortent.
+expect colonnes "proprietaire|jour|duree" "$(as orilue_lecture sparkyfitness -A -c 'SELECT * FROM orilue_lecture.seances() LIMIT 0' -P footer=off -P tuples_only=off)"
+# SparkyFitness refait ses politiques au démarrage et migre ses types : la lecture continue.
+before="$(sessions)"
+sql sparkyfitness <<SQL
+SET ROLE sparky_admin;
+DROP POLICY select_policy ON exercise_entries;
+CREATE POLICY select_policy ON exercise_entries FOR ALL TO PUBLIC USING (false);
+ALTER TABLE exercise_entries ALTER COLUMN duration_minutes TYPE integer, ALTER COLUMN entry_date TYPE timestamp;
+ALTER TABLE account ALTER COLUMN account_id TYPE varchar(128), ALTER COLUMN provider_id TYPE varchar(64);
+SQL
+load_ok sparkyfitness
+expect seances "$before" "$(sessions)"
+# RLS forcée sur la table : erreur, jamais un résultat partiel.
+before="$(raw)"
+sql sparkyfitness <<<'ALTER TABLE exercise_entries FORCE ROW LEVEL SECURITY;'
+load_ko sparkyfitness 'row-level security'
+expect landing "$before" "$(raw)"
+sql sparkyfitness <<<'ALTER TABLE exercise_entries NO FORCE ROW LEVEL SECURITY;'
 ok
 
 case_id=colonne-disparue
@@ -275,12 +319,6 @@ sql sparkyfitness <<<'UPDATE "user" SET banned = true;'
 sql vikunja <<<'UPDATE users SET status = 2;'
 load_ko sparkyfitness 'aucun proprietaire admis'
 load_ko vikunja 'aucun proprietaire admis'
-expect landing "$before" "$(raw)"
-ok
-
-case_id=rls
-sql sparkyfitness <<<'UPDATE "user" SET banned = false; ALTER ROLE orilue_lecture NOBYPASSRLS;'
-load_ko sparkyfitness 'row-level security'
 expect landing "$before" "$(raw)"
 ok
 

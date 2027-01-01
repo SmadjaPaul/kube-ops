@@ -466,6 +466,60 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: wellness-orilue-ca
+  namespace: orilue
+spec:
+  data:
+  - remoteRef:
+      key: sparkyfitness-db-ca
+      property: ca.crt
+    secretKey: k
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-wellness
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: wellness-orilue-ca-key
+  namespace: orilue
+spec:
+  data:
+  - remoteRef:
+      key: sparkyfitness-db-ca
+      property: ca.key
+    secretKey: k
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-wellness
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: wellness-gateway-ca
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: sparkyfitness-db-ca
+      property: ca.crt
+    secretKey: k
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-wellness
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: wellness-other-secret
   namespace: mcp-gateway
 spec:
@@ -762,6 +816,60 @@ spec:
       key: vikunja-orilue-db
       property: P
     secretKey: K0
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-vikunja
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-orilue-ca
+  namespace: orilue
+spec:
+  data:
+  - remoteRef:
+      key: vikunja-postgresql-ca
+      property: ca.crt
+    secretKey: k
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-vikunja
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-orilue-ca-key
+  namespace: orilue
+spec:
+  data:
+  - remoteRef:
+      key: vikunja-postgresql-ca
+      property: ca.key
+    secretKey: k
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: k8s-vikunja
+  target:
+    name: x
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vikunja-gateway-ca
+  namespace: mcp-gateway
+spec:
+  data:
+  - remoteRef:
+      key: vikunja-postgresql-ca
+      property: ca.crt
+    secretKey: k
   refreshInterval: 1h
   secretStoreRef:
     kind: ClusterSecretStore

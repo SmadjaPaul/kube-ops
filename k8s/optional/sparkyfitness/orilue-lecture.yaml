@@ -1,5 +1,5 @@
 # PLT-1181 : lecture bornee d'Orilue. Role `orilue_lecture` (spec.managed.roles de database.yaml), mot de passe fait
-# dans le cluster ; Orilue le lit par le store k8s-wellness. Droits colonne par colonne, rien d'autre.
+# dans le cluster ; Orilue le lit par le store k8s-wellness. Aucun droit sur les tables : deux fonctions.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata: {name: sparkyfitness-orilue-db, namespace: wellness, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
@@ -17,16 +17,52 @@ apiVersion: v1
 kind: ConfigMap
 metadata: {name: sparkyfitness-orilue-grants, namespace: wellness}
 data:
-  # Joue par le proprietaire de la base. La transaction echoue si le role peut lire ou ecrire plus que prevu.
+  # Joue par le proprietaire de la base. La transaction echoue si le role peut faire plus que prevu.
   grants.sql: |
     \set ON_ERROR_STOP on
     BEGIN;
     SET LOCAL lock_timeout = '10s';
     GRANT CONNECT ON DATABASE sparkyfitness TO orilue_lecture;
-    GRANT USAGE ON SCHEMA public TO orilue_lecture;
-    GRANT SELECT (id, banned) ON public."user" TO orilue_lecture;
-    GRANT SELECT (user_id, provider_id, account_id) ON public.account TO orilue_lecture;
-    GRANT SELECT (id, user_id, entry_date, duration_minutes, exercise_preset_entry_id) ON public.exercise_entries TO orilue_lecture;
+    -- Aucun droit sur les tables, pas de bypassrls : deux fonctions du proprietaire, qui n'est pas soumis a la RLS.
+    -- plpgsql : aucune dependance sur les colonnes, une migration de SparkyFitness n'est jamais bloquee.
+    CREATE SCHEMA IF NOT EXISTS orilue_lecture;
+    REVOKE ALL ON SCHEMA orilue_lecture FROM PUBLIC;
+    -- Compte actif, un seul sujet Authentik, que nul autre compte ne porte. Reserve au proprietaire.
+    CREATE OR REPLACE FUNCTION orilue_lecture.comptes() RETURNS TABLE (id uuid, sujet text)
+    LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
+    BEGIN
+      RETURN QUERY SELECT u.id, min(a.account_id::text) FROM public."user" u JOIN public.account a ON a.user_id = u.id AND a.provider_id::text = 'authentik'
+          WHERE u.banned IS NOT TRUE
+          GROUP BY u.id HAVING count(DISTINCT a.account_id) = 1 AND min(a.account_id::text) ~ '^[0-9a-f]{64}$'
+            AND NOT EXISTS (SELECT 1 FROM public.account o WHERE o.provider_id::text = 'authentik' AND o.account_id::text = min(a.account_id::text) AND o.user_id <> u.id);
+    END
+    $fn$;
+    -- `row_security = off` : si une politique devait filtrer, erreur, jamais un resultat partiel.
+    CREATE OR REPLACE FUNCTION orilue_lecture.seances() RETURNS TABLE (proprietaire text, jour date, duree numeric)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = off AS $fn$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM orilue_lecture.comptes()) THEN
+        RAISE EXCEPTION 'aucun proprietaire admis dans sparkyfitness : rien n''est efface';
+      END IF;
+      -- Une seance : le groupe d'exercices (preset) ou l'exercice seul. Duree nulle : resume quotidien d'une montre.
+      RETURN QUERY SELECT c.sujet, min(e.entry_date)::date, sum(e.duration_minutes)::numeric
+        FROM public.exercise_entries e JOIN orilue_lecture.comptes() c ON c.id = e.user_id
+        WHERE e.duration_minutes > 0 AND e.entry_date IS NOT NULL
+        GROUP BY c.sujet, COALESCE(e.exercise_preset_entry_id, e.id);
+    END
+    $fn$;
+    -- Sujets en double (plusieurs comptes, ou plusieurs sujets pour un compte) : le chargement s'arrete s'il les connait.
+    CREATE OR REPLACE FUNCTION orilue_lecture.sujets_ambigus() RETURNS TABLE (proprietaire text)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = off AS $fn$
+    BEGIN
+      RETURN QUERY SELECT DISTINCT a.account_id::text FROM public.account a JOIN public.account o ON o.provider_id::text = 'authentik'
+          AND ((o.account_id = a.account_id AND o.user_id <> a.user_id) OR (o.user_id = a.user_id AND o.account_id <> a.account_id))
+        WHERE a.provider_id::text = 'authentik';
+    END
+    $fn$;
+    REVOKE ALL ON ALL FUNCTIONS IN SCHEMA orilue_lecture FROM PUBLIC;
+    GRANT USAGE ON SCHEMA orilue_lecture TO orilue_lecture;
+    GRANT EXECUTE ON FUNCTION orilue_lecture.seances(), orilue_lecture.sujets_ambigus() TO orilue_lecture;
     DO $check$
     DECLARE found text;
     BEGIN
@@ -39,8 +75,17 @@ data:
         AND (has_column_privilege('orilue_lecture', c.oid, a.attnum, 'SELECT')
           OR has_column_privilege('orilue_lecture', c.oid, a.attnum, 'INSERT, UPDATE')
           OR has_table_privilege('orilue_lecture', c.oid, 'DELETE, TRUNCATE'));
-      IF found IS DISTINCT FROM 'account.account_id account.provider_id account.user_id exercise_entries.duration_minutes exercise_entries.entry_date exercise_entries.exercise_preset_entry_id exercise_entries.id exercise_entries.user_id user.banned user.id' THEN
+      IF found IS NOT NULL THEN
         RAISE EXCEPTION 'droits inattendus pour orilue_lecture : %', found;
+      END IF;
+      IF EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = 'orilue_lecture' AND (r.rolsuper OR r.rolbypassrls))
+        OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = 'orilue_lecture'::regrole) THEN
+        RAISE EXCEPTION 'droits inattendus pour orilue_lecture : attribut ou appartenance';
+      END IF;
+      SELECT string_agg(p.proname, ' ' ORDER BY p.proname COLLATE "C") INTO found FROM pg_proc p
+        WHERE p.pronamespace = 'orilue_lecture'::regnamespace AND has_function_privilege('orilue_lecture', p.oid, 'EXECUTE');
+      IF found IS DISTINCT FROM 'seances sujets_ambigus' THEN
+        RAISE EXCEPTION 'droits inattendus pour orilue_lecture : fonctions %', found;
       END IF;
     END
     $check$;

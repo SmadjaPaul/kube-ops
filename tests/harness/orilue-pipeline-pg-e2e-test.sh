@@ -131,8 +131,9 @@ job_ko() { # <motif attendu dans l'erreur>
 landing() {
   query "SELECT coalesce(string_agg(format('%s:%s:%s', id, feed_id, title), ',' ORDER BY id, title), '') FROM landing.miniflux_entries;"
 }
-landing_raw() { # toutes les colonnes, extracted_at compris : prouve que rien n'a ete reecrit
-  query "SELECT coalesce(string_agg(l::text, E'\n' ORDER BY l.id, l.title), '') FROM landing.miniflux_entries l;"
+landing_raw() { # toutes les colonnes, extracted_at et synced_at compris : prouve que rien n'a ete reecrit
+  query "SELECT coalesce(string_agg(l::text, E'\n' ORDER BY l.id, l.title), '') FROM landing.miniflux_entries l;
+    SELECT s::text FROM landing.source_state s ORDER BY source_id;"
 }
 landing_data() { # sans extracted_at : identite d'un rejeu
   query "SELECT coalesce(string_agg(format('%s|%s|%s|%s|%s|%s', id, feed_id, published_at, title, url, source_id), E'\n' ORDER BY id, title), '') FROM landing.miniflux_entries;"
@@ -344,6 +345,7 @@ mutant chargement transform.sql 's/ AND published_at <= now()//'
 mutant rejeu extract.sql '/^DELETE FROM landing/d'
 mutant redatation extract.sql 's/^\(DELETE FROM landing.*90 days'\''\) OR id IN .*;$/\1;/'
 mutant redatation-hors-fenetre extract.sql 's/^\(CREATE TEMP TABLE incoming AS .*90 days'\''\) OR id IN .*;$/\1;/'
+mutant panne-source extract.sql '/^BEGIN;$/d'
 mutant base-recreee extract.sql 's/s\.identity <> i\.identity/false/'
 
 echo "ORILUE_PG_E2E=PASS"

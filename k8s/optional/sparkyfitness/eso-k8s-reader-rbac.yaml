@@ -12,6 +12,7 @@ rules:
       - eso-k8s-sentinel-none   # never remove
       - sparkyfitness-assistant-seed
       - sparkyfitness-orilue-db
+      - sparkyfitness-db-ca   # PLT-1181 : ESO n'en copie que ca.crt ; ce Secret porte aussi la cle de la CA
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
