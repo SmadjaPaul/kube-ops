@@ -1,0 +1,11 @@
+# Tout ce qui depend d'OKE : volume, dossier de l'archive, source des secrets. Aucune entree publique (decision de po requise).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [external-secrets.yaml]
+patches:
+  - target: {kind: Cluster, name: simplelogin-db}
+    patch: |-
+      - {op: add, path: /spec/storage/storageClass, value: oci-bv} # 50 Go est le minimum d'un volume OCI
+  - target: {kind: ObjectStore, name: simplelogin-archive}
+    patch: |-
+      - {op: replace, path: /spec/configuration/destinationPath, value: s3://homelab-backup-simplelogin/oracle-a1}

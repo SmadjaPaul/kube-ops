@@ -15,6 +15,7 @@ La consolidation se fait au fil de l'eau, une base à la fois, avec restauration
 | `matrix-synapse-postgresql-fast` | Matrix | exception (identité, D-02) | aucune |
 | `matrix-mas-postgresql-fast` | Matrix | exception (identité, D-02) | aucune |
 | `vaultwarden-db` | Vaultwarden | exception (coffre de mots de passe, restauration dédiée ; accord de Paul requis à la fusion, PRD-231) | aucune |
+| `simplelogin-db` | SimpleLogin | exception (alias e-mail sur OKE, restauration dédiée hors du homelab ; accord de Paul requis à la fusion, PRD-236) | aucune |
 | `paperless-postgresql` | Paperless | à consolider | `pg-shared` |
 | `sure-postgresql` | Sure | à consolider | `pg-shared` |
 | `vikunja-postgresql` | Vikunja | à consolider | `pg-shared` |

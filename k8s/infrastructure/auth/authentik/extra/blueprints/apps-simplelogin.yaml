@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# PRD-236 : connexion aux alias e-mail (SimpleLogin). La premiere connexion OIDC cree le compte ; les liaisons de groupe
+# decident seules qui entre. Aujourd'hui administrateurs seulement : l'ouverture a family, friends et professional se fait avec la
+# fiche du guide d'accueil (`accueil.json` et sa copie, exigee par le test des fiches) et la route publique, apres accord de po.
+# Jamais un compte de service ou d'agent dans ces groupes.
+version: 1
+metadata:
+  name: Apps - SimpleLogin
+entries:
+  - id: simplelogin_provider
+    model: authentik_providers_oauth2.oauth2provider
+    identifiers: {name: k8s.smadja.dev/tools/simplelogin}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, "default-provider-authorization-implicit-consent"]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, "default-provider-invalidation-flow"]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: simplelogin
+      client_secret: !Env SIMPLELOGIN_OIDC_CLIENT_SECRET
+      redirect_uris:
+        - {url: https://alias.smadja.dev/auth/oidc/callback, matching_mode: strict}
+      sub_mode: hashed_user_id
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "email"]]
+  - id: simplelogin_application
+    model: authentik_core.application
+    identifiers: {slug: simplelogin}
+    attrs:
+      name: Alias e-mail
+      group: Foyer
+      meta_description: "Adresses e-mail jetables (SimpleLogin) : un alias par site, relie a ta boite."
+      meta_launch_url: https://alias.smadja.dev
+      provider: !KeyOf simplelogin_provider
+      policy_engine_mode: any
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf simplelogin_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
+    attrs: {order: 0}

@@ -1,0 +1,221 @@
+# Trois processus de la meme image (images/simplelogin) : interface, reception des messages, taches planifiees.
+# Le premier lance la migration de la base avant de servir.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin
+  namespace: simplelogin
+spec:
+  replicas: 1
+  strategy: {type: Recreate} # une seule instance : les migrations et les taches planifiees ne se partagent pas
+  selector:
+    matchLabels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: web}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: web}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: migrate
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
+          command: [/bin/sh, -c]
+          # Schema puis donnees de base ; les deux sont sans effet quand la base est a jour.
+          args: ["cd /code && flask db upgrade && python init_app.py"]
+          envFrom:
+            - configMapRef: {name: simplelogin-config}
+          env:
+            - name: DB_URI
+              valueFrom: {secretKeyRef: {name: simplelogin-db-app, key: uri}}
+            - name: FLASK_SECRET
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: flask-secret}}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
+            - {name: TEMP_DIR, value: /tmp}
+            - {name: GNUPGHOME, value: /tmp/gnupg}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 96Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: upload, mountPath: /code/static/upload}
+      containers:
+        - name: web
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
+          command: [gunicorn, "wsgi:app", "-b", "0.0.0.0:7777", "-w", "2", "--timeout", "15"]
+          envFrom:
+            - configMapRef: {name: simplelogin-config}
+          env:
+            - name: DB_URI
+              valueFrom: {secretKeyRef: {name: simplelogin-db-app, key: uri}}
+            - name: FLASK_SECRET
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: flask-secret}}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
+            - {name: TEMP_DIR, value: /tmp}
+            - {name: GNUPGHOME, value: /tmp/gnupg}
+          ports:
+            - {name: http, containerPort: 7777}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 25m, memory: 192Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: upload, mountPath: /code/static/upload}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: upload # photos de profil seulement, perdues sans importance
+          emptyDir: {sizeLimit: 32Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-email-handler
+  namespace: simplelogin
+spec:
+  replicas: 1
+  strategy: {type: Recreate} # une seule instance : les migrations et les taches planifiees ne se partagent pas
+  selector:
+    matchLabels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: email-handler}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: email-handler}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: email-handler
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
+          command: [python, email_handler.py]
+          envFrom:
+            - configMapRef: {name: simplelogin-config}
+          env:
+            - name: DB_URI
+              valueFrom: {secretKeyRef: {name: simplelogin-db-app, key: uri}}
+            - name: FLASK_SECRET
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: flask-secret}}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
+            - {name: TEMP_DIR, value: /tmp}
+            - {name: GNUPGHOME, value: /tmp/gnupg}
+          ports:
+            - {name: smtp, containerPort: 20381}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 25m, memory: 160Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          readinessProbe:
+            tcpSocket: {port: smtp}
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: smtp}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: upload, mountPath: /code/static/upload}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: upload # photos de profil seulement, perdues sans importance
+          emptyDir: {sizeLimit: 32Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-job-runner
+  namespace: simplelogin
+spec:
+  replicas: 1
+  strategy: {type: Recreate} # une seule instance : les migrations et les taches planifiees ne se partagent pas
+  selector:
+    matchLabels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: job-runner}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: job-runner}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: job-runner
+          image: ghcr.io/smadjapaul/simplelogin:4.85.4@sha256:20b3d64e3eb6a7aa5a474a4ff0c8b29c09d295a632547c147c516c9f20b8dc12
+          command: [python, job_runner.py]
+          envFrom:
+            - configMapRef: {name: simplelogin-config}
+          env:
+            - name: DB_URI
+              valueFrom: {secretKeyRef: {name: simplelogin-db-app, key: uri}}
+            - name: FLASK_SECRET
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: flask-secret}}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
+            - {name: TEMP_DIR, value: /tmp}
+            - {name: GNUPGHOME, value: /tmp/gnupg}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 96Mi}
+            limits: {cpu: "500m", memory: 256Mi}
+          readinessProbe:
+            exec: {command: [/bin/sh, -c, "kill -0 1"]}
+            periodSeconds: 30
+          livenessProbe:
+            exec: {command: [/bin/sh, -c, "kill -0 1"]}
+            periodSeconds: 60
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: upload, mountPath: /code/static/upload}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        - name: upload # photos de profil seulement, perdues sans importance
+          emptyDir: {sizeLimit: 32Mi}

@@ -11,6 +11,7 @@ cd "${1:-$(dirname "${BASH_SOURCE[0]}")/../..}"
 exceptions='
 R2_S3_ENDPOINT=adresse publique du service, pas un secret
 APP_VAULTWARDEN_OIDC_CLIENT_SECRET=secret du seul client Vaultwarden, connu par nature des deux extrémités (Authentik et le coffre)
+APP_SIMPLELOGIN_OIDC_CLIENT_SECRET=secret du seul client SimpleLogin, connu par nature des deux extrémités (Authentik et l application, PRD-236)
 APP_GITHUB_ARC_ID=identifiant, pas un secret
 APP_GITHUB_ARC_INSTALLATION_ID=identifiant, pas un secret
 APP_GITHUB_ARC_PRIVATE_KEY=À FERMER : App administration en écriture sur sept dépôts ; App propre à OKE limitée à kube-ops (PLT-763)

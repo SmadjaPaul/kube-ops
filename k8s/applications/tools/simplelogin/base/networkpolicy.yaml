@@ -1,0 +1,118 @@
+# Personne n'entre par defaut : `ingress: [{}]` ferme l'entree (les sondes du kubelet viennent du noeud, toujours admis).
+# Les entrees (tunnel pour l'interface, relais pour la reception) sont ajoutees a part, apres accord de po.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: default-deny, namespace: simplelogin}
+spec:
+  endpointSelector: {}
+  ingress: [{}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system, "k8s:k8s-app": kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-web, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: web}
+  egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: simplelogin-db}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    # Connexion Authentik (decouverte et jeton OIDC).
+    - toFQDNs: [{matchName: auth.smadja.dev}]
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    # Verification des domaines de boite (MX) : resolveur de `NAMESERVERS`.
+    - toCIDR: [1.1.1.1/32]
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    # Courriers de l'application (verification de boite) : par le gouverneur, jamais direct.
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: gouverneur}
+      toPorts:
+        - ports: [{port: "2525", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-job-runner, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: job-runner}
+  egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: simplelogin-db}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: gouverneur}
+      toPorts:
+        - ports: [{port: "2525", protocol: TCP}]
+---
+# Reception : le relais remet a l'email_handler. Envoi : SimpleLogin remet au gouverneur, lui seul sort vers Migadu.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-email-handler, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: email-handler}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/component: relais}
+      toPorts:
+        - ports: [{port: "20381", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: simplelogin-db}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toCIDR: [1.1.1.1/32]
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: gouverneur}
+      toPorts:
+        - ports: [{port: "2525", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-relais, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: relais}
+  egress:
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: email-handler}
+      toPorts:
+        - ports: [{port: "20381", protocol: TCP}]
+    - toFQDNs: [{matchName: imap.migadu.com}]
+      toPorts:
+        - ports: [{port: "993", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-gouverneur, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: gouverneur}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/component: web}
+        - matchLabels: {app.kubernetes.io/component: email-handler}
+        - matchLabels: {app.kubernetes.io/component: job-runner}
+      toPorts:
+        - ports: [{port: "2525", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: simplelogin-db}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toFQDNs: [{matchName: smtp.migadu.com}]
+      toPorts:
+        - ports: [{port: "587", protocol: TCP}]
