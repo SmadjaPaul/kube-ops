@@ -10,7 +10,7 @@ Authentik ; groupes `family` et `authentik-admins`). Chaque semaine, pour chaque
 
 ## Ce que la personne fait
 
-1. Ouvrir la page, se connecter avec Authentik, lire les points essentiels (le détail est sous « En savoir plus »).
+1. Ouvrir la page, se connecter avec Authentik, lire ce qu'elle accepte.
 2. « J'accepte : activer mes recommandations ». La page affiche un code à six chiffres.
 3. Ouvrir le lien de la page, `https://tv.smadja.dev/admin/me/quick-connect`, avec son propre
    compte Polyfin. Saisir le code, vérifier que l'appareil s'appelle « Demande de <son
