@@ -29,7 +29,7 @@ analyze() { # <racine> : analyse l'arbre (reel ou fixture) et remplit $tmp/viola
     "$root/$adr" | sed -e '/^```/d' -e '/^[[:space:]]*$/d' >"$tmp/contracts.yaml"
   check contract-version yq -e '.version == 1' "$tmp/contracts.yaml"; check bad-mode yq -e '[.sources[] | select(.mode != "fdw" and .mode != "dlt" and .mode != "sql")] | length == 0' "$tmp/contracts.yaml"
   check incomplete-source yq -e '[.sources[] | select((.id == null) or (.owner == null) or (.mode == null) or (.freshness == null) or (.corrections == null) or (.deletions == null))] | length == 0' "$tmp/contracts.yaml"; check no-alternative yq -e '[.sources[] | select(.mode == "dlt" and .alternative == null)] | length == 0' "$tmp/contracts.yaml"
-  check write-granted yq -e '[.grants[] | select(.write != false)] | length == 0' "$tmp/contracts.yaml"; check no-select yq -e '[.grants[] | select((.privileges | contains(["SELECT"]) or .privileges == ["CONNECT", "USAGE", "EXECUTE"]) | not)] | length == 0' "$tmp/contracts.yaml"
+  check write-granted yq -e '[.grants[] | select(.write != false)] | length == 0' "$tmp/contracts.yaml"; check no-select yq -e '[.grants[] | select((.privileges | contains(["SELECT"]) or (.privileges | join(" ")) == "CONNECT USAGE EXECUTE") | not)] | length == 0' "$tmp/contracts.yaml"
   for word in miniflux sparkyfitness grist postgres_fdw dlt DuckLake Kafka Airflow Dagster; do
     grep -q "$word" "$root/$adr" || violation "adr-missing-$word"
   done
