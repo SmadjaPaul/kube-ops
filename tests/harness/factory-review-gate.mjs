@@ -109,6 +109,9 @@ test("échec du reviewer : codes de listes fermées seulement, écrits sur la ma
   }
   const cut = `${end({ stopReason: "length", usage: { output: 5 } })}\n{"type":"message_end","message":{"usa`;
   assert.deepEqual([tokens(cut).output, failureDetail({ killed: true }, cut, "").cause], [5, "timeout"]);
+  const stopped = failureDetail({ code: 1 }, end({ stopReason: "length", usage: { output: 5 } }), "");
+  assert.deepEqual([stopped.cause, stopped.stop, stopped.turns], ["output_truncated", "length", 1]);
+  assert.equal(failureDetail({ code: 1 }, end({ stopReason: `${secret}` }), "").stop, null);
   const { all, done } = await pass({ reviewed: { verdict: null, reason: "reviewer_failed", cause: "quota_exhausted" } });
   assert.equal(all.at(-1).output.title, "factory-review-attempt: reviewer_failed quota_exhausted");
   assert.equal(done[0].cause, "quota_exhausted");

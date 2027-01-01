@@ -329,7 +329,8 @@ export async function gate({ repo, appId, pem, env, tmp, max = 3, budget = { lef
         await api(`/repos/${repo}/check-runs/${mark.id}`, token,
           { output: output(head, [reviewed.reason, reviewed.cause].filter(Boolean).join(" ")) }, "PATCH").catch(() => {});
       }
-      done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage });
+      done.push({ pr: pull.number, head, ...result, seconds: Math.round((Date.now() - started) / 1000), usage: reviewed.usage,
+        ...(reviewed.model ? { model: reviewed.model, effort: reviewed.effort, stop: reviewed.stop, turns: reviewed.turns } : {}) });
       // Fournisseur indisponible : les revues suivantes de ce passage échoueraient aussi, dans tous les dépôts.
       if (PROVIDER_DOWN.includes(result.cause)) budget.left = 0;
     } catch (error) {

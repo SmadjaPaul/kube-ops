@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # k8s/applications/media/bookorbit/assistant/ : le jeton que la passerelle fait calculer (traducteur.py) est celui que le SQL
-# inscrit (grants.sql), sur un PostgreSQL jetable (socket Unix, aucun port), et celui que BookOrbit 3.13.0 accepte (format
+# inscrit (grants.sql), sur un PostgreSQL jetable (socket Unix, aucun port), et celui que BookOrbit 3.14.0 accepte (format
 # et somme CRC32 recopiés de server/src/modules/api-key/api-key-token.ts, recalculés avec Node). Droits posés par le
 # propriétaire (`bookorbit`), inscription sous le rôle borné `bookorbit_assistant`. Une clé supprimée par la personne n'est
 # jamais recréée ; rien sans graine ; arrêt si le schéma change. Échoue si la version de BookOrbit change : relire alors le
@@ -14,7 +14,7 @@ fail() {
   exit 1
 }
 
-grep -q 'image: ghcr.io/bookorbit/bookorbit:3\.13\.0@' "$dir/app.yaml" ||
+grep -q 'image: ghcr.io/bookorbit/bookorbit:3\.14\.0@' "$dir/app.yaml" ||
   fail "version de BookOrbit changee : relire api_keys, api-key-token.ts, le droit api_keys"
 grep -qF "sha256.encode(\"\${BOOKORBIT_ASSISTANT_SEED:-absent}:bookorbit:\" + jwt.sub)" \
   k8s/applications/platform/mcp-gateway/config.yaml || fail "calcul de la passerelle different"
@@ -124,7 +124,7 @@ sql() { as bookorbit -v ON_ERROR_STOP=1 "$@"; }
   -c 'CREATE ROLE bookorbit LOGIN' -c 'CREATE ROLE bookorbit_assistant LOGIN' -c 'CREATE DATABASE bookorbit OWNER bookorbit'
 cp "$dir/assistant/grants.sql" "$dir/assistant/provision.sql" "$work/"
 
-# Tables telles que le schéma Drizzle de BookOrbit 3.13.0 les déclare, pour les colonnes lues et écrites ici.
+# Tables telles que le schéma Drizzle de BookOrbit 3.14.0 les déclare, pour les colonnes lues et écrites ici.
 sql <<'SQL'
 CREATE TABLE users (id serial PRIMARY KEY, username varchar(100) NOT NULL UNIQUE, active boolean NOT NULL DEFAULT true,
   is_superuser boolean NOT NULL DEFAULT false, oidc_subject text, oidc_issuer text);
