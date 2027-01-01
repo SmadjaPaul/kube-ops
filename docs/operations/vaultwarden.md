@@ -112,11 +112,30 @@ minimum. Une copie restaurée ne tient donc pas sur OKE à côté de l'ancienne 
 
 L'archive R2 est la seule copie une fois le volume perdu. La classe `oci-bv` efface le volume avec son PVC. D'où cet ordre :
 
-1. **Arrêter**, par une PR : `replicas: 0` au Deployment et `cnpg.io/hibernation: "on"` au Cluster. Noter l'heure de la dernière
-   donnée saine : l'archive ne garde que 14 jours.
+1. **Arrêter l'application, puis la base**, en deux PR. Noter l'heure de la dernière donnée saine : l'archive ne garde que 14 jours.
+   - Première PR : `replicas: 0` au Deployment. Vérifier qu'il ne reste aucun pod de l'application.
+   - Base encore lisible : prendre son empreinte et prouver que son dernier journal est archivé, avec les fonctions `oke` et
+     `base` de « Prouver la restauration » :
+
+     ```bash
+     base -f - < "$D"/fingerprint.sql > service.txt
+     base -At -c "SELECT pg_create_restore_point('arret')"              # force un journal à archiver
+     base -At -c 'SELECT pg_walfile_name(pg_current_wal_lsn())'         # segment S, à noter
+     base -At -c 'SELECT pg_switch_wal()'
+     base -At -c 'SELECT last_archived_wal, last_archived_time, last_failed_time FROM pg_stat_archiver'
+     ```
+
+     Attendu : `last_archived_wal` égal ou postérieur à S, à une heure postérieure à l'arrêt, sans échec depuis ;
+     `ContinuousArchiving=True`. Sinon ne pas continuer : les dernières données ne sont que sur le volume.
+   - Seconde PR : `cnpg.io/hibernation: "on"` au Cluster.
+   - Base illisible ou volume perdu : noter que ces deux preuves manquent. La perte peut atteindre les 5 dernières minutes, ou
+     plus si l'archivage était en échec.
 2. **Vérifier la copie sur le homelab** : appliquer `k8s/optional/vaultwarden-restore-drill`, sans jouer `seed.sql`. Attendre le
-   Job `fingerprint`, puis démarrer l'application et faire relire un élément à une personne (`COFFRE_RELU`). Base abîmée et
-   non perdue : ajouter à l'essai un `recoveryTarget.targetTime` antérieur au dégât. Copie non relue : s'arrêter ici.
+   Job `fingerprint`, écrire son journal dans `copie.txt`, puis `diff service.txt copie.txt` : aucune différence attendue. C'est
+   aussi la preuve que le dernier journal est lisible dans R2. Démarrer ensuite l'application et faire relire un élément à une
+   personne (`COFFRE_RELU`). Base abîmée et non perdue : ajouter à l'essai un `recoveryTarget.targetTime` antérieur au dégât ;
+   les empreintes diffèrent alors, et chaque écart doit s'expliquer par le dégât ou par les écritures postérieures à cette
+   heure. Copie non relue ou écart inexpliqué : s'arrêter ici.
 3. **Préparer la reprise**, par une PR qui garde l'hibernation. Dans le Cluster `vaultwarden-db` :
    - remplacer `bootstrap.initdb` par `bootstrap.recovery`, comme dans `cluster.yaml` de l'essai, avec la même cible de temps ;
    - `externalClusters` : `barmanObjectName: vaultwarden-archive`, `serverName: vaultwarden-db` ;
@@ -124,12 +143,13 @@ L'archive R2 est la seule copie une fois le volume perdu. La classe `oci-bv` eff
      dossier non vide.
 
    Fusionner avant l'étape 4 : sinon Argo CD recrée une base vide, qui reprend les 50 Go.
-4. **Libérer l'ancien volume**, s'il existe encore : supprimer le Cluster et son PVC. Irréversible, accord nommé de Paul exigé
-   ce jour-là, étape 2 réussie. Argo CD recrée le Cluster depuis l'archive. Un refus `LimitExceeded` bref est attendu tant
+4. **Libérer l'ancien volume**, s'il existe encore : supprimer le Cluster et son PVC. Irréversible. Exigé ce jour-là : les deux
+   preuves de l'étape 1 si la base était lisible, l'étape 2 réussie et l'accord nommé de Paul. Argo CD recrée le Cluster depuis l'archive. Un refus `LimitExceeded` bref est attendu tant
    qu'Oracle n'a pas rendu la place.
 5. **Rouvrir**, par une PR : retirer l'hibernation, `replicas: 1`. Vérifier : Cluster sain, même nombre de comptes que la copie,
    `/alive` répond 200, `ContinuousArchiving=True`, une nouvelle sauvegarde `completed`.
 6. **Aligner** `serverName` dans l'essai de restauration sur le nouveau dossier, puis supprimer le namespace d'essai (accord de Paul).
+   La rétention ne purge plus l'ancien dossier d'archive : le retirer plus tard, avec accord.
 
 Si OKE ne revient pas, suivre « Changer d'emplacement » : la base passe sur le homelab.
 
