@@ -238,10 +238,10 @@ Condition pour remettre `SANDBOX_PROVIDER: kubernetes` sur cette instance : **l'
 - Le quota de `rakazo-sandboxes` (un pod, 2 CPU, 3 Gi) couvre les ordinateurs ouverts en même temps, mémoire et stockage
   éphémère compris.
 
-Retirer les outils d'ordinateur d'un bot (`disabledBuiltinTools`) ne suffit pas en v0.43.0 : `skill_read` sur un skill à
+Constat fait sur v0.43.0, non revérifié sur v0.50.0. Retirer les outils d'ordinateur d'un bot (`disabledBuiltinTools`) ne suffit pas : `skill_read` sur un skill à
 scripts, `message_bot` et `message_group` avec un fichier, un connecteur qui reçoit un fichier et les routines `command` ou
 `files` démarrent encore l'ordinateur, et un refus fait échouer le tour. Aucun interrupteur par organisation n'a été trouvé
-dans cette version. Sinon, l'ordinateur attend un interrupteur amont par bot ou une instance de Rakazo séparée.
+dans v0.43.0. Sinon, l'ordinateur attend un interrupteur amont par bot ou une instance de Rakazo séparée.
 
 ## Premier déploiement
 
