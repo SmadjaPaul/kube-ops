@@ -29,12 +29,12 @@ Lu dans Rakazo v0.43.0 et v0.50.0 (`docs/pages.md`, `packages/page-kit`, `apps/a
 | Specific people, Everyone in this Space | compte connecté exigé |
 | Anyone with the link | lecture sans compte : **bloquée depuis Internet**, possible depuis la maison ou NetBird |
 
-Blocage : chemin `/api/v1/pages/shared` dans `k8s/applications/ai/rakazo/http-route-external.yaml`. Raison : une page peut
+Blocage : chemin `/api/v1/pages/shared`, formes encodées comprises, dans `k8s/applications/ai/rakazo/http-route-external.yaml`. Raison : une page peut
 contenir des données personnelles, et une exposition publique demande l'accord de Paul. Rakazo n'a pas de réglage pour
 retirer ce choix : le bouton reste visible, et le lien ne s'ouvre pas hors de la maison. Une page qui montre une liste ne
 peut pas être partagée par lien : Rakazo le refuse.
 
-Retour arrière : retirer cette ligne, et l'attente correspondante de `tests/harness/rakazo-route-contract-test.sh`.
+Retour arrière : `git revert` du commit de fusion de kube-ops#3523 (route, test et cette page ensemble).
 
 ## Essai du moteur de pages (01/01/2027)
 

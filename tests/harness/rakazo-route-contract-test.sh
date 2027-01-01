@@ -44,7 +44,8 @@ rules_ok() {
                "/api/auth/callback/oidc", "/assets/a..b.js",
                "/.well-known/oauth-authorization-server",
                "/page/a", "/api/v1/pages/a/app.webmanifest"); . as $p | $m | blocks($p) | not)
-      and all(("/api/v1/pages/shared/abc", "/api/v1/pages/shared/abc/images/1");
+      and all(("/api/v1/pages/shared/abc", "/api/v1/pages/shared/abc/images/1",
+             "/api/v1/pages/%73hared/abc", "/api/v1/pages/shar%65d/abc/images/1");
               . as $p | ($m | blocks($p)) == $shared))
   ' <<<"$1" >/dev/null
 }
@@ -87,6 +88,7 @@ mutations=(
   'del(.[1].spec.rules[0].matches[1])'
   'del(.[1].spec.rules[0].matches[2])'
   'del(.[1].spec.rules[0].matches[3])'
+  'del(.[1].spec.rules[0].matches[4])'
   '.[1].spec.rules[0].matches[0].method = "GET"'
   ".[1].spec.rules[0].backendRefs = $web"
   '.[0].spec.parentRefs[0].name = "external"'
