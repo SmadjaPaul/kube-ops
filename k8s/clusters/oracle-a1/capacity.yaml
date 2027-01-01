@@ -12,7 +12,7 @@ socle:
     memory: 2238
     pods: 23                    # 20 permanents + 1 runner ARC + 1 listener ARC + 1 place partagee par les CronJobs
   okeManaged:                   # pods kube-system poses par OKE, hors Git
-    cpu: 900                    # NON MESURE : provision de 50m par pod (usage p95 kube-system releve le 2027-01-01 : 36m). A remplacer par les requests reelles.
+    cpu: 665                    # MESURE le 2027-01-01 17:12 UTC (kubectl-ro, somme des requests des conteneurs de kube-system, hors initContainers, 18 pods Running). Usage p95 : 36m.
     memory: 2087                # pic 7 jours de container_memory_working_set_bytes, releve le 2027-01-01 (deux noeuds)
     pods: 18                    # pods kube-system observes le 2027-01-01
 reserve:
