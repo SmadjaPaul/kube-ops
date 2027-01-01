@@ -4,7 +4,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: { name: silverbullet, namespace: silverbullet }
 spec:
-  replicas: 1
+  replicas: 0 # PLT-1110 : arrêt réversible, Notes est retirée au profit d OpenCloud
   strategy: { type: Recreate }
   selector:
     matchLabels: { app.kubernetes.io/name: silverbullet }
