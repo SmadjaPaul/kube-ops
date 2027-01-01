@@ -344,7 +344,7 @@ parcours, noms = mot["parcours"], {f["id"]: f["nom"] for f in json.load(open(f"{
 if sorted((b["id"], b["nom"]) for b in parcours["besoins"]) != sorted((i, n) for i, n in noms.items() if i != "rakazo"):
     errors.append("parcours : un besoin sans fiche, ou une fiche sans besoin")
 lecture = json.load(open(f"{app}/accueil.json"))["lecture"]  # hors du mot d'accueil : rendue par application
-if sorted(lecture) != ["immich", "mealie", "miniflux", "opencloud", "paperless", "sparkyfitness"] or "lecture" in parcours["acces"] \
+if sorted(lecture) != ["bookorbit", "grist", "immich", "karakeep", "mealie", "miniflux", "opencloud", "paperless", "romm", "sparkyfitness", "sure"] or "lecture" in parcours["acces"] \
         or "MiniMax" not in parcours["acces"]["avant"] or "pas encore disponible" not in parcours["acces"]["limites"] or parcours["fin"].count(".") != 1 \
         or parcours["acces"]["limites"].count("Carte bancaire : pas encore disponible ; jamais ton numéro dans la conversation.") != 1 \
         or len(json.dumps(mot, ensure_ascii=False)) > 10000:
@@ -381,9 +381,12 @@ for texte, voulus in (
         (acces["consigne"], ("Avant toute lecture, dis `avant`, mot pour mot, et attends un oui.",)),
         (acces["guide"], ("si tu autorises l'accès à ton ordinateur, je peux y lire et changer des fichiers",)),
         (acces["limites"], ("L'accès à un ordinateur est à part",)),
-        (lecture["immich"], ("sans clé à créer", "après ton oui", "pas les images", "Pour arrêter : supprime les connexions Mes photos et Mes albums, et dans Photos les clés Assistant et Assistant albums.")),
+        (lecture["immich"], ("sans clé à créer", "après ton oui", "pas les images", "Pour arrêter : supprime les connexions Mes photos et Mes albums, et dans Photos les clés Assistant et Assistant albums.", "la clé Assistant édition", "second oui")),
         (lecture["mealie"], ("communes à tous", "de chez toi", "Mealie une fois", "de t'y placer chez toi", "Pour arrêter : retire « Mes applications ».", "dis-le à Paul")),
         (lecture["opencloud"], ("En essai.", "après ton oui", "« Ajouter un serveur »", "« Connecter OAuth » et accepte", "supprime « Mes fichiers »")),
+        # Connexions sans cle (D-2026-12-28-03) : consentement avant, aucune suppression, aucune cle, facon d'arreter.
+        *((lecture[k], ("Après ton oui,", "https://mcp.smadja.dev/", "Aucune clé à créer", "Pour arrêter : retire")) for k in ("karakeep", "grist", "bookorbit", "romm", "sure")),
+        (lecture["sure"], ("sans en supprimer", "aucun identifiant bancaire")),
         (parcours["changements"], ("après un oui, je transmets ta demande à Paul",))):
     errors += [f"parcours : consentement ou limite sans « {p} »" for p in voulus if p not in texte]
 # Un guide par application (demande de Paul, 26/12) : la meme liste partout, 600 caracteres, un lien, aucun secret demande.
@@ -1207,15 +1210,18 @@ CALCULEES = {
                               "backendAuth": {"key": {"expression": 'sha256.encode("${PINEPODS_ASSISTANT_SEED:-absent}:pinepods:" + jwt.courriel_podcasts)',
                                                       "location": {"header": {"name": "Api-Key"}}}}}),
 }
-# Vie courante (PRD-243 a 246) : deux calculs en lecture seule, ajoutes a des routes existantes. `abonnements` lit Sure avec la meme
-# cle calculee que `budget` ; `echeances` ne recoit aucune cle.
+# Vie courante (PRD-243 a 246, PLT-1197) : trois calculs en lecture seule, ajoutes a des routes existantes. `abonnements` lit Sure avec la meme
+# cle calculee que `budget` ; `gain` et `echeances` ne recoivent aucune cle.
 VIE_URL = "http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000"
 VIE_COURANTE = {
     "abonnements": ("budget", CALCULEES["budget"][1]),
+    "gain": ("budget", {"requestHeaderModifier": {"remove": ["authorization", "x-api-key", "x-cle-personnelle", "x-recettes-key"]},
+                        "http": {"requestTimeout": "10s"}}),
     "echeances": ("taches", {"requestHeaderModifier": {"remove": ["authorization", "x-api-key", "x-cle-personnelle", "x-recettes-key"]},
                              "http": {"requestTimeout": "10s"}}),
 }
 RAKAZO["budget"][2]["abonnements"] = ("analyser_abonnements", f"{VIE_URL}/abonnements/mcp", None)
+RAKAZO["budget"][2]["gain"] = ("comparer_options", f"{VIE_URL}/gain/mcp", None)
 SEED_GUARD = lambda v, route="": (' && has(jwt.courriel_podcasts) && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32' if route == "podcasts"
                                   else ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32')
 if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade", BUDGET_READS + " " + BUDGET_WRITES, re.I):
@@ -1223,6 +1229,23 @@ if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade
 
 # Modules par personne (assistants-modules.md) : meme modele que `budget`, cle collee dans X-Cle-Personnelle, lectures et ecritures courantes, aucune suppression.
 MODULE_EXTRAS = {
+    # Favoris et livres : liste blanche des champs, donc ni liste ni collection publique.
+    "favoris": [
+        ("request", ['endsWith("createBookmark")', 'k in ["path", "body"]', 'k in ["title", "archived", "favourited", "note", "summary", "createdAt", "crawlPriority", "importSessionId", "source", "type", "url", "precrawledArchiveId", "text", "sourceUrl", "assetType", "assetId", "fileName"]']),
+        ("request", ['endsWith("updateBookmark")', 'k in ["path", "body"]', 'k in ["archived", "favourited", "summary", "note", "title", "createdAt", "url", "description", "author", "publisher", "datePublished", "dateModified", "text", "assetContent"]']),
+        ("request", ['endsWith("addTagsToBookmark")', 'k in ["path", "body"]', 'k in ["tags"]']),
+        ("request", ['endsWith("createList")', 'k in ["path", "body"]', 'k in ["name", "description", "icon", "type", "query", "parentId"]']),
+        ("request", ['endsWith("updateList")', 'k in ["path", "body"]', 'k in ["name", "description", "icon", "parentId", "query"]']),
+        ("request", ['endsWith("addBookmarkToList")', 'k == "path"']),
+    ],
+    "livres": [
+        ("request", ['endsWith("createCollection")', 'k in ["path", "body"]', 'k in ["name", "icon", "description"]']),
+        ("request", ['endsWith("updateCollection")', 'k in ["path", "body"]', 'k in ["name", "icon", "description"]']),
+        ("request", ['endsWith("addBooksToCollection")', 'k in ["path", "body"]', 'k in ["bookIds"]']),
+        ("request", ['endsWith("setReadStatus")', 'k in ["path", "body"]', 'k in ["bookIds", "status", "startedAt", "finishedAt"]']),
+        ("request", ['endsWith("setRating")', 'k in ["path", "body"]', 'k in ["bookIds", "rating"]']),
+        ("request", ['endsWith("saveFileProgress")', 'k in ["path", "body"]', 'k in ["percentage", "cfi", "pageNumber", "source", "positionSeconds"]']),
+    ],
     "taches": [  # PLT-1196 : PATCH de la seule liste de champs revue, jamais le titre ni le texte
         ("request", ['endsWith("updateTask")', 'k in ["path", "body"]', 'k == "task"', 'size(mcp.params.arguments.body) >= 1',
                      'k in ["done", "due_date", "repeat_after", "repeat_mode", "priority"] && mcp.params.arguments.body[k] != null']),
@@ -1233,6 +1256,10 @@ MODULE_EXTRAS = {
         ("request", ['endsWith("runSql")', '(?i)_grist', '(?i:select)']),
     ],
     "galerie": [
+        ("request", ['endsWith("createAlbum")', 'k in ["path", "body"]', 'k in ["albumName", "description"]']),
+        ("request", ['endsWith("updateAlbum")', 'k in ["path", "body"]', 'k in ["albumName", "description"]']),
+        ("request", ['endsWith("addToAlbum")', 'k in ["path", "body"]', 'k in ["ids"]']),
+        ("request", ['endsWith("updateAsset")', 'k in ["path", "body"]', 'k in ["isFavorite", "description", "rating"]']),
         ("request", ['"withExif": true']),
         ("response", ['"searchPhotos", "searchPhotosByText"', '"ville"', 'a.exifInfo.city', 'a.exifInfo.latitude']),
         ("response", ['"getPhoto"', '"ville"', 'a.exifInfo.city']),
@@ -1277,6 +1304,19 @@ if re.search("delete|approve|reschedule|upload|design|campaign|stock|image|trigg
     errors.append("brouillons: outil de publication, de suppression, de visuel ou de statistique admis")
 MODULES['musique'] = ('polyfin-musique-openapi.json', '/rest', ['getPlaylists', 'getPlaylist', 'search3', 'getArtists', 'getArtist', 'getAlbum', 'getSong', 'getGenres', 'getAlbumList2', 'getSongsByGenre', 'getRandomSongs', 'getStarred2'], ['createPlaylist', 'updatePlaylist'], '^[A-Za-z0-9]{16}$', None)
 RAKAZO['musique'] = ('musique', 'mcp-musique', {'musique': (' '.join(MODULES['musique'][2] + MODULES['musique'][3]), 'openapi https://tv.smadja.dev /config/polyfin-musique-openapi.json', None)})
+# « Ma cuisine » : seuls les champs annonces sont ecrits (la passerelle ne valide pas le corps, le traducteur le relaie tel quel).
+CUISINE_ARG_GUARDS = [('mcp.params.name.endsWith("%s") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) && '
+                       'has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == map && mcp.params.arguments.body.all(k, k in %s))') % (tool, json.dumps(fields))
+                      for tool, fields in (("createRecipe", ["name"]),
+                                           ("updateRecipe", ["name", "description", "recipeYield", "recipeIngredient", "recipeInstructions"]),
+                                           ("addMealPlanEntry", ["date", "entryType", "recipeId", "title", "text"]),
+                                           ("createShoppingList", ["name"]),
+                                           ("addShoppingItem", ["shoppingListId", "note", "quantity"]),
+                                           ("checkShoppingItem", ["shoppingListId", "checked", "quantity", "note", "position", "foodId", "unitId", "labelId"]))]
+# addRecipeToShoppingList : le corps est une liste, chaque element est borne aux champs annonces.
+CUISINE_ARG_GUARDS.append('mcp.params.name.endsWith("addRecipeToShoppingList") && !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) && '
+                          'has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == list && '
+                          'mcp.params.arguments.body.all(i, type(i) == map && i.all(k, k in ["recipeId", "recipeIncrementQuantity"])))')
 for _n, (_f, _srv, _r, _w, _rx, _loc) in MODULES.items():
     if re.search("delete|reset|remove|import|export|signup|login|admin|webhook|token|teams?|share", " ".join(_r + _w), re.I):
         errors.append(f"{_n}: suppression, administration, jeton ou utilisateur admis")
@@ -1608,7 +1648,7 @@ for route in routes:
     # Modules a cle collee avec garde ou filtre de reponse en plus de la garde de cle (D-2026-12-29-03) : la cle reste en tete,
     # les autres processeurs sont verifies sur des elements exiges (le CEL n'est pas evalue ici).
     if name in MODULE_EXTRAS:
-        extras, processors = (processors, []) if name in ("galerie", "tableaux", "taches") else (processors[1:], processors[:1])
+        extras, processors = (processors, []) if name in ("galerie", "tableaux", "taches", "favoris", "livres") else (processors[1:], processors[:1])
         wanted = MODULE_EXTRAS[name]
         if len(extras) != len(wanted) or any(
                 g.get("kind") != "expression" or not all(w in " ".join((g.get("condition", "") + " " + g.get("transform", "")).split()) for w in req)
@@ -1622,6 +1662,7 @@ for route in routes:
                        if name in PLATEFORME
                        else LINEAR_READ_GUARDS if name == "optio" else RECETTES_GUARDS if name == "recettes" else [] if name in CALCULEES or name == "galerie"
                        else MUSIQUE_ARG_GUARDS if name == "musique"
+                       else CUISINE_ARG_GUARDS if name == "cuisine"
                        else ['!default(request.headers["x-cle-personnelle"], "").matches(r"'+MODULES[name][4]+'")'] if name in MODULES
                        else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"

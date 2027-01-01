@@ -61,7 +61,7 @@ def outil(chemin, nom, args, cle=None):
 abo = lambda args={}, cle=CLE: outil("/abonnements/mcp", "analyser_abonnements", args, cle)
 ech = lambda args: outil("/echeances/mcp", "calculer_echeances", args)
 
-for chemin, nom in (("/abonnements/mcp", "analyser_abonnements"), ("/echeances/mcp", "calculer_echeances")):
+for chemin, nom in (("/abonnements/mcp", "analyser_abonnements"), ("/echeances/mcp", "calculer_echeances"), ("/gain/mcp", "comparer_options")):
     check([t["name"] for t in post(chemin, "tools/list")[1]["result"]["tools"]] == [nom], f"{chemin} : un seul outil")
     check(post(chemin, "initialize", {"protocolVersion": "2025-06-18"})[1]["result"]["protocolVersion"] == "2025-06-18", "initialize")
     check(post(chemin, "notifications/initialized", mid=None)[0] == 202, "notification 202")
@@ -129,5 +129,48 @@ r = calcul(*[(v.dt.date(2026, m, 5), 6000 + 137 * m * (-1) ** m) for m in range(
 check([(x["genre"], x["paiements_vus"]) for x in r["lignes"]] == [("facture", 12)], f"facture et régularisation : {r}")
 r = calcul(*[(D + v.dt.timedelta(days=i % 700), 150 + i % 3) for i in range(601)])
 check(not r["lignes"] and r["non_analyses"][0]["achats"] == 601, "trop d'achats : dit, pas calculé")
+
+
+# PLT-1197 : les cas de po. Temps à 20 €/h, livraison sans trajet.
+def opt(mode, prix=None, frais=0, minutes=0, km=0, **plus):
+    o = {"nom": mode, "mode": mode, "frais": frais, "minutes": minutes, "km": km, **plus}
+    return o if prix is None else {**o, "prix": prix}
+
+
+def gagnant(*options, **args):
+    s, r = outil("/gain/mcp", "comparer_options", {"options": list(options), **args})
+    check(s == "OK", f"calcul refusé : {r}")
+    return r
+
+
+livre = opt("livraison", 80)
+r = gagnant(livre, opt("drive", 78, minutes=30, km=5, cout_km=0.3))
+check(r["meilleure"] == "livraison" and r["classement"][1]["total"] == 89.5, f"livraison gagnante : {r}")
+r = gagnant(opt("livraison", 95), opt("drive", 70, minutes=30, km=5, cout_km=0.3), opt("rayons", 68, minutes=75, km=5, cout_km=0.3))
+check(r["meilleure"] == "drive" and [x["mode"] for x in r["classement"]] == ["drive", "rayons", "livraison"]
+      and "au total" in r["explication"], f"drive gagnant : {r}")
+r = gagnant(opt("livraison", 120), opt("drive", 110, minutes=30), opt("rayons", 80, minutes=75))
+check(r["meilleure"] == "rayons" and r["classement"][0]["detail"] == {"prix": 80, "frais": 0, "trajet": 0, "temps": 25}, f"rayons gagnants : {r}")
+r = gagnant(opt("rayons", 60, minutes=60), opt("drive", 70, minutes=30), opt("livraison", 80))
+check([x["mode"] for x in r["classement"]] == ["livraison", "drive", "rayons"] and "bouger le moins" in r["explication"], f"égalité : {r}")
+r = gagnant(livre, opt("drive", minutes=30), {"nom": "Marché", "mode": "rayons", "prix": 1, "frais": 0, "minutes": 5, "km": 3})
+check(r["meilleure"] == "livraison" and [x["manque"] for x in r["inconnues"]] == [["prix"], ["cout_km"]] and "Marché" in r["explication"],
+      f"prix manquant : {r}")
+r = gagnant(opt("livraison"), opt("drive"))
+check(r["meilleure"] is None and not r["classement"] and len(r["inconnues"]) == 2, f"rien de chiffré : {r}")
+# 70 € de stock et 18 € de trajet : il faut plus de 25,7 % d'écart.
+for prix, mode in ((51.99, "drive"), (52.01, "livraison")):
+    check(gagnant(opt("livraison", 70), opt("drive", prix, minutes=54))["meilleure"] == mode, f"seuil du stock : {prix}")
+# Le stock sort du panier livré : il passe sous le seuil et paie 3,99 € de frais, ce qui annule l'écart.
+r = gagnant(opt("livraison", 100), opt("drive", 99, frais=3.99, minutes=0))
+check(r["meilleure"] == "livraison" and r["classement"][1]["total"] == 102.99, f"frais du reste livré : {r}")
+check(gagnant(opt("livraison", 80), opt("drive", 70, minutes=30), valeur_heure=30)["meilleure"] == "livraison", "valeur de l'heure réglable")
+r = gagnant(opt("actuel", 600), opt("changement", 480, frais=30, minutes=45))
+check(r["meilleure"] == "changement" and r["classement"][0]["total"] == 525, f"contrat : {r}")
+for args in ({}, {"options": [livre]}, {"options": [livre, opt("drive", -1)]}, {"options": [livre, opt("drive", True)]},
+             {"options": [livre, opt("drive", "70")]}, {"options": [livre, opt("drive", float("nan"))]},
+             {"options": [livre, opt("drive", float("inf"))]}, {"options": [livre, opt("avion", 1)]}, {"options": [livre, livre], "valeur_heure": -1}):
+    check(outil("/gain/mcp", "comparer_options", args)[0] == "REFUS", f"comparaison refusée : {args}")
+check(not vues, "la comparaison ne lit pas Sure")
 print("VIE_COURANTE_MCP=" + ("FAIL " + "; ".join(fails) if fails else "PASS"))
 sys.exit(bool(fails))

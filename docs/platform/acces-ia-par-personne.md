@@ -66,11 +66,12 @@ Chaque geste est une PR. `tests/harness/agentgateway-personne-test.sh` refuse un
   tous les comptes : une seule doit correspondre, celle du compte voulu. Ne rien copier d'autre que l'identifiant
   `p-…`.
 - **Ajouter.** Recopier les blocs `p-…` de `personnes-keys.yaml`, `eso-k8s-reader-rbac.yaml`, `resources.yaml` (clé et
-  `envFrom`) et `postmill/externalsecret.yaml`. Ajouter `<id>=<plafond>` à `checksum/agentgateway-personnes`. La
-  personne peut se connecter avant ou après.
-- **Changer de niveau.** Deux valeurs dans `resources.yaml`, contrôlées par le test : `amount` de la clé et
-  `checksum/agentgateway-personnes`. La passerelle redémarre (courte coupure pour tous) et garde la consommation du
-  jour. Elle sait aussi relire son fichier sans redémarrer, mais ce n'est pas assez prouvé pour s'y fier.
+  `envFrom`), `postmill/externalsecret.yaml` et `agentgateway-usage-rules.yaml` (plafond de l'alerte). Ajouter
+  `<id>=<plafond>` à `checksum/agentgateway-personnes`. La personne peut se connecter avant ou après.
+- **Changer de niveau.** Trois valeurs, contrôlées par le test : dans `resources.yaml`, `amount` de la clé et
+  `checksum/agentgateway-personnes` ; dans `agentgateway-usage-rules.yaml`, le plafond de l'alerte. La
+  passerelle redémarre (courte coupure pour tous) et garde la consommation du jour. Elle sait aussi
+  relire son fichier sans redémarrer, mais ce n'est pas assez prouvé pour s'y fier.
 - **Révoquer.** Retirer les mêmes blocs. Pour la dernière personne, retirer aussi `personnes-keys.yaml` (fichier et
   ligne de `kustomization.yaml`), l'annotation `checksum/agentgateway-personnes`, tout l'ExternalSecret
   `postmill-llm-personnes` et `PERSONS_DIR` du Deployment de Postmill (sinon la boucle d'attente réessaie toutes les 10
@@ -132,10 +133,12 @@ les autres : une clé unique ne permet pas de réserver une part par service.
   une erreur de limite, sans dire quand réessayer. Rakazo a affiché « 429 budget exceeded » le 26/12/2026. Aucun
   service ne donne une phrase claire en français.
 - **Débloquer.** Monter le niveau (« Gestes ») : effet dès le redémarrage de la passerelle, sans attendre minuit.
-- **Prévenir à 80 %.** Fonction native, lue dans le code, ni posée ni essayée : un second budget sur la même clé, à 80
-  % du niveau, avec `onBudgetExceeded: Audit`. Il ne bloque rien ; la passerelle écrit un avertissement avec
-  l'identifiant. Il reste à choisir qui le reçoit : seules les alertes `critical` arrivent au téléphone de Paul, et
-  rien n'écrit à la personne.
+- **Prévenir à 80 %.** L'alerte `IaPersonneQuotaEleve` (`agentgateway-usage-rules.yaml`) compare la mesure des 24
+  dernières heures au plafond. Gravité `warning` : Paul la reçoit dans le résumé silencieux du téléphone,
+  sans l'identifiant ; rien n'écrit à la personne. Les 24 heures glissantes peuvent additionner deux jours de quota :
+  l'alerte peut donc venir trop tôt. Après un redémarrage de la passerelle, la mesure est basse et l'alerte peut venir
+  tard. Écarté : un
+  second budget `onBudgetExceeded: Audit` donne le compte exact, mais écrit seulement dans le journal de la passerelle.
 - **Cache.** Pas de réglage en `Tokens` : la passerelle débite le total rendu par le fournisseur. Pour MiniMax, ce
   total contient les lectures de cache. Un budget en `USD` compterait le cache à son tarif réduit (lu dans le code, non
   essayé), mais demande un `modelCatalog`, absent ici. À étudier avant de brancher un agent, qui relit beaucoup de
@@ -149,18 +152,16 @@ La passerelle ne connaît alors que le service. Un en-tête `x-user` serait cru 
 2. le service transmet le jeton signé d'Authentik. La passerelle sait le vérifier (`jwtAuth`) et compter par `jwt.sub`,
    mais en mémoire seulement, car les budgets durables n'existent que pour les clés. Lu dans le code, non essayé.
 
-**Rakazo, puis LibreChat** (non faits) :
+**Rakazo** (non fait ; LibreChat est retiré) :
 
-1. Poser l'alerte à 80 % et décider du comptage du cache. Ajouter à la clé l'alias du service (Rakazo, puis LibreChat),
-   et choisir un niveau adapté à un agent.
-2. Admettre dans le contrat la copie d'une clé générée, puis ajouter `llm-rakazo--<id>` et `llm-librechat--<id>`.
+1. L'alerte à 80 % est posée. Décider du comptage du cache. Ajouter à la clé l'alias de Rakazo, et
+   choisir un niveau adapté à un agent.
+2. Admettre dans le contrat la copie d'une clé générée, puis ajouter `llm-rakazo--<id>`.
 3. Rakazo : poser la clé dans la connexion de modèle personnelle du compte. `owner-model.mjs` le fait pour le
    propriétaire, avec le mot de passe d'application de ce compte : impossible pour un autre compte. À trouver d'abord :
    une pose sans mot de passe, liée au `sub`.
-4. LibreChat : `apiKey: user_provided` accepte une clé par compte, saisie par la personne. La poser sans saisie reste à
-   prouver ; sinon, garder la clé du service.
-5. Prouver avec deux comptes de test : un dépassement dans Postmill bloque le second service, pour cette personne seule.
-6. Seulement ensuite, la clé de la personne remplace pour elle la clé commune du service.
+4. Prouver avec deux comptes de test : un dépassement dans Postmill bloque le second service, pour cette personne seule.
+5. Seulement ensuite, la clé de la personne remplace pour elle la clé commune du service.
 
 ## Écarté
 

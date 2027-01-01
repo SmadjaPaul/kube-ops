@@ -460,7 +460,9 @@ alertmanager:
   # and reach Alertmanager as files through External Secrets.
   config:
     global:
-      resolve_timeout: 5m
+      # Lifetime of alerts posted without endsAt (falcosidekick, PLT-1188):
+      # it must stay above the FalcoCritical route group_interval (1 h).
+      resolve_timeout: 2h
     inhibit_rules:
       - source_matchers: ['severity = critical']
         target_matchers: ['severity =~ warning|info']
