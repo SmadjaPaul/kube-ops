@@ -1,7 +1,8 @@
 # API de lecture Orilue (PLT-1021, activation PLT-1179)
 
 Statut : **activée dans Git le 31/12/2026** (go de Paul, données fictives seulement) : rôles, migrations `0001` à `0009`, client
-Authentik et un pod. `NOT_TESTED` : un jeton réel d'Authentik. Aucune donnée réelle avant la preuve d'isolation et l'accord de Paul.
+Authentik et un pod. `RUNTIME` le 31/12/2026 : image tirée, base jointe, pod prêt (`app-orilue` `Synced` et `Healthy`).
+`NOT_TESTED` : un jeton réel d'Authentik. Aucune donnée réelle avant la preuve d'isolation et l'accord de Paul.
 La preuve d'isolation est le ticket PLT-1022.
 
 Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
@@ -16,7 +17,7 @@ Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-ima
 | `k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-api.yaml` | client Authentik `orilue-api`, portée `orilue.read`, groupe `test-users` |
 
 Le contrat `tests/harness/orilue-api-dormant-contract-test.sh` joue en CI. Il exige toujours une image épinglée par digest.
-Tant que sa variable `dormant` vaut 1, il refuse tout import et tout replica. Il compare aussi les réglages de l'API et le
+Sa variable `dormant` vaut 0 depuis l'activation ; à 1, il refuse tout import et tout replica. Il compare aussi les réglages de l'API et le
 client Authentik.
 
 ## Réglages
@@ -55,7 +56,7 @@ Il n'y a pas de route de santé : les sondes testent le port 8080.
 
 Le paquet `ghcr.io/smadjapaul/orilue-api` refuse la lecture anonyme (vérifié le 22/12/2026). L'ExternalSecret `orilue-api-ghcr-pull`
 reprend le modèle de `factory-review` et d'`optio` : clé Doppler existante `APP_FACTORY_ARC_GHCR_READ_TOKEN`, aucun secret à créer.
-`NOT_TESTED` : le droit de ce jeton sur ce paquet. Si le pod reste en `ImagePullBackOff`, Paul contrôle que ce jeton a
+L'image a été tirée le 31/12/2026. Si un pod reste en `ImagePullBackOff`, Paul contrôle que ce jeton a
 `read:packages` et que son compte lit le paquet.
 
 ## Pourquoi un service permanent, et son coût

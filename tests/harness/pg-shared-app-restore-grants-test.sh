@@ -231,4 +231,36 @@ eq orilue_fdw_usage "select has_foreign_data_wrapper_privilege('orilue', 'postgr
 # Limite documentée dans le runbook : les commentaires SQL ne sont pas restaurés.
 eq orilue_no_comment "select obj_description('articles'::regclass, 'pg_class') is null" t
 
+# --- orilue à deux propriétaires (PLT-1179) : la restauration manuelle du runbook garde propriétaires,
+# droits et RLS ; l'ancienne commande, avec --no-owner --role, change le propriétaire.
+src -U postgres -c 'create role orilue_owner nologin' -c 'create role orilue_runtime nologin'
+src -U postgres -d orilue <<'SQL'
+create schema orilue authorization orilue_owner;
+set role orilue_owner;
+create table orilue.private_record (id int primary key);
+insert into orilue.private_record values (1), (2);
+alter table orilue.private_record enable row level security;
+alter table orilue.private_record force row level security;
+grant usage on schema orilue to orilue_runtime;
+grant select on orilue.private_record to orilue_runtime;
+SQL
+"$bindir/pg_dump" -Fc -h "$work/source/sock" -U postgres -d orilue -f "$work/orilue-superuser.dump"
+target="$work/orilue/restore/sock"
+"$bindir/psql" -X -q -v ON_ERROR_STOP=1 -h "$target" -U postgres -c 'create role orilue_owner nologin' \
+  -c 'create role orilue_runtime nologin' -c 'create database ancienne owner orilue' -c 'create database neuve owner orilue'
+"$bindir/pg_restore" --no-owner --no-comments --role=orilue -h "$target" -U postgres -d ancienne \
+  "$work/orilue-superuser.dump" >/dev/null 2>&1 || true
+"$bindir/pg_restore" --exit-on-error -h "$target" -U postgres -d neuve "$work/orilue-superuser.dump" ||
+  fail "reason=orilue_two_owners_restore"
+dst() { "$bindir/psql" -X -At -v ON_ERROR_STOP=1 -h "$target" -U postgres -d "$dst_db" -c "$1"; }
+owner="select relowner::regrole from pg_class where oid = 'orilue.private_record'::regclass"
+dst_db=ancienne
+eq orilue_old_command_changes_owner "$owner" orilue
+dst_db=neuve
+eq orilue_owner "$owner" orilue_owner
+eq orilue_rows "select count(*) from orilue.private_record" 2
+eq orilue_rls "select relrowsecurity and relforcerowsecurity from pg_class where oid = 'orilue.private_record'::regclass" t
+eq orilue_runtime "select has_table_privilege('orilue_runtime', 'orilue.private_record', 'select') and not has_table_privilege('orilue', 'orilue.private_record', 'select')" t
+eq orilue_other_owner "select relowner::regrole from pg_class where oid = 'articles'::regclass" orilue
+
 echo "PG_SHARED_RESTORE_GRANTS=PASS server=$("$bindir/postgres" --version | awk '{print $3}')"

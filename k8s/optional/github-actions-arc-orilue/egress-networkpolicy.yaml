@@ -1,0 +1,53 @@
+# Default deny egress for every pod of the namespace (an egress policy selecting a pod denies all
+# other egress). Allowed: DNS, GitHub (job protocol, checkout, tools of mise.lock), PyPI, and the two
+# hosts the isolation tests download from: conda-forge (PostgreSQL 18) and the dbt driver CDN.
+# The LAN (10.0.0.0/8) and the Kubernetes API are not allowed. PLT-1182.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: arc-runners-orilue-egress
+  namespace: arc-runners-orilue
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+  labels:
+    app.kubernetes.io/part-of: github-actions-arc
+    policy-type: github-actions-arc
+spec:
+  description: "Orilue ARC runners: DNS, GitHub, PyPI, conda-forge and the dbt driver CDN only"
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: github.com
+        - matchName: api.github.com
+        - matchName: codeload.github.com
+        - matchName: objects.githubusercontent.com
+        - matchName: objects-origin.githubusercontent.com
+        - matchName: github-releases.githubusercontent.com
+        - matchName: github-registry-files.githubusercontent.com
+        - matchName: release-assets.githubusercontent.com
+        - matchName: raw.githubusercontent.com
+        - matchPattern: "*.actions.githubusercontent.com"
+        - matchPattern: "*.blob.core.windows.net"
+        # PostgreSQL 18 server binaries: the runner has no root, so no apt.
+        - matchName: conda.anaconda.org
+        # dbt downloads its PostgreSQL driver here at the first run and checks its checksum.
+        - matchName: public.cdn.getdbt.com
+        - matchName: pypi.org
+        - matchName: files.pythonhosted.org
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

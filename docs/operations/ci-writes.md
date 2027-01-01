@@ -168,7 +168,7 @@ porte pas sur 24 h.
 - Le cache `homelab-infra-ci-tf-plugin-cache` est un PVC partagé, pas celui d'un
   runner : il compte dans son namespace, pas dans le workload, et ne déclenche pas
   l'alerte « non attribué ».
-- `arc-runners-ha-config`, `arc-runners-atlas` et `arc-runners-devices` ne font pas partie des cinq workloads :
+- `arc-runners-ha-config`, `arc-runners-atlas`, `arc-runners-devices` et `arc-runners-orilue` ne font pas partie des cinq workloads :
   le tableau les montre par namespace, les alertes ne les comptent pas.
 - Une série absente sur la fenêtre (workload ou namespace) s'affiche « aucune
   série » : c'est une absence, pas un zéro mesuré. Un zéro est un zéro observé.

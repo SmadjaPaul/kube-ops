@@ -32,6 +32,7 @@ spec:
           - path: k8s/optional/github-actions-arc-website
           - path: k8s/optional/github-actions-arc-atlas
           - path: k8s/optional/github-actions-arc-devices
+          - path: k8s/optional/github-actions-arc-orilue
           - path: k8s/optional/github-actions-arc-ha-config
           - path: k8s/optional/github-actions-arc-agent-harness
           - path: k8s/optional/github-actions-arc-kube-ops
