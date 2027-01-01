@@ -121,6 +121,11 @@ CREATE TABLE exercise_entries (id uuid PRIMARY KEY, user_id uuid NOT NULL, entry
 -- Comme l'amont : RLS active, la ligne n'est visible qu'à sa personne (paramètre de session).
 ALTER TABLE exercise_entries ENABLE ROW LEVEL SECURITY;
 CREATE POLICY select_policy ON exercise_entries FOR SELECT TO PUBLIC USING (user_id::text = current_setting('app.user_id', true));
+-- Comme l'amont : l'application a ses droits explicites ; une fonction SECURITY DEFINER reste ouverte à tous.
+GRANT USAGE ON SCHEMA public TO sparky_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sparky_app;
+CREATE FUNCTION public.find_user_by_email(p text) RETURNS uuid LANGUAGE sql SECURITY DEFINER
+  AS 'SELECT id FROM public."user" WHERE email = p';
 -- 1, 2 : admis ; 3 : banni ; 4, 5 : sujet partagé ; 6 : deux sujets ; 7 : sans lien ; 8 : sujet mal formé.
 INSERT INTO "user" SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, n || '@exemple.invalid', n = 3 FROM generate_series(1, 8) n;
 INSERT INTO account (user_id, provider_id, account_id) VALUES
@@ -166,6 +171,8 @@ sql postgres <<'SQL'
 CREATE ROLE orilue LOGIN;
 CREATE ROLE orilue_lecture LOGIN;
 CREATE ROLE sparky_admin LOGIN;
+CREATE ROLE sparky_app LOGIN;
+CREATE ROLE lecteur_tiers LOGIN;
 CREATE ROLE vikunja LOGIN;
 CREATE DATABASE orilue OWNER orilue;
 SQL
@@ -200,6 +207,18 @@ out="$(as orilue_lecture sparkyfitness -c 'SELECT * FROM orilue_lecture.comptes(
 sql vikunja <<<'GRANT DELETE ON public.tasks TO orilue_lecture;'
 grants_ko vikunja
 sql vikunja <<<'REVOKE DELETE ON public.tasks FROM orilue_lecture;'
+ok
+
+case_id=schema-public
+as sparky_app sparkyfitness -c 'SELECT count(*) FROM public."user"' >/dev/null || fail "l'application a perdu son accès"
+out="$(as orilue_lecture sparkyfitness -c "SELECT public.find_user_by_email('1@exemple.invalid')" 2>&1)" && fail "fonction amont appelable"
+grep -q 'permission denied for schema public' <<<"$out" || fail "refus inattendu : $out"
+# Un rôle qui ne tient USAGE que de PUBLIC : la tâche échoue et ne retire rien.
+sql sparkyfitness <<<'GRANT USAGE ON SCHEMA public TO PUBLIC; GRANT SELECT ON public.account TO lecteur_tiers;'
+grants_ko sparkyfitness
+as lecteur_tiers sparkyfitness -c 'SELECT count(*) FROM public.account' >/dev/null || fail "REVOKE non annulé"
+sql sparkyfitness <<<'REVOKE SELECT ON public.account FROM lecteur_tiers;'
+as sparky_admin sparkyfitness -f "$work/sql/sparkyfitness-grants.sql" >/dev/null 2>&1 || fail "rejeu"
 ok
 
 case_id=chargement

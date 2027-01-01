@@ -27,6 +27,10 @@ data:
     -- plpgsql : aucune dependance sur les colonnes, une migration de SparkyFitness n'est jamais bloquee.
     CREATE SCHEMA IF NOT EXISTS orilue_lecture;
     REVOKE ALL ON SCHEMA orilue_lecture FROM PUBLIC;
+    -- Sans cela orilue_lecture appellerait les fonctions amont ouvertes a tous (find_user_by_email, SECURITY DEFINER).
+    -- sparky_app recoit USAGE explicitement a chaque demarrage (grantPermissions.ts) ; sparky_admin possede la base.
+    -- Un revert Git ne rend pas ce droit : GRANT USAGE ON SCHEMA public TO PUBLIC;
+    REVOKE USAGE ON SCHEMA public FROM PUBLIC;
     -- Compte actif, un seul sujet Authentik, que nul autre compte ne porte. Reserve au proprietaire.
     CREATE OR REPLACE FUNCTION orilue_lecture.comptes() RETURNS TABLE (id uuid, sujet text)
     LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $fn$
@@ -71,7 +75,7 @@ data:
       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
       WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
         AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
-        AND has_schema_privilege('orilue_lecture', n.oid, 'USAGE')
+        AND (n.nspname = 'public' OR has_schema_privilege('orilue_lecture', n.oid, 'USAGE'))
         AND (has_column_privilege('orilue_lecture', c.oid, a.attnum, 'SELECT')
           OR has_column_privilege('orilue_lecture', c.oid, a.attnum, 'INSERT, UPDATE')
           OR has_table_privilege('orilue_lecture', c.oid, 'DELETE, TRUNCATE'));
@@ -81,6 +85,16 @@ data:
       IF EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = 'orilue_lecture' AND (r.rolsuper OR r.rolbypassrls))
         OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = 'orilue_lecture'::regrole) THEN
         RAISE EXCEPTION 'droits inattendus pour orilue_lecture : attribut ou appartenance';
+      END IF;
+      IF has_schema_privilege('orilue_lecture', 'public', 'USAGE') THEN
+        RAISE EXCEPTION 'droits inattendus pour orilue_lecture : USAGE sur public';
+      END IF;
+      -- Un role qui a des droits sur les tables de public sans USAGE propre perdrait l'acces : tout est annule.
+      SELECT string_agg(DISTINCT r.rolname, ' ') INTO found FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+        JOIN pg_roles r ON r.oid = a.grantee
+        WHERE c.relnamespace = 'public'::regnamespace AND NOT has_schema_privilege(r.oid, 'public', 'USAGE');
+      IF found IS NOT NULL THEN
+        RAISE EXCEPTION 'droits inattendus apres REVOKE : % perdrait USAGE sur public', found;
       END IF;
       SELECT string_agg(p.proname, ' ' ORDER BY p.proname COLLATE "C") INTO found FROM pg_proc p
         WHERE p.pronamespace = 'orilue_lecture'::regnamespace AND has_function_privilege('orilue_lecture', p.oid, 'EXECUTE');
