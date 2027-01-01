@@ -39,7 +39,6 @@ spec:
             - name: OIDC_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
             - {name: TEMP_DIR, value: /tmp}
-            - {name: GNUPGHOME, value: /tmp/gnupg}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -64,7 +63,6 @@ spec:
             - name: OIDC_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
             - {name: TEMP_DIR, value: /tmp}
-            - {name: GNUPGHOME, value: /tmp/gnupg}
           ports:
             - {name: http, containerPort: 7777}
           securityContext:
@@ -133,7 +131,6 @@ spec:
             - name: OIDC_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
             - {name: TEMP_DIR, value: /tmp}
-            - {name: GNUPGHOME, value: /tmp/gnupg}
           ports:
             - {name: smtp, containerPort: 20381}
           securityContext:
@@ -197,7 +194,6 @@ spec:
             - name: OIDC_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
             - {name: TEMP_DIR, value: /tmp}
-            - {name: GNUPGHOME, value: /tmp/gnupg}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
