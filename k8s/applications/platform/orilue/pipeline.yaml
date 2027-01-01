@@ -44,10 +44,11 @@ data:
     SET row_security = off;
     -- Seuls les comptes admis sortent de la source : un proprietaire inconnu est refuse.
     CREATE TEMP VIEW owners AS
-      SELECT u.id, min(a.account_id) AS subject FROM public."user" u JOIN public.account a ON a.user_id = u.id AND a.provider_id = 'authentik'
-      WHERE u.banned IS NOT TRUE
-      GROUP BY u.id HAVING count(DISTINCT a.account_id) = 1 AND min(a.account_id) ~ '^[0-9a-f]{64}$'
-        AND NOT EXISTS (SELECT 1 FROM public.account o WHERE o.provider_id = 'authentik' AND o.account_id = min(a.account_id) AND o.user_id <> u.id);
+      SELECT c.id, c.subject FROM (
+        SELECT u.id, min(a.account_id) AS subject FROM public."user" u JOIN public.account a ON a.user_id = u.id AND a.provider_id = 'authentik'
+        WHERE u.banned IS NOT TRUE GROUP BY u.id HAVING count(DISTINCT a.account_id) = 1) c
+      WHERE c.subject ~ '^[0-9a-f]{64}$'
+        AND NOT EXISTS (SELECT 1 FROM public.account o WHERE o.provider_id = 'authentik' AND o.account_id = c.subject AND o.user_id <> c.id);
     -- Sujets en double (plusieurs comptes, ou plusieurs sujets pour un compte) : voir le chargement.
     CREATE TEMP VIEW ambiguous AS
       SELECT DISTINCT a.account_id AS subject FROM public.account a JOIN public.account o ON o.provider_id = 'authentik'
