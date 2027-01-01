@@ -91,7 +91,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
      "jeux": {client: "mcp-jeux", targets: [["jeux", "https://jeux.smadja.dev"]]},
      "favoris": {client: "mcp-favoris", targets: [["favoris", "http://web.karakeep.svc.cluster.local:3000"]]},
      "tableaux": {client: "mcp-tableaux", targets: [["tableaux", "https://grist.smadja.dev"]]},
-     "taches": {client: "mcp-taches", targets: [["taches", "https://tasks.smadja.dev"]]},
+     "taches": {client: "mcp-taches", targets: [["taches", "https://tasks.smadja.dev"], ["echeances", "http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000/echeances/mcp"]]},
      "podcasts": {client: "mcp-podcasts", targets: [["podcasts", "https://podcasts.smadja.dev"]]},
      "messagerie": {client: "mcp-messagerie", targets: [["messagerie", "https://matrix.smadja.dev"]]},
      "brouillons": {client: "mcp-brouillons", targets: [["postmill", "http://postmill.postmill.svc.cluster.local/api/mcp"]]},

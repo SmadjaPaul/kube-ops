@@ -181,6 +181,13 @@ spec:
             app.kubernetes.io/name: essai-cartes-mcp
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
+    # Everyday-life calculations, read only (PRD-243 to PRD-245): route `taches`.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app.kubernetes.io/name: vie-courante-mcp
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
     # Mail MCP adapter, read only (D-2026-12-23-05).
     - toEndpoints:
         - matchLabels:
