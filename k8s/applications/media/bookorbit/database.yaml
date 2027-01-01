@@ -6,14 +6,13 @@ metadata:
   name: bookorbit-postgresql
   namespace: media
 spec:
-  # Sauvegarde de la base seule, sans les livres (décision de po du 01/01/2027, PRD-124) : archive WAL et
-  # ScheduledBackup vers R2 (backup-r2.yaml, backup.yaml). Longhorn reste exclu : les livres ne sont pas sauvegardés.
-  # CNPG ajoute les étiquettes au PVC mais n'en retire pas : `disabled` remplace la valeur déjà posée.
+  # Base seule sauvegardée (D-2027-01-01-02, PRD-124) : archive WAL et ScheduledBackup vers R2 (backup-r2.yaml,
+  # backup.yaml), et Longhorn offsite comme Vikunja (classe IRREPLACEABLE). Les fichiers de livres restent exclus.
   inheritedMetadata:
     labels:
       recurring-job.longhorn.io/source: enabled
-      recurring-job-group.longhorn.io/no-backup: enabled
-      recurring-job-group.longhorn.io/offsite: disabled
+      recurring-job-group.longhorn.io/default: enabled
+      recurring-job-group.longhorn.io/offsite: enabled
   instances: 1
   # Rôle borné de la tâche des clés des assistants (assistant.yaml). Ses droits sont posés par le propriétaire de la
   # base ; mot de passe fait dans le cluster.

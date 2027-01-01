@@ -1,4 +1,4 @@
-# PRD-124 : sauvegarde de la base bookorbit-postgresql seule (sans les livres ni /appdata), archive WAL
+# D-2027-01-01-02 (PRD-124) : sauvegarde de la base bookorbit-postgresql seule (sans les livres ni /appdata), archive WAL
 # et sauvegardes de base sur Cloudflare R2, bucket homelab-backup-cnpg, prefixe bookorbit/ (modèle vikunja, PLT-221).
 #
 # Identite : l'ecrivain du bucket (Object Read & Write sur homelab-backup-cnpg), deja utilise par vikunja.
