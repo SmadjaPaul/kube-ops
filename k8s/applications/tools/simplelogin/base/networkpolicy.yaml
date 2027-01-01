@@ -16,10 +16,10 @@ spec:
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: simplelogin, namespace: simplelogin}
+metadata: {name: simplelogin-web, namespace: simplelogin}
 spec:
   endpointSelector:
-    matchLabels: {app.kubernetes.io/name: simplelogin}
+    matchLabels: {app.kubernetes.io/component: web}
   egress:
     - toEndpoints:
         - matchLabels: {cnpg.io/cluster: simplelogin-db}
@@ -33,6 +33,27 @@ spec:
     - toCIDR: [1.1.1.1/32]
       toPorts:
         - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    # Courriers de l'application (verification de boite) : par le gouverneur, jamais direct.
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: gouverneur}
+      toPorts:
+        - ports: [{port: "2525", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-job-runner, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: job-runner}
+  egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: simplelogin-db}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/component: gouverneur}
+      toPorts:
+        - ports: [{port: "2525", protocol: TCP}]
 ---
 # Reception : le relais remet a l'email_handler. Envoi : SimpleLogin remet au gouverneur, lui seul sort vers Migadu.
 apiVersion: cilium.io/v2
@@ -47,6 +68,13 @@ spec:
       toPorts:
         - ports: [{port: "20381", protocol: TCP}]
   egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: simplelogin-db}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toCIDR: [1.1.1.1/32]
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
     - toEndpoints:
         - matchLabels: {app.kubernetes.io/component: gouverneur}
       toPorts:
@@ -75,7 +103,8 @@ spec:
     matchLabels: {app.kubernetes.io/component: gouverneur}
   ingress:
     - fromEndpoints:
-        - matchLabels: {app.kubernetes.io/name: simplelogin}
+        - matchExpressions:
+            - {key: app.kubernetes.io/component, operator: In, values: [web, email-handler, job-runner]}
       toPorts:
         - ports: [{port: "2525", protocol: TCP}]
   egress:

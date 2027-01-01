@@ -18,6 +18,7 @@ import sys
 import time
 
 DONE_FOLDER = "Traites"
+REJECT_FOLDER = "Rejetes"
 HEARTBEAT = os.environ.get("HEARTBEAT_FILE", "/tmp/battement")
 CANDIDATE_HEADERS = ("X-Original-To", "Delivered-To", "Envelope-To", "X-Envelope-To", "X-Forwarded-To", "To", "Cc")
 
@@ -46,12 +47,34 @@ def envelope_sender(msg):
 
 
 def deliver(raw, msg, cfg):
+    """Remet le message a l'email_handler. Retour : "remis", "sans-destinataire" ou "refuse" (5xx : alias inconnu ou
+    message refuse, inutile de le rejouer). Une erreur reseau ou 4xx remonte : le message reste et sera rejoue."""
     rcpts = recipients(msg, cfg["domain"], cfg["user"].lower())
     if not rcpts:
         return "sans-destinataire"
-    with smtplib.SMTP(cfg["handler_host"], cfg["handler_port"], timeout=60) as s:
-        s.sendmail(envelope_sender(msg) if envelope_sender(msg) != "<>" else "", rcpts, raw)
+    sender = envelope_sender(msg)
+    try:
+        with smtplib.SMTP(cfg["handler_host"], cfg["handler_port"], timeout=60) as s:
+            s.sendmail(sender if sender != "<>" else "", rcpts, raw)
+    except smtplib.SMTPRecipientsRefused as exc:
+        codes = {code for code, _ in exc.recipients.values()}
+        if all(500 <= c < 600 for c in codes):
+            return "refuse"
+        raise
+    except smtplib.SMTPResponseException as exc:
+        if 500 <= exc.smtp_code < 600:
+            return "refuse"
+        raise
     return "remis"
+
+
+def archive(imap, uid, folder):
+    """Copie dans `folder` puis marque la suppression, seulement si la copie a reussi."""
+    typ, _ = imap.uid("COPY", uid, folder)
+    if typ != "OK":
+        return False
+    imap.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
+    return True
 
 
 def cycle(cfg):
@@ -59,6 +82,7 @@ def cycle(cfg):
     try:
         imap.login(cfg["user"], cfg["password"])
         imap.create(DONE_FOLDER)  # sans effet si le dossier existe
+        imap.create(REJECT_FOLDER)
         imap.select("INBOX")
         typ, data = imap.uid("SEARCH", None, "ALL")
         for uid in data[0].split():
@@ -70,9 +94,11 @@ def cycle(cfg):
             except (smtplib.SMTPException, OSError) as exc:
                 log("echec", uid=uid.decode(), erreur=type(exc).__name__)
                 continue  # le message reste dans la boite : nouvel essai au prochain tour
-            log("traite", uid=uid.decode(), resultat=outcome)
-            imap.uid("COPY", uid, DONE_FOLDER)
-            imap.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
+            folder = REJECT_FOLDER if outcome in ("refuse", "sans-destinataire") else DONE_FOLDER
+            if archive(imap, uid, folder):
+                log("traite", uid=uid.decode(), resultat=outcome, dossier=folder)
+            else:
+                log("copie-echec", uid=uid.decode(), dossier=folder)  # le message reste dans la boite
         imap.expunge()
         with open(HEARTBEAT, "w", encoding="utf-8") as fh:  # lu par la sonde : un tour reussi
             fh.write(str(int(time.time())))

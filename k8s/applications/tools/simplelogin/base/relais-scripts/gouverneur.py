@@ -135,12 +135,19 @@ class Reception(asyncio.Protocol):
         self.rcpts, self.mail_from = [], ""
 
 
+_budget_logged = False
+
+
 def send_one(conn, limit, limit_budget):
+    global _budget_logged
     with conn.cursor() as cur:
         used = sent_last_day(cur)
         if used >= limit_budget:
-            log("budget-atteint", envoyes=used, budget=limit_budget)
+            if not _budget_logged:  # une ligne par passage au budget, pas une toutes les 10 s
+                log("budget-atteint", envoyes=used, budget=limit_budget)
+                _budget_logged = True
             return False
+        _budget_logged = False
         cur.execute("SELECT id, expediteur, destinataires, contenu, essais FROM gouverneur.file "
                     "WHERE etat = 'attente' AND prochain <= now() ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED")
         row = cur.fetchone()
@@ -148,21 +155,33 @@ def send_one(conn, limit, limit_budget):
             return False
         mid, sender, rcpts, raw, tries = row
         env_from = os.environ.get("ENVELOPE_FROM") or os.environ["RELAY_USER"]
+        def reject(reason):
+            cur.execute("UPDATE gouverneur.file SET etat='rejete', essais=essais+1 WHERE id=%s", (mid,))
+            log("rejete", id=mid, raison=reason)
+
+        def postpone(reason):
+            cur.execute("UPDATE gouverneur.file SET essais=essais+1, prochain=now() + make_interval(secs => %s) WHERE id=%s",
+                        (next_delay(tries), mid))
+            log("report", id=mid, raison=reason)
+
         try:
             with smtplib.SMTP(os.environ["RELAY_HOST"], int(os.environ.get("RELAY_PORT", "587")), timeout=60) as s:
                 s.starttls()
                 s.login(os.environ["RELAY_USER"], os.environ["RELAY_PASSWORD"])
-                s.sendmail(env_from, rcpts, bytes(raw))
+                refused = s.sendmail(env_from, rcpts, bytes(raw))
+            if refused:  # une partie des destinataires refusee : le reste est parti, on le note
+                log("destinataires-refuses", id=mid, nombre=len(refused))
+        except smtplib.SMTPRecipientsRefused:
+            reject("tous-destinataires-refuses")
+            return True
         except smtplib.SMTPResponseException as exc:
             if 500 <= exc.smtp_code < 600:
-                cur.execute("UPDATE gouverneur.file SET etat='rejete', essais=essais+1 WHERE id=%s", (mid,))
-                log("rejete", id=mid, code=exc.smtp_code)
+                reject(f"smtp-{exc.smtp_code}")
                 return True
-            raise
+            postpone(f"smtp-{exc.smtp_code}")  # 4xx : temporaire, avec attente
+            return False
         except (smtplib.SMTPException, OSError) as exc:
-            cur.execute("UPDATE gouverneur.file SET essais=essais+1, prochain=now() + make_interval(secs => %s) WHERE id=%s",
-                        (next_delay(tries), mid))
-            log("report", id=mid, erreur=type(exc).__name__)
+            postpone(type(exc).__name__)
             return False
         cur.execute("INSERT INTO gouverneur.envoyes DEFAULT VALUES")
         cur.execute("DELETE FROM gouverneur.file WHERE id=%s", (mid,))

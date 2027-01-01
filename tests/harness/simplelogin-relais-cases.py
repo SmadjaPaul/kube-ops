@@ -37,6 +37,26 @@ class Relais(unittest.TestCase):
         self.assertEqual(relais.envelope_sender(msg()), "<>")
 
 
+class Archive(unittest.TestCase):
+    class Imap:
+        def __init__(self, copy):
+            self.calls, self.copy = [], copy
+
+        def uid(self, *args):
+            self.calls.append(args)
+            return (self.copy, [b""])
+
+    def test_copie_reussie_supprime(self):
+        imap = self.Imap("OK")
+        self.assertTrue(relais.archive(imap, b"7", "Traites"))
+        self.assertEqual(imap.calls[-1][0:2], ("STORE", b"7"))
+
+    def test_copie_refusee_ne_supprime_pas(self):
+        imap = self.Imap("NO")
+        self.assertFalse(relais.archive(imap, b"7", "Traites"))
+        self.assertTrue(all(c[0] != "STORE" for c in imap.calls))
+
+
 class Gouverneur(unittest.TestCase):
     def test_budget(self):
         self.assertEqual(gouverneur.budget(20), 14)
