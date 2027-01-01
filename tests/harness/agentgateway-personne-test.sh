@@ -74,6 +74,7 @@ def declaration(w):
     caps = sorted(f"{i}={k['budgets'][0]['limit'].get('amount')}" for k, i in zip(persons, ids) if k.get("budgets"))
     check(w["annotation"].split() == caps, f"checksum/agentgateway-personnes : {w['annotation']!r} au lieu de {' '.join(caps)!r} ; "
           "sans elle, un niveau change ou une cle revoquee n'est pas applique a coup sur")
+    check(sorted(w["alerte"]) == caps, f"agentgateway-usage-rules.yaml : plafonds de l'alerte {sorted(w['alerte'])} au lieu de {caps}")
     check(w["listed"] == bool(w["generated"]), "personnes-keys.yaml : charge par kustomization.yaml si et seulement s'il declare une cle")
     check(all(m.get("optional") is True for m in w["mounted"]), "envFrom : le Secret d'une personne bloque la passerelle")
     for d in w["generated"]:
@@ -100,6 +101,9 @@ depot = {
     "postmill": [e for d in docs("k8s/applications/catalog/postmill/externalsecret.yaml")
                  if d["metadata"]["name"] == "postmill-llm-personnes" for e in d["spec"]["data"]],
 }
+usage = docs("k8s/infrastructure/monitoring/prometheus-stack/agentgateway-usage-rules.yaml")[0]
+depot["alerte"] = [f"{r['labels']['api_key']}={r['expr'].removeprefix('vector(').removesuffix(')')}" for g in usage["spec"]["groups"]
+                   for r in g["rules"] if r.get("record") == "api_key:agentgateway_personne_plafond:jetons"]
 errors += declaration(depot)
 
 
@@ -115,19 +119,20 @@ def exemple(i):
                         "onBudgetExceeded": "Block"}]}
     return {"text": f'# niveaux-jetons: decouverte=200000\n- key: "${{{env(i)}:-}}"\n',
             "keys": [{"key": "$X", "metadata": {"name": "postmill", "owner": "postmill"}}, key], "generated": [generator, secret],
-            "listed": True, "annotation": f"{i}=200000", "rbac": [own + i], "mounted": [{"name": own + i, "optional": True}],
+            "listed": True, "annotation": f"{i}=200000", "alerte": [f"{i}=200000"], "rbac": [own + i], "mounted": [{"name": own + i, "optional": True}],
             "postmill": [{"secretKey": i, "remoteRef": {"key": own + i, "property": env(i)}}]}
 
 
 # Zero personne passe ; un reste a un seul endroit, ou une cle mal ecrite, est refuse.
 une = exemple("p-111111111111")
-zero = dict(une, text="", keys=une["keys"][:1], generated=[], listed=False, annotation="", rbac=[], mounted=[], postmill=[])
+zero = dict(une, text="", keys=une["keys"][:1], generated=[], listed=False, annotation="", alerte=[], rbac=[], mounted=[], postmill=[])
 check(declaration(une) == [], f"temoin : une declaration correcte est refusee {declaration(une)}")
 check(declaration(zero) == [], f"temoin : zero personne est refuse {declaration(zero)}")
-for part in ("generated", "listed", "annotation", "rbac", "mounted", "postmill"):
+for part in ("generated", "listed", "annotation", "alerte", "rbac", "mounted", "postmill"):
     check(declaration(dict(zero, **{part: une[part]})), f"temoin : zero personne, mais un reste est accepte ({part})")
     check(declaration(dict(une, **{part: zero[part]})), f"temoin : une personne incomplete est acceptee ({part})")
 check(declaration(dict(une, annotation="p-111111111111=500000")), "temoin : un niveau change sans l'annotation est accepte")
+check(declaration(dict(une, alerte=["p-111111111111=500000"])), "temoin : un plafond d'alerte different du quota est accepte")
 good = une["keys"][1]
 for what, bad in {
         "owner mal ecrit": dict(good, metadata={"name": good["metadata"]["name"], "owner": "persone"}),
