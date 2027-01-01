@@ -59,12 +59,32 @@ l'étape met le sien à `True`, dans l'ordre. Le contrat refuse un fichier impor
 
 Deux PR, avec les migrations entre elles.
 
-1. Première PR : remplacer l'image par celle de la fusion d'Orilue#30 ou d'une version suivante (le contrat refuse l'actuelle). Importer
-   `database/` dans `pg-shared-homelab/kustomization.yaml`, et ajouter `pg-orilue--mcp-reader` et `pg-orilue--mcp-writer` à son
-   `eso-k8s-reader-rbac.yaml`. Dans `cluster.yaml`, ajouter les rôles sans connexion `orilue_direction_writer` et `orilue_agent_reader`, et
-   les comptes `orilue_mcp_reader` (`inRoles: [orilue_agent_reader]`) et `orilue_mcp_writer` (`inRoles: [orilue_direction_writer]`).
-2. Un administrateur passe les migrations `0010` puis `0011`, comme dans [orilue-api.md](orilue-api.md), et donne `CONNECT` sur la base
-   aux deux comptes. Puis dbt ouvre `health_summary` et `tasks` à `orilue_agent_reader`.
+1. Première PR : importer `database/` dans `pg-shared-homelab/kustomization.yaml`, et ajouter `pg-orilue--mcp-reader` et
+   `pg-orilue--mcp-writer` à son `eso-k8s-reader-rbac.yaml`. Dans `cluster.yaml`, ajouter les rôles sans connexion
+   `orilue_direction_writer` et `orilue_agent_reader`, puis les deux comptes, chacun relié à son mot de passe :
+
+   ```yaml
+   - name: orilue_mcp_reader
+     ensure: present
+     login: true
+     superuser: false
+     createdb: false
+     createrole: false
+     inRoles: [orilue_agent_reader]
+     passwordSecret: {name: pg-orilue--mcp-reader}
+   - name: orilue_mcp_writer
+     ensure: present
+     login: true
+     superuser: false
+     createdb: false
+     createrole: false
+     inRoles: [orilue_direction_writer]
+     passwordSecret: {name: pg-orilue--mcp-writer}
+   ```
+
+2. Un administrateur recrée l'identité `orilue_migration`, retirée après la `0009`, passe les migrations `0010` puis `0011`, comme dans
+   [orilue-api.md](orilue-api.md), retire l'identité, et donne `CONNECT` sur la base aux deux comptes. Puis dbt ouvre `health_summary` et
+   `tasks` à `orilue_agent_reader`.
 3. Seconde PR : exclure
    `orilue-mcp` de `clusterwide-dns-kubeapi`. Importer `k8s/optional/orilue-mcp` dans `k8s/applications/platform/orilue/kustomization.yaml`,
    et l'ajouter aux `extraPaths` de son `argocd-app.yaml`.

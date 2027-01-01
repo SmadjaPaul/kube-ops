@@ -5,7 +5,7 @@ Authentik et un pod. `RUNTIME` le 31/12/2026 : image tirée, base jointe, pod pr
 `NOT_TESTED` : un jeton réel d'Authentik. Aucune donnée réelle avant la preuve d'isolation et l'accord de Paul.
 La preuve d'isolation est le ticket PLT-1022.
 
-Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
+Sources, dans le dépôt Orilue au commit `81596a5` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
 `src/orilue/entrypoints/api/`, `db/migrations/`, ADR 0011 et 0012.
 
 ## Contenu
@@ -139,8 +139,7 @@ Il n'y a ni Service ni route. PLT-1022 joint le pod par `port-forward`.
   `orilue_api` avec son mot de passe, ainsi que le Secret `pg-orilue--api` (`Orphan`). Pour tout retirer, avant les migrations : passer les
   quatre rôles à `ensure: absent`, puis supprimer le Secret à la main.
 - Après, arrêt immédiat : `replicas: 0`, fusionné dans Git. Argo CD supprime le pod.
-- Après, image fautive : remettre dans Git la référence précédente, digest compris. Pour la première image, il n'y en a pas :
-  `replicas: 0`.
+- Après, image fautive : remettre dans Git la référence précédente, digest compris (`f54a3b6` avant `81596a5`).
 - Migrations : aucun script de retour. Les laisser en place : sans pod, rien ne les utilise. L'ADR 0012 décrit le retrait des
   objets des `0007` à `0009`.
 - Après, retrait complet :
