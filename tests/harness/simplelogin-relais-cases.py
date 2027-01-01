@@ -39,6 +39,11 @@ class Relais(unittest.TestCase):
 
 
 class Reconcile(unittest.TestCase):
+    def test_plan_seul_par_defaut(self):
+        import os
+        self.assertNotIn("RECONCILE_APPLY", os.environ)
+        self.assertIn('{name: RECONCILE_APPLY, value: "0"}', open(os.path.join(os.path.dirname(__file__), "../../k8s/applications/tools/simplelogin/base/reconcile.yaml")).read())
+
     def test_compte_conforme_sans_changement(self):
         rows = [{"id": 1, "disabled": False, "random_alias_suffix": 1, "alias_generator": 1}]
         self.assertEqual(reconcile.plan(rows), [])

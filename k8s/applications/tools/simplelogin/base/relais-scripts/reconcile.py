@@ -3,9 +3,10 @@
 Une personne arrive : son compte est cree par SimpleLogin a sa premiere connexion Authentik (inscription fermee).
 Ce script pose les memes reglages sur tous les comptes, sans liste de personnes dans Git : suffixe d'alias aleatoire
 et generateur d'alias par mots. Il ne cree ni ne supprime aucun compte ni aucun alias.
-Sans `--apply` : plan seulement (aucune ecriture). Un compte `disabled` est ignore.
+Sans `--apply` ni RECONCILE_APPLY=1 : plan seulement (aucune ecriture). Un compte `disabled` est ignore.
 """
 import json
+import os
 import sys
 
 # Valeurs relevees dans l'image 4.85.4 (AliasSuffixEnum : word=0, random_string=1 ; AliasGeneratorEnum : word=1, uuid=2).
@@ -26,7 +27,7 @@ def plan(rows, desired=None):
 
 
 def main(argv):
-    apply = "--apply" in argv
+    apply = "--apply" in argv or os.environ.get("RECONCILE_APPLY") == "1"
     from app.db import Session  # importe a l'usage : exige DB_URI et FLASK_SECRET
     from app.models import User
     users = Session.query(User).all()
