@@ -1,5 +1,5 @@
-# PRD-236. Aucune entree publique tant que po n'a pas donne son accord nomme pour l'exposition. `restoreTrial` : essai
-# de restauration sans route, a prouver avant toute vraie donnee (docs/operations/simplelogin.md).
+# PRD-236. Aucune entree publique tant que po n'a pas donne son accord nomme pour l'exposition. `restoreProof` : restauration hors
+# Oracle prouvee (docs/operations/simplelogin.md, ligne RESTORE_PROOF).
 name: simplelogin
 namespace: simplelogin
 cluster: oracle-a1
@@ -12,4 +12,4 @@ placement:
   arch: arm64
   requests: {cpu: 150m, memory: 992Mi, pods: 7}
   dependsOn: []
-  restoreTrial: docs/operations/simplelogin.md  # essai sans route ; devient restoreProof apres la ligne RESTORE_PROOF=PASS
+  restoreProof: docs/operations/simplelogin.md  # restauration hors Oracle prouvee le 2027-01-01 (ligne RESTORE_PROOF de ce fichier)
