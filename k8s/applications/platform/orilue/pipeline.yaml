@@ -48,6 +48,11 @@ data:
       WHERE u.banned IS NOT TRUE
       GROUP BY u.id HAVING count(DISTINCT a.account_id) = 1 AND min(a.account_id) ~ '^[0-9a-f]{64}$'
         AND NOT EXISTS (SELECT 1 FROM public.account o WHERE o.provider_id = 'authentik' AND o.account_id = min(a.account_id) AND o.user_id <> u.id);
+    -- Sujets en double (plusieurs comptes, ou plusieurs sujets pour un compte) : voir le chargement.
+    CREATE TEMP VIEW ambiguous AS
+      SELECT DISTINCT a.account_id AS subject FROM public.account a JOIN public.account o ON o.provider_id = 'authentik'
+        AND ((o.account_id = a.account_id AND o.user_id <> a.user_id) OR (o.user_id = a.user_id AND o.account_id <> a.account_id))
+      WHERE a.provider_id = 'authentik';
     BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
     DO $check$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM owners) THEN
@@ -55,7 +60,8 @@ data:
       END IF;
     END $check$;
     \copy (SELECT c.system_identifier::text || ':' || d.oid::text FROM pg_control_system() c, pg_database d WHERE d.datname = current_database()) TO 'sparkyfitness-identity' (FORMAT csv)
-    \copy (SELECT o.subject, COALESCE(e.exercise_preset_entry_id, e.id), min(e.entry_date), sum(e.duration_minutes) FROM public.exercise_entries e JOIN owners o ON o.id = e.user_id WHERE e.duration_minutes > 0 AND e.entry_date IS NOT NULL GROUP BY 1, 2) TO 'sparkyfitness-rows' (FORMAT csv)
+    \copy (SELECT o.subject, min(e.entry_date), sum(e.duration_minutes) FROM public.exercise_entries e JOIN owners o ON o.id = e.user_id WHERE e.duration_minutes > 0 AND e.entry_date IS NOT NULL GROUP BY o.subject, COALESCE(e.exercise_preset_entry_id, e.id)) TO 'sparkyfitness-rows' (FORMAT csv)
+    \copy (SELECT subject FROM ambiguous) TO 'sparkyfitness-ambiguous' (FORMAT csv)
     COMMIT;
   sparkyfitness-load.sql: |
     \set ON_ERROR_STOP on
@@ -63,7 +69,7 @@ data:
     SET lock_timeout = '10s';
     CREATE SCHEMA IF NOT EXISTS landing;
     CREATE TABLE IF NOT EXISTS landing.source_state (source_id text PRIMARY KEY, identity text NOT NULL, synced_at timestamptz NOT NULL);
-    CREATE TABLE IF NOT EXISTS landing.sparkyfitness_sessions (subject text NOT NULL, session_id uuid PRIMARY KEY, entry_date date NOT NULL, duration_minutes numeric NOT NULL, source_id text NOT NULL DEFAULT 'sparkyfitness', extracted_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE IF NOT EXISTS landing.sparkyfitness_sessions (subject text NOT NULL, entry_date date NOT NULL, duration_minutes numeric NOT NULL, source_id text NOT NULL DEFAULT 'sparkyfitness', extracted_at timestamptz NOT NULL DEFAULT now());
     BEGIN;
     CREATE TEMP TABLE incoming_identity (identity text NOT NULL);
     \copy incoming_identity FROM 'sparkyfitness-identity' (FORMAT csv)
@@ -72,10 +78,18 @@ data:
         RAISE EXCEPTION 'base source sparkyfitness recreee : rien n''est efface';
       END IF;
     END $check$;
+    -- Une personne deja chargee dont le sujet devient double : arret, sinon ses lignes disparaitraient sans bruit.
+    CREATE TEMP TABLE incoming_ambiguous (subject text NOT NULL);
+    \copy incoming_ambiguous FROM 'sparkyfitness-ambiguous' (FORMAT csv)
+    DO $check$ BEGIN
+      IF EXISTS (SELECT 1 FROM landing.sparkyfitness_sessions t JOIN incoming_ambiguous a USING (subject)) THEN
+        RAISE EXCEPTION 'sujet en double dans sparkyfitness : rien n''est efface';
+      END IF;
+    END $check$;
     INSERT INTO landing.source_state SELECT 'sparkyfitness', identity, now() FROM incoming_identity ON CONFLICT (source_id) DO UPDATE SET synced_at = excluded.synced_at;
     -- Copie complete de la source : corrections et suppressions suivent, aucune fenetre ou perdre une ligne redatee.
     DELETE FROM landing.sparkyfitness_sessions;
-    \copy landing.sparkyfitness_sessions (subject, session_id, entry_date, duration_minutes) FROM 'sparkyfitness-rows' (FORMAT csv)
+    \copy landing.sparkyfitness_sessions (subject, entry_date, duration_minutes) FROM 'sparkyfitness-rows' (FORMAT csv)
     COMMIT;
   vikunja-read.sql: |
     \set ON_ERROR_STOP on
@@ -91,6 +105,8 @@ data:
         AND COALESCE(u.status, 0) = 0 AND COALESCE(u.bot_owner_id, 0) = 0
         AND COALESCE(u.deletion_scheduled_at, 'epoch'::timestamp) < '2000-01-01'
         AND NOT EXISTS (SELECT 1 FROM public.users o WHERE o.subject = u.subject AND o.id <> u.id);
+    -- Sujets portes par plusieurs comptes : voir le chargement.
+    CREATE TEMP VIEW ambiguous AS SELECT subject FROM public.users WHERE subject <> '' GROUP BY subject HAVING count(*) > 1;
     BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
     DO $check$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM owners) THEN
@@ -99,6 +115,7 @@ data:
     END $check$;
     \copy (SELECT c.system_identifier::text || ':' || d.oid::text FROM pg_control_system() c, pg_database d WHERE d.datname = current_database()) TO 'vikunja-identity' (FORMAT csv)
     \copy (SELECT o.subject, t.id, CASE WHEN t.due_date >= '0002-01-01' THEN t.due_date::timestamp AT TIME ZONE 'UTC' END, CASE WHEN t.done_at >= '0002-01-01' THEN t.done_at::timestamp AT TIME ZONE 'UTC' END FROM public.tasks t JOIN owners o ON o.id = t.created_by_id WHERE (t.deleted_at IS NULL OR t.deleted_at < '0002-01-01') AND (t.due_date >= '0002-01-01' OR t.done_at >= '0002-01-01')) TO 'vikunja-rows' (FORMAT csv)
+    \copy (SELECT subject FROM ambiguous) TO 'vikunja-ambiguous' (FORMAT csv)
     COMMIT;
   vikunja-load.sql: |
     \set ON_ERROR_STOP on
@@ -113,6 +130,14 @@ data:
     DO $check$ BEGIN
       IF (SELECT count(*) FROM incoming_identity) <> 1 OR EXISTS (SELECT 1 FROM landing.source_state s, incoming_identity i WHERE s.source_id = 'vikunja' AND s.identity <> i.identity) THEN
         RAISE EXCEPTION 'base source vikunja recreee : rien n''est efface';
+      END IF;
+    END $check$;
+    -- Une personne deja chargee dont le sujet devient double : arret, sinon ses lignes disparaitraient sans bruit.
+    CREATE TEMP TABLE incoming_ambiguous (subject text NOT NULL);
+    \copy incoming_ambiguous FROM 'vikunja-ambiguous' (FORMAT csv)
+    DO $check$ BEGIN
+      IF EXISTS (SELECT 1 FROM landing.vikunja_tasks t JOIN incoming_ambiguous a USING (subject)) THEN
+        RAISE EXCEPTION 'sujet en double dans vikunja : rien n''est efface';
       END IF;
     END $check$;
     INSERT INTO landing.source_state SELECT 'vikunja', identity, now() FROM incoming_identity ON CONFLICT (source_id) DO UPDATE SET synced_at = excluded.synced_at;

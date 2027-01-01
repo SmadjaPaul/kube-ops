@@ -5,7 +5,7 @@ Statut : accepté. Date : 2026-12-08. Cible : cluster `homelab`, base `orilue` d
 ## 1. PostgreSQL d'abord
 
 Orilue lit les bases applicatives déjà hébergées par `postgres_fdw` quand SQL les expose, et n'emploie `dlt` que pour ce que SQL ne sait pas faire (API, fichiers, export non exploitable) : un collecteur devant SQL serait redondant, DuckDB reste ponctuel. DuckLake/S3 analytique, Kafka, Airflow et Dagster sont différés jusqu'à besoin démontré ; l'historique reste dans PostgreSQL.
-Miniflux est exploitable en SQL (`fdw`) : `entries(id, feed_id, published_at, title, url)`. SparkyFitness et Vikunja sont lus en SQL direct (`sql`, PLT-1181, qui remplace le choix `dlt` pour SparkyFitness) : `*-read.sql` sous un rôle de lecture de la source, `*-load.sql` sous `orilue`. Seuls sortent la date et la durée des séances, l'échéance et la date de fin des tâches, avec le sujet Authentik de la personne ; un compte inactif, sans lien ou au sujet partagé est refusé. Aucun lanceur tant que les droits de lecture ne sont pas accordés. Grist passe par `dlt` et un lot dédié.
+Miniflux est exploitable en SQL (`fdw`) : `entries(id, feed_id, published_at, title, url)`. SparkyFitness et Vikunja sont lus en SQL direct (`sql`, PLT-1181, qui remplace le choix `dlt` pour SparkyFitness) : `*-read.sql` sous un rôle de lecture de la source, `*-load.sql` sous `orilue`. Seuls sortent la date et la durée des séances, l'échéance et la date de fin des tâches, avec le sujet Authentik de la personne ; un compte inactif, sans lien ou au sujet partagé est refusé ; si le sujet d'une personne déjà chargée devient double, le job s'arrête sans rien effacer. Aucun lanceur tant que les droits de lecture ne sont pas accordés. Grist passe par `dlt` et un lot dédié.
 
 ## 2. Règles de lecture
 

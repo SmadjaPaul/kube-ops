@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PLT-1181 : les `*-read.sql` et `*-load.sql` de la ConfigMap `orilue-sql`, joués tels quels sur un PostgreSQL
 # jetable (socket Unix, aucun port), données fictives. Colonnes relevées sur SparkyFitness 1.13.2 et Vikunja 2.8.0.
-# Cas : chargement, rejeu, correction, suppression, panne de source, colonne non accordée, colonne disparue,
+# Cas : chargement, rejeu, correction, suppression, sujet en double, panne de source, colonne non accordée, colonne disparue,
 # base recréée, aucun propriétaire admis, politique RLS qui filtrerait.
 # Prérequis : binaires serveur PostgreSQL (PG_BINDIR, sinon pg_config, sinon /usr/lib/postgresql). Absents = FAIL.
 # shellcheck disable=SC2016 # les `$` entre apostrophes sont du SQL
@@ -157,13 +157,13 @@ create_vikunja
 grant_sources
 
 sessions() {
-  query "SELECT coalesce(string_agg(format('%s:%s:%s:%s', left(subject, 1), right(session_id::text, 3), entry_date, duration_minutes), ',' ORDER BY session_id), '') FROM landing.sparkyfitness_sessions;"
+  query "SELECT coalesce(string_agg(format('%s:%s:%s', left(subject, 1), entry_date, duration_minutes), ',' ORDER BY subject, entry_date), '') FROM landing.sparkyfitness_sessions;"
 }
 tasks() {
   query "SET timezone = 'UTC'; SELECT coalesce(string_agg(format('%s:%s:%s:%s', left(subject, 1), task_id, to_char(due_at, 'MM-DD HH24'), to_char(done_at, 'MM-DD HH24')), ',' ORDER BY task_id), '') FROM landing.vikunja_tasks;"
 }
 raw() { # toutes les lignes, extracted_at et synced_at compris : prouve que rien n'a été réécrit
-  query "SELECT t::text FROM landing.sparkyfitness_sessions t ORDER BY session_id;
+  query "SELECT t::text FROM landing.sparkyfitness_sessions t ORDER BY subject, entry_date;
          SELECT t::text FROM landing.vikunja_tasks t ORDER BY task_id;
          SELECT t::text FROM landing.source_state t ORDER BY source_id;"
 }
@@ -171,7 +171,7 @@ raw() { # toutes les lignes, extracted_at et synced_at compris : prouve que rien
 case_id=chargement
 load_ok sparkyfitness
 load_ok vikunja
-expect seances "1:103:2026-06-01:30,2:105:2026-12-02:40,1:900:2026-12-01:45" "$(sessions)"
+expect seances "1:2026-06-01:30,1:2026-12-01:45,2:2026-12-02:40" "$(sessions)"
 expect taches "1:1:01-10 08:,1:2::12-20 09,2:6:01-12 00:" "$(tasks)"
 ok
 
@@ -187,7 +187,7 @@ sql sparkyfitness <<<"UPDATE exercise_entries SET duration_minutes = 35, entry_d
 sql vikunja <<<"UPDATE tasks SET due_date = '2025-01-01 07:00' WHERE id = 1; UPDATE tasks SET done_at = NULL, due_date = '2027-02-02' WHERE id = 2;"
 load_ok sparkyfitness
 load_ok vikunja
-expect seances "1:103:2025-01-01:35,2:105:2026-12-02:40,1:900:2026-12-01:45" "$(sessions)"
+expect seances "1:2025-01-01:35,1:2026-12-01:45,2:2026-12-02:40" "$(sessions)"
 expect taches "1:1:01-01 07:,1:2:02-02 00:,2:6:01-12 00:" "$(tasks)"
 ok
 
@@ -196,8 +196,23 @@ sql sparkyfitness <<<"DELETE FROM exercise_entries WHERE id IN ('$(uid 101)', '$
 sql vikunja <<<"DELETE FROM tasks WHERE id = 6; UPDATE tasks SET deleted_at = now() WHERE id = 1;"
 load_ok sparkyfitness
 load_ok vikunja
-expect seances "1:103:2025-01-01:35,1:900:2026-12-01:25" "$(sessions)"
+expect seances "1:2025-01-01:35,1:2026-12-01:25" "$(sessions)"
 expect taches "1:2:02-02 00:" "$(tasks)"
+ok
+
+case_id=sujet-en-double
+before="$(raw)"
+# p1 porté par un second compte, puis un second sujet sur le compte de p1 : arrêt, rien d'effacé ni d'avancé.
+sql sparkyfitness <<<"INSERT INTO account (user_id, provider_id, account_id) VALUES ('$(uid 7)', 'authentik', '$p1');"
+load_ko sparkyfitness 'sujet en double dans sparkyfitness'
+sql sparkyfitness <<<"DELETE FROM account WHERE user_id = '$(uid 7)' AND provider_id = 'authentik';
+  INSERT INTO account (user_id, provider_id, account_id) VALUES ('$(uid 1)', 'authentik', repeat('9', 64));"
+load_ko sparkyfitness 'sujet en double dans sparkyfitness'
+sql sparkyfitness <<<"DELETE FROM account WHERE account_id = repeat('9', 64);"
+sql vikunja <<<"UPDATE users SET subject = '$p1' WHERE id = 8;"
+load_ko vikunja 'sujet en double dans vikunja'
+sql vikunja <<<'UPDATE users SET subject = NULL WHERE id = 8;'
+expect landing "$before" "$(raw)"
 ok
 
 case_id=panne-source
