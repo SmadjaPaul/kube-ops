@@ -1,0 +1,76 @@
+# PRD-243 à PRD-245 : dates d'entretien (santé, voiture, objets) pour les assistants, en lecture seule. Source : vie-courante/
+# (bibliothèque standard). Appelé par la passerelle MCP seulement, cible `echeances` de /taches/mcp. Aucun secret, aucune sortie
+# réseau, aucun journal. docs/operations/vie-courante-assistant.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vie-courante-mcp
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: vie-courante-mcp}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: vie-courante-mcp}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: vie-courante-mcp
+          image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+          command: ["python3", "-I", "/app/vie_courante_mcp.py"]
+          env:
+            - {name: MCP_PORT, value: "3000"}
+          ports: [{name: mcp, containerPort: 3000}]
+          readinessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: mcp}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: app, mountPath: /app, readOnly: true}
+          resources:
+            requests: {cpu: 5m, memory: 32Mi}
+            limits: {cpu: "1", memory: 128Mi}
+      volumes:
+        - name: app
+          configMap: {name: vie-courante-mcp-script}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: vie-courante-mcp}
+spec:
+  selector: {app.kubernetes.io/name: vie-courante-mcp}
+  ports: [{name: mcp, port: 3000, targetPort: mcp}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: vie-courante-mcp
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: vie-courante-mcp}
+  enableDefaultDeny: {ingress: true, egress: true}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: mcp-gateway
+            app: mcp-gateway
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+  egress:
+    # Aucune sortie. Pour Cilium, une règle vide n'autorise aucune destination (exemple officiel « deny-all-egress ») :
+    # https://github.com/cilium/cilium/blob/main/examples/policies/l3/egress-default-deny/egress-default-deny.yaml
+    # Le namespace mcp-gateway est exclu de clusterwide-dns-kubeapi : rien ne s'ajoute à cette liste.
+    - {}
