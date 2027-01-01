@@ -10,6 +10,6 @@ placement:
   exposure: none              # aucune route tant que po n'a pas donne son accord nomme
   survivesHomelabOff: true    # connexion Authentik : le homelab doit etre joignable ; l'envoi des alias ne l'est pas
   arch: arm64
-  requests: {cpu: 215m, memory: 1056Mi, pods: 6}
+  requests: {cpu: 140m, memory: 896Mi, pods: 6}
   dependsOn: []
   restoreTrial: docs/operations/simplelogin.md  # essai sans route ; devient restoreProof apres la ligne RESTORE_PROOF=PASS
