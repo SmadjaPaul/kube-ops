@@ -12,17 +12,22 @@ import json
 import re
 import sys
 import unicodedata
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 
 # nom : (jours min, jours max, occurrences minimales, paiements par an)
 PERIODES = {
     "hebdomadaire": (6, 8, 6, 52),
+    "toutes les 2 semaines": (13, 15, 6, 26),
+    "toutes les 4 semaines": (27, 29, 4, 13),
     "mensuel": (26, 36, 3, 12),
     "bimestriel": (55, 67, 3, 6),
     "trimestriel": (84, 98, 3, 4),
     "semestriel": (174, 192, 2, 2),
     "annuel": (350, 381, 2, 1),
 }
+EN_JOURS = {"hebdomadaire", "toutes les 2 semaines", "toutes les 4 semaines"}  # le jour du mois change à chaque fois
+ACHATS_MAX = 600  # par marchand : au-delà, des achats courants, et un calcul trop long
 BRUIT = {"CB", "CARTE", "PRLV", "PRELEVEMENT", "SEPA", "PAIEMENT", "ACHAT", "FACTURE", "VIR", "DU", "REF"}
 CATEGORIE = re.compile(r"abonnement|subscription|assurance|insurance|cotisation|membership", re.I)
 
@@ -63,14 +68,19 @@ def meme_quantieme(a, b):
     return min(ecart, 31 - ecart) <= 5
 
 
+def quand(o):
+    return o["date"]
+
+
 def chaine(ops, depart, periode):
     """Suite d'opérations espacées de la période, au même jour du mois ; à chaque pas, le montant le plus proche."""
-    bas, haut = PERIODES[periode][:2]
+    bas, haut = (dt.timedelta(days=j) for j in PERIODES[periode][:2])
     suite = [depart]
     while True:
         der = suite[-1]
-        possibles = [o for o in ops if bas <= (o["date"] - der["date"]).days <= haut and 0.4 * der["c"] <= o["c"] <= 2.5 * der["c"]
-                     and (periode == "hebdomadaire" or meme_quantieme(depart, o))]
+        # `ops` est trié par date : seule la fenêtre utile est lue.
+        fenetre = ops[bisect_left(ops, der["date"] + bas, key=quand):bisect_right(ops, der["date"] + haut, key=quand)]
+        possibles = [o for o in fenetre if 0.4 * der["c"] <= o["c"] <= 2.5 * der["c"] and (periode in EN_JOURS or meme_quantieme(depart, o))]
         if not possibles:
             return suite
         suite.append(min(possibles, key=lambda o: (abs(o["c"] - der["c"]), o["date"])))
@@ -82,18 +92,30 @@ def stable(suite):
         abs(a["c"] - b["c"]) * 10 <= 3 * a["c"] for a, b in zip(suite, suite[1:])))
 
 
+def double(o, suite):
+    """Même montant qu'un paiement de la suite, à cinq jours au plus."""
+    return any(o["c"] == x["c"] and abs((o["date"] - x["date"]).days) <= 5 for x in suite)
+
+
 def series(ops):
-    """Séries régulières d'un marchand, puis tri : abonnement (montant stable) ou facture (montant variable)."""
+    """Séries régulières d'un marchand : abonnement (montant stable), facture (montant variable) ou `a_confirmer`."""
+    def option(p, o):
+        s = chaine(reste, o, p)
+        return ((len(s), stable(s), -PERIODES[p][0]), p, s) if len(s) >= PERIODES[p][2] else None
+
     reste, trouvees = list(ops), []
-    while True:
-        options = [(p, s) for p, regle in PERIODES.items() for o in reste
-                   for s in [chaine(reste, o, p)] if len(s) >= regle[2]]
-        if not options:
-            break
-        periode, suite = max(options, key=lambda x: (len(x[1]), stable(x[1]), -PERIODES[x[0]][0]))
+    options = {(p, id(o)): x for p in PERIODES for o in reste if (x := option(p, o))}
+    while options:
+        _, periode, suite = max(options.values(), key=lambda x: x[0])
         ids = {id(o) for o in suite}
         reste = [o for o in reste if id(o) not in ids]
         trouvees.append((periode, suite))
+        # Une suite qui ne perd aucune opération ne change pas : seules les autres sont recalculées.
+        for cle, (_, p, s) in list(options.items()):
+            if any(id(o) in ids for o in s):
+                del options[cle]
+                if cle[1] not in ids and (x := option(p, s[0])):
+                    options[cle] = x
     prises = {id(o) for _, s in trouvees for o in s}
     garde = []
     for periode, suite in trouvees:
@@ -101,28 +123,40 @@ def series(ops):
         proches = [o for o in ops if bas <= o["c"] <= haut]
         memes = sum(1 for _, s in trouvees if bas <= s[-1]["c"] <= haut)
         # Un petit achat fréquent au même prix (café) remplit plusieurs suites : ce n'est pas un abonnement.
-        explique = sum(id(o) in prises for o in proches) * 10 >= 7 * len(proches) and memes <= (1 if periode == "hebdomadaire" else 2)
-        rare = PERIODES[periode][2] == 2
-        if stable(suite) and explique and not (rare and reste):
-            garde.append(("abonnement", periode, suite))
-        elif not reste and len(trouvees) == 1 and len(suite) >= 4 and periode != "hebdomadaire":
-            garde.append(("facture", periode, suite))
+        explique = (sum(id(o) in prises or double(o, suite) for o in proches) * 10 >= 7 * len(proches)
+                    and memes <= (1 if periode in EN_JOURS else 2))
+        # Une question, pas un abonnement : deux paiements à un an d'écart parmi d'autres achats (peut-être un hasard), ou tous les
+        # 14 jours (une habitude y ressemble).
+        seul = periode != "toutes les 2 semaines" and (PERIODES[periode][2] > 2 or all(double(o, suite) for o in reste))
+        if stable(suite) and explique and (seul or len({o["c"] for o in suite}) == 1):
+            garde.append(("abonnement" if seul else "a_confirmer", periode, suite))
+        elif len(suite) >= 4 and len(suite) * 10 >= 8 * len(ops) and periode not in ("hebdomadaire", "toutes les 2 semaines"):
+            garde.append(("facture", periode, suite))  # une régularisation isolée ne l'efface pas
     return garde
 
 
 def analyser(brut):
     ops = operations(brut)
     if not ops:
-        return {"du": None, "au": None, "lignes": [], "doublons": [], "doubles_prelevements": [], "a_confirmer": [], "total_par_an": {}}
+        return {"du": None, "au": None, "lignes": [], "doublons": [], "doubles_prelevements": [], "a_confirmer": [], "non_analyses": [],
+                "total_par_an": {}}
     fin = ops[-1]["date"]
     groupes = defaultdict(list)
     for o in ops:
         groupes[o["cle"], o["devise"]].append(o)
-    lignes, doublons, doubles, a_confirmer, total = [], [], [], [], defaultdict(int)
+    lignes, doublons, doubles, a_confirmer, non_analyses, total = [], [], [], [], [], defaultdict(int)
     for (_, devise), groupe in sorted(groupes.items()):
+        if len(groupe) > ACHATS_MAX:
+            non_analyses.append({"marchand": groupe[-1]["nom"], "achats": len(groupe), "devise": devise})
+            continue
         trouvees = series(groupe)
         actives, prises = [], {id(o) for _, _, s in trouvees for o in s}
         for genre, periode, suite in trouvees:
+            if genre == "a_confirmer":
+                o = suite[-1]
+                a_confirmer.append({"marchand": o["nom"], "date": o["date"].isoformat(), "montant": o["c"] / 100, "devise": devise,
+                                    "raison": f"même montant {len(suite)} fois, {periode} : abonnement ou achats ordinaires ?"})
+                continue
             par_an, der = PERIODES[periode][3], suite[-1]
             actif = (fin - der["date"]).days <= PERIODES[periode][1] * 1.5
             montant = der["c"] if genre == "abonnement" else round(sum(o["c"] for o in suite) / len(suite))
@@ -149,7 +183,7 @@ def analyser(brut):
         for o in groupe:
             if id(o) in prises:
                 continue
-            if any(g == "abonnement" and any(o["c"] == x["c"] and abs((o["date"] - x["date"]).days) <= 5 for x in s) for g, _, s in trouvees):
+            if any(g == "abonnement" and double(o, s) for g, _, s in trouvees):
                 doubles.append({"marchand": o["nom"], "date": o["date"].isoformat(), "montant": o["c"] / 100, "devise": devise})
         if len(groupe) == 1 and CATEGORIE.search(groupe[0]["categorie"]):
             o = groupe[0]
@@ -157,7 +191,8 @@ def analyser(brut):
                                 "raison": f"vu une seule fois, catégorie « {o['categorie']} » : abonnement annuel ?"})
     lignes.sort(key=lambda x: (not x["actif"], -x["par_an"]))
     return {"du": ops[0]["date"].isoformat(), "au": fin.isoformat(), "lignes": lignes, "doublons": doublons,
-            "doubles_prelevements": doubles, "a_confirmer": a_confirmer, "total_par_an": {d: c / 100 for d, c in total.items()}}
+            "doubles_prelevements": doubles, "a_confirmer": a_confirmer, "non_analyses": non_analyses,
+            "total_par_an": {d: c / 100 for d, c in total.items()}}
 
 
 if __name__ == "__main__":

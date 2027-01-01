@@ -111,5 +111,23 @@ for args in ({}, {"genre": "sante"}, {"genre": "autre"}, {"genre": "objet", "obj
 s, r = ech({"genre": "sante", "sante": {"naissance": "1990-01-01", "depistages": ["col"], "dernieres": {"col": "2025-01-01"}}})
 check(s == "REFUS" and "HPV" in r, "examen du col demandé")
 check(not vues, "les échéances ne lisent pas Sure")
+
+
+def calcul(*ops):  # (date, centimes), un seul marchand fictif
+    return v.abonnements.analyser({"transactions": [{"id": str(i), "classification": "expense", "date": str(d), "amount": f"{c / 100:.2f} €",
+                                                    "currency": "EUR", "name": "Marchand fictif"} for i, (d, c) in enumerate(ops)]})
+
+
+D, an = v.dt.date(2025, 1, 6), [(v.dt.date(2025, 12, 10), 6990), (v.dt.date(2026, 12, 10), 6990)]
+r = calcul(*[(D + v.dt.timedelta(days=28 * i), 999) for i in range(13)])
+check([x["periode"] for x in r["lignes"]] == ["toutes les 4 semaines"] and r["total_par_an"] == {"EUR": 129.87}, f"tous les 28 jours : {r}")
+r = calcul(*an, (v.dt.date(2026, 5, 3), 2300))
+check(not r["lignes"] and len(r["a_confirmer"]) == 1, f"annuel parmi d'autres achats : {r}")
+r = calcul(*an, (v.dt.date(2026, 12, 12), 6990))
+check(r["total_par_an"] == {"EUR": 69.9} and len(r["doubles_prelevements"]) == 1, f"annuel prélevé deux fois : {r}")
+r = calcul(*[(v.dt.date(2026, m, 5), 6000 + 137 * m * (-1) ** m) for m in range(1, 13)], (v.dt.date(2026, 7, 20), 14000))
+check([(x["genre"], x["paiements_vus"]) for x in r["lignes"]] == [("facture", 12)], f"facture et régularisation : {r}")
+r = calcul(*[(D + v.dt.timedelta(days=i % 700), 150 + i % 3) for i in range(601)])
+check(not r["lignes"] and r["non_analyses"][0]["achats"] == 601, "trop d'achats : dit, pas calculé")
 print("VIE_COURANTE_MCP=" + ("FAIL " + "; ".join(fails) if fails else "PASS"))
 sys.exit(bool(fails))
