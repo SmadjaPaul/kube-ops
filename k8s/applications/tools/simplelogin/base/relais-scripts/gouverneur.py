@@ -9,7 +9,7 @@ Un message refuse definitivement (5xx) reste en file avec l'etat `rejete`, jamai
 
 Reglages : DB_URI, RELAY_HOST, RELAY_PORT (587), RELAY_USER, RELAY_PASSWORD, RELAY_DAILY_BUDGET, RELAY_DAILY_LIMIT,
 ENVELOPE_FROM (adresse d'enveloppe imposee, par defaut RELAY_USER), LISTEN_PORT (2525).
-Le module `psycopg2` vient de l'image SimpleLogin. Aucun secret n'est journalise.
+Le module `psycopg` (v3) vient de l'image SimpleLogin. Aucun secret n'est journalise.
 """
 import asyncio
 import json
@@ -55,9 +55,8 @@ CREATE INDEX IF NOT EXISTS envoyes_envoye ON gouverneur.envoyes (envoye);
 
 
 def connect():
-    import psycopg2
-    conn = psycopg2.connect(os.environ["DB_URI"])
-    conn.autocommit = True
+    import psycopg  # SimpleLogin 4.85 embarque psycopg v3 (psycopg[binary]), pas psycopg2
+    conn = psycopg.connect(os.environ["DB_URI"], autocommit=True)
     return conn
 
 
