@@ -105,7 +105,6 @@ configMapGenerator:
       # PLT-988 : OIDC prive Rakazo (secret client genere dans le cluster, envFrom oidc-rakazo).
       - ./blueprints/apps-rakazo.yaml
       - ./blueprints/apps-orilue-api.yaml
-      - ./blueprints/apps-orilue-proof.yaml  # PLT-1182 : temporaire
       - ./blueprints/apps-postmill.yaml
       - ./blueprints/apps-resume.yaml
       - ./blueprints/apps-highwater.yaml
