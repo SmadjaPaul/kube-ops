@@ -5,11 +5,17 @@ version: 1
 metadata:
   name: Apps - Resume
 entries:
-  # Groupe dédié : les membres sont ajoutés dans Authentik par Paul ; le blueprint ne pose aucun `users`.
+  # Groupe dédié. Les membres sont déclarés ici, dans `users` : une réapplication retire tout membre
+  # ajouté à la main dans Authentik. Chaque personne exige l'accord nommé de Paul (PRD-176).
   - id: resume_group
     model: authentik_core.group
     identifiers: {name: resume}
-    attrs: {name: resume, is_superuser: false}
+    attrs:
+      name: resume
+      is_superuser: false
+      users:
+        - !Find [authentik_core.user, [username, "paul"]]
+        - !Find [authentik_core.user, [username, "maureen"]]
   - id: resume_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers:
