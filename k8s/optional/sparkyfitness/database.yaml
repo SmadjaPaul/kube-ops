@@ -28,6 +28,15 @@ spec:
         ensure: present
         login: true
         createrole: true
+      # PLT-1181 : lecture par Orilue. Ni droit sur les tables ni bypassrls : deux fonctions (orilue-lecture.yaml).
+      - name: orilue_lecture
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: sparkyfitness-orilue-db
   postgresql:
     parameters:
       # PLT-344 lot 0 : WAL réduit (golden path stockage). archive_timeout 5min -> 15min : 96 segments forcés/jour au lieu de 288 (RPO R2 15 min).

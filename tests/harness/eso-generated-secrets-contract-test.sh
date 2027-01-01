@@ -44,13 +44,13 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-rhdh-poc": ("rhdh-poc", "rhdh-", r"^rhdh-poc-mcp-token$"),
           "k8s-paperless": ("paperless", "paperless-", r"^paperless-assistant-seed$"),
           "k8s-miniflux": ("miniflux", "miniflux-", r"^miniflux-assistant-seed$"),
-          "k8s-wellness": ("wellness", "sparkyfitness-", r"^sparkyfitness-assistant-seed$"),
+          "k8s-wellness": ("wellness", "sparkyfitness-", r"^sparkyfitness-(assistant-seed|orilue-db|db-ca)$"),
           "k8s-trek": ("trek", "trek-", r"^trek-assistant-seed$"),
           "k8s-fantomes": ("fantomes", "fantomes-", r"^fantomes-assistant-seed$"),
           "k8s-mealie": ("mealie", "mealie-", r"^mealie-assistant-seed$"),
           "k8s-immich": ("immich", "immich-", r"^immich-assistant-seed$"),
           "k8s-rustical": ("rustical-pilot", "rustical-", r"^rustical-assistant-seed$"),
-          "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-assistant-seed$"),
+          "k8s-vikunja": ("vikunja", "vikunja-", r"^vikunja-(assistant-seed|orilue-db|postgresql-ca)$"),
           "k8s-sure": ("sure", "sure-", r"^sure-assistant-seed$"),
           "k8s-romm": ("romm", "romm-", r"^romm-assistant-seed$"),
           "k8s-karakeep": ("karakeep", "karakeep-", r"^karakeep-assistant-seed$"),
@@ -58,7 +58,8 @@ STORES = {"k8s-auth": ("auth", "oidc-", r"^oidc-[a-z0-9-]+$"), "k8s-databases": 
           "k8s-pinepods": ("pinepods", "pinepods-", r"^pinepods-assistant-seed$"),
           "k8s-polyfin": ("media", "polyfin-", r"^polyfin-assistant-seed$"),
           "k8s-bookorbit": ("media", "bookorbit-", r"^bookorbit-assistant-seed$")}
-ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}}
+# PLT-1181 : les Secrets de CA de CNPG sont tournes par l'operateur, sans generateur ESO.
+ROTATED_SOURCES = {"home-assistant": {"ha-mcp-token"}, "wellness": {"sparkyfitness-db-ca"}, "vikunja": {"vikunja-postgresql-ca"}}
 GEN_NS = {"auth", "databases", "agentgateway"}
 T6 = re.compile(r"ENCRYPT|KEY_BASE|APP_KEY|MASTER_KEY|RESTIC|REPOSITORY_PASSWORD|SECRET_KEY")
 READER_SA = re.compile(r"^eso-k8s-[a-z0-9-]+-reader$")

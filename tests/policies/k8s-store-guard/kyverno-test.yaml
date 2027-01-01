@@ -150,6 +150,36 @@ results:
   kind: ExternalSecret
   policy: eso-k8s-store-guard
   resources:
+  - wellness-orilue-password
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - wellness-orilue-seed
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - wellness-orilue-ca
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - wellness-orilue-ca-key
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - wellness-gateway-ca
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
   - wellness-other-secret
   result: fail
 - isValidatingPolicy: true
@@ -235,6 +265,36 @@ results:
   policy: eso-k8s-store-guard
   resources:
   - vikunja-seed-other-namespace
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - vikunja-orilue-password
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - vikunja-gateway-orilue-password
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - vikunja-orilue-ca
+  result: pass
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - vikunja-orilue-ca-key
+  result: fail
+- isValidatingPolicy: true
+  kind: ExternalSecret
+  policy: eso-k8s-store-guard
+  resources:
+  - vikunja-gateway-ca
   result: fail
 - isValidatingPolicy: true
   kind: ExternalSecret

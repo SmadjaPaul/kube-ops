@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# PLT-1181 : les `*-read.sql` et `*-load.sql` de la ConfigMap `orilue-sql`, joués tels quels sur un PostgreSQL
+# PLT-1181 : les `*-read.sql`, `*-load.sql`, la commande du CronJob et les `grants.sql`, joués sur un PostgreSQL
 # jetable (socket Unix, aucun port), données fictives. Colonnes relevées sur SparkyFitness 1.13.2 et Vikunja 2.8.0.
-# Cas : chargement, rejeu, correction, suppression, sujet en double, panne de source, colonne non accordée, colonne disparue,
-# base recréée, aucun propriétaire admis, politique RLS qui filtrerait.
+# Cas : droits (exacts, un droit en trop refusé), chargement, rejeu, correction, suppression, sujet en double, panne de source, colonne non accordée, colonne disparue,
+# base recréée, aucun propriétaire admis, fonctions (politiques refaites, ALTER TYPE, RLS forcée).
 # Prérequis : binaires serveur PostgreSQL (PG_BINDIR, sinon pg_config, sinon /usr/lib/postgresql). Absents = FAIL.
 # shellcheck disable=SC2016 # les `$` entre apostrophes sont du SQL
 set -euo pipefail
@@ -63,11 +63,15 @@ for f in sparkyfitness-read sparkyfitness-load vikunja-read vikunja-load; do
   grep -q '[A-Z]' "$work/sql/$f.sql" || fail "reason=empty_sql file=$f.sql"
 done
 
-run() { # <source> : lecture sous le rôle de la source, puis chargement sous orilue ; job_rc, job_out
+run() { # <source> : la commande du conteneur <source> du CronJob livre ; job_rc, job_out
   rm -f "${work:?}/run/"*
   job_rc=0
-  job_out="$(cd "$work/run" && as orilue_lecture "$1" -f "$work/sql/$1-read.sql" 2>&1 &&
-    as orilue orilue -f "$work/sql/$1-load.sql" 2>&1)" || job_rc=$?
+  local command
+  command="$(yq -r "select(.kind == \"CronJob\") | .spec.jobTemplate.spec.template.spec.containers[] | select(.name == \"$1\") | .args[0]" "$pipeline")"
+  [ -n "$command" ] || fail "conteneur $1 absent du CronJob"
+  command="${command//\/tmp/$work/run}"
+  command="${command//\/sql\//$work/sql/}"
+  job_out="$(env PATH="$bindir:$PATH" PGHOST="$work" PGDATABASE=orilue PGUSER=orilue SRC_HOST="$work" SRC_PASSWORD=fictif sh -ec "$command" 2>&1)" || job_rc=$?
 }
 load_ok() {
   run "$1"
@@ -84,22 +88,32 @@ p1="$(printf '1%.0s' {1..64})"
 p2="$(printf '2%.0s' {1..64})"
 uid() { printf '00000000-0000-0000-0000-%012d' "$1"; }
 
-grant_sources() { # droits de lecture colonne par colonne
-  sql sparkyfitness <<'SQL'
-ALTER ROLE orilue_lecture BYPASSRLS;
-GRANT SELECT (id, banned) ON public."user" TO orilue_lecture;
-GRANT SELECT (user_id, provider_id, account_id) ON public.account TO orilue_lecture;
-GRANT SELECT (id, user_id, entry_date, duration_minutes, exercise_preset_entry_id) ON public.exercise_entries TO orilue_lecture;
-SQL
-  sql vikunja <<'SQL'
-GRANT SELECT (id, subject, issuer, status, bot_owner_id, deletion_scheduled_at) ON public.users TO orilue_lecture;
-GRANT SELECT (id, created_by_id, done_at, due_date, deleted_at) ON public.tasks TO orilue_lecture;
-SQL
+# Droits des manifestes : role tel que database.yaml le declare, grants.sql joue par le proprietaire de la base.
+declare -A owner=([sparkyfitness]=sparky_admin [vikunja]=vikunja)
+declare -A grants_file=([sparkyfitness]=k8s/optional/sparkyfitness/orilue-lecture.yaml [vikunja]=k8s/applications/catalog/vikunja/orilue-lecture.yaml)
+declare -A database_file=([sparkyfitness]=k8s/optional/sparkyfitness/database.yaml [vikunja]=k8s/applications/catalog/vikunja/database.yaml)
+role_flags() { # <source> : superuser createdb createrole bypassrls du role declare
+  yq -r 'select(.kind == "Cluster") | .spec.managed.roles[] | select(.name == "orilue_lecture") | [.superuser, .createdb, .createrole, .bypassrls // false] | join(" ")' "${database_file[$1]}"
+}
+grant_sources() {
+  local db
+  [ "$(role_flags sparkyfitness)" = "false false false false" ] || fail "role sparkyfitness : $(role_flags sparkyfitness)"
+  [ "$(role_flags vikunja)" = "false false false false" ] || fail "role vikunja : $(role_flags vikunja)"
+  for db in sparkyfitness vikunja; do
+    yq -r 'select(.kind == "ConfigMap") | .data["grants.sql"]' "${grants_file[$db]}" >"$work/sql/$db-grants.sql"
+    as "${owner[$db]}" "$db" -f "$work/sql/$db-grants.sql" >/dev/null || fail "grants.sql $db"
+  done
+}
+grants_ko() { # <source> : un droit de plus fait echouer la tache de droits
+  local out
+  out="$(as "${owner[$1]}" "$1" -f "$work/sql/$1-grants.sql" 2>&1)" && fail "droit en trop accepte : $1"
+  grep -q 'droits inattendus' <<<"$out" || fail "refus inattendu ($1) : $out"
 }
 
 create_sparkyfitness() {
-  sql postgres <<<'DROP DATABASE IF EXISTS sparkyfitness WITH (FORCE); CREATE DATABASE sparkyfitness;'
+  sql postgres <<<'DROP DATABASE IF EXISTS sparkyfitness WITH (FORCE); CREATE DATABASE sparkyfitness OWNER sparky_admin;'
   sql sparkyfitness <<SQL
+SET ROLE sparky_admin;
 CREATE TABLE "user" (id uuid PRIMARY KEY, email text NOT NULL, banned boolean DEFAULT false);
 CREATE TABLE account (user_id uuid NOT NULL, provider_id text NOT NULL, account_id text NOT NULL, access_token text);
 CREATE TABLE exercise_entries (id uuid PRIMARY KEY, user_id uuid NOT NULL, entry_date date DEFAULT CURRENT_DATE,
@@ -107,6 +121,11 @@ CREATE TABLE exercise_entries (id uuid PRIMARY KEY, user_id uuid NOT NULL, entry
 -- Comme l'amont : RLS active, la ligne n'est visible qu'à sa personne (paramètre de session).
 ALTER TABLE exercise_entries ENABLE ROW LEVEL SECURITY;
 CREATE POLICY select_policy ON exercise_entries FOR SELECT TO PUBLIC USING (user_id::text = current_setting('app.user_id', true));
+-- Comme l'amont : l'application a ses droits explicites ; une fonction SECURITY DEFINER reste ouverte à tous.
+GRANT USAGE ON SCHEMA public TO sparky_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sparky_app;
+CREATE FUNCTION public.find_user_by_email(p text) RETURNS uuid LANGUAGE sql SECURITY DEFINER
+  AS 'SELECT id FROM public."user" WHERE email = p';
 -- 1, 2 : admis ; 3 : banni ; 4, 5 : sujet partagé ; 6 : deux sujets ; 7 : sans lien ; 8 : sujet mal formé.
 INSERT INTO "user" SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, n || '@exemple.invalid', n = 3 FROM generate_series(1, 8) n;
 INSERT INTO account (user_id, provider_id, account_id) VALUES
@@ -127,8 +146,9 @@ SQL
 
 create_vikunja() {
   local issuer=https://auth.smadja.dev/application/o/vikunja/
-  sql postgres <<<'DROP DATABASE IF EXISTS vikunja WITH (FORCE); CREATE DATABASE vikunja;'
+  sql postgres <<<'DROP DATABASE IF EXISTS vikunja WITH (FORCE); CREATE DATABASE vikunja OWNER vikunja;'
   sql vikunja <<SQL
+SET ROLE vikunja;
 CREATE TABLE users (id bigint PRIMARY KEY, subject text, issuer text, status int DEFAULT 0, bot_owner_id bigint,
   deletion_scheduled_at timestamp, email text);
 CREATE TABLE tasks (id bigint PRIMARY KEY, title text DEFAULT 'titre fictif', description text, done_at timestamp,
@@ -150,6 +170,10 @@ SQL
 sql postgres <<'SQL'
 CREATE ROLE orilue LOGIN;
 CREATE ROLE orilue_lecture LOGIN;
+CREATE ROLE sparky_admin LOGIN;
+CREATE ROLE sparky_app LOGIN;
+CREATE ROLE lecteur_tiers LOGIN;
+CREATE ROLE vikunja LOGIN;
 CREATE DATABASE orilue OWNER orilue;
 SQL
 create_sparkyfitness
@@ -167,6 +191,35 @@ raw() { # toutes les lignes, extracted_at et synced_at compris : prouve que rien
          SELECT t::text FROM landing.vikunja_tasks t ORDER BY task_id;
          SELECT t::text FROM landing.source_state t ORDER BY source_id;"
 }
+
+case_id=droits
+for db in sparkyfitness vikunja; do as "${owner[$db]}" "$db" -f "$work/sql/$db-grants.sql" >/dev/null || fail "rejeu des droits $db"; done
+sql sparkyfitness <<<'GRANT SELECT (email) ON public."user" TO orilue_lecture;'
+grants_ko sparkyfitness
+sql sparkyfitness <<<'REVOKE SELECT (email) ON public."user" FROM orilue_lecture;'
+sql postgres <<<'ALTER ROLE orilue_lecture BYPASSRLS;'
+grants_ko sparkyfitness
+sql postgres <<<'ALTER ROLE orilue_lecture NOBYPASSRLS;'
+sql sparkyfitness <<<'GRANT EXECUTE ON FUNCTION orilue_lecture.comptes() TO orilue_lecture;'
+grants_ko sparkyfitness
+sql sparkyfitness <<<'REVOKE EXECUTE ON FUNCTION orilue_lecture.comptes() FROM orilue_lecture;'
+out="$(as orilue_lecture sparkyfitness -c 'SELECT * FROM orilue_lecture.comptes()' 2>&1)" && fail "comptes() ouvert au lecteur"
+sql vikunja <<<'GRANT DELETE ON public.tasks TO orilue_lecture;'
+grants_ko vikunja
+sql vikunja <<<'REVOKE DELETE ON public.tasks FROM orilue_lecture;'
+ok
+
+case_id=schema-public
+as sparky_app sparkyfitness -c 'SELECT count(*) FROM public."user"' >/dev/null || fail "l'application a perdu son accès"
+out="$(as orilue_lecture sparkyfitness -c "SELECT public.find_user_by_email('1@exemple.invalid')" 2>&1)" && fail "fonction amont appelable"
+grep -q 'permission denied for schema public' <<<"$out" || fail "refus inattendu : $out"
+# Un rôle qui ne tient USAGE que de PUBLIC : la tâche échoue et ne retire rien.
+sql sparkyfitness <<<'GRANT USAGE ON SCHEMA public TO PUBLIC; GRANT SELECT ON public.account TO lecteur_tiers;'
+grants_ko sparkyfitness
+as lecteur_tiers sparkyfitness -c 'SELECT count(*) FROM public.account' >/dev/null || fail "REVOKE non annulé"
+sql sparkyfitness <<<'REVOKE SELECT ON public.account FROM lecteur_tiers;'
+as sparky_admin sparkyfitness -f "$work/sql/sparkyfitness-grants.sql" >/dev/null 2>&1 || fail "rejeu"
+ok
 
 case_id=chargement
 load_ok sparkyfitness
@@ -227,12 +280,35 @@ ok
 
 case_id=colonne-non-accordee
 for refused in 'sparkyfitness SELECT email FROM public."user"' 'sparkyfitness SELECT access_token FROM public.account' \
+  'sparkyfitness SELECT duration_minutes FROM public.exercise_entries' 'sparkyfitness SELECT id FROM public."user"' \
   'sparkyfitness SELECT notes FROM public.exercise_entries' 'vikunja SELECT title FROM public.tasks' \
   'vikunja SELECT description FROM public.tasks' 'vikunja SELECT email FROM public.users' \
   'vikunja UPDATE public.tasks SET due_date = NULL' 'sparkyfitness DELETE FROM public.exercise_entries'; do
   out="$(as orilue_lecture "${refused%% *}" -c "${refused#* }" 2>&1)" && fail "accepte : $refused"
   grep -q 'permission denied' <<<"$out" || fail "refus inattendu ($refused) : $out"
 done
+ok
+
+case_id=fonctions
+# Seules personne, date et durée sortent.
+expect colonnes "proprietaire|jour|duree" "$(as orilue_lecture sparkyfitness -A -c 'SELECT * FROM orilue_lecture.seances() LIMIT 0' -P footer=off -P tuples_only=off)"
+# SparkyFitness refait ses politiques au démarrage et migre ses types : la lecture continue.
+before="$(sessions)"
+sql sparkyfitness <<SQL
+SET ROLE sparky_admin;
+DROP POLICY select_policy ON exercise_entries;
+CREATE POLICY select_policy ON exercise_entries FOR ALL TO PUBLIC USING (false);
+ALTER TABLE exercise_entries ALTER COLUMN duration_minutes TYPE integer, ALTER COLUMN entry_date TYPE timestamp;
+ALTER TABLE account ALTER COLUMN account_id TYPE varchar(128), ALTER COLUMN provider_id TYPE varchar(64);
+SQL
+load_ok sparkyfitness
+expect seances "$before" "$(sessions)"
+# RLS forcée sur la table : erreur, jamais un résultat partiel.
+before="$(raw)"
+sql sparkyfitness <<<'ALTER TABLE exercise_entries FORCE ROW LEVEL SECURITY;'
+load_ko sparkyfitness 'row-level security'
+expect landing "$before" "$(raw)"
+sql sparkyfitness <<<'ALTER TABLE exercise_entries NO FORCE ROW LEVEL SECURITY;'
 ok
 
 case_id=colonne-disparue
@@ -262,12 +338,6 @@ sql sparkyfitness <<<'UPDATE "user" SET banned = true;'
 sql vikunja <<<'UPDATE users SET status = 2;'
 load_ko sparkyfitness 'aucun proprietaire admis'
 load_ko vikunja 'aucun proprietaire admis'
-expect landing "$before" "$(raw)"
-ok
-
-case_id=rls
-sql sparkyfitness <<<'UPDATE "user" SET banned = false; ALTER ROLE orilue_lecture NOBYPASSRLS;'
-load_ko sparkyfitness 'row-level security'
 expect landing "$before" "$(raw)"
 ok
 

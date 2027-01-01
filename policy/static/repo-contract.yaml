@@ -155,7 +155,8 @@ spec:
         : object.spec.secretStoreRef.name == 'k8s-miniflux'
         ? (object.metadata.namespace == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'miniflux-assistant-seed'))
         : object.spec.secretStoreRef.name == 'k8s-wellness'
-        ? (object.metadata.namespace == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'sparkyfitness-assistant-seed'))
+        ? ((object.metadata.namespace == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'sparkyfitness-assistant-seed'))
+          || (object.metadata.namespace == 'orilue' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && has(d.remoteRef.property) && ((d.remoteRef.key == 'sparkyfitness-orilue-db' && d.remoteRef.property == 'password') || (d.remoteRef.key == 'sparkyfitness-db-ca' && d.remoteRef.property == 'ca.crt')))))
         : object.spec.secretStoreRef.name == 'k8s-trek'
         ? (object.metadata.namespace == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'trek-assistant-seed'))
         : object.spec.secretStoreRef.name == 'k8s-fantomes'
@@ -165,7 +166,8 @@ spec:
         : object.spec.secretStoreRef.name == 'k8s-immich'
         ? (object.metadata.namespace == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'immich-assistant-seed'))
         : object.spec.secretStoreRef.name == 'k8s-vikunja'
-        ? (object.metadata.namespace == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'vikunja-assistant-seed'))
+        ? ((object.metadata.namespace == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'vikunja-assistant-seed'))
+          || (object.metadata.namespace == 'orilue' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && has(d.remoteRef.property) && ((d.remoteRef.key == 'vikunja-orilue-db' && d.remoteRef.property == 'password') || (d.remoteRef.key == 'vikunja-postgresql-ca' && d.remoteRef.property == 'ca.crt')))))
         : object.spec.secretStoreRef.name == 'k8s-sure'
         ? (object.metadata.namespace == 'mcp-gateway' && variables.data.all(d, has(d.remoteRef) && has(d.remoteRef.key) && d.remoteRef.key == 'sure-assistant-seed'))
         : object.spec.secretStoreRef.name == 'k8s-romm'

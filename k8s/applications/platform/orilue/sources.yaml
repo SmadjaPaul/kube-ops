@@ -1,0 +1,28 @@
+# PLT-1181 : mot de passe du role de lecture de chaque source, lu dans son namespace. Aucune valeur dans Git.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: orilue-sparkyfitness, namespace: orilue}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: k8s-wellness}
+  target: {name: orilue-sparkyfitness, creationPolicy: Owner}
+  data:
+    - secretKey: password
+      remoteRef: {key: sparkyfitness-orilue-db, property: password}
+    # CA publique du cluster source (verify-full), relue a chaque renouvellement. Jamais la cle.
+    - secretKey: ca.crt
+      remoteRef: {key: sparkyfitness-db-ca, property: ca.crt}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: orilue-vikunja, namespace: orilue}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: k8s-vikunja}
+  target: {name: orilue-vikunja, creationPolicy: Owner}
+  data:
+    - secretKey: password
+      remoteRef: {key: vikunja-orilue-db, property: password}
+    # CA publique du cluster source (verify-full), relue a chaque renouvellement. Jamais la cle.
+    - secretKey: ca.crt
+      remoteRef: {key: vikunja-postgresql-ca, property: ca.crt}

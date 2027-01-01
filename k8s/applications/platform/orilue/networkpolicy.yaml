@@ -30,6 +30,12 @@ spec:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: databases, cnpg.io/cluster: pg-shared-homelab}
       toPorts:
         - ports: [{port: "5432", protocol: TCP}]
+    # PLT-1181 : les deux bases sources, rien d'autre de leurs namespaces.
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: wellness, cnpg.io/cluster: sparkyfitness-db}
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: vikunja, cnpg.io/cluster: vikunja-postgresql}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
   egressDeny:
     - toEntities: [kube-apiserver]
     - toCIDRSet: [{cidr: 10.0.0.0/8}]

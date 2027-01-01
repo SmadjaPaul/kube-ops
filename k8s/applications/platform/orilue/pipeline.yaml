@@ -6,6 +6,7 @@ data:
   extract.sql: |
     SET statement_timeout = '60s';
     SET lock_timeout = '10s';
+    SELECT pg_advisory_lock(hashtext('orilue-landing'));
     CREATE SCHEMA IF NOT EXISTS fdw; CREATE SCHEMA IF NOT EXISTS landing; CREATE SCHEMA IF NOT EXISTS mart;
     DROP SERVER IF EXISTS miniflux CASCADE;
     CREATE SERVER miniflux FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host 'pg-shared-homelab-rw.databases.svc.cluster.local', port '5432', dbname 'miniflux', sslmode 'require');
@@ -15,6 +16,7 @@ data:
     CREATE TABLE IF NOT EXISTS landing.miniflux_entries (id bigint, feed_id bigint, published_at timestamptz, title text, url text, source_id text NOT NULL, extracted_at timestamptz NOT NULL DEFAULT now());
     -- PLT-1181 : identite de chaque source et derniere synchro reussie.
     CREATE TABLE IF NOT EXISTS landing.source_state (source_id text PRIMARY KEY, identity text NOT NULL, synced_at timestamptz NOT NULL);
+    SELECT pg_advisory_unlock(hashtext('orilue-landing'));
     BEGIN;
     -- Miniflux partage ce serveur : cluster refait ou base recreee change l'identite, arret sans rien effacer.
     CREATE TEMP TABLE incoming_identity AS SELECT (SELECT system_identifier FROM pg_control_system())::text || ':' || oid::text AS identity FROM pg_database WHERE datname = 'miniflux';
@@ -34,43 +36,28 @@ data:
     CREATE OR REPLACE VIEW mart.source_freshness AS SELECT source_id, max(extracted_at) AS extracted_at, count(*) AS rows FROM landing.miniflux_entries GROUP BY source_id;
   # PLT-1181 : SparkyFitness (date et duree des seances) et Vikunja (echeance et date de fin, jamais le texte).
   # `*-read.sql` sous le role de lecture de la source, puis `*-load.sql` sous `orilue`, dans le meme repertoire.
-  # Aucun lanceur ici : ces fichiers ne sont joues par aucune tache.
+  # Lanceur : un conteneur par source du CronJob, suspendu.
   sparkyfitness-read.sql: |
     \set ON_ERROR_STOP on
     SET statement_timeout = '60s';
     SET lock_timeout = '10s';
     SET timezone = 'UTC';
-    -- Une politique RLS qui filtrerait des lignes devient une erreur, jamais un resultat vide pris pour des suppressions.
-    SET row_security = off;
-    -- Seuls les comptes admis sortent de la source : un proprietaire inconnu est refuse.
-    CREATE TEMP VIEW owners AS
-      SELECT c.id, c.subject FROM (
-        SELECT u.id, min(a.account_id) AS subject FROM public."user" u JOIN public.account a ON a.user_id = u.id AND a.provider_id = 'authentik'
-        WHERE u.banned IS NOT TRUE GROUP BY u.id HAVING count(DISTINCT a.account_id) = 1) c
-      WHERE c.subject ~ '^[0-9a-f]{64}$'
-        AND NOT EXISTS (SELECT 1 FROM public.account o WHERE o.provider_id = 'authentik' AND o.account_id = c.subject AND o.user_id <> c.id);
-    -- Sujets en double (plusieurs comptes, ou plusieurs sujets pour un compte) : voir le chargement.
-    CREATE TEMP VIEW ambiguous AS
-      SELECT DISTINCT a.account_id AS subject FROM public.account a JOIN public.account o ON o.provider_id = 'authentik'
-        AND ((o.account_id = a.account_id AND o.user_id <> a.user_id) OR (o.user_id = a.user_id AND o.account_id <> a.account_id))
-      WHERE a.provider_id = 'authentik';
+    -- Aucun droit sur les tables : les fonctions de `orilue_lecture` (orilue-lecture.yaml) choisissent les comptes
+    -- admis et ne rendent que personne, date et duree.
     BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-    DO $check$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM owners) THEN
-        RAISE EXCEPTION 'aucun proprietaire admis dans sparkyfitness : rien n''est efface';
-      END IF;
-    END $check$;
     \copy (SELECT c.system_identifier::text || ':' || d.oid::text FROM pg_control_system() c, pg_database d WHERE d.datname = current_database()) TO 'sparkyfitness-identity' (FORMAT csv)
-    \copy (SELECT o.subject, min(e.entry_date), sum(e.duration_minutes) FROM public.exercise_entries e JOIN owners o ON o.id = e.user_id WHERE e.duration_minutes > 0 AND e.entry_date IS NOT NULL GROUP BY o.subject, COALESCE(e.exercise_preset_entry_id, e.id)) TO 'sparkyfitness-rows' (FORMAT csv)
-    \copy (SELECT subject FROM ambiguous) TO 'sparkyfitness-ambiguous' (FORMAT csv)
+    \copy (SELECT proprietaire, jour, duree FROM orilue_lecture.seances()) TO 'sparkyfitness-rows' (FORMAT csv)
+    \copy (SELECT proprietaire FROM orilue_lecture.sujets_ambigus()) TO 'sparkyfitness-ambiguous' (FORMAT csv)
     COMMIT;
   sparkyfitness-load.sql: |
     \set ON_ERROR_STOP on
     SET statement_timeout = '60s';
     SET lock_timeout = '10s';
+    SELECT pg_advisory_lock(hashtext('orilue-landing'));
     CREATE SCHEMA IF NOT EXISTS landing;
     CREATE TABLE IF NOT EXISTS landing.source_state (source_id text PRIMARY KEY, identity text NOT NULL, synced_at timestamptz NOT NULL);
     CREATE TABLE IF NOT EXISTS landing.sparkyfitness_sessions (subject text NOT NULL, entry_date date NOT NULL, duration_minutes numeric NOT NULL, source_id text NOT NULL DEFAULT 'sparkyfitness', extracted_at timestamptz NOT NULL DEFAULT now());
+    SELECT pg_advisory_unlock(hashtext('orilue-landing'));
     BEGIN;
     CREATE TEMP TABLE incoming_identity (identity text NOT NULL);
     \copy incoming_identity FROM 'sparkyfitness-identity' (FORMAT csv)
@@ -122,9 +109,11 @@ data:
     \set ON_ERROR_STOP on
     SET statement_timeout = '60s';
     SET lock_timeout = '10s';
+    SELECT pg_advisory_lock(hashtext('orilue-landing'));
     CREATE SCHEMA IF NOT EXISTS landing;
     CREATE TABLE IF NOT EXISTS landing.source_state (source_id text PRIMARY KEY, identity text NOT NULL, synced_at timestamptz NOT NULL);
     CREATE TABLE IF NOT EXISTS landing.vikunja_tasks (subject text NOT NULL, task_id bigint PRIMARY KEY, due_at timestamptz, done_at timestamptz, source_id text NOT NULL DEFAULT 'vikunja', extracted_at timestamptz NOT NULL DEFAULT now());
+    SELECT pg_advisory_unlock(hashtext('orilue-landing'));
     BEGIN;
     CREATE TEMP TABLE incoming_identity (identity text NOT NULL);
     \copy incoming_identity FROM 'vikunja-identity' (FORMAT csv)
@@ -178,6 +167,45 @@ spec:
               resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
               securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
               volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+            # PLT-1181 : un conteneur par source, un seul secret de source chacun ; un echec n'arrete pas les autres.
+            - name: sparkyfitness
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, -ec]
+              args: ['cd /tmp && PGHOST="$SRC_HOST" PGDATABASE=sparkyfitness PGUSER=orilue_lecture PGPASSWORD="$SRC_PASSWORD" PGSSLMODE=verify-full PGSSLROOTCERT=/ca-sparkyfitness/ca.crt psql -X -f /sql/sparkyfitness-read.sql && psql -X -f /sql/sparkyfitness-load.sql']
+              env:
+                - {name: SRC_HOST, value: sparkyfitness-db-rw.wellness.svc}
+                - {name: SRC_PASSWORD, valueFrom: {secretKeyRef: {name: orilue-sparkyfitness, key: password}}}
+                - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+                - {name: PGDATABASE, value: orilue}
+                - {name: PGUSER, value: orilue}
+                - {name: PGSSLMODE, value: require}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: orilue-db, key: PGPASSWORD}}}
+              resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}, {name: tmp, mountPath: /tmp}, {name: ca-sparkyfitness, mountPath: /ca-sparkyfitness, readOnly: true}]
+            - name: vikunja
+              image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+              command: [sh, -ec]
+              args: ['cd /tmp && PGHOST="$SRC_HOST" PGDATABASE=vikunja PGUSER=orilue_lecture PGPASSWORD="$SRC_PASSWORD" PGSSLMODE=verify-full PGSSLROOTCERT=/ca-vikunja/ca.crt psql -X -f /sql/vikunja-read.sql && psql -X -f /sql/vikunja-load.sql']
+              env:
+                - {name: SRC_HOST, value: vikunja-postgresql-rw.vikunja.svc}
+                - {name: SRC_PASSWORD, valueFrom: {secretKeyRef: {name: orilue-vikunja, key: password}}}
+                - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
+                - {name: PGDATABASE, value: orilue}
+                - {name: PGUSER, value: orilue}
+                - {name: PGSSLMODE, value: require}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: orilue-db, key: PGPASSWORD}}}
+              resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {cpu: "1", memory: 256Mi}}
+              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}, {name: tmp, mountPath: /tmp}, {name: ca-vikunja, mountPath: /ca-vikunja, readOnly: true}]
           volumes:
             - name: sql
               configMap: {name: orilue-sql}
+            - name: tmp
+              emptyDir: {sizeLimit: 64Mi}
+            - name: ca-sparkyfitness
+              secret: {secretName: orilue-sparkyfitness, items: [{key: ca.crt, path: ca.crt}]}
+            - name: ca-vikunja
+              secret: {secretName: orilue-vikunja, items: [{key: ca.crt, path: ca.crt}]}

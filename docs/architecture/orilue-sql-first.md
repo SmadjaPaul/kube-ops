@@ -5,7 +5,7 @@ Statut : accepté. Date : 2026-12-08. Cible : cluster `homelab`, base `orilue` d
 ## 1. PostgreSQL d'abord
 
 Orilue lit les bases applicatives déjà hébergées par `postgres_fdw` quand SQL les expose, et n'emploie `dlt` que pour ce que SQL ne sait pas faire (API, fichiers, export non exploitable) : un collecteur devant SQL serait redondant, DuckDB reste ponctuel. DuckLake/S3 analytique, Kafka, Airflow et Dagster sont différés jusqu'à besoin démontré ; l'historique reste dans PostgreSQL.
-Miniflux est exploitable en SQL (`fdw`) : `entries(id, feed_id, published_at, title, url)`. SparkyFitness et Vikunja sont lus en SQL direct (`sql`, PLT-1181, qui remplace le choix `dlt` pour SparkyFitness) : `*-read.sql` sous un rôle de lecture de la source, `*-load.sql` sous `orilue`. Seuls sortent la date et la durée des séances, l'échéance et la date de fin des tâches, avec le sujet Authentik de la personne ; un compte inactif, sans lien ou au sujet partagé est refusé ; si le sujet d'une personne déjà chargée devient double, le job s'arrête sans rien effacer. Aucun lanceur tant que les droits de lecture ne sont pas accordés. Grist passe par `dlt` et un lot dédié.
+Miniflux est exploitable en SQL (`fdw`) : `entries(id, feed_id, published_at, title, url)`. SparkyFitness et Vikunja sont lus en SQL direct (`sql`, PLT-1181, qui remplace le choix `dlt` pour SparkyFitness) : `*-read.sql` sous un rôle de lecture de la source, `*-load.sql` sous `orilue`. Seuls sortent la date et la durée des séances, l'échéance et la date de fin des tâches, avec le sujet Authentik de la personne ; un compte inactif, sans lien ou au sujet partagé est refusé ; si le sujet d'une personne déjà chargée devient double, le job s'arrête sans rien effacer. Lecture : rôle `orilue_lecture` de chaque cluster, secret et règle réseau par source, un conteneur par source dans le CronJob. Vikunja : droits colonne par colonne. SparkyFitness : aucun droit sur les tables ni `bypassrls`, seulement l'exécution de deux fonctions `SECURITY DEFINER` du propriétaire (`orilue_lecture.seances()` : personne, date, durée ; `orilue_lecture.sujets_ambigus()` : sujets en double). La connexion aux deux bases est en `verify-full` : Orilue lit la seule propriété `ca.crt` du Secret de CA, relue toutes les heures (CNPG renouvelle la CA). Limite : le compte ESO lecteur de chaque namespace peut lire tout ce Secret, clé de la CA comprise ; Orilue non. Grist passe par `dlt` et un lot dédié.
 
 ## 2. Règles de lecture
 
@@ -19,7 +19,7 @@ Le mart `miniflux_daily.entries_90d` filtre lui aussi la fenêtre glissante `[no
 
 ## 4. Reprise, coût, portes
 
-Base dans le cluster partagé : sauvegarde barman-cloud vers R2, restauration isolée selon `docs/operations/pg-shared-app-restore-drill.md` (NOT_TESTED). Coût par job : 50m CPU / 128Mi demandés, 1 CPU / 512Mi plafonnés (plafond entier : pas de CPU fractionnaire). Les CronJobs sont `suspend: true` : aucune donnée réelle avant PLT-822 (identité, propriété, serving) et PLT-823 (modèles dbt). Base `orilue`, rôle source SELECT, SQL rejouable : STATIC (`tests/harness/orilue-sql-first-contract-test.sh`, la CI). Extension `postgres_fdw`, serveur `miniflux`, mapping, rejeu sur source réelle : RUNTIME, à prouver après merge (PLT-822). Sauvegarde et restauration isolée : RUNTIME, `pg-shared-app-restore-drill.md`.
+Base dans le cluster partagé : sauvegarde barman-cloud vers R2, restauration isolée selon `docs/operations/pg-shared-app-restore-drill.md` (NOT_TESTED). Coût par job : 70m CPU / 256Mi demandés, 3 CPU / 1Gi plafonnés (plafonds entiers : pas de CPU fractionnaire). Les CronJobs sont `suspend: true` : aucune donnée réelle avant PLT-822 (identité, propriété, serving) et PLT-823 (modèles dbt). Base `orilue`, rôle source SELECT, SQL rejouable : STATIC (`tests/harness/orilue-sql-first-contract-test.sh`, la CI). Extension `postgres_fdw`, serveur `miniflux`, mapping, rejeu sur source réelle : RUNTIME, à prouver après merge (PLT-822). Sauvegarde et restauration isolée : RUNTIME, `pg-shared-app-restore-drill.md`.
 
 ## 5. Contrat des sources
 
@@ -35,5 +35,7 @@ projections:
   - {source: miniflux, table: miniflux_entries, columns: [id, feed_id, published_at, title, url]}
 grants:
   - {source: miniflux, role: orilue_src_miniflux, privileges: [CONNECT, USAGE, SELECT], write: false}
+  - {source: sparkyfitness, role: orilue_lecture, privileges: [CONNECT, USAGE, EXECUTE], write: false}
+  - {source: vikunja, role: orilue_lecture, privileges: [CONNECT, USAGE, SELECT], write: false}
 ```
 <!-- FIN CONTRAT SOURCES -->

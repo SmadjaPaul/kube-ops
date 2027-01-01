@@ -1,0 +1,117 @@
+# PLT-1181 : lecture bornee d'Orilue. Role `orilue_lecture` (spec.managed.roles de database.yaml), mot de passe fait
+# dans le cluster ; Orilue le lit par le store k8s-vikunja. Droits colonne par colonne, rien d'autre.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata: {name: vikunja-orilue-db, namespace: vikunja, annotations: {argocd.argoproj.io/sync-wave: "-2"}}
+spec: {length: 48, digits: 10, symbols: 0, allowRepeat: true}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: vikunja-orilue-db, namespace: vikunja, annotations: {kube-ops.io/secret-class: T1, argocd.argoproj.io/sync-wave: "-1"}}
+spec:
+  refreshPolicy: CreatedOnce
+  target: {name: vikunja-orilue-db, creationPolicy: Orphan, template: {engineVersion: v2, type: kubernetes.io/basic-auth, metadata: {labels: {cnpg.io/reload: "true"}}, data: {username: orilue_lecture, password: "{{ .password }}"}}}
+  dataFrom: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: vikunja-orilue-db}}}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: vikunja-orilue-grants, namespace: vikunja}
+data:
+  # Joue par le proprietaire de la base. La transaction echoue si le role peut lire ou ecrire plus que prevu.
+  grants.sql: |
+    \set ON_ERROR_STOP on
+    BEGIN;
+    SET LOCAL lock_timeout = '10s';
+    GRANT CONNECT ON DATABASE vikunja TO orilue_lecture;
+    GRANT USAGE ON SCHEMA public TO orilue_lecture;
+    GRANT SELECT (id, subject, issuer, status, bot_owner_id, deletion_scheduled_at) ON public.users TO orilue_lecture;
+    GRANT SELECT (id, created_by_id, done_at, due_date, deleted_at) ON public.tasks TO orilue_lecture;
+    DO $check$
+    DECLARE found text;
+    BEGIN
+      SELECT string_agg(c.relname || '.' || a.attname, ' ' ORDER BY (c.relname || '.' || a.attname) COLLATE "C") INTO found
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+      WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+        AND has_schema_privilege('orilue_lecture', n.oid, 'USAGE')
+        AND (has_column_privilege('orilue_lecture', c.oid, a.attnum, 'SELECT')
+          OR has_column_privilege('orilue_lecture', c.oid, a.attnum, 'INSERT, UPDATE')
+          OR has_table_privilege('orilue_lecture', c.oid, 'DELETE, TRUNCATE'));
+      IF found IS DISTINCT FROM 'tasks.created_by_id tasks.deleted_at tasks.done_at tasks.due_date tasks.id users.bot_owner_id users.deletion_scheduled_at users.id users.issuer users.status users.subject' THEN
+        RAISE EXCEPTION 'droits inattendus pour orilue_lecture : %', found;
+      END IF;
+    END
+    $check$;
+    COMMIT;
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: vikunja-orilue-grants, namespace: vikunja, annotations: {argocd.argoproj.io/hook: PostSync, argocd.argoproj.io/hook-delete-policy: BeforeHookCreation}}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata: {labels: {app.kubernetes.io/name: vikunja-orilue-grants}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext: {runAsNonRoot: true, runAsUser: 26, runAsGroup: 26, fsGroup: 26, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: grant
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          command: [sh, -ec]
+          args:
+            - |
+              i=0; until [ "$(psql -X -tA -c "SELECT 1 FROM pg_roles WHERE rolname = 'orilue_lecture'" 2>/dev/null)" = 1 ]; do i=$((i+1)); [ "$i" -ge 60 ] && { echo "role orilue_lecture indisponible" >&2; exit 1; }; sleep 10; done
+              exec psql -X -q -f /script/grants.sql
+          env:
+            - {name: PGHOST, value: vikunja-postgresql-rw.vikunja.svc}
+            - {name: PGDATABASE, value: vikunja}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+            - {name: PGCONNECT_TIMEOUT, value: "10"}
+            - {name: PGUSER, valueFrom: {secretKeyRef: {name: vikunja-postgresql-app, key: username}}}
+            - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: vikunja-postgresql-app, key: password}}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: "1", memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: script, mountPath: /script, readOnly: true}
+            - {name: ca, mountPath: /ca, readOnly: true}
+      volumes:
+        - name: script
+          configMap: {name: vikunja-orilue-grants}
+        - name: ca
+          secret: {secretName: vikunja-postgresql-ca, items: [{key: ca.crt, path: ca.crt}]}
+---
+# La tache de droits (base et DNS en sortie, aucune entree) et l'entree dans la base pour elle et le pipeline Orilue.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: vikunja-orilue-grants, namespace: vikunja}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: vikunja-orilue-grants}}
+  ingress: [{}]
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: vikunja, cnpg.io/cluster: vikunja-postgresql}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: vikunja-orilue-db, namespace: vikunja}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: vikunja-postgresql}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: orilue, app.kubernetes.io/name: orilue}
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: vikunja, app.kubernetes.io/name: vikunja-orilue-grants}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
