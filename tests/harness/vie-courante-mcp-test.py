@@ -172,5 +172,28 @@ for args in ({}, {"options": [livre]}, {"options": [livre, opt("drive", -1)]}, {
              {"options": [livre, opt("drive", float("inf"))]}, {"options": [livre, opt("avion", 1)]}, {"options": [livre, livre], "valeur_heure": -1}):
     check(outil("/gain/mcp", "comparer_options", args)[0] == "REFUS", f"comparaison refusée : {args}")
 check(not vues, "la comparaison ne lit pas Sure")
+
+
+fiche = {"tva": "trimestrielle", "reel_simplifie_2026": True, "urssaf": "mensuelle", "cfe_acompte": False, "cra": ["Portail A", "Portail B"]}
+s, r = ech({"genre": "freelance", "jour": "2027-01-01", "freelance": fiche})
+d = {e["repere"].removeprefix("echeance:freelance:"): e["echeance"] for e in r["echeances"]}
+check(s == "OK" and not r["a_completer"], f"fiche freelance complète : {r['a_completer']}")
+check({k: d.get(k) for k in ("tva-ca12:2026", "tva:2027-t1", "tva:2027-t3", "urssaf:2027-01", "urssaf:2026-12", "cfe:2027",
+                             "cra-facture:2027-01", "facture-electronique:emission")}
+      == {"tva-ca12:2026": "2027-05-04", "tva:2027-t1": "2027-04-15", "tva:2027-t3": "2027-10-15", "urssaf:2027-01": "2027-02-28",
+          "urssaf:2026-12": "2027-01-31", "cfe:2027": "2027-12-15", "cra-facture:2027-01": "2027-01-29",
+          "facture-electronique:emission": "2027-09-01"}, f"dates freelance : {d}")
+check("tva:2026-t4" not in d and "cfe-acompte:2027" not in d and max(d.values()) <= "2028-01-01", "ni T4 2026, ni acompte, ni au-delà d'un an")
+s, r = ech({"genre": "freelance", "jour": "2027-01-01", "freelance": {}})
+check(s == "OK" and {q["sujet"] for q in r["a_completer"]} == {"reel_simplifie_2026", "tva", "urssaf", "cra"}, "fiche vide = questions")
+check(not any(e["repere"].startswith(("echeance:freelance:tva", "echeance:freelance:urssaf")) for e in r["echeances"]), "aucune fréquence inventée")
+s, r = ech({"genre": "freelance", "jour": "2027-01-01", "freelance": {"tva": "mensuelle", "reel_simplifie_2026": False, "urssaf": "trimestrielle", "cra": []}})
+d = {e["repere"].removeprefix("echeance:freelance:"): e["echeance"] for e in r["echeances"]}
+check(d.get("tva:2026-12") == "2027-01-15" and d.get("urssaf:2026-t4") == "2027-01-31" and "tva-ca12:2026" not in d, f"mensuel : {d}")
+s, r = ech({"genre": "freelance", "jour": "2027-01-01", "freelance": {"tva": "trimestrielle"}})
+check(not any(e["repere"].endswith("2026-t4") and ":tva:" in e["repere"] for e in r["echeances"]), "pas de CA3 2026 avant la réponse")
+s, r = ech({"genre": "freelance", "jour": "2027-04-20", "freelance": {"tva": "franchise", "reel_simplifie_2026": True}})
+e = {x["repere"].removeprefix("echeance:freelance:"): x for x in r["echeances"]}
+check("tva-ca12:2026" in e and e["revenus:2027"]["statut"] == "en_retard" and e["revenus:2027"]["glissante"], "franchise : CA12 gardée ; retard visible")
 print("VIE_COURANTE_MCP=" + ("FAIL " + "; ".join(fails) if fails else "PASS"))
 sys.exit(bool(fails))

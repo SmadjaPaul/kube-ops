@@ -1,4 +1,4 @@
-# Vie courante : échéances, abonnements et gain dans l'assistant (PRD-243 à PRD-246, PLT-1197)
+# Vie courante : échéances, abonnements et gain dans l'assistant (PRD-243 à PRD-246, PLT-1197, PRD-164)
 
 Rakazo n'exécute pas de code. Ces trois calculs lui arrivent donc comme outils de la passerelle, sur des connexions déjà faites : aucun geste de plus.
 
@@ -6,7 +6,7 @@ Rakazo n'exécute pas de code. Ces trois calculs lui arrivent donc comme outils 
 | --- | --- | --- | --- |
 | `analyser_abonnements` | `/budget/mcp` | les dépenses de la personne dans Sure, 25 mois par défaut | rien |
 | `comparer_options` | `/budget/mcp` | les seules options données par l'assistant (prix, frais, minutes, km) | rien |
-| `calculer_echeances` | `/taches/mcp` | la seule fiche donnée par l'assistant (santé, voiture ou objet) | rien |
+| `calculer_echeances` | `/taches/mcp` | la seule fiche donnée par l'assistant (santé, voiture, objet ou micro-entreprise) | rien |
 
 - **Service** `vie-courante-mcp` (espace `mcp-gateway`), bibliothèque standard, aucun secret, aucun journal, joignable par la passerelle seule. Sa sortie réseau est la Gateway interne et l'intercepteur KEDA ; le code n'y appelle que Sure et refuse les redirections.
 - **Clé Sure** : celle que la passerelle calcule déjà pour la personne. La clé permet d'écrire dans Sure ; le service ne sait faire que `GET /api/v1/transactions`.
@@ -29,6 +29,12 @@ Rakazo n'exécute pas de code. Ces trois calculs lui arrivent donc comme outils 
 Routine à 8 h, avec la connexion Tâches :
 
 > Dans mon projet « Échéances », lis les tâches ouvertes dues dans les 7 jours et celles dont un rappel tombe aujourd'hui. S'il n'y en a pas, n'envoie rien. Sinon, une ligne par tâche : quoi, pour quand, le prochain geste.
+
+## Micro-entreprise (PRD-164)
+
+Le genre `freelance` pose douze mois d'échéances : TVA, Urssaf, CFE, déclaration de revenus, facturation électronique, CRA et facture. Rien n'est déclaré, émis ni envoyé. À demander à l'assistant, une fois, puis à refaire chaque trimestre :
+
+> Pose mes échéances de micro-entreprise dans mon projet « Échéances ».
 
 ## Contrôles
 

@@ -1,4 +1,4 @@
-"""Serveur MCP « vie courante » (PRD-243 à PRD-246, PLT-1197) : trois calculs en lecture seule, bibliothèque standard seule.
+"""Serveur MCP « vie courante » (PRD-243 à PRD-246, PLT-1197, PRD-164) : trois calculs en lecture seule, bibliothèque standard seule.
 
 Appelé par la passerelle MCP uniquement (règle réseau). Il ne garde aucun secret et n'écrit rien, ni journal ni fichier.
 - /abonnements/mcp : lit les dépenses de la personne dans Sure (GET seulement), avec la clé que la passerelle calcule pour elle
@@ -108,6 +108,10 @@ FICHES = {
         "nom": TEXTE, "achat": DATE, "garantie_mois": NOMBRE, "garantie_source": TEXTE,
         "entretiens": liste(objet({"titre": TEXTE, "tous_les_jours": NOMBRE, "notice": TEXTE, "page": {"type": ["integer", "string"]},
                                  "dernier": DATE, "consommable": TEXTE}, "titre"))}, "nom"),
+    "freelance": objet({
+        "tva": {"enum": ["franchise", "mensuelle", "trimestrielle"]}, "reel_simplifie_2026": {"type": "boolean"},
+        "urssaf": {"enum": ["mensuelle", "trimestrielle"]}, "cfe_acompte": {"type": "boolean"},
+        "cra": {**liste(TEXTE), "description": "Noms des portails de CRA ; liste vide si aucun."}}),
 }
 OUTILS = {
     "/abonnements/mcp": {
@@ -122,11 +126,12 @@ OUTILS = {
     "/echeances/mcp": {
         "name": "calculer_echeances",
         "description": "Dates d'entretien depuis des règles sourcées : santé (bilan, vaccins, dépistages), voiture (contrôle technique, révision, "
-                       "assurance), objet (garantie, entretien de la notice). Donner la seule fiche du genre demandé. N'écrit rien. Ensuite : poser "
+                       "assurance), objet (garantie, entretien de la notice), freelance (micro-entreprise : TVA, Urssaf, CFE, CRA et facture, douze mois). Donner la seule fiche du genre demandé. N'écrit rien. Ensuite : poser "
                        "les questions de `a_completer` (trois au plus) ; dans le projet Vikunja privé « Échéances », comparer la ligne `Repère :` "
                        "entière des tâches ouvertes. Repère absent : createTask avec `tache` telle quelle. Présent et `glissante` false : updateTask "
                        "si la date diffère. Présent et `glissante` true, ou tâche répétée : ne pas toucher la date. Sans page de notice, aucune "
-                       "fréquence. Pas un avis médical.",
+                       "fréquence. Genre freelance : comparer le repère aux tâches faites aussi, une période close ne se recrée pas ; aucun envoi ni "
+                       "déclaration. Pas un avis médical ni fiscal.",
         "inputSchema": objet({"genre": {"enum": list(FICHES)}, **FICHES,
                             "jour": {**DATE, "description": "Date du calcul, aujourd'hui par défaut."}}, "genre"),
         "annotations": {"readOnlyHint": True, "openWorldHint": False}},
