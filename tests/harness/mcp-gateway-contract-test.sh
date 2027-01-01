@@ -1207,15 +1207,18 @@ CALCULEES = {
                               "backendAuth": {"key": {"expression": 'sha256.encode("${PINEPODS_ASSISTANT_SEED:-absent}:pinepods:" + jwt.courriel_podcasts)',
                                                       "location": {"header": {"name": "Api-Key"}}}}}),
 }
-# Vie courante (PRD-243 a 246) : deux calculs en lecture seule, ajoutes a des routes existantes. `abonnements` lit Sure avec la meme
-# cle calculee que `budget` ; `echeances` ne recoit aucune cle.
+# Vie courante (PRD-243 a 246, PLT-1197) : trois calculs en lecture seule, ajoutes a des routes existantes. `abonnements` lit Sure avec la meme
+# cle calculee que `budget` ; `gain` et `echeances` ne recoivent aucune cle.
 VIE_URL = "http://vie-courante-mcp.mcp-gateway.svc.cluster.local:3000"
 VIE_COURANTE = {
     "abonnements": ("budget", CALCULEES["budget"][1]),
+    "gain": ("budget", {"requestHeaderModifier": {"remove": ["authorization", "x-api-key", "x-cle-personnelle", "x-recettes-key"]},
+                        "http": {"requestTimeout": "10s"}}),
     "echeances": ("taches", {"requestHeaderModifier": {"remove": ["authorization", "x-api-key", "x-cle-personnelle", "x-recettes-key"]},
                              "http": {"requestTimeout": "10s"}}),
 }
 RAKAZO["budget"][2]["abonnements"] = ("analyser_abonnements", f"{VIE_URL}/abonnements/mcp", None)
+RAKAZO["budget"][2]["gain"] = ("comparer_options", f"{VIE_URL}/gain/mcp", None)
 SEED_GUARD = lambda v, route="": (' && has(jwt.courriel_podcasts) && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32' if route == "podcasts"
                                   else ' && has(jwt.sub) && jwt.sub.matches("^[0-9a-f]{64}$") && size("${' + v + '_ASSISTANT_SEED:-absent}") >= 32')
 if re.search("delete|reset|import|export|signup|login|chat|sync|financekit|trade", BUDGET_READS + " " + BUDGET_WRITES, re.I):
