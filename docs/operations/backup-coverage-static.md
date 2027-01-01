@@ -59,7 +59,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | ntfy | ntfy-data | longhorn-fast | 1Gi | ntfy | Velero(velero-daily-ntfy) | Longhorn: no default-group backup job | REBUILDABLE — Notification cache and users |
 | open-connector | open-connector-data | longhorn-bulk | 2Gi | open-connector | Velero(velero-daily-open-connector) + Longhorn(persistent-offsite-backup-weekly) | - | USEFUL — Connector state |
 | opencloud | opencloud-data | longhorn-bulk | 400Gi | opencloud | restic(opencloud-restic-backup) + Longhorn(persistent-offsite-backup-default-group) | Velero: pod not selected by any Schedule | IRREPLACEABLE — Family files, shares and accounts; nightly restic with the service stopped, restore proof required before real data |
-| opencloud-essai | opencloud-data | longhorn-bulk-scratch | 5Gi | opencloud-essai | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | DRILL — Disposable trial data |
 | opencode | opencode-data-pvc | longhorn-fast | 5Gi | opencode | Velero(velero-daily-opencode) + Longhorn(persistent-offsite-backup-weekly) | - | USEFUL — Agent sessions |
 | opencode | opencode-workspace-pvc | longhorn-fast | 10Gi | opencode | Velero(velero-daily-opencode) | Longhorn: no default-group backup job | REBUILDABLE — Git working copies |
 | paperless | paperless-data | longhorn-fast | 5Gi | paperless | Velero(velero-daily-paperless) + restic(paperless-restic-backup) + Longhorn(persistent-offsite-backup-weekly) | - | IRREPLACEABLE — Document index and classifier |

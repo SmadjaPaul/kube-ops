@@ -21,8 +21,6 @@ resources:
   - personal-hindsight-application.yaml
   # PLT-394 : objets Argo du domaine platform (rendus jusqu'ici par l'Application apps-platform), geres par le root.
   - personal-sparkyfitness-application.yaml
-  # PLT-1110 : essai OpenCloud jetable, synchro manuelle.
-  - opencloud-essai-application.yaml
   # PLT-1110 : espace Fichiers, synchro manuelle.
   - opencloud-application.yaml
   - opencloud-acces-exterieur-application.yaml
