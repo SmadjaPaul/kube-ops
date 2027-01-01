@@ -4,7 +4,7 @@ Statut : **BROUILLON, rien n'est appliqué.** Relevé du 2027-01-01, 17:50 UTC (
 
 ## Conclusion
 
-- Le gestionnaire Longhorn est en 1.13.1 depuis le 30/12. **116 volumes** utilisent encore le moteur 1.12.1 (67 attachés, 49 détachés). **6 volumes** sont en 1.13.1 (5 attachés, 1 détaché). Total : **122 volumes**, tous avec `frontend: blockdev`.
+- Le gestionnaire Longhorn est en 1.13.1 depuis le 30/12. **115 volumes** utilisent encore le moteur 1.12.1 (65 attachés, 50 détachés). **5 volumes** sont en 1.13.1 (4 attachés, 1 détaché). Total : **120 volumes**, tous avec `frontend: blockdev` (recompté le 01/01 à 21:45 UTC, après la suppression de l'essai OpenCloud à 21:18 UTC ; relevé de 17:50 UTC : 122 volumes, 116 + 6).
 - Le nœud est unique (`homeops-01`). Chaque volume a **1 réplica** : aucune copie de secours ne protège pendant la mise à jour.
 - La mise à jour automatique est désactivée (`concurrent-automatic-engine-upgrade-per-node-limit` vaut 0). Rien ne bouge seul.
 - Méthode retenue : mise à jour **en ligne** des volumes attachés et **hors ligne** des volumes détachés, par lots, sans réglage automatique global.
@@ -18,7 +18,7 @@ Sources lues le 01/01/2027 : [mise à jour du moteur](https://longhorn.io/docs/1
 | Point | Statut |
 |---|---|
 | Mise à jour en ligne admise de 1.12.x vers 1.13.0 | Documenté |
-| Le frontal iSCSI ne supporte pas la mise à jour en ligne | Documenté. Relevé réel : 122 volumes sur 122 ont `frontend: blockdev`, aucun n'a le frontal iSCSI. |
+| Le frontal iSCSI ne supporte pas la mise à jour en ligne | Documenté. Relevé réel : 120 volumes sur 120 (122 sur 122 à 17:50 UTC) ont `frontend: blockdev`, aucun n'a le frontal iSCSI. |
 | Mise à jour en ligne seulement sur volume sain | Documenté |
 | Pendant la mise à jour en ligne, le nombre de réplicas double un moment | Documenté |
 | Comportement avec 1 seul réplica, 1 seul nœud, espace disque, anti-affinité | **Non documenté** : `NOT_PROVEN`. Réglages réels : `replica-soft-anti-affinity` faux, `replica-disk-soft-anti-affinity` vrai, 2 disques (fast-nvme 326 Go disponibles, bulk-hdd 8,5 To disponibles). Un réplica supplémentaire non planifiable est un risque à éprouver sur un volume jetable. |
@@ -87,7 +87,7 @@ bash scripts/admin-ia-kubectl.sh get volumes.longhorn.io -n longhorn-system \
 date -u +%FT%TZ
 ```
 
-Résultat : 122 lignes ; 67 en 1.12.1 attachés `healthy`, 49 en 1.12.1 détachés, 5 en 1.13.1 attachés `healthy`, 1 en 1.13.1 détaché ; 122 `blockdev`. Les relevés précédents de la même journée donnaient 123 lignes (un volume d'essai supprimé entre-temps). **Refaire ce comptage juste avant chaque phase.**
+Résultat : 122 lignes ; 67 en 1.12.1 attachés `healthy`, 49 en 1.12.1 détachés, 5 en 1.13.1 attachés `healthy`, 1 en 1.13.1 détaché ; 122 `blockdev`. Les relevés précédents de la même journée donnaient 123 lignes (un volume d'essai supprimé entre-temps). Comptage refait le 01/01 à 21:45:47 UTC (même commande) : 120 lignes ; 65 en 1.12.1 attachés `healthy`, 50 en 1.12.1 détachés, 4 en 1.13.1 attachés `healthy`, 1 en 1.13.1 détaché ; 120 `blockdev` ; `refCount` des images : 1.12.1 = 345, 1.13.1 = 15. **Refaire ce comptage juste avant chaque phase.**
 
 ## Identité et commandes d'exécution (sans interface)
 
@@ -120,7 +120,7 @@ done
 
 Arrêt du lot si la boucle n'atteint pas l'état final en 10 minutes, si la robustesse passe à `degraded` ou `faulted`, ou si le volume affiche un écart durable entre `spec.image` et `status.currentImage` (le gestionnaire réessaie alors en boucle : ne pas le laisser seul).
 
-Un lot de volumes détachés se traite avec la même commande, volume après volume, 5 en série au plus. Un volume avec un frontal iSCSI ne supporte pas la mise à jour en ligne : aucun volume n'est dans ce cas (122 `blockdev`).
+Un lot de volumes détachés se traite avec la même commande, volume après volume, 5 en série au plus. Un volume avec un frontal iSCSI ne supporte pas la mise à jour en ligne : aucun volume n'est dans ce cas (120 `blockdev` au dernier relevé).
 
 ## Phases (chaque phase demande l'accord nommé de Paul)
 
