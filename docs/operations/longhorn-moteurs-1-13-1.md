@@ -316,7 +316,7 @@ Données de contrôle : 200 Mo pseudo-aléatoires (`controle.bin`) et leur somme
 
 1. Appliquer `essai-namespace.yaml`, puis `essai-volumes.yaml`. Attendre les deux Pods `Running` et les volumes `attached` (`kc get pods -n longhorn-moteurs-essai`). `PASS` : somme écrite, Pods sans redémarrage.
 2. Relever les noms Longhorn : `V1=$(kc get pvc essai-en-ligne -n longhorn-moteurs-essai -o jsonpath='{.spec.volumeName}')`, idem `V2` pour `essai-hors-ligne`. Vérifier : `kc get volumes.longhorn.io -n longhorn-system "$V1" -o jsonpath='{.status.kubernetesStatus.namespace}/{.status.kubernetesStatus.pvcName} {.status.currentImage}'` donne `longhorn-moteurs-essai/essai-en-ligne` et `…longhorn-engine:v1.12.1`. Sinon : arrêt.
-3. **Mise à jour en ligne de `essai-en-ligne`** pendant que le Pod écrit : commande `patch` de la section « Identité et commandes d'exécution », avec `V=$V1`. `PASS` : moteur 1.13.1 et `healthy` en moins de 10 minutes ; Pod sans redémarrage ; `kc exec -n longhorn-moteurs-essai essai-en-ligne -- sha256sum -c /data/controle.sha256` répond `OK` ; écart maximal du journal `pouls.log` relevé (`awk 'NR>1{d=$1-p; if(d>m)m=d} {p=$1} END{print m}' /data/pouls.log` dans le Pod) inférieur à 30 s. **Arrêt** : réplica non planifiable, `degraded` ou `faulted`, somme différente, Pod redémarré.
+3. **Mise à jour en ligne de `essai-en-ligne`** pendant que le Pod écrit : commande `patch` de la section « Identité et commandes d'exécution », avec `V=$V1`. `PASS` : moteur 1.13.1 et `healthy` en moins de 10 minutes ; Pod sans redémarrage ; `kc exec -n longhorn-moteurs-essai essai-en-ligne -- sh -c 'cd /data && sha256sum -c controle.sha256'` répond `controle.bin: OK` ; écart maximal du journal `pouls.log` relevé (`awk 'NR>1{d=$1-p; if(d>m)m=d} {p=$1} END{print m}' /data/pouls.log` dans le Pod) inférieur à 30 s. **Arrêt** : réplica non planifiable, `degraded` ou `faulted`, somme différente, Pod redémarré.
 4. **Mise à jour hors ligne de `essai-hors-ligne`** : supprimer le Pod `essai-hors-ligne` (nom explicite), attendre `detached`, patch avec `V=$V2`, recréer le Pod (réappliquer `essai-volumes.yaml`), lire `sha256sum -c` dans ses journaux : `OK`. Mêmes critères d'arrêt.
 5. **Volume reconstructible** : `V=pvc-aca051a0-7332-49c7-9167-212a10eaf362`. Préconditions du paragraphe ci-dessus. Mise à jour en ligne avec la même commande. `PASS` : moteur 1.13.1, `healthy`, Pod de runner sans redémarrage, le dossier du cache se lit encore (`ls` dans le Pod de runner actif, ou lecture d'une exécution de CI suivante), durée de la pause notée. Ce volume n'est **jamais supprimé** par l'essai.
 6. Rapporter à Paul (durées, pause maximale, débit observé), puis nettoyer (section suivante). Les phases 1 à 4 ne s'ouvrent qu'après ces résultats **et** un nouvel accord nommé.
@@ -345,6 +345,37 @@ kc delete namespace "$NS"
 ```
 
 `longhorn-drill` a `reclaimPolicy: Delete` : la suppression du PVC supprime le volume Longhorn. Contrôle final : `kc get volumes.longhorn.io -n longhorn-system` ne montre plus `V1` ni `V2`. Le volume reconstructible n'apparaît dans aucune commande de suppression. La commande `delete namespace` est la seule qui supprime plus d'un objet ; elle ne s'exécute qu'après `kc get all,pvc` relu : il ne reste que les objets d'essai.
+
+#### Résultat de la première tentative (2027-01-01, 18:05 à 18:10 UTC) : `BLOCKED`, correction proposée
+
+- Exécuté avec l'accord de po (carte du 18:04 UTC), identité opérateur (`just kubectl`, aucune autorisation en attente). Namespace, quota et politique créés 18:05:15 ; PVC et Pods créés 18:05:27 ; les deux Pods `Running` à 18:08:11 (environ 2 min 45 s, dont le téléchargement de l'image).
+- **Constat : les deux volumes d'essai sont nés avec le moteur 1.13.1** (`status.currentImage: …longhorn-engine:v1.13.1`, `attached`, `healthy`, 1 réplica). Le gestionnaire 1.13.1 crée tout nouveau volume avec son moteur par défaut. **La mise à jour 1.12.1 → 1.13.1 n'est donc pas testable avec ce YAML** : elle n'a pas été tentée. L'image de moteur 1.12.1 reste déployée (`deployed`, 348 références).
+- Somme SHA-256 de contrôle écrite : `controle.bin` = `4e7186330f92ecf8aa92bb7387a412020758c2b528c70c56eade99f171e7d501` (en ligne) et `f3e5f63c3304cd1d899e7e831f3f66dbbbd092afc7ccacaedfc09fd90f0b2ce3` (hors ligne), relues : `OK` sur le volume en ligne (29 lignes de pouls, aucun redémarrage). Un premier contrôle a échoué par erreur de commande (mauvais dossier courant) ; la commande du document est corrigée.
+- Volume reconstructible : **non touché**. Précondition non remplie : des Pods de runner ARC étaient actifs (`homelab-infra-ci-arc-runner-ffq8w` en `Running`, un second en `Pending`) et le nœud affichait 94 % de CPU.
+- Nettoyage fait avec la procédure bornée (18:09:21 à 18:10:51) : les trois contrôles ont passé pour chaque PVC, Pods et PVC supprimés par nom, namespace supprimé après `get all,pvc` vide ; les deux volumes Longhorn ont disparu (0 restant). Le volume `pvc-aca051a0-…` est intact : moteur 1.12.1, `attached`, `healthy`.
+- Mémoire de l'hôte Proxmox : non relue (le jeton Proxmox n'existe plus). Mémoire du nœud relevée à 76 %.
+
+**Correction proposée (à valider par po avant relance)** : créer chaque volume d'essai avec le moteur 1.12.1 en passant par un objet Longhorn `Volume` créé à la main, puis un PV statique (`storageClassName: longhorn-static`, `reclaimPolicy: Delete`, `csi.volumeHandle` = nom du volume) et un PVC qui le réclame :
+
+```yaml
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: essai-moteur-en-ligne        # idem : essai-moteur-hors-ligne
+  namespace: longhorn-system
+  labels: {purpose: plt-1114-essai-moteur-longhorn}
+spec:
+  size: "1073741824"
+  numberOfReplicas: 1
+  frontend: blockdev
+  image: docker.io/longhornio/longhorn-engine:v1.12.1
+  dataEngine: v1
+  dataLocality: best-effort
+  diskSelector: [fast]
+  accessMode: rwo
+```
+
+`NOT_PROVEN` : que le webhook de Longhorn accepte la création d'un volume avec un moteur qui n'est plus le moteur par défaut, et le comportement du volume ensuite. Si la création est refusée, la phase 0 ne peut tester la mise à jour que sur le volume reconstructible. Les noms Longhorn des volumes d'essai deviennent fixes (`essai-moteur-en-ligne`, `essai-moteur-hors-ligne`) ; la suppression bornée suit les mêmes contrôles, plus la vérification de l'étiquette `purpose` de l'objet `Volume`. Aucun nouvel objet n'est créé avant l'accord de po sur cette correction.
 
 ## Durées et coupures estimées (relevé du 2027-01-01 17:58 UTC)
 
