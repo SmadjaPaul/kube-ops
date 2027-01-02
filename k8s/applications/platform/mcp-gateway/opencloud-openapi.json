@@ -27,6 +27,15 @@
           {"name": "fichier", "in": "path", "required": true, "description": "Chemin depuis « Agent », sans barre au début. Exemple : Voyages/liste.md", "schema": {"type": "string"}}
         ],
         "responses": {"200": {"description": "Texte"}}
+      },
+      "put": {
+        "operationId": "write_fichier",
+        "summary": "Crée un nouveau fichier texte dans le dossier « Agent ». Demande d'abord à la personne et n'écris qu'après son oui. Un fichier existant n'est jamais remplacé : en cas de refus (412), choisis un autre nom. Aucune suppression.",
+        "parameters": [
+          {"name": "fichier", "in": "path", "required": true, "description": "Chemin depuis « Agent », sans barre au début. Lettres sans accent, chiffres, - et _ seulement, dossiers existants compris, et pour finir .md ou .txt. Exemple : Voyages/liste-2027.md", "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "string", "description": "Texte du fichier (Markdown ou texte), 20000 caractères au plus."}}}},
+        "responses": {"201": {"description": "Créé"}, "412": {"description": "Le nom existe déjà"}}
       }
     }
   }

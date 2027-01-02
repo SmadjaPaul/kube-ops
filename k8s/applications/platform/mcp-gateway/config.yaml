@@ -3169,7 +3169,7 @@ binds:
                             expression: 'sha256.encode("${MEALIE_ASSISTANT_SEED:-}:mealie:" + jwt.courriel_recettes)'
                         http:
                           requestTimeout: 19s
-          # Files of the person: the folder « Agent » of their own OpenCloud space, read only. The path is fixed here and the
+          # Files of the person: the folder « Agent » of their own OpenCloud space, read, and create with its own scope (no replace, no delete). The path is fixed here and the
           # account comes from the verified token, exchanged at Authentik for an OpenCloud token of the same person (RFC 8693).
           # Group `family`; the person agrees by connecting « Mes fichiers » and on the consent page. docs/operations/agent-fichiers.md.
           - name: fichiers
@@ -3188,15 +3188,31 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/fichiers/mcp
-                  scopesSupported: [openid, offline_access, fichiers]
+                  scopesSupported: [openid, offline_access, fichiers, fichiers_ecriture]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
                   - allow: >-
                       mcp.tool.target == "fichiers" && mcp.tool.name in ["list_fichiers", "list_sous_dossier", "read_fichier"] &&
                       jwt.fichiers == true
+                  # Creation: its own scope, so that a connection made before it never gains it without a new consent page.
+                  - allow: >-
+                      mcp.tool.target == "fichiers" && mcp.tool.name in ["write_fichier"] &&
+                      jwt.fichiers == true && jwt.fichiers_ecriture == true
               mcpGuardrails:
                 processors:
+                # Creation only (PLT-1110): a name under Agent/ without a dot but the final .md or .txt, a text of 20000 characters at most.
+                - kind: expression
+                  methods: {"tools/call": request}
+                  condition: >-
+                    mcp.params.name.endsWith("write_fichier") &&
+                    !(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+                    has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "fichier") &&
+                    has(mcp.params.arguments.path.fichier) && type(mcp.params.arguments.path.fichier) == string &&
+                    mcp.params.arguments.path.fichier.matches(r"^([A-Za-z0-9][A-Za-z0-9_-]{0,59}/){0,3}[A-Za-z0-9][A-Za-z0-9_-]{0,59}\.(md|txt)$") &&
+                    has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
+                    mcp.params.arguments.body.matches(r"\S") && size(mcp.params.arguments.body) <= 20000)
+                  reject: only a new name under Agent/ ending in .md or .txt and a text of 20000 characters at most
                 - kind: expression
                   methods: {"tools/call": response}
                   condition: 'mcp.tool.name in ["list_fichiers", "list_sous_dossier"]'
@@ -3248,12 +3264,14 @@ binds:
                         transformations:
                           request:
                             set:
-                              ":method": 'request.path.endsWith("/") ? "PROPFIND" : "GET"'
-                              depth: 'request.path.endsWith("/") ? "1" : null'
-                              range: 'request.path.endsWith("/") ? null : "bytes=0-199999"'
-                              content-type: 'request.path.endsWith("/") ? "application/xml" : null'
+                              ":method": 'request.method == "PUT" ? "PUT" : request.path.endsWith("/") ? "PROPFIND" : "GET"'
+                              depth: 'request.method != "PUT" && request.path.endsWith("/") ? "1" : null'
+                              range: 'request.method != "PUT" && !request.path.endsWith("/") ? "bytes=0-199999" : null'
+                              content-type: 'request.method == "PUT" ? "text/markdown" : request.path.endsWith("/") ? "application/xml" : null'
+                              # "If-None-Match: *" makes every write a creation: OpenCloud answers 412 for an existing file.
+                              if-none-match: 'request.method == "PUT" ? "*" : null'
                             body: >-
-                              request.path.endsWith("/") ? "<d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\"><d:prop><oc:name/><d:resourcetype/>" +
+                              request.method == "PUT" ? string(json(request.body)) : request.path.endsWith("/") ? "<d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\"><d:prop><oc:name/><d:resourcetype/>" +
                               "<d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>" : null
           # Health of the person in SparkyFitness, read only, as a connection of its own (« Ma santé »): refusing it loses
           # nothing else. Own audience and consent; no other tool here. docs/operations/sante-assistant.md.
