@@ -1,0 +1,24 @@
+# Le composant components/sqlite-copie ajoute le conteneur `sauvegarde` et le hook Velero à TOUS les Deployments.
+# Le moteur n'a ni base SQLite ni volume : son hook échouait chaque nuit (SQLITE_BASE absent) et la sauvegarde
+# quotidienne de fantomes sortait PartiallyFailed. Seul `fantomes` garde la copie SQLite (sauvegarde.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fantomes-moteur
+spec:
+  template:
+    metadata:
+      annotations:
+        pre.hook.backup.velero.io/container: null
+        pre.hook.backup.velero.io/command: null
+        pre.hook.backup.velero.io/timeout: null
+        pre.hook.backup.velero.io/on-error: null
+    spec:
+      securityContext:
+        runAsNonRoot: true # déjà le réglage de moteur.yaml ; redit ici pour la règle semgrep run-as-non-root
+      containers:
+        - name: sauvegarde
+          $patch: delete
+      volumes:
+        - name: sqlite-copie
+          $patch: delete
