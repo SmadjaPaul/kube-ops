@@ -1,6 +1,6 @@
 # Longhorn : moteurs des volumes de 1.12.1 vers 1.13.1 (PLT-1114)
 
-Statut : **BROUILLON, rien n'est appliqué.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Cette PR décrit la méthode. Elle ne change aucun réglage et ne lance aucune mise à jour. Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
+Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour en ligne d'un volume d'index) est accordée par po et pas encore exécutée. Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
 
 ## Conclusion
 
@@ -30,6 +30,8 @@ Sources lues le 01/01/2027 : [mise à jour du moteur](https://longhorn.io/docs/1
 | Durée de support des moteurs 1.12 avec le gestionnaire 1.13, compatibilité Talos | **Non documenté** dans ces pages : `NOT_PROVEN` |
 
 ## Relevé
+
+Tableau du 01/01 à 17:50 UTC. Recomptage du 01/01 à 21:45 UTC : 65 attachés + 50 détachés en 1.12.1, 4 attachés + 1 détaché en 1.13.1 (120 volumes), voir la section « Comment le relevé a été fait ». Depuis, le cache tf-plugin est passé en 1.13.1 (22:29 UTC).
 
 | Moteur | Attachés | Détachés |
 |---|---|---|
@@ -180,7 +182,7 @@ spec:
     limits.cpu: 500m
     limits.memory: 256Mi
 ---
-# Aucune entrée ni sortie : les Pods d'essai n'ont besoin d'aucun réseau (règle vide = refus par défaut).
+# Aucune entrée ni sortie : les Pods d'essai n'ont besoin d'aucun réseau. Avec Cilium, une règle `- {}` vide sous `ingress` et `egress` sélectionne le trafic sans l'autoriser : tout le reste est refusé par défaut (même idiome que `k8s/applications/tools/simplelogin/base/networkpolicy.yaml`).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -506,7 +508,8 @@ kc delete namespace "$NS"
 | Volume Longhorn | `pvc-ea952b64-42d9-42ac-b65d-585f2474e0f9` (5 Gio, 0,27 Gio écrits, 1 réplica, moteur 1.12.1, `attached`, `healthy`, relevé du 01/01 à 22:30 UTC) |
 | PVC / namespace | `meilisearch-data-meilisearch-0` / `karakeep` (StorageClass `longhorn-fast`) |
 | Pod / StatefulSet | `meilisearch-0` (1/1, image `getmeili/meilisearch:v1.46.0`), sonde de disponibilité `/health` toutes les 15 s, échec après 3 essais |
-| Ce qui est perdu si le volume casse | l'index de recherche de Karakeep ; il se reconstruit par réindexation depuis la base de Karakeep (`NOT_PROVEN` : non lu) ; la recherche est coupée le temps de la réindexation |
+| Pourquoi ce volume | Le plus petit volume attaché de données reconstructibles : un index de recherche (0,27 Gio écrits, 4 documents), sans base de données ni donnée unique. Il éprouve la mise à jour **en ligne** avec une perte au pire limitée à l'index. |
+| Ce qui est perdu si le volume casse | au pire, seulement l'index de recherche de Karakeep ; il se reconstruit par réindexation depuis la base de Karakeep (`NOT_PROVEN` : non lu) ; la recherche est coupée le temps de la réindexation. **Condition d'arrêt** : dès qu'une des conditions d'arrêt ci-dessous se produit (`degraded`, `faulted`, pause > 30 s, Pod non revenu en 10 minutes), plus aucune commande sur ce volume, rapport à po. |
 
 **Créneau.** Le 02/01 après 03:30 UTC, après les sauvegardes de la nuit **et** après la maintenance Kopia de 05:40 UTC (horaire déduit) ; runners ARC à 0, CPU du nœud sous 60 %, mémoire demandée sous 85 % (3 relevés de suite) ; aucune synchro Argo ; feu vert du coordinateur avant le départ. Hors créneau, rien n'est créé ni modifié. Fin attendue : 15 à 20 minutes.
 
