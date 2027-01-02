@@ -1,6 +1,6 @@
 # Longhorn : moteurs des volumes de 1.12.1 vers 1.13.1 (PLT-1114)
 
-Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour **en ligne** du volume d'index Karakeep, accord de po du 01/01 à 22:48 UTC) a été exécutée le 02/01 à 06:04 UTC : `PASS` (section « Résultat de la phase 0 bis »). La phase 1 (accord de po du 02/01 à 12:27 UTC, sans `trivy`) a été exécutée le 02/01 de 13:26 à 13:34 UTC : `PASS`, 60 volumes sur 60 (section « Résultat de la phase 1 »). La phase 2 (accords de po du 02/01 à 13:43 et 13:46 UTC) a été exécutée le même jour de 14:03 à 14:08 UTC : `PASS`, 15 volumes sur 15. La phase 3 (accord de po du 02/01 à 14:16 UTC) a été exécutée de 14:27 à 14:29 UTC : `PASS`, 7 volumes sur 7, `media-share` compris (section « Résultat des phases 2 et 3 »). **Phases 0 à 3 faites. La phase 4 n'est pas accordée** : 31 volumes attachés restent en moteur 1.12.1. Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
+Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour **en ligne** du volume d'index Karakeep, accord de po du 01/01 à 22:48 UTC) a été exécutée le 02/01 à 06:04 UTC : `PASS` (section « Résultat de la phase 0 bis »). La phase 1 (accord de po du 02/01 à 12:27 UTC, sans `trivy`) a été exécutée le 02/01 de 13:26 à 13:34 UTC : `PASS`, 60 volumes sur 60 (section « Résultat de la phase 1 »). La phase 2 (accords de po du 02/01 à 13:43 et 13:46 UTC) a été exécutée le même jour de 14:03 à 14:08 UTC : `PASS`, 15 volumes sur 15. La phase 3 (accord de po du 02/01 à 14:16 UTC) a été exécutée de 14:27 à 14:29 UTC : `PASS`, 7 volumes sur 7, `media-share` compris (section « Résultat des phases 2 et 3 »). La phase 4 (accord de po du 02/01 à 15:36 UTC) a été exécutée le même jour : sauvegardes manuelles de 15:37 à 16:00 UTC, puis 21 volumes de bases de données (données et WAL, 14 clusters CNPG) de 16:02 à 16:31 UTC : `PASS` (section « Résultat de la phase 4 »). **Phases 0 à 4 faites** : 10 volumes attachés restent en moteur 1.12.1 (exclus ou hors des phases accordées). Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
 
 ## Conclusion
 
@@ -704,6 +704,54 @@ La durée ne dépend pas de la taille : `media-share` (2 Tio provisionnés) pren
 - Le contenu des volumes n'a pas été relu avant et après, sauf pour l'index Karakeep (phase 0 bis).
 - L'instantané `avant-moteur-1-13-1-meili` (volume Karakeep) restait en purge à 13:34 UTC (`markRemoved`, `readyToUse` faux), finalizer non touché : une purge manuelle demande une décision de po.
 - Aucun retour arrière 1.13.1 vers 1.12.1 n'est prouvé ; la récupération passe par un instantané ou une sauvegarde Longhorn.
+
+#### Résultat de la phase 4 (2027-01-02, 15:37 à 16:31 UTC) : `PASS`, 21 volumes de bases sur 21
+
+Accord nommé de po : carte du 02/01 à 15:36 UTC (volumes des bases CNPG, données puis WAL, un volume à la fois, à chaud ; `pg-shared-homelab` et `authentik` en dernier ; exclus : `opencloud-data`, `trivy`, `prometheus`, `loki`). Identité opérateur (`just kubectl`), même `patch` de `spec.image` vers `docker.io/longhornio/longhorn-engine:v1.13.1`. Niveau de preuve `RUNTIME`.
+
+**Voie des sauvegardes : `Backup` CNPG créé à la main, pas la levée des `ScheduledBackup` de kube-ops#3539.** La voie du document demandait 6 PR de levée de `suspend`, chacune avec CI, relecture et fusion, donc plus de 30 minutes par vague. Les 12 `ScheduledBackup` `*-avant-longhorn` (fusionnés par kube-ops#3539) sont restés `suspend: true` et n'ont pas été modifiés. Précédent : les sauvegardes manuelles `*-manuel-pre3444/3455/3458-20261230`. Chaque `Backup` reprend le modèle du `ScheduledBackup` (`method: plugin`, plugin `barman-cloud.cloudnative-pg.io`, magasin R2 du cluster) et porte le nom `<cluster>-avant-longhorn-20270102`.
+
+| Vague | Clusters | `stoppedAt` (UTC) | Résultat |
+|---|---|---|---|
+| 1 | `vikunja-postgresql`, `sure-postgresql` | 15:37:29 et 15:37:34 | `completed` |
+| 2 | `romm-postgresql`, `sparkyfitness-db` | 15:48:33 et 15:48:48 | `completed` |
+| 3 | `paperless-postgresql`, `hindsight-db` | 15:49:29 et 15:49:30 | `completed` |
+| 4 | `pinepods-db`, `matrix-mas-postgresql-fast` | 15:50:13 et 15:50:21 | `completed` |
+| 5 | `matrix-synapse-postgresql-fast`, `immich-postgresql` | 15:51:02 et 15:51:24 | `completed` |
+| 6 | `authentik-postgresql-restored`, `pg-shared-homelab` | 15:52:53 et 15:59:53 | `completed` |
+
+Par cluster, avant le volume : `Backup` `completed`, `stoppedAt` de moins de 24 h, `backupId` et plage LSN présents, condition `ContinuousArchiving` vraie, cluster `Cluster in healthy state`, primaire relevé. Le « premier point de récupérabilité » reste vide dans le statut du cluster avec le plugin `barman-cloud` : `backupId` et LSN servent de preuve de catalogue. `bookorbit-postgresql` a utilisé sa sauvegarde R2 du 01/01 21:36 UTC (kube-ops#3537, moins de 24 h). `polyfin-db` n'a aucune sauvegarde (D-2026-12-26-09, perte acceptée). **Les 12 `Backup` manuels restent en place** (leur suppression est une décision de po) ; ils expirent avec la rétention de 14 jours du magasin R2. Les `ScheduledBackup` resserviront avant la montée Talos.
+
+| Ordre | Volume | Heure (UTC) | Durée |
+|---|---|---|---|
+| 1 | `vikunja/vikunja-postgresql-1` | 16:02:39 | 12 s |
+| 2 | `sure/sure-postgresql-1` | 16:06:59 | 11 s |
+| 3-4 | `romm/romm-postgresql-1` et `-wal` | 16:08:18, 16:09:05 | 12 s, 11 s |
+| 5 | `wellness/sparkyfitness-db-2` | 16:09:50 | 11 s |
+| 6 | `paperless/paperless-postgresql-1` | 16:10:39 | 11 s |
+| 7-8 | `hindsight-personal/hindsight-db-1` et `-wal` | 16:11:25, 16:12:12 | 10 s, 11 s |
+| 9-10 | `matrix/matrix-mas-postgresql-fast-1` et `-wal` | 16:12:57, 16:13:44 | 11 s, 11 s |
+| 11-12 | `matrix/matrix-synapse-postgresql-fast-1` et `-wal` | 16:14:30, 16:15:18 | 10 s, 12 s |
+| 13-14 | `immich/immich-postgresql-1` et `-wal` | 16:16:05, 16:16:43 | 11 s, 6 s |
+| 15 | `pinepods/pinepods-db-1` | 16:18:20 | 7 s |
+| 16 | `media/bookorbit-postgresql-1` | 16:18:53 | 6 s |
+| 17 | `media/polyfin-db-1` | 16:22:37 | 6 s |
+| 18-19 | `databases/pg-shared-homelab-1` et `-wal` | 16:23:11, 16:23:44 | 6 s, 7 s |
+| 20-21 | `auth/authentik-postgresql-restored-1` et `-wal` | 16:29:39, 16:31:24 | 7 s, 11 s |
+
+Porte avant chaque volume : 0 runner, 0 maintenance Kopia, CPU sous 60 %, mémoire demandée sous 85 %, 0 Pod `Pending`, Argo sans opération. La porte s'est fermée plusieurs fois (un runner ARC, jusqu'à 10 Pods `Pending` de courte durée, mémoire à 86 %) : rien n'a été patché pendant ces attentes. Après chaque volume (attente de 20 s) : cluster `Cluster in healthy state`, primaire inchangé (aucun basculement, une instance par cluster), archivage WAL vrai ; nom, UID et redémarrages du Pod identiques avant et après. Aucun `degraded`, aucun `faulted`, aucun volume sauté, aucun dépassement de 10 minutes.
+
+| Compteur | Avant la phase 4 (14:30 UTC) | Après (16:32 UTC) |
+|---|---|---|
+| Volumes en 1.12.1 attachés `healthy` | 31 | 10 |
+| Volumes en 1.13.1 attachés `healthy` | 36 | 57 |
+| Volumes en 1.13.1 détachés | 54 | 54 |
+| `refCount` de l'image 1.12.1 | 93 | 30 |
+| `refCount` de l'image 1.13.1 | 270 | 333 |
+
+**Volumes encore en 1.12.1 (10).** Exclus par po : `opencloud/opencloud-data` (retrait en cours), `trivy-system/data-trivy-server-0`, `monitoring/prometheus-…-prometheus-0` et `monitoring/storage-loki-0`. Hors des phases accordées : `immich/redis-data-immich-redis-master-0`, `matrix/matrix-synapse-media-fast`, `media/bookorbit-data`, `media/qbittorrent-mam-config`, `paperless/paperless-media`, `postmill/postmill-uploads`. Chacun exige un accord nommé de po.
+
+**Limites (`NOT_PROVEN`).** Pause d'écriture non mesurée. Applications non sondées par requête (seul l'état des Pods et des clusters a été relevé). Aucune restauration rejouée à partir des sauvegardes du jour : le catalogue est lu par `backupId` et LSN, la preuve de restauration reste celle des exercices `*-restore-drill`. Contenu des volumes non relu. Instantané Longhorn `avant-moteur-1-13-1-meili` : toujours `markRemoved` à 16:33 UTC (10 h 17 après la demande de suppression), `readyToUse` faux, finalizer `longhorn.io` intact ; le moteur indique `removed: true`, purge terminée à 100 %, la cause du maintien est `NOT_PROVEN` et une purge manuelle demande une décision de po (taille 52 Mo, sans effet sur le service).
 
 #### Charge du nœud : ce que « 94 % de CPU » et « mémoire pleine » signifient pour les phases 1 à 4
 
