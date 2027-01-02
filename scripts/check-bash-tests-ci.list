@@ -178,6 +178,8 @@ tests/harness/miniflux-probe-test.sh
 tests/harness/atelier-video-modele-configmap-test.sh
 # PRD-151 : contrat du blueprint OIDC Miniflux, Secret ESO isolé et non-régression des clients existants.
 tests/harness/miniflux-authentik-blueprint-contract-test.sh
+# Foyers : composition hors du dépôt public, aucun droit attaché, équipes Vikunja.
+tests/harness/authentik-foyers-contract-test.sh
 tests/harness/noms-retours-contract-test.sh
 
 # PLT-714 : contrat de qualification QM ; la CI le joue desormais pour qu'une revision
