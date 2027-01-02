@@ -2,14 +2,14 @@
 # PLT-1185 : outils d'Orilue pour l'agent personnel, mis en service par etapes (docs/operations/orilue-mcp.md).
 # 1. Verrous : comptes, serveur, identites, route. Tant qu'un verrou est ferme, aucune source Argo CD ni kustomization n'atteint
 #    ses fichiers et aucun autre fichier ne nomme ses objets. Chaque etape du runbook ouvre le sien.
-# 2. Chaine d'identites : Paul seul, aucune connexion directe au client que lit Orilue, 10 minutes, `act` fixe.
+# 2. Chaine d'identites : Paul et le groupe family, aucune connexion directe au client que lit Orilue, 10 minutes, `act` fixe.
 # 3. Avec AGENTGATEWAY_BIN (version epinglee) : la route prete est jouee par la vraie passerelle, amonts factices.
 #      AGENTGATEWAY_BIN=/chemin/agentgateway bash tests/harness/orilue-mcp-route-test.sh
 # L'echange lui-meme, dans le vrai Authentik : scripts/orilue-agent-essai.py.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 python3 - <<'PY'
-import base64, json, os, pathlib, posixpath, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, yaml
+import base64, json, os, pathlib, posixpath, re, shutil, socket, subprocess, sys, tempfile, textwrap, threading, time, types, urllib.error, urllib.parse, urllib.request, yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # True = en service. Une etape du runbook = une PR = un verrou, dans cet ordre.
@@ -18,6 +18,7 @@ BASE = "k8s/optional/orilue-mcp"
 BEFORE_30 = "9ae490950cb1675dd7c65104c5cf7388b93561fe"  # image sans le role orilue_agent_reader
 OWNER = "hermes-personal-t-6e91c2a8-owner"
 CLUSTER, RBAC = (f"k8s/infrastructure/database/pg-shared-homelab/{f}.yaml" for f in ("cluster", "eso-k8s-reader-rbac"))
+QA = "k8s/infrastructure/auth/authentik/extra/blueprints/qa-e2e-user.yaml"  # comptes de test
 EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
 
 
@@ -138,8 +139,20 @@ def analyze(root, opened):
     need("actor", agent.get("include_claims_in_id_token") is True and agent.get("property_mappings") == [["KeyOf", "orilue_agent_scope"]]
          and ids["orilue_agent_scope"]["attrs"]["expression"] == 'return {"act": {"sub": "mcp-orilue"}}'
          and ids["orilue_agent_scope"]["attrs"]["scope_name"] == "orilue.read")
-    bound = [(e["identifiers"]["target"][1], e["identifiers"].get("group", [])[-1:]) for e in entries if e["model"].endswith("policybinding")]
-    need("owner", sorted(bound) == [(f"{a}_application", [["name", OWNER]]) for a in ("mcp_orilue", "mcp_orilue_echange", "orilue_agent")])
+    bound = [(e["identifiers"]["target"][1], (e["identifiers"].get("group") or e["identifiers"]["policy"])[-1]) for e in entries if e["model"].endswith("policybinding")]
+    need("owner", sorted(bound, key=str) == sorted([(f"{a}_application", g) for a in ("mcp_orilue", "mcp_orilue_echange", "orilue_agent")
+                                                    for g in ("orilue_agent_populations", ["name", OWNER])], key=str))
+    # La politique des proches, jouee : `family`, sans compte de service ni compte de test, meme ajoute plus tard a qa-e2e-user.yaml.
+    rule = "def admis(request, ak_is_group_member):\n" + textwrap.indent(ids["orilue_agent_populations"]["attrs"]["expression"], "  ")
+    exec(rule, space := {})
+
+    def admits(username, *groups, kind="internal"):
+        user = types.SimpleNamespace(username=username, type=kind, groups=groups)
+        return space["admis"](types.SimpleNamespace(user=user), lambda person, name: name in person.groups)
+    fixtures = [e["identifiers"]["username"] for e in yaml.load(open(QA).read(), Loader)["entries"] if e["model"] == "authentik_core.user"]
+    need("proches", len(fixtures) >= 3 and admits("proche", "family") and admits("proche", "family", kind="external")
+         and not any([admits("proche"), admits("proche", "friends"), admits("agent-e2e-x", "test-users", "family"), *(admits(n, "family") for n in fixtures),
+                      *(admits("robot", "family", kind=k) for k in ("service_account", "internal_service_account"))]))
 
     route, = yaml.safe_load((base / "gateway/route.staged.yaml").read_text())
     policies, target = route["policies"], route["backends"][0]["mcp"]["targets"][0]
@@ -233,7 +246,11 @@ refused("agent-grant", blue, "client_id: orilue-agent", "client_id: orilue-agent
 refused("federation", blue, "[!KeyOf mcp_orilue_echange_provider]", "[!KeyOf mcp_orilue_echange_provider, !KeyOf mcp_orilue_provider]")
 refused("lifetime", blue, "minutes=10", "hours=1")
 refused("actor", blue, "include_claims_in_id_token: true", "include_claims_in_id_token: false")
-refused("owner", blue, OWNER, "family")
+refused("owner", blue, OWNER, "friends")
+refused("proches", blue, '"family"', '"friends"')
+refused("proches", blue, "'e2e-user-secondary', ", "")
+refused("proches", blue, "'service_account', ", "")
+refused("proches", blue, "name='test-users'", "name='dev'")
 refused("exchange", staged, "audiences: [orilue-agent]", "audiences: [orilue-api]")
 refused("guards", staged, 'endsWith("annuler")', 'endsWith("autre")')
 refused("network", f"{BASE}/networkpolicy.yaml", ", app: mcp-gateway", "")
@@ -409,6 +426,10 @@ try:
     check("audience d'une autre route", call("alice", "mon_cap", {}, aud="mcp-paul-agent")[0].startswith("HTTP 401") and len(seen) == before)
     check("sans jeton", call("", "mon_cap", {})[0].startswith("HTTP 401") and len(seen) == before)
     check("echange refuse par Authentik", not call("carol", "mon_cap", {})[1])
+    for _ in range(route_limit + 1):
+        if "rate limit" in post("alice", "tools/list", {}):
+            break
+    check("limite par personne : une boucle ne bloque que la sienne", "rate limit" in post("alice", "tools/list", {}) and len(call("bob", "mon_cap", {})[1]) == 1)
     wanted = {"grant_type": "urn:ietf:params:oauth:grant-type:token-exchange", "audience": "orilue-agent", "scope": "orilue.read",
               "subject_token_type": "urn:ietf:params:oauth:token-type:access_token"}
     basic = "Basic " + base64.b64encode(b"mcp-orilue-echange:factice").decode()

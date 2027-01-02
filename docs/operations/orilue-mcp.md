@@ -8,7 +8,7 @@ délégation à chaque appel.
 
 | Élément | Fichier de `k8s/optional/orilue-mcp` |
 |---|---|
-| Trois clients, Paul seul | `auth/authentik-blueprint.staged.yaml`, chargé par sa copie `apps-orilue-agent.yaml` |
+| Trois clients, Paul et le groupe `family`, sans ses comptes de test ni de service | `auth/authentik-blueprint.staged.yaml`, chargé par sa copie `apps-orilue-agent.yaml` |
 | Secret d'échange, créé dans le cluster | `auth/oidc-mcp-gateway--orilue.yaml`, `gateway/externalsecret.yaml` |
 | Route, outils et gardes | `gateway/route.staged.yaml`, chargée par sa copie dans `mcp-gateway/config.yaml` |
 | Serveur, un seul processus | `deployment.yaml`, `service.yaml`, `externalsecret.yaml` |
@@ -140,7 +140,7 @@ E=../kube-ops/scripts/orilue-essai.sh
 #### 4a. Personne fictive, avant l'étape 3
 
 **Une personne fictive ne peut pas aller jusqu'au bout dans Rakazo.** Un compte de test du groupe `family` entre dans Rakazo, mais
-`/orilue/mcp` n'admet que le groupe de Paul. L'y ajouter lui ouvrirait aussi les autres routes de ce groupe (courriels, maison) : interdit.
+sa connexion se fait dans un navigateur. L'ajouter au groupe de Paul lui ouvrirait les autres routes de ce groupe (courriels, maison) : interdit.
 
 Preuve équivalente, sans navigateur ni donnée réelle : Authentik échange un vrai jeton pour une personne qui n'existe que dans une
 transaction annulée. Le jeton sert ensuite dans le pod `orilue-mcp`, contre la vraie base. Aucun compte n'est créé, aucun membre ajouté.
@@ -187,6 +187,60 @@ d'approbation **« Ne jamais demander »** l'ignore : ne pas l'activer sur ce co
 
 L'objectif d'essai de Paul reste dans son historique : Orilue n'efface pas une ligne seule. Tout effacer, avec son accord écrit :
 [erase-person.md](https://github.com/SmadjaPaul/Orilue/blob/main/docs/runbooks/erase-person.md). Renouveler avant 90 jours : `bash $E paul-ouvrir`.
+
+### 5. Proches (PLT-1207)
+
+Demande de Paul : l'agent de chaque personne accède aux données de sa personne. Chaque membre de `family` relie « Mon cap » lui-même. Son
+premier appel ouvre son espace, vide, avec une délégation de 90 jours que l'usage renouvelle. Aucun geste d'un opérateur par personne.
+
+**Deux portes, toutes deux à l'accord nommé de Paul** : la fusion de la PR qui lie `family` aux trois clients, puis `proches-ouvrir`. Entre
+les deux, un proche peut se connecter, mais Orilue refuse chaque appel (403).
+
+Avant : étapes 1 à 4 finies, migration `0013` et preuve d'isolation passées, `orilue-essai.sh deux` : `PASS`.
+
+| # | Geste | Attendu |
+|---|---|---|
+| 1 | Lire les membres de `family` (requête ci-dessous, à garder dans le terminal) | chaque nom est une personne connue, ou un compte marqué `refuse`. Nombre de lignes `admis` et actives : inférieur à `N` |
+| 2 | Fusionner la PR, attendre Authentik et les trois `200` de l'étape 2 | `200` trois fois |
+| 3 | `bash $E deux family` | `ORILUE_DEUX=PASS`, `first calls: forbidden`, `ORILUE_NETTOYAGE=PASS`, code 0 |
+| 4 | `bash $E proches-montrer 25` | `first calls: allowed, 1 people of 25`, `SHOWN nothing was written` |
+| 5 | `bash $E proches-ouvrir 25` | la même ligne, `APPLIED` |
+| 6 | Un premier proche, averti, demande à son assistant « Relie Mon cap » et suit la fiche : `modifier` et `annuler` sur « Demander » **avant** la première demande, puis « Crée un objectif : essai », carte refusée | cinq outils, une carte, cap vide ; au journal, `actor=agent:<délégation>` |
+
+```bash
+just kubectl -n auth exec -i svc/authentik-postgresql-restored-rw -c postgres -- \
+  psql -U postgres -d app -X -qAt -v ON_ERROR_STOP=1 -f - <<'SQL'
+SET default_transaction_read_only = on;
+SELECT u.username, u.type, CASE WHEN u.is_active THEN 'actif' ELSE 'inactif' END,
+  CASE WHEN u.type IN ('service_account', 'internal_service_account') OR 'test-users' = ANY (array_agg(x.name))
+    OR u.username IN ('e2e-user', 'e2e-user-secondary', 'test-userready') THEN 'refuse' ELSE 'admis' END
+FROM authentik_core_user u JOIN authentik_core_user_groups g ON g.user_id = u.id JOIN authentik_core_group x ON x.group_uuid = g.group_id
+GROUP BY u.id HAVING 'family' = ANY (array_agg(x.name)) ORDER BY 4, 2, 1;
+SQL
+```
+
+**Comptes de test et de service : refusés par Authentik**, par la politique `orilue-agent-populations`, aux trois clients. Ils restent dans `family`
+et ne prennent aucune place. Un compte ajouté à `qa-e2e-user.yaml` doit entrer dans la politique : `orilue-mcp-route-test.sh` l'exige.
+
+**`N` = 25**, à confirmer par Paul : la charte vise environ 20 proches, plus cinq places de marge. Paul compte pour une personne ; une personne
+coupée garde sa place. Débit : 120 requêtes par minute et par personne à la passerelle, 60 appels par minute dans Orilue ; une boucle ne
+bloque que la sienne. `N` borne aussi ce qu'un serveur compromis pourrait ouvrir, toujours vide. Au-delà, le journal dit
+`space not opened: full` : relancer `proches-ouvrir` avec un nombre plus grand.
+
+Ce que l'assistant dit à la personne : clé `lecture.rakazo` de `accueil.json`, rendue avec la fiche de l'assistant, car Orilue n'a pas de site.
+La changer dès qu'une source (santé, tâches) est reliée à un espace : elle promet « rien de tes autres applications ». Chaque source se relie à part, avec
+l'accord de la personne.
+
+Un `space not opened: elsewhere` au journal : la même personne existe déjà par `orilue-api` ; la relier avec `personne-rouvrir COMPTE`.
+
+Répété le 02/01/2027 en local, avec le blueprint de cette PR dans le code d'Authentik 2026.11.1 : `deux family` `PASS` ; avant la liaison, échange refusé.
+Sur la plateforme : `NOT_TESTED`. Non couverts : la page de connexion d'un proche et Rakazo.
+
+**Retirer un proche : `bash $E personne-couper COMPTE` d'abord, le sortir de `family` ensuite** ([pourquoi](#couper)). Sorti du groupe, il peut
+encore obtenir un jeton 5 minutes, le temps qu'Authentik oublie le résultat de la politique ; la coupure, elle, agit au prochain appel.
+
+Retour arrière : `proches-fermer`, puis `personne-couper` pour qui doit être coupé. Annuler la PR ne suffit pas : Authentik garde une liaison que
+Git ne décrit plus. Déclarer les trois liaisons `state: absent`. Les données restent.
 
 ## Couper
 

@@ -110,8 +110,20 @@ entries:
       meta_launch_url: blank://blank
       provider: !KeyOf orilue_agent_provider
       policy_engine_mode: any
-  # Paul seul. Authentik relit les liaisons de l'echange et de la cible a chaque echange : sortir quelqu'un du groupe
-  # arrete les nouveaux jetons.
+  # Paul, et les proches (PLT-1207) : chacun n'ouvre que son espace, et seulement si Orilue le permet. Authentik relit les
+  # liaisons de l'echange et de la cible a chaque echange. Le resultat de la politique est garde 5 minutes au plus.
+  # Ni compte de service, ni compte de test (qa-e2e-user.yaml, test-users) : ils restent dans `family` sans prendre de place.
+  - id: orilue_agent_populations
+    model: authentik_policies_expression.expressionpolicy
+    identifiers: {name: orilue-agent-populations}
+    attrs:
+      expression: |
+        personne = request.user
+        if personne.type in ('service_account', 'internal_service_account') or ak_is_group_member(personne, name='test-users'):
+            return False
+        if personne.username in ('e2e-user', 'e2e-user-secondary', 'test-userready'):
+            return False
+        return ak_is_group_member(personne, name="family")
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_orilue_application, group: !Find [authentik_core.group, [name, "hermes-personal-t-6e91c2a8-owner"]]}
     attrs: {order: 10}
@@ -121,3 +133,12 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf orilue_agent_application, group: !Find [authentik_core.group, [name, "hermes-personal-t-6e91c2a8-owner"]]}
     attrs: {order: 10}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_orilue_application, policy: !KeyOf orilue_agent_populations}
+    attrs: {order: 20}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf mcp_orilue_echange_application, policy: !KeyOf orilue_agent_populations}
+    attrs: {order: 20}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf orilue_agent_application, policy: !KeyOf orilue_agent_populations}
+    attrs: {order: 20}
