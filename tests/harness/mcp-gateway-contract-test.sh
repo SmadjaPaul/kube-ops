@@ -1389,13 +1389,15 @@ FICHIERS_EXCHANGE = {
                    "method": "clientSecretBasic"},
     "audiences": ["opencloud"], "scopes": ["openid", "profile", "email", "groups"]}
 FICHIERS_METHOD = 'request.method == "PUT" ? "PUT" : request.path.endsWith("/") ? "PROPFIND" : "GET"'
+FICHIERS_PATH = 'request.method == "PUT" ? request.path.substring(0, size(request.path) - 3) + "-" + uuid() + request.path.substring(size(request.path) - 3) : null'
 fichiers = [t for r in routes if r["name"] == "fichiers" for b in r["backends"] for t in b["mcp"]["targets"]]
 if [t["policies"].get("backendAuth") for t in fichiers] != [{"oauthTokenExchange": FICHIERS_EXCHANGE}] \
         or occurrences(config, "oauthTokenExchange") != 1:
     errors.append("fichiers: echange de jeton absent, modifie ou present ailleurs")
 if [t["policies"]["transformations"]["request"]["set"].get(":method") for t in fichiers] != [FICHIERS_METHOD] \
-        or [t["policies"]["transformations"]["request"]["set"].get("if-none-match") for t in fichiers] != ['request.method == "PUT" ? "*" : null']:
-    errors.append("fichiers: seules la liste, la lecture et la creation (If-None-Match: *) sont admises")
+        or [t["policies"]["transformations"]["request"]["set"].get("if-none-match") for t in fichiers] != ['request.method == "PUT" ? "*" : null'] \
+        or [t["policies"]["transformations"]["request"]["set"].get(":path") for t in fichiers] != [FICHIERS_PATH]:
+    errors.append("fichiers: seules la liste, la lecture et la creation sous un nom aleatoire (uuid) sont admises")
 if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes) + len(etats) + len(fichiers):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
@@ -3805,13 +3807,11 @@ def play_fichiers(work):
             if self.command == "GET":
                 kind = "text/markdown" if path.endswith(".md") else "application/octet-stream"
                 return self.answer(206, files[path], kind) if path in files else self.answer(404)
-            if self.command == "PUT":  # creation seule : le corps est lu, un fichier existant donne 412
+            if self.command == "PUT":  # comme le vrai OpenCloud (essai du 02/01/2027) : If-None-Match est ignore, un PUT remplace
                 length = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(length)
                 if self.headers.get("If-None-Match") != "*" or self.headers.get("Range"):
                     return self.answer(400)
-                if path in files:
-                    return self.answer(412)
                 files[path] = body
                 return self.answer(201)
             if self.command != "PROPFIND" or self.headers.get("Depth") != "1":
@@ -3934,16 +3934,23 @@ def play_fichiers(work):
         consent["fichiers_ecriture"] = True
         sessions.clear()
         # Creation : un nouveau nom sous Agent, jamais un remplacement, jamais hors du dossier ni hors .md / .txt.
+        unique = re.compile(r"^/webdav/Agent/(nouveau|note)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.md$")
+        initial = dict(disk["alice"])
         body = call("alice", "write_fichier", path={"fichier": "nouveau.md"}, body="# Titre\n\ntexte")
-        if '"isError":true' in body or disk["alice"].get("/webdav/Agent/nouveau.md") != "# Titre\n\ntexte".encode():
-            errors.append(f"fichiers: creation refusee ou texte altere : {body[:300]}")
-        if "# Titre" not in call("alice", "read_fichier", path={"fichier": "nouveau.md"}) or "/webdav/Agent/nouveau.md" in disk["bob"]:
-            errors.append("fichiers: le fichier cree n'est pas relu, ou est chez une autre personne")
+        made = sorted(set(disk["alice"]) - set(initial))
+        if '"isError":true' in body or len(made) != 1 or not unique.match(made[0]) or disk["alice"][made[0]] != "# Titre\n\ntexte".encode():
+            errors.append(f"fichiers: creation refusee, nom sans uuid ou texte altere : {made} {body[:300]}")
+        if "/webdav/Agent/nouveau.md" in disk["alice"] or any(k.startswith("/webdav/Agent/nouveau-") for k in disk["bob"]):
+            errors.append("fichiers: le nom demande a ete utilise tel quel, ou le fichier est chez une autre personne")
+        if made and "# Titre" not in call("alice", "read_fichier", path={"fichier": made[0].removeprefix("/webdav/Agent/")}):
+            errors.append("fichiers: le fichier cree n'est pas relu")
         before_disk = dict(disk["alice"])
         call("alice", "write_fichier", path={"fichier": "note.md"}, body="ecrase")
         call("alice", "write_fichier", path={"fichier": "nouveau.md"}, body="ecrase")
-        if disk["alice"] != before_disk:
-            errors.append("fichiers: un fichier existant a ete remplace")
+        added = sorted(set(disk["alice"]) - set(before_disk))
+        if any(disk["alice"][k] != v for k, v in before_disk.items()) or len(added) != 2 or not all(unique.match(k) for k in added):
+            errors.append(f"fichiers: un fichier existant a ete remplace, ou un nom sans uuid : {added}")
+        before_disk = dict(disk["alice"])
         for name in ("../Prive/nouveau.md", "..%2FPrive/nouveau.md", "%2e%2e/Prive/nouveau.md", "x/../../racine.md",
                      "..\\Prive\\nouveau.md", "/webdav/racine.md", ".cache.md", "Sous dossier/a.md", "a.md.exe", "a.sh", "a.bin", "a", "",
                      "a/b/c/d/e.md", "a" * 61 + ".md", "dossier/", "a.md/", "nom\n.md"):
@@ -3953,7 +3960,7 @@ def play_fichiers(work):
                           {"path": {"fichier": "ok.md", "user": "bob"}, "body": "x"}, {"path": {"fichier": "ok.md"}, "body": "x", "header": {"authorization": "Bearer oc-bob"}},
                           {"path": {"fichier": "ok.md"}, "body": "x", "query": {"user": "bob"}}):
             call("alice", "write_fichier", **arguments)
-        if disk["alice"] != {**before_disk, "/webdav/Agent/nouveau.md": disk["alice"]["/webdav/Agent/nouveau.md"]} or disk["bob"] != {"/webdav/Agent/note.md": b"texte bob"}:
+        if disk["alice"] != before_disk or disk["bob"] != {"/webdav/Agent/note.md": b"texte bob"}:
             errors.append(f"fichiers: creation hors regle admise : {sorted(set(disk['alice']) - set(before_disk))}")
         if {s[0] for s in seen} != {"echange", "GET", "PROPFIND", "PUT"} \
                 or any(not s[1].startswith("/webdav/Agent/") for s in seen if s[0] != "echange"):

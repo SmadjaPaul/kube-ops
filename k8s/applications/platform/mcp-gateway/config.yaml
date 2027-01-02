@@ -3197,7 +3197,10 @@ binds:
                               depth: 'request.method != "PUT" && request.path.endsWith("/") ? "1" : null'
                               range: 'request.method != "PUT" && !request.path.endsWith("/") ? "bytes=0-199999" : null'
                               content-type: 'request.method == "PUT" ? "text/markdown" : request.path.endsWith("/") ? "application/xml" : null'
-                              # "If-None-Match: *" makes every write a creation: OpenCloud answers 412 for an existing file.
+                              # OpenCloud does not honour "If-None-Match: *" on PUT (proved on 02/01/2027: a second write replaced the file).
+                              # So the gateway, not the server, makes every write a creation: a random UUID before the extension gives
+                              # a name nobody chose, so a PUT can never hit an existing file (PLT-1209). The header stays as a second guard.
+                              ":path": 'request.method == "PUT" ? request.path.substring(0, size(request.path) - 3) + "-" + uuid() + request.path.substring(size(request.path) - 3) : null'
                               if-none-match: 'request.method == "PUT" ? "*" : null'
                             body: >-
                               request.method == "PUT" ? string(json(request.body)) : request.path.endsWith("/") ? "<d:propfind xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\"><d:prop><oc:name/><d:resourcetype/>" +
