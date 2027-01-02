@@ -108,7 +108,6 @@ configMapGenerator:
       - ./blueprints/apps-postmill.yaml
       - ./blueprints/apps-resume.yaml
       - ./blueprints/apps-highwater.yaml
-      - ./blueprints/apps-orilue-proof.yaml  # PLT-1207 : temporaire
       # PLT-825 : OIDC prive Grist (Personal Data Capture) ; le secret client est genere
       # par Authentik, il n'est jamais pose en clair dans Git.
       - ./blueprints/apps-grist.yaml

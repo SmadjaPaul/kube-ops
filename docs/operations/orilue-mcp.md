@@ -66,9 +66,7 @@ Refaire la preuve seulement après une migration ou un changement de droits.
 
 ### 1. Serveur (`serveur`, verrou ouvert)
 
-**Arrêté (`replicas: 0`) pendant la mise à jour de la base et la preuve d'isolation (PLT-1207)** ; la PR de retrait le relance.
-
-Un pod, sans SQL. Image : Orilue `a061600`, la même que `orilue-api`. Après la synchronisation, `orilue-mcp` doit être `Ready`, sans
+Un pod. Image : Orilue `a061600`, la même que `orilue-api`, qui exige les migrations `0012` et `0013` ([orilue-api](orilue-api.md)). Après la synchronisation, `orilue-mcp` doit être `Ready`, sans
 redémarrage en boucle. Au premier passage, il peut attendre son Secret ou PostgreSQL : les droits et la règle réseau viennent d'une autre Application.
 
 Il démarre sans les clients de l'étape 2 : il lit les clés de `orilue-agent` au premier appel qui porte un jeton, pas au démarrage. D'ici là,
