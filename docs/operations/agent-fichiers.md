@@ -1,7 +1,19 @@
-# Dossier « Agent » lu par l'assistant (OpenCloud)
+# Dossier « Agent » lu et complété par l'assistant (OpenCloud)
 
-Chaque personne range dans le dossier `Agent` de son espace ce que son assistant peut lire. Lecture seule : trois
-outils, lister `Agent`, lister un sous-dossier, lire un fichier texte (200 Ko au plus). Pas de PDF ni d'image.
+Chaque personne range dans le dossier `Agent` de son espace ce que son assistant peut lire. Lecture et création : quatre
+outils, lister `Agent`, lister un sous-dossier, lire un fichier texte (200 Ko au plus), et créer un fichier texte neuf
+(`write_fichier`, PLT-1110). Pas de PDF ni d'image.
+
+`write_fichier` ne fait que créer. Le nom reste sous `Agent`, en lettres sans accent, chiffres, `-` et `_`, et finit par
+`.md` ou `.txt` (au plus quatre niveaux, dossiers déjà existants). Le texte fait 20000 octets au plus et n'est pas vide.
+La passerelle envoie `PUT` avec `If-None-Match: *` : OpenCloud répond 412 pour un fichier existant, qui n'est jamais
+remplacé. Aucun outil ne supprime, ne renomme ni ne déplace. La description de l'outil demande à l'assistant de
+proposer d'abord le texte à la personne et d'écrire après son oui. Le droit reste celui de la portée `fichiers` : la page de
+consentement annonce maintenant la lecture et la création.
+
+**Connexion faite avant ce changement** : son jeton porte déjà `fichiers` et peut donc créer des fichiers sans avoir
+revu la page. Pour exiger un nouvel accord, retirer puis relier « Mes fichiers », ou ajouter une portée distincte
+`fichiers_ecriture` (décision de Paul ; non faite ici).
 
 Chaîne : assistant → `https://mcp.smadja.dev/fichiers/mcp` → échange du jeton chez Authentik → OpenCloud. Le compte
 vient du jeton vérifié ; le chemin `/webdav/Agent/` est écrit dans la passerelle.
@@ -10,7 +22,7 @@ vient du jeton vérifié ; le chemin `/webdav/Agent/` est écrit dans la passere
 |---|---|
 | Identités, droit au groupe `family` | `k8s/infrastructure/auth/authentik/extra/blueprints/apps-mcp-gateway.yaml`, `apps-agent-fichiers.yaml` |
 | Route et outils | `k8s/applications/platform/mcp-gateway/config.yaml` (`fichiers`), `opencloud-openapi.json` |
-| Contrat | `tests/harness/mcp-gateway-contract-test.sh` |
+| Contrat | `tests/harness/mcp-gateway-contract-test.sh`, `tests/harness/agentgateway-rakazo-route-test.sh` |
 
 ## Mise en service
 

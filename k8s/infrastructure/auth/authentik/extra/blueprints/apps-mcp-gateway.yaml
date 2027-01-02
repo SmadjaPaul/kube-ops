@@ -278,7 +278,7 @@ entries:
       name: "MCP gateway: files of the person"
       scope_name: fichiers
       description: >-
-        Lire les fichiers de ton dossier « Agent » ; ce que ton assistant lit est envoyé au fournisseur de son modèle
+        Lire les fichiers de ton dossier « Agent » et y créer de nouveaux fichiers texte, sans jamais remplacer ni supprimer un fichier ; ce que ton assistant lit est envoyé au fournisseur de son modèle
       expression: |
         return {"fichiers": True}
   # « Modifier mes applications » (docs/operations/modifier-assistant.md) : une portée par lot d'écriture, à elle seule.

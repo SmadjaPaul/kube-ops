@@ -100,10 +100,10 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
      # PLT-1075 (D-2026-12-22-09): Postmill drafts for the personal agent, its own client.
      "paul-agent-postmill": {client: "mcp-paul-agent-postmill", targets: [
        ["postmill", "http://postmill.postmill.svc.cluster.local/api/mcp"]]},
-     # PLT-1112: folder « Agent » of the person, read only: three tools, GET and PROPFIND.
+     # PLT-1112: folder « Agent » of the person: three reads (GET, PROPFIND) and one creation (PUT, never a replacement).
      "fichiers": {client: "mcp-fichiers", targets: [["fichiers", "http://opencloud.opencloud.svc.cluster.local"]],
-       tools: "mcp.tool.target == \"fichiers\" && mcp.tool.name in [\"list_fichiers\", \"list_sous_dossier\", \"read_fichier\"] && jwt.fichiers == true",
-       method: "request.path.endsWith(\"/\") ? \"PROPFIND\" : \"GET\""},
+       tools: "mcp.tool.target == \"fichiers\" && mcp.tool.name in [\"list_fichiers\", \"list_sous_dossier\", \"read_fichier\", \"write_fichier\"] && jwt.fichiers == true",
+       method: "request.method == \"PUT\" ? \"PUT\" : request.path.endsWith(\"/\") ? \"PROPFIND\" : \"GET\""},
      "sante": {client: "mcp-sante", targets: [["sante", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"]]},
      "voyages": {client: "mcp-voyages", targets: [["trek", "https://voyages.smadja.dev/mcp"]]},
      "fantomes": {client: "mcp-fantomes", targets: [["fantomes", "http://fantomes.fantomes.svc.cluster.local:80/mcp"]]},

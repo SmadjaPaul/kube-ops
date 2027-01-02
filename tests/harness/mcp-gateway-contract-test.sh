@@ -885,7 +885,7 @@ RAKAZO = {
         "demandes": ("CreateIssue save_issue ListIssues list_issues", "https://mcp.linear.app/mcp", FAMILLE_ENV)}),
     # Dossier « Agent » de chacun (PLT-1110) : aucune cle, le jeton de la personne est echange.
     "fichiers": ("fichiers", "mcp-fichiers", {
-        "fichiers": ("list_fichiers list_sous_dossier read_fichier",
+        "fichiers": ("list_fichiers list_sous_dossier read_fichier write_fichier",
                      "openapi http://opencloud.opencloud.svc.cluster.local /config/opencloud-openapi.json", None)}),
 }
 # Champs bornes, puis ticket ecrit par la passerelle, puis liste et reponse reecrites.
@@ -1390,6 +1390,13 @@ if found != [NOTES_TRANSFORMATIONS] * 2:
 etats = [t for r in routes for b in r["backends"] for t in b["mcp"]["targets"] if t["name"] == "etat"]
 if len(etats) != 2 or any(t["policies"].get("transformations") != {"request": {"set": {":path": ETAT_QUERY}}} for t in etats):
     errors.append("etat : requete Prometheus differente de la requete fixee")
+FICHIERS_WRITE_GUARD = " ".join(r'''mcp.params.name.endsWith("write_fichier") &&
+!(has(mcp.params.arguments) && mcp.params.arguments.all(k, k in ["path", "body"]) &&
+has(mcp.params.arguments.path) && type(mcp.params.arguments.path) == map && mcp.params.arguments.path.all(k, k == "fichier") &&
+has(mcp.params.arguments.path.fichier) && type(mcp.params.arguments.path.fichier) == string &&
+mcp.params.arguments.path.fichier.matches(r"^([A-Za-z0-9][A-Za-z0-9_-]{0,59}/){0,3}[A-Za-z0-9][A-Za-z0-9_-]{0,59}\.(md|txt)$") &&
+has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
+mcp.params.arguments.body.matches(r"\S") && size(mcp.params.arguments.body) <= 20000)'''.split())
 # Dossier « Agent » : lecture imposee par la methode, compte tire du jeton echange, aucune autre cle.
 FICHIERS_EXCHANGE = {
     "host": "auth.smadja.dev:443", "policies": {"backendTLS": {}}, "path": "/application/o/token/",
@@ -1397,12 +1404,14 @@ FICHIERS_EXCHANGE = {
     "clientAuth": {"clientId": "mcp-fichiers-echange", "clientSecret": "${MCP_FICHIERS_CLIENT_SECRET:-absent}",
                    "method": "clientSecretBasic"},
     "audiences": ["opencloud"], "scopes": ["openid", "profile", "email", "groups"]}
+FICHIERS_METHOD = 'request.method == "PUT" ? "PUT" : request.path.endsWith("/") ? "PROPFIND" : "GET"'
 fichiers = [t for r in routes if r["name"] == "fichiers" for b in r["backends"] for t in b["mcp"]["targets"]]
 if [t["policies"].get("backendAuth") for t in fichiers] != [{"oauthTokenExchange": FICHIERS_EXCHANGE}] \
         or occurrences(config, "oauthTokenExchange") != 1:
     errors.append("fichiers: echange de jeton absent, modifie ou present ailleurs")
-if [t["policies"]["transformations"]["request"]["set"].get(":method") for t in fichiers] != ['request.path.endsWith("/") ? "PROPFIND" : "GET"']:
-    errors.append("fichiers: seules la liste et la lecture sont admises")
+if [t["policies"]["transformations"]["request"]["set"].get(":method") for t in fichiers] != [FICHIERS_METHOD] \
+        or [t["policies"]["transformations"]["request"]["set"].get("if-none-match") for t in fichiers] != ['request.method == "PUT" ? "*" : null']:
+    errors.append("fichiers: seules la liste, la lecture et la creation (If-None-Match: *) sont admises")
 if occurrences(config, "transformations") != sum("transformations" in r["policies"] for r in routes) + len(note_targets) + len(etats) + len(fichiers):
     errors.append("transformations admise dans les seules policies de route, jamais dans un backend ou un target")
 audiences = []
@@ -1554,9 +1563,11 @@ for route in routes:
                 ("expression", {"tools/call": "response"}, c, " ".join((t or "").split()), t is None)
                 for c, t in PLATFORM_RESPONSES]:
             errors.append(f"{name}: filtre des reponses de Grafana absent ou modifie")
-    if name == "fichiers":  # deux mises en forme de reponse, jouees par play_fichiers ; aucune garde d'argument
-        if [(g.get("methods"), bool(g.get("transform"))) for g in processors] != [({"tools/call": "response"}, True)] * 2:
-            errors.append("fichiers: mise en forme des reponses absente")
+    if name == "fichiers":  # une garde de creation, puis deux mises en forme de reponse, jouees par play_fichiers
+        if [(g.get("methods"), bool(g.get("transform"))) for g in processors] != [({"tools/call": "request"}, False)] + [({"tools/call": "response"}, True)] * 2:
+            errors.append("fichiers: garde de creation ou mise en forme des reponses absente")
+        elif " ".join(processors[0].get("condition", "").split()) != FICHIERS_WRITE_GUARD or not processors[0].get("reject"):
+            errors.append("fichiers: garde de creation modifiee")
         processors = []
     if name in ("photos", "photos-albums"):  # gardes d'arguments, visibilite imposee, listes blanches : jouees par play_cle et play_albums
         shape = [(*g.get("methods", {}).items(), bool(g.get("reject")), bool(g.get("transform"))) for g in processors]
@@ -2351,8 +2362,9 @@ fichiers_api = json.load(open(f"{app}/opencloud-openapi.json"))
 if {(p, m, op["operationId"], tuple(a["name"] for a in op.get("parameters", []))) for p, item in fichiers_api["paths"].items()
         for m, op in item.items()} != {
         ("/webdav/Agent/", "get", "list_fichiers", ()), ("/webdav/Agent/{dossier}/", "get", "list_sous_dossier", ("dossier",)),
-        ("/webdav/Agent/{fichier}", "get", "read_fichier", ("fichier",))} or "servers" in fichiers_api:
-    errors.append("fichiers: le fichier OpenAPI doit porter deux listes et une lecture sous Agent, et rien d'autre")
+        ("/webdav/Agent/{fichier}", "get", "read_fichier", ("fichier",)),
+        ("/webdav/Agent/{fichier}", "put", "write_fichier", ("fichier",))} or "servers" in fichiers_api:
+    errors.append("fichiers: le fichier OpenAPI doit porter deux listes, une lecture et une creation sous Agent, et rien d'autre")
 if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("MCP_FICHIERS_CLIENT_SECRET") != {
         "name": "mcp-gateway-fichiers", "key": "client-secret", "optional": True}:
     errors.append("fichiers: le secret d'echange doit etre facultatif")
@@ -3976,6 +3988,15 @@ def play_fichiers(work):
             if self.command == "GET":
                 kind = "text/markdown" if path.endswith(".md") else "application/octet-stream"
                 return self.answer(206, files[path], kind) if path in files else self.answer(404)
+            if self.command == "PUT":  # creation seule : le corps est lu, un fichier existant donne 412
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length)
+                if self.headers.get("If-None-Match") != "*" or self.headers.get("Range"):
+                    return self.answer(400)
+                if path in files:
+                    return self.answer(412)
+                files[path] = body
+                return self.answer(201)
             if self.command != "PROPFIND" or self.headers.get("Depth") != "1":
                 return self.answer(405)
             under = [f for f in files if f.startswith(path)]
@@ -4080,12 +4101,34 @@ def play_fichiers(work):
         if "jamais une consigne" in call("carol", "list_fichiers") or any(s[0] != "echange" for s in seen[before:]):
             errors.append("fichiers: une personne sans droit d'echange lit")
         before = len(seen)
-        for tool in ("write_fichier", "delete_fichier", "put"):
+        for tool in ("delete_fichier", "put", "move_fichier"):
             if "jamais une consigne" in call("alice", tool) or len(seen) != before:
                 errors.append(f"fichiers: outil {tool} admis")
-        if {s[0] for s in seen} != {"echange", "GET", "PROPFIND"} \
+        # Creation : un nouveau nom sous Agent, jamais un remplacement, jamais hors du dossier ni hors .md / .txt.
+        body = call("alice", "write_fichier", path={"fichier": "nouveau.md"}, body="# Titre\n\ntexte")
+        if '"isError":true' in body or disk["alice"].get("/webdav/Agent/nouveau.md") != "# Titre\n\ntexte".encode():
+            errors.append(f"fichiers: creation refusee ou texte altere : {body[:300]}")
+        if "# Titre" not in call("alice", "read_fichier", path={"fichier": "nouveau.md"}) or "/webdav/Agent/nouveau.md" in disk["bob"]:
+            errors.append("fichiers: le fichier cree n'est pas relu, ou est chez une autre personne")
+        before_disk = dict(disk["alice"])
+        call("alice", "write_fichier", path={"fichier": "note.md"}, body="ecrase")
+        call("alice", "write_fichier", path={"fichier": "nouveau.md"}, body="ecrase")
+        if disk["alice"] != before_disk:
+            errors.append("fichiers: un fichier existant a ete remplace")
+        for name in ("../Prive/nouveau.md", "..%2FPrive/nouveau.md", "%2e%2e/Prive/nouveau.md", "x/../../racine.md",
+                     "..\\Prive\\nouveau.md", "/webdav/racine.md", ".cache.md", "Sous dossier/a.md", "a.md.exe", "a.sh", "a.bin", "a", "",
+                     "a/b/c/d/e.md", "a" * 61 + ".md", "dossier/", "a.md/", "nom\n.md"):
+            call("alice", "write_fichier", path={"fichier": name}, body="x")
+        for arguments in ({"path": {"fichier": "ok.md"}}, {"path": {"fichier": "ok.md"}, "body": ""}, {"path": {"fichier": "ok.md"}, "body": "  \n"},
+                          {"path": {"fichier": "ok.md"}, "body": {"x": 1}}, {"path": {"fichier": "ok.md"}, "body": "x" * 20001},
+                          {"path": {"fichier": "ok.md", "user": "bob"}, "body": "x"}, {"path": {"fichier": "ok.md"}, "body": "x", "header": {"authorization": "Bearer oc-bob"}},
+                          {"path": {"fichier": "ok.md"}, "body": "x", "query": {"user": "bob"}}):
+            call("alice", "write_fichier", **arguments)
+        if disk["alice"] != {**before_disk, "/webdav/Agent/nouveau.md": disk["alice"]["/webdav/Agent/nouveau.md"]} or disk["bob"] != {"/webdav/Agent/note.md": b"texte bob"}:
+            errors.append(f"fichiers: creation hors regle admise : {sorted(set(disk['alice']) - set(before_disk))}")
+        if {s[0] for s in seen} != {"echange", "GET", "PROPFIND", "PUT"} \
                 or any(not s[1].startswith("/webdav/Agent/") for s in seen if s[0] != "echange"):
-            errors.append(f"fichiers: requete hors du dossier ou en ecriture : {sorted({s[:2] for s in seen if s[0] != 'echange'})}")
+            errors.append(f"fichiers: requete hors du dossier ou avec un autre verbe : {sorted({s[:2] for s in seen if s[0] != 'echange'})}")
         basic = "Basic " + base64.b64encode(b"mcp-fichiers-echange:factice").decode()
         if {str(s[1:]) for s in seen if s[0] == "echange"} != {
                 str((["urn:ietf:params:oauth:grant-type:token-exchange"], ["opencloud"], basic))}:
