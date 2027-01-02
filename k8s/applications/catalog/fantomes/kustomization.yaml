@@ -18,6 +18,10 @@ resources:
 components:
   - ../../../components/sqlite-copie
 patches:
+  - path: moteur-sans-sauvegarde.yaml
+    target:
+      kind: Deployment
+      name: fantomes-moteur
   - path: sauvegarde.yaml
     target:
       kind: Deployment
