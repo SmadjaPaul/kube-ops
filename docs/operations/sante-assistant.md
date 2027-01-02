@@ -38,7 +38,7 @@ Adresse : même hôte `mcp.smadja.dev` (HTTPRoute interne, tous chemins). Aucun 
 | store `k8s-wellness` | Copie de la graine vers `mcp-gateway`, ce seul Secret |
 | CronJob `sparkyfitness-assistant-keys` | Inscrit `base64url(sha256(valeur))`, ligne `assistant-lecture-<compte>`, mention amont `read` (voir « Limites de la clé ») |
 | Correspondance Authentik `MCP gateway: health reading` | Portée `sante`, revendication `sante: true` |
-| Application Authentik « Ma santé » (`mcp-sante`) | Audience et consentement propres, réservée à Paul (`hermes-engineering-owner`), pas aux proches (PRD-256) |
+| Application Authentik « Ma santé » (`mcp-sante`) | Audience et consentement propres, liée à `family` |
 | route `/sante/mcp` | `valeur = "sfassistant_" + sha256(graine:sparkyfitness:sujet)`, sujet signé par Authentik |
 
 Le sujet est celui que SparkyFitness enregistre à la connexion. Preuve dans les sources : les fournisseurs `mcp-sante` et

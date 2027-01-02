@@ -583,9 +583,8 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf mcp_famille_demandes_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
-  # « Ma santé » (/sante/mcp, docs/operations/sante-assistant.md) : connexion à part, réservée à Paul (groupe
-  # `hermes-engineering-owner`) : aucune santé d'un proche chez MiniMax (D-2027-01-01-01, PRD-256). Sans liaison, tout
-  # compte y aurait accès : ne jamais la retirer.
+  # « Ma santé » (/sante/mcp, docs/operations/sante-assistant.md) : connexion à part, ouverte au groupe `family`. La
+  # refuser ne retire rien d'autre.
   - id: mcp_sante_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/mcp/sante}
@@ -618,7 +617,7 @@ entries:
       meta_icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@a3b1928ca23eb004d33577c7473474aeb0d58bef/png/mcp.png
       policy_engine_mode: any
   - model: authentik_policies.policybinding
-    identifiers: {target: !KeyOf mcp_sante_application, group: !Find [authentik_core.group, [name, hermes-engineering-owner]]}
+    identifiers: {target: !KeyOf mcp_sante_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 10}
   # « Mes voyages » (/voyages/mcp, docs/operations/voyages-assistant.md) : connexion à part, ouverte au groupe `family`.
   # La refuser ne retire rien d'autre.
