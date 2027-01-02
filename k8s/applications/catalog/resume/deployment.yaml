@@ -43,7 +43,7 @@ spec:
               valueFrom: { secretKeyRef: { name: resume-auth-secret, key: AUTH_SECRET_SECRET } }
             - { name: STORAGE_BACKEND, value: "local" }
             - { name: LOCAL_STORAGE_PATH, value: "/app/data" }
-            - { name: FLAG_DISABLE_SIGNUPS, value: "true" }
+            - { name: FLAG_DISABLE_SIGNUPS, value: "false" } # OIDC crée le compte au 1er login ; accès borné par la politique Authentik (groupe resume), e-mail et invité désactivés
             - { name: FLAG_DISABLE_EMAIL_AUTH, value: "true" }
             - { name: OAUTH_PROVIDER_NAME, value: "Authentik" }
             - { name: OAUTH_DISCOVERY_URL, value: "https://auth.smadja.dev/application/o/resume/.well-known/openid-configuration" }
