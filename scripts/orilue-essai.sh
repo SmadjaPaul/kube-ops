@@ -28,6 +28,8 @@ espace() ( # arguments de person_space.py
 outils() { # parcours | coupure
   just kubectl -n orilue exec -i deploy/orilue-mcp -- python -I -c "$(cat "$HERE/orilue-mcp-essai.py")" "$1" <"$WORK/jeton"
 }
+# `kubectl exec svc/NOM` est admis (exemple de `kubectl exec --help`) : kubectl prend un pod du Service. Celui-ci ne
+# selectionne que le primaire de CNPG. Meme forme jouee sur la plateforme par la preuve d'isolation (Orilue, proof_day.py).
 base() { just kubectl -n databases exec -i svc/pg-shared-homelab-rw -c postgres -- psql -U postgres -d orilue -X -qAt -v ON_ERROR_STOP=1 "$@" -f -; }
 # Une extension qui garde le texte SQL garderait les identites (docs/runbooks/open-space.md d'Orilue).
 journaux() {
@@ -38,7 +40,7 @@ journaux() {
 nettoyer() { # l'espace de la personne fictive, et lui seul ; sans effet s'il n'existe pas
   identites fictive
   espace close --apply
-  local subject person
+  local subject person rest
   subject="$(sed -n 's/^ORILUE_SPACE_AGENT_SUBJECT=//p' "$WORK/space")"
   person="$(base <<<"SELECT principal_id FROM orilue.external_identity WHERE subject = '$subject' AND issuer LIKE '%/orilue-agent/';")"
   if [ -n "$person" ]; then
@@ -46,6 +48,10 @@ nettoyer() { # l'espace de la personne fictive, et lui seul ; sans effet s'il n'
     base -v person="$person" -v apply=1 <"$ORILUE/scripts/erase_person.sql"
   fi
   espace close | grep -x 'space: none' >/dev/null
+  # Relu en base, par les deux emetteurs : « 0 » exact, une reponse vide n'est pas une preuve.
+  rest="$(base <<<"SELECT (SELECT count(*) FROM orilue.external_identity WHERE subject = '$subject')
+    + (SELECT count(*) FROM orilue.principal WHERE id::text = '$person');")"
+  [ "$rest" = 0 ] || { echo "ECHEC reste de la personne fictive : ${rest:-aucune reponse}" >&2; exit 1; }
   echo "ORILUE_NETTOYAGE=PASS"
 }
 
@@ -65,7 +71,10 @@ case "${1:-}" in
     espace close --apply
     wait $! || { cat "$WORK/coupure"; exit 1; }
     cat "$WORK/coupure"
-    base <<<"SELECT 'REVOQUE=' || to_char(max(revoked_at) AT TIME ZONE 'UTC', 'HH24:MI:SS.MS') || ' UTC' FROM orilue.agent_delegation;"
+    subject="$(sed -n 's/^ORILUE_SPACE_AGENT_SUBJECT=//p' "$WORK/space")"
+    base <<<"SELECT 'REVOQUE=' || to_char(max(revoked_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"+00:00\"')
+      FROM orilue.agent_delegation JOIN orilue.external_identity USING (principal_id) WHERE subject = '$subject';" | tee -a "$WORK/coupure"
+    "$PYTHON" -I "$HERE/orilue-mcp-essai.py" verdict <"$WORK/coupure"
     ;;
   paul-montrer) journaux; identites paul; espace open --rights "context.read direction.write" --days 90 ;;
   paul-ouvrir) journaux; identites paul; espace open --rights "context.read direction.write" --days 90 --apply ;;

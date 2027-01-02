@@ -3,6 +3,7 @@
 Lance dans le pod `orilue-mcp` ; le jeton arrive sur l'entree standard. Ni jeton ni texte de la personne n'est affiche.
   parcours   PERSONNE FICTIVE SEULEMENT, il ecrit : cinq outils, creation, modification, annulation, refus.
   coupure    lit `mon_cap` toutes les 1,2 s jusqu'au refus. Revoquer la delegation pendant ce temps.
+  verdict    hors du pod : lit sur l'entree standard les heures de la coupure et REVOQUE, et juge le delai.
 """
 
 import http.client
@@ -11,6 +12,8 @@ import sys
 import time
 from datetime import UTC, datetime
 
+PERIOD = 1.2  # secondes entre deux lectures : l'incertitude de la mesure
+LIMIT = 5  # secondes : promesse d'Orilue (ADR-0012)
 failures = []
 
 
@@ -21,7 +24,8 @@ def check(name, passed):
 
 
 def rpc(token, method, **params):
-    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    # JSON seul : le serveur est construit avec `json_response=True` et ne rend jamais de flux SSE.
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
@@ -73,19 +77,29 @@ def path(token):
 def cut(token):
     accepted = None
     for _ in range(75):
-        now = datetime.now(UTC).strftime("%H:%M:%S.%f")[:-3]
+        sent = datetime.now(UTC).isoformat()
         status, refused, _ = tool(token, "mon_cap")
         if (status, refused) != (200, None):
             check("la delegation coupe la session : 403", status == 403 and accepted is not None)
-            print(f"DERNIER_ACCEPTE={accepted} PREMIER_REFUS={now} UTC")
+            print(f"DERNIER_ACCEPTE={accepted}\nPREMIER_REFUS={datetime.now(UTC).isoformat()}")
             return
         if accepted is None:
             print("PRET : revoquer maintenant", flush=True)
-        accepted = now
-        time.sleep(1.2)  # nosemgrep: arbitrary-sleep -- sous la limite de 60 appels par minute
+        accepted = sent
+        time.sleep(PERIOD)  # nosemgrep: arbitrary-sleep -- sous la limite de 60 appels par minute
     check("aucun refus en 90 secondes", False)
 
 
-{"parcours": path, "coupure": cut}[sys.argv[1]](sys.stdin.read().strip())
-print("ORILUE_MCP_ESSAI=" + ("FAIL" if failures else "PASS"))
+def verdict(lines):
+    """La coupure a eu lieu entre l'envoi du dernier appel accepte et la reponse du premier refus."""
+    given = dict(line.split("=", 1) for line in lines.splitlines() if "=" in line)
+    revoked, accepted, refused = (datetime.fromisoformat(given[k]) for k in ("REVOQUE", "DERNIER_ACCEPTE", "PREMIER_REFUS"))
+    least, most = (accepted - revoked).total_seconds(), (refused - revoked).total_seconds()
+    print(f"DELAI={most:.3f} s au plus (limite {LIMIT} s + {PERIOD} s de mesure)")
+    check("le refus suit la revocation", most >= 0)
+    check("coupure dans le delai", least <= LIMIT and most <= LIMIT + PERIOD)
+
+
+{"parcours": path, "coupure": cut, "verdict": verdict}[sys.argv[1]](sys.stdin.read().strip())
+print(("ORILUE_COUPURE=" if sys.argv[1] == "verdict" else "ORILUE_MCP_ESSAI=") + ("FAIL" if failures else "PASS"))
 sys.exit(1 if failures else 0)

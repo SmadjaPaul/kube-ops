@@ -25,11 +25,19 @@ délégation à chaque appel.
   comme type, et celui d'Authentik n'en est pas une.
 - Voie retenue : le client `orilue-agent` écrit lui-même `act`, une constante. Elle veut dire « venu par cette route », pas
   « tel assistant ».
-- Joué sur la plateforme le 02/01/2027 vers 11:00 UTC (Authentik 2026.11.1, kube-ops `c31d3162`) : `ORILUE_AGENT_ESSAI=PASS`, RUNTIME.
+- Joué sur la plateforme le 02/01/2027 : `ORILUE_AGENT_ESSAI=PASS`, RUNTIME (relevé ci-dessous).
 
 ## Essai sur la plateforme
 
-Fait le 02/01/2027 : `PASS`. À refaire après une montée d'Authentik ou un changement du blueprint, par un agent admin sous mandat, depuis un
+| Relevé | |
+|---|---|
+| Quand, par qui | 02/01/2027 vers 11:00 UTC, agent du Mac sous mandat, avec la commande ci-dessous |
+| Versions | Authentik 2026.11.1 en service, script et blueprint de kube-ops `main` `c31d3162` |
+| Résultat | `ORILUE_AGENT_ESSAI=PASS`, code 0 |
+| Prouve (RUNTIME) | le vrai Authentik accepte le blueprint, échange le jeton, écrit `act` et refuse les cas interdits |
+| Ne couvre pas | le blueprint chargé pour de bon, la page de connexion, la passerelle réelle, Orilue, Rakazo |
+
+À refaire après une montée d'Authentik ou un changement du blueprint, par un agent admin sous mandat, depuis un
 clone de homelab-infra voisin de kube-ops. L'essai charge le blueprint, crée deux personnes fictives et joue l'échange et les refus, dans une
 transaction toujours annulée : rien ne reste, même après une coupure. Il dure quelques secondes et n'affiche ni jeton ni secret.
 
@@ -41,8 +49,7 @@ just kubectl -n auth exec -i deploy/authentik-worker -- \
   < $K/k8s/optional/orilue-mcp/auth/authentik-blueprint.staged.yaml
 ```
 
-Attendu : `ORILUE_AGENT_ESSAI=PASS`, code 0. Un `FAIL` arrête la mise en service. Non couverts : la page de connexion, la passerelle
-réelle, Orilue.
+Attendu : `ORILUE_AGENT_ESSAI=PASS`, code 0. Un `FAIL` arrête la mise en service.
 
 ## Exposition
 
@@ -89,7 +96,8 @@ cd homelab-infra && bash ../kube-ops/scripts/orilue-essai.sh membres
 ```
 
 Attendu : une seule ligne `MEMBRE`, le compte de Paul, puis `MEMBRES=1`. Autre résultat : ne pas fusionner. La commande lit seulement ;
-elle compte aussi les groupes enfants.
+elle compte aussi les groupes enfants. Relevé par l'agent du Mac le 02/01/2027 vers 13:05 UTC : `MEMBRES=1`, compte `paul` (RUNTIME). Ce
+relevé vaut pour cette heure : un membre peut être ajouté après.
 
 **Après la fusion** : Authentik redémarre (serveur et worker), comme à chaque changement de blueprint. Attendu, sans connexion :
 
@@ -138,10 +146,13 @@ transaction annulée. Le jeton sert ensuite dans le pod `orilue-mcp`, contre la 
 1. `space: created`, deux `linked`, `delegation: created`, puis `SHOWN nothing was written` ; les mêmes, puis `APPLIED`.
 2. Dix `PASS` : 401 sans jeton et avec un jeton modifié, cinq outils dont deux écritures, création, modification, version dépassée, annulation.
    Puis `ORILUE_MCP_ESSAI=PASS`.
-3. `delegations revoked: 1`, `PASS la delegation coupe la session : 403`, `DERNIER_ACCEPTE=… PREMIER_REFUS=…` et `REVOQUE=…` (UTC).
-   **Délai de révocation = `PREMIER_REFUS` − `REVOQUE`**, à 1,2 seconde près (un appel toutes les 1,2 s). Plus de 5 secondes : échec.
+3. `delegations revoked: 1`, `PASS la delegation coupe la session : 403`, les heures `DERNIER_ACCEPTE`, `PREMIER_REFUS` et `REVOQUE` (UTC),
+   puis `DELAI=…`, deux `PASS` et `ORILUE_COUPURE=PASS`. `DELAI` = `PREMIER_REFUS` − `REVOQUE`, un majorant. Limite : 5 secondes, plus
+   1,2 seconde d'incertitude (un appel toutes les 1,2 s). Au-delà, ou si un appel envoyé plus de 5 secondes après la révocation est accepté :
+   `FAIL`, code 1. Les deux heures viennent du même nœud ; un refus daté d'avant la révocation est aussi un `FAIL`.
 4. Nettoyage, joué aussi après une erreur : `DRY_RUN nothing was erased`, `ERASED`, `ORILUE_NETTOYAGE=PASS`. Espace, identités, délégation et
-   versions sont effacés. Restent les lignes du journal d'accès (identifiant sans contenu) et les sauvegardes, jusqu'à leur rotation.
+   versions sont effacés, et l'absence d'identité fictive est relue en base avant ce `PASS`. Restent les
+   lignes du journal d'accès (identifiant sans contenu) et les sauvegardes, jusqu'à leur rotation.
 
 `ARRET : … est actif` : une extension garde le texte SQL ; rien n'est écrit, régler d'abord qui la lit.
 

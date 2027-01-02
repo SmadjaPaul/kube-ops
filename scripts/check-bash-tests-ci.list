@@ -238,6 +238,8 @@ tests/harness/mise-args-no-shell-reinterpretation-test.sh
 tests/harness/orilue-api-dormant-contract-test.sh
 # PLT-1185 : la route des outils d'Orilue reste inactive ; jouee par la passerelle si AGENTGATEWAY_BIN est donne.
 tests/harness/orilue-mcp-route-test.sh
+# PLT-1185 : essai d'Orilue, coupure lente et reste de la personne fictive refuses (acces factices).
+tests/harness/orilue-essai-test.sh
 # PLT-997 : la CI joue le contrat de l'alerte de remplissage du cache de providers OpenTofu.
 tests/harness/ci-tf-plugin-cache-test.sh
 # PLT-1031 : reseau des runners CI, politiques propres a chaque scale set et releve des flux.
