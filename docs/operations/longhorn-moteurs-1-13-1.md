@@ -1,6 +1,6 @@
 # Longhorn : moteurs des volumes de 1.12.1 vers 1.13.1 (PLT-1114)
 
-Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour en ligne d'un volume d'index) est accordée par po et pas encore exécutée. Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
+Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour **en ligne** du volume d'index Karakeep, accord de po du 01/01 à 22:48 UTC) a été exécutée le 02/01 à 06:04 UTC : `PASS` (section « Résultat de la phase 0 bis »). Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
 
 ## Conclusion
 
@@ -598,6 +598,34 @@ Le relevé final doit montrer `data.ms`, `dumps`, `lost+found` et aucun `pouls-e
 6. Arrêt explicite du flux de surveillance en tâche de fond sur la Mac (`kill` du processus lancé, contrôle qu'il n'en reste aucun : `jobs`/`pgrep -f pouls-essai`), puis nettoyage du fichier d'essai (commande ci-dessus), suppression de l'instantané par son nom, relevé final de la mémoire demandée et des Pods `Pending`.
 
 Rapport : `PASS` ou `FAIL` avec durées, empreintes avant et après, pause maximale, état du volume. Pas de phase 1 sans un nouvel accord nommé de po.
+
+#### Résultat de la phase 0 bis (2027-01-02, 06:04 à 06:25 UTC) : `PASS`, un reste à surveiller
+
+Volume : `pvc-ea952b64-42d9-42ac-b65d-585f2474e0f9` (PVC `meilisearch-data-meilisearch-0`, namespace `karakeep`), seul volume touché. Exécution avec l'identité opérateur (`just kubectl`), méthode de la section précédente, niveau de preuve `RUNTIME`.
+
+**Contrôles d'entrée (05:46 à 06:03 UTC).** Document de `main` identique à la tête approuvée `7ec20d02…` (même somme SHA-256). Maintenance Kopia de 05:40 et sauvegardes Velero terminées (un premier départ a été reporté à 05:50 : Pod `kopia-maintain` actif). Porte ouverte sur 3 relevés (05:59, 06:01, 06:03 : 0 runner, CPU 25 à 32 %, mémoire demandée 82 %). Argo sans synchro, 0 Pod `Pending`. Volume `attached`, `healthy`, moteur 1.12.1. `meilisearch-0` `Running`, 0 redémarrage.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Moteur (`spec.image` et `status.currentImage`) | v1.12.1 | v1.13.1 |
+| État du volume | `attached`, `healthy` | `attached`, `healthy` |
+| Documents de l'index `bookmarks` | 4 | 4 |
+| Identifiants (requête témoin vide) | `jewrwpxbrzu32jxod4ynvc05`, `dtsst9oz79ihdkj5kbjqr7cf`, `cugqo3af35ydtcnobk1s92bu`, `ih9bh5x9qfem504ymmbdpkwu` | les mêmes |
+| Taille de `data.ms` | 2 236 550 octets | 2 236 550 octets |
+| Pod `meilisearch-0` | UID `a3178492-51e0-4a7d-814e-604d1ff58bc9`, 0 redémarrage | même UID, 0 redémarrage |
+| Somme de contrôle du répertoire `data.ms` | `afe2df24d4a7c74cd31d7fee67bd27b0062dc32b53d631f38c8d3596fb170390` | `993770710a5574c18a4ceeca38f094acb67e790e6a70019fb16348bc46427f42` (**différente**) |
+
+**Déroulé.** Instantané `avant-moteur-1-13-1-meili` créé à 06:04:20, `readyToUse` à 06:04:38 (18 s ; limite de 5 minutes). Écrivain vérifié avant le patch (valeurs croissantes). Patch de `spec.image` à 06:05:35. À 06:05:38 : moteur encore 1.12.1, `healthy`. À 06:05:49 : moteur 1.13.1, `attached`, `healthy`. **Durée du patch à l'état final : environ 14 s.** Aucun `degraded`, aucun `faulted`, aucun redémarrage de Pod.
+
+**Pause d'écriture.** Sur 608 battements, l'écart maximal entre deux valeurs du Pod est de **2 s** (1,2 s à l'arrivée sur la Mac) ; aucun trou proche de 30 s. Limite : la résolution est à la seconde (le `date` de BusyBox n'a pas de nanosecondes) ; le critère « inférieur à 30 s » est tenu avec une grande marge.
+
+**Somme de contrôle différente : cause `NOT_PROVEN`.** Taille, statistiques et requête témoin sont identiques. Hypothèse : les fichiers LMDB de Meilisearch sont réécrits à l'ouverture du réplica. Non vérifiée (aucune somme par fichier avant le patch). Conséquence pour les phases suivantes : ne pas exiger une somme identique d'un répertoire de base ou d'index ouvert ; comparer des données (documents, identifiants, requêtes), et relever les sommes par fichier avant le patch si la cause compte.
+
+**Recherche depuis l'interface de Karakeep : `NOT_PROVEN`** (non faite). La requête témoin Meilisearch renvoie les 4 mêmes documents.
+
+**Nettoyage.** Écrivain arrêté, `/meili_data/pouls-essai.log` et `/tmp/pouls.pid` supprimés (`ls /meili_data` : `data.ms`, `dumps`, `lost+found`), flux de surveillance sur la Mac arrêté (0 processus). Instantané : suppression demandée par son nom à 06:16:08 après contrôle du volume et de l'étiquette ; Longhorn l'a marqué `markRemoved`, mais il est encore listé à 06:25 (`readyToUse` faux, 52 Mo, parent `system-backup-03bf303156f5431e`, volume-head comme enfant). **En purge** ; finalizer non touché. Recontrôles en lecture seule prévus 30 minutes et 2 heures après.
+
+**Ce que ce résultat prouve, et ce qu'il ne prouve pas.** Prouvé (1 réplica, 1 nœud, volume de 5 Gio avec 0,27 Gio écrits, 1 écrivain léger) : la mise à jour en ligne par `spec.image` réussit sans redémarrage du Pod, avec une pause d'écriture de 2 s au plus. `NOT_PROVEN` : le comportement sous charge d'écriture réelle ; les gros volumes (durée de la mise à jour, pause) ; les volumes de bases de données et leurs WAL (`fsync` et transactions en cours) ; le cas de plusieurs volumes en série ; le retour au moteur 1.12.1 ; l'attachement du cache tf-plugin sous 1.13.1 par un runner. Avant la phase 1 : accord nommé de po.
 
 #### Charge du nœud : ce que « 94 % de CPU » et « mémoire pleine » signifient pour les phases 1 à 4
 
