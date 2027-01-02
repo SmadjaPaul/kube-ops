@@ -21,6 +21,7 @@ resources:
   - orilue-database.yaml
   - ../../../optional/orilue-api/database   # PLT-1179 : role et acces de l'API Orilue
   - ../../../optional/orilue-mcp/database   # PLT-1185 : mots de passe des deux comptes des outils
+  - ../../../optional/orilue-mcp/database-network   # PLT-1185 : le serveur des outils joint PostgreSQL
   - metrics-connect.yaml
   - pg-freelance.yaml
   - freelance-database.yaml

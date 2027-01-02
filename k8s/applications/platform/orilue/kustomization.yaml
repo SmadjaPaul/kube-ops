@@ -8,3 +8,5 @@ resources:
   - alerts.yaml
   # PLT-1179 : API de lecture, donnees fictives seulement.
   - ../../../optional/orilue-api
+  # PLT-1185 : serveur des outils de l'agent, sans route.
+  - ../../../optional/orilue-mcp

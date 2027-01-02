@@ -1,9 +1,9 @@
 # PLT-1185 : entree depuis la passerelle MCP et le noeud local (sondes) ; rien d'autre, ni Gateway ni tunnel. Sortie :
 # celle de l'API de lecture (k8s/optional/orilue-api/networkpolicy.yaml, qui explique chaque regle).
-# A la mise en service : exclure `orilue-mcp` de clusterwide-dns-kubeapi, et admettre ce pod du cote de PostgreSQL.
+# Cote PostgreSQL : database-network/. clusterwide-dns-kubeapi exclut ce pod, sinon le DNS resterait ouvert a tout nom.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: orilue-mcp, namespace: orilue}
+metadata: {name: orilue-mcp, namespace: orilue, annotations: {argocd.argoproj.io/sync-wave: "-1"}}  # avant le pod
 spec:
   endpointSelector: {matchLabels: {app.kubernetes.io/name: orilue-mcp}}
   ingress:

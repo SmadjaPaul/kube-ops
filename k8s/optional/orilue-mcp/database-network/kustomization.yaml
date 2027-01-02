@@ -1,4 +1,4 @@
-# PLT-1185 : acces reseau du serveur a PostgreSQL, NON IMPORTE (pg-shared-homelab, etape `serveur`).
+# PLT-1185 : acces reseau du serveur a PostgreSQL, importe par pg-shared-homelab (etape `serveur`).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: databases
