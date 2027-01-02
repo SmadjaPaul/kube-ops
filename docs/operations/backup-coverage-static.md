@@ -5,8 +5,8 @@ Niveau de preuve : `STATIC`. Le rendu Git ne prouve ni un volume attaché, ni un
 
 Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un Schedule actif (namespace, labels, `defaultVolumesToFsBackup`). Longhorn couvre un PVC Longhorn rattaché à un RecurringJob `backup` (labels source, sélecteur de StorageClass ou groupe `default`) et monté par un pod actif (`allowRecurringJobWhileVolumeDetached: false`). CNPG couvre un PVC de cluster si le WAL et une ScheduledBackup visent un ObjectStore R2. Un Cluster annoté `backup.smadja.dev/velero-crash-consistent` est crédité `Velero-crash` si un Schedule Velero FS couvre son namespace : couverture crash-consistent non prouvée par restauration, jamais comptée comme CNPG(R2).
 
-- PVC déclarés : 80
-- PVC couverts vers R2 : 54
+- PVC déclarés : 79
+- PVC couverts vers R2 : 53
 - PVC irremplaçables non couverts : 4
 
 | Namespace | PVC | StorageClass | Taille | Source | Couverture R2 | Écarts | Classe |
@@ -80,7 +80,6 @@ Règles : Velero couvre un PVC si un pod qui le monte est sélectionné par un S
 | romm | romm-resources | longhorn-bulk | 20Gi | romm | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Scraped metadata and covers |
 | rustical-pilot | rustical-data | longhorn-fast | 1Gi | rustical-pilot | **aucune** | Velero: no pod mounts it; Longhorn: no default-group backup job | RETIRED — Previous pilot PVC, replaced by rustical-data-bulk, no pod |
 | rustical-pilot | rustical-data-bulk | longhorn-bulk | 1Gi | rustical-pilot | Velero(velero-daily-rustical-pilot) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Calendars and contacts (pilot, synthetic data today) |
-| silverbullet | silverbullet-data | longhorn-fast | 5Gi | silverbullet | Velero(velero-daily-silverbullet) + Longhorn(persistent-offsite-backup-default-group) | - | IRREPLACEABLE — Personal and agent Markdown notes |
 | stirling-pdf | stirling-config | longhorn-fast | 2Gi | stirling-pdf | **aucune** | Velero: pod not selected by any Schedule; Longhorn: no default-group backup job | REBUILDABLE — Tool configuration |
 | sure | sure-postgresql-1 | longhorn-fast | 10Gi | sure | CNPG(R2) | - | IRREPLACEABLE — Personal finance database |
 | sure | sure-storage | longhorn-fast | 5Gi | sure | Velero(velero-daily-sure) + Longhorn(persistent-offsite-backup) | - | IRREPLACEABLE — Finance attachments |

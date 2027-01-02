@@ -7,7 +7,7 @@ metadata:
 entries:
   # Rakazo (v0.39.0 à v0.43.0) exige cette valeur pour « Link Authentik », demande depuis une session ouverte (packages/auth/src/index.ts).
   # La connexion seule ne rattache pas un compte existant par adresse. PLT-1057 : une premiere connexion OIDC cree le
-  # compte ; les liaisons ci-dessous decident qui entre. Meme motif : apps-grist.yaml, apps-romm.yaml, apps-silverbullet.yaml.
+  # compte ; les liaisons ci-dessous decident qui entre. Meme motif : apps-grist.yaml, apps-romm.yaml.
   - id: rakazo_verified_email
     model: authentik_providers_oauth2.scopemapping
     identifiers: {name: "OAuth mapping: Rakazo verified email"}

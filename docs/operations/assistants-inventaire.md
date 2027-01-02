@@ -29,7 +29,7 @@ Légende « Accès par personne » : **calculée** = la passerelle calcule la cl
 | Podcasts (PinePods) | aucun | collée | oui | oui | module en brouillon (#3396) ; règle réseau à ajouter |
 | Livres (BookOrbit) | Paul (adaptateur MCP) | à relire | oui | non | module après lecture de l'API |
 | Jeux rétro (RomM) | Paul (adaptateur MCP) | à relire | oui | non | module après lecture de l'API |
-| Notes (SilverBullet) | Paul, Maureen | clé de la passerelle | oui | oui | prêt côté Paul ; par personne à relire |
+| Notes (SilverBullet) | Paul, Maureen | clé de la passerelle | oui | oui | retiré (PLT-1110) |
 | Films et séries (Polyfin) | aucun | à relire | oui | non | module musique avec playlists proposé (#3428, non fusionné) |
 | Mes recommandations (`recos`) | aucun | OIDC, code à nous | oui | oui | module : API à écrire dans l'application |
 | Outils PDF (Stirling), Recherche (SearXNG) | aucun | sans compte | outil | n/a | prêt : outils sans donnée de personne, un module partagé |
