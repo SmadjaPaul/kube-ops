@@ -34,7 +34,7 @@ TACHES = {"vikunja-assistant", "vikunja-assistant-grants"}
 out = []
 role = by["Cluster", "vikunja-postgresql"]["spec"]["managed"]["roles"]
 if [(r["name"], r.get("superuser"), r.get("createdb"), r.get("createrole"), r.get("bypassrls", False), r.get("inRoles", [])) for r in role] \
-        != [("vikunja_assistant", False, False, False, False, [])]:
+        != [("vikunja_assistant", False, False, False, False, []), ("orilue_lecture", False, False, False, False, [])]:
     out.append("role trop puissant")
 sql = re.sub(r"--[^\n]*", "", by["ConfigMap", "vikunja-assistant"]["data"]["grants.sql"])
 for stmt in (" ".join(x.split()) for x in sql.split(";")):

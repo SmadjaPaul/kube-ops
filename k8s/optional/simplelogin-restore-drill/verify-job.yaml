@@ -1,0 +1,66 @@
+# Vérification de la base restaurée : connexion, schéma SimpleLogin présent, nombre de
+# lignes des tables clés et dernière migration. N'affiche que des compteurs et des noms
+# de migration, jamais une donnée d'utilisateur. Ligne finale SIMPLELOGIN_RESTORE=PASS|FAIL.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: simplelogin-restore-verify
+  namespace: simplelogin-restore-drill
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        fsGroup: 26
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: verify
+          image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          env:
+            - {name: PGHOST, value: simplelogin-restore-rw}
+            - {name: PGDATABASE, value: simplelogin}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGCONNECT_TIMEOUT, value: "5"}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: simplelogin-restore-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: simplelogin-restore-app, key: password}}
+          command: [bash, -ec]
+          args:
+            - |
+              deadline=$(( $(date +%s) + 3300 ))
+              until psql -v ON_ERROR_STOP=1 -tAc 'SELECT 1' >/dev/null 2>&1; do
+                [ "$(date +%s)" -lt "$deadline" ] || { echo 'SIMPLELOGIN_RESTORE=FAIL reason=connect'; exit 1; }
+                sleep 10
+              done
+              q() { psql -v ON_ERROR_STOP=1 -tAc "$1"; }
+              for t in users alias mailbox email_log alembic_version; do
+                [ "$(q "SELECT to_regclass('public.$t') IS NOT NULL")" = t ] ||
+                  { echo "SIMPLELOGIN_RESTORE=FAIL reason=missing_table table=$t"; exit 1; }
+              done
+              [ "$(q "SELECT to_regclass('gouverneur.file') IS NOT NULL")" = t ] ||
+                { echo 'SIMPLELOGIN_RESTORE=FAIL reason=missing_table table=gouverneur.file'; exit 1; }
+              users=$(q 'SELECT count(*) FROM users')
+              aliases=$(q 'SELECT count(*) FROM alias')
+              mailboxes=$(q 'SELECT count(*) FROM mailbox')
+              logs=$(q 'SELECT count(*) FROM email_log')
+              queued=$(q 'SELECT count(*) FROM gouverneur.file')
+              rev=$(q 'SELECT version_num FROM alembic_version')
+              echo "SIMPLELOGIN_RESTORE_COUNTS users=$users alias=$aliases mailbox=$mailboxes email_log=$logs gouverneur_file=$queued alembic=$rev"
+              [ "$users" -gt 0 ] && [ "$aliases" -gt 0 ] ||
+                { echo 'SIMPLELOGIN_RESTORE=FAIL reason=empty_tables'; exit 1; }
+              echo 'SIMPLELOGIN_RESTORE=PASS connectivity_schema_counts'

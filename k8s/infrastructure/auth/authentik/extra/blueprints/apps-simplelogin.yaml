@@ -1,12 +1,17 @@
 # yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
 # PRD-236 : connexion aux alias e-mail (SimpleLogin). La premiere connexion OIDC cree le compte ; les liaisons de groupe
-# decident seules qui entre. Aujourd'hui administrateurs seulement : l'ouverture a family, friends et professional se fait avec la
-# fiche du guide d'accueil (`accueil.json` et sa copie, exigee par le test des fiches) et la route publique, apres accord de po.
-# Jamais un compte de service ou d'agent dans ces groupes.
+# decident seules qui entre : le groupe `alias-email` et les administrateurs. Le plan d'envoi Migadu (Micro, 20 envois par jour)
+# ne sert que 3 ou 4 personnes : Paul a choisi de ne pas prendre le forfait Mini (02/01/2027). Les membres s'ajoutent dans
+# Authentik, a la main, jamais plus de 4 ; le blueprint ne pose aucun `users`.
+# Fiche d'accueil : `accueil.json` et sa copie. Jamais un compte de service ou d'agent dans ce groupe.
 version: 1
 metadata:
   name: Apps - SimpleLogin
 entries:
+  - id: alias_email_group
+    model: authentik_core.group
+    identifiers: {name: alias-email}
+    attrs: {name: alias-email, is_superuser: false}
   - id: simplelogin_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/tools/simplelogin}
@@ -38,3 +43,6 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf simplelogin_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 0}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf simplelogin_application, group: !KeyOf alias_email_group}
+    attrs: {order: 10}

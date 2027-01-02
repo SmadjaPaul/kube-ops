@@ -27,6 +27,12 @@ bash scripts/kubectl-ro.sh events -n orilue
 - **Première vérification** : journaux du Job. `extract.sql` s'arrête à la première erreur : dérive de schéma, droit manquant, délai `statement_timeout` ou `lock_timeout`, base ou réseau indisponible.
 - **Action** : corriger dans Git. L'alerte s'éteint au succès suivant.
 
+## Qui est extrait (SparkyFitness, Vikunja)
+
+- Le compte actif **dans l'application**. Un compte désactivé dans Authentik seulement sort encore : pour l'arrêter, le désactiver aussi dans l'application (SparkyFitness : bannir ; Vikunja : désactiver).
+- Une tâche Vikunja partagée appartient à son **créateur**, jamais aux personnes assignées ni aux membres du projet.
+- `sujet en double` : un sujet Authentik déjà chargé est porté par deux comptes. Rien n'est effacé ; corriger le compte dans l'application.
+
 ## Base source recréée
 
 - **Signal** : Job en échec avec `base source <nom> recreee`. La source a été recréée ou restaurée dans une autre base ; rien n'est effacé dans `orilue` (PLT-1181).

@@ -116,3 +116,15 @@ spec:
     - toFQDNs: [{matchName: smtp.migadu.com}]
       toPorts:
         - ports: [{port: "587", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-reconcile, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/component: reconcile}
+  egress:
+    - toEndpoints:
+        - matchLabels: {cnpg.io/cluster: simplelogin-db}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
