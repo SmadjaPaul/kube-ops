@@ -5,7 +5,7 @@ Authentik et un pod. `RUNTIME` le 31/12/2026 : image tirée, base jointe, pod pr
 `NOT_TESTED` : un jeton réel d'Authentik. Aucune donnée réelle avant la preuve d'isolation et l'accord de Paul.
 La preuve d'isolation est le ticket PLT-1022.
 
-Sources, dans le dépôt Orilue au commit `f54a3b6` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
+Sources, dans le dépôt Orilue au commit `81596a5` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
 `src/orilue/entrypoints/api/`, `db/migrations/`, ADR 0011 et 0012.
 
 ## Contenu
@@ -120,6 +120,30 @@ Un administrateur les passe après la synchronisation de la première PR, dans u
 4. Toujours en superuser, retirer l'identité de migration : `REVOKE CONNECT, CREATE ON DATABASE orilue FROM orilue_migration`, puis `DROP ROLE orilue_migration`.
    Les tables appartiennent à `orilue_owner` et restent.
 
+### Migrations `0010` et `0011` (PLT-1185, passées le 02/01/2027)
+
+Elles ajoutent la table des directions et les droits de deux rôles sans connexion. `cluster.yaml` déclare ces rôles et leurs deux comptes,
+`orilue_mcp_reader` et `orilue_mcp_writer`. Le script donne `CONNECT` à ces deux comptes. Seul le serveur `orilue-mcp` lit leurs mots de passe. Aucun pod ne redémarre. Elles ne passent pas par un Job : comme pour les neuf premières, un administrateur les lance.
+
+`scripts/orilue-sql-0011.sh` écrit le SQL : contrôle du serveur et de la `0009`, identité `orilue_migration` recréée, fichiers du commit de
+l'image, identité retirée, contrôle final. Depuis le clone homelab-infra, après la synchronisation des quatre rôles :
+
+```bash
+set -euo pipefail
+sql="$(bash <kube-ops>/scripts/orilue-sql-0011.sh passer <Orilue>)"
+just kubectl -n databases exec -i svc/pg-shared-homelab-rw -c postgres -- \
+  psql -U postgres -d orilue -X -v ON_ERROR_STOP=1 -qAt -f - <<<"$sql"
+```
+
+Attendu : `ORILUE_SQL_0011=PASS passer`. Après une erreur, corriger et relancer la même commande : une migration déjà passée est sautée.
+Retour arrière : mettre `orilue-mcp` à `replicas: 0` dans Git,
+puis la même commande avec `retirer`. Si une direction
+ou une délégation d'écriture existe, il retire la `0011`, s'arrête avant la `0010` et ne perd aucune ligne ; `passer` remet la `0011`.
+
+Joué le 01/01/2027 sur PostgreSQL 18.7 local : aller, retour (schéma de la `0009` retrouvé), reprise après une erreur. L'API démarre avec
+l'image `f54a3b6` ou `81596a5`, avant et après. Sur la base réelle, la
+preuve d'isolation qui les exige a passé le 02/01/2027 ; la refaire après toute nouvelle migration.
+
 ### 3. Seconde PR : client et API (faite dans PLT-1179)
 
 1. Ajouter `inRoles: [orilue_runtime]` à `orilue_api` dans `cluster.yaml`. Sans cette appartenance, l'API refuse de démarrer.
@@ -139,9 +163,8 @@ Il n'y a ni Service ni route. PLT-1022 joint le pod par `port-forward`.
   `orilue_api` avec son mot de passe, ainsi que le Secret `pg-orilue--api` (`Orphan`). Pour tout retirer, avant les migrations : passer les
   quatre rôles à `ensure: absent`, puis supprimer le Secret à la main.
 - Après, arrêt immédiat : `replicas: 0`, fusionné dans Git. Argo CD supprime le pod.
-- Après, image fautive : remettre dans Git la référence précédente, digest compris. Pour la première image, il n'y en a pas :
-  `replicas: 0`.
-- Migrations : aucun script de retour. Les laisser en place : sans pod, rien ne les utilise. L'ADR 0012 décrit le retrait des
+- Après, image fautive : remettre dans Git la référence précédente, digest compris (`f54a3b6` avant `81596a5`).
+- Migrations `0010` et `0011` : voir plus haut. `0001` à `0009` : aucun script de retour. Les laisser en place : sans pod, rien ne les utilise. L'ADR 0012 décrit le retrait des
   objets des `0007` à `0009`.
 - Après, retrait complet :
   1. Retirer l'import de l'API. Argo CD supprime le Deployment, l'ExternalSecret et la politique réseau.

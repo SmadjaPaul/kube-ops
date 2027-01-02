@@ -1,6 +1,7 @@
 # Outils d'Orilue pour l'agent personnel (PLT-1185)
 
-Statut : **préparé, pas en service**. Rien de `k8s/optional/orilue-mcp` n'est importé. Décisions et conditions : ADR 0015 du
+Statut : **serveur déclaré, sans route ni client Authentik** : personne ne peut encore s'en servir. De `k8s/optional/orilue-mcp`, `auth/`
+et `gateway/` ne sont pas importés. Décisions et conditions : ADR 0015 du
 dépôt Orilue.
 
 Chaîne : Rakazo → `/orilue/mcp` (connexion Authentik, aucune clé) → échange du jeton chez Authentik → Orilue, qui relit la
@@ -12,8 +13,8 @@ délégation à chaque appel.
 | Secret d'échange, créé dans le cluster | `auth/oidc-mcp-gateway--orilue.yaml`, `gateway/externalsecret.yaml` |
 | Route, outils et gardes | `gateway/route.staged.yaml` |
 | Serveur, un seul processus | `deployment.yaml`, `service.yaml`, `externalsecret.yaml` |
-| Deux comptes PostgreSQL | `database/` |
-| Réseau | `networkpolicy.yaml`, `gateway/networkpolicy.yaml`, `database/networkpolicy.yaml` |
+| Mots de passe des deux comptes PostgreSQL | `database/` |
+| Réseau | `networkpolicy.yaml`, `gateway/networkpolicy.yaml`, `database-network/` |
 | Contrat | `tests/harness/orilue-mcp-route-test.sh` |
 
 ## Ce que l'échange sait faire (Authentik 2026.11.1, agentgateway 1.8.1)
@@ -29,7 +30,7 @@ délégation à chaque appel.
 
 ## Essai sur la plateforme
 
-À lancer par un agent admin sous mandat, **avant** toute mise en service, depuis un clone de homelab-infra voisin de kube-ops.
+À lancer par un agent admin sous mandat, **avant** l'étape 2, depuis un clone de homelab-infra voisin de kube-ops.
 L'essai charge le blueprint, crée deux personnes fictives et joue l'échange et les refus, dans une transaction toujours annulée :
 rien ne reste, même après une coupure. Il dure quelques secondes et n'affiche ni jeton ni secret.
 
@@ -55,24 +56,28 @@ le réseau ne suffit donc pas à fermer la route. La barrière est le jeton Auth
 Accord de Paul avant l'étape 2. Le contrat a un verrou par étape, `OPEN` dans `tests/harness/orilue-mcp-route-test.sh` : la PR de
 l'étape met le sien à `True`, dans l'ordre. Le contrat refuse un fichier importé trop tôt, et un verrou ouvert sans import.
 
-### 1. Serveur (`serveur`)
+### 0. Comptes (`comptes`) : finie le 02/01/2027
 
-Deux PR, avec les migrations entre elles.
+- Les deux comptes de `cluster.yaml` ont un rôle chacun (#3558). Les migrations `0010` et `0011` sont passées.
+- Preuve d'isolation refaite avec ces comptes : `ISOLATION_PASS`, 47 `PASS`, puis `TEARDOWN_DONE`. Outil : Orilue `f1f3f4f9` (Orilue#31).
+- Réglages de la preuve retirés (#3559), puis `proof_day.py check` : `GONE`.
 
-1. Première PR : remplacer l'image par celle de la fusion d'Orilue#30 ou d'une version suivante (le contrat refuse l'actuelle). Importer
-   `database/` dans `pg-shared-homelab/kustomization.yaml`, et ajouter `pg-orilue--mcp-reader` et `pg-orilue--mcp-writer` à son
-   `eso-k8s-reader-rbac.yaml`. Dans `cluster.yaml`, ajouter les rôles sans connexion `orilue_direction_writer` et `orilue_agent_reader`, et
-   les comptes `orilue_mcp_reader` (`inRoles: [orilue_agent_reader]`) et `orilue_mcp_writer` (`inRoles: [orilue_direction_writer]`).
-2. Un administrateur passe les migrations `0010` puis `0011`, comme dans [orilue-api.md](orilue-api.md), et donne `CONNECT` sur la base
-   aux deux comptes. Puis dbt ouvre `health_summary` et `tasks` à `orilue_agent_reader`.
-3. Seconde PR : exclure
-   `orilue-mcp` de `clusterwide-dns-kubeapi`. Importer `k8s/optional/orilue-mcp` dans `k8s/applications/platform/orilue/kustomization.yaml`,
-   et l'ajouter aux `extraPaths` de son `argocd-app.yaml`.
+Refaire la preuve seulement après une migration ou un changement de droits.
+
+### 1. Serveur (`serveur`, verrou ouvert)
+
+Un pod, sans SQL. Image : Orilue `f1f3f4f9` ; `orilue-api` garde `81596a5`. Après la synchronisation, `orilue-mcp` doit être `Ready`, sans
+redémarrage en boucle. Au premier passage, il peut attendre son Secret ou PostgreSQL : les droits et la règle réseau viennent d'une autre Application.
+
+Il démarre sans les clients de l'étape 2 : il lit les clés de `orilue-agent` au premier appel qui porte un jeton, pas au démarrage. D'ici là,
+un appel sans jeton rend 401, et un jeton bien formé rend 503.
+
+dbt n'est pas nécessaire ici : sans `health_summary` ni `tasks`, l'outil répond qu'il n'a pas de source. Ces tables, et leur lecture par
+`orilue_agent_reader`, viennent avec les vraies mesures.
 
 `PGSERVICEFILE` nomme un fichier de deux services, `orilue_mcp_reader` et `orilue_mcp_writer` : chacun donne son compte et son mot de
 passe. Au démarrage, le processus refuse un compte qui a une autre appartenance que la sienne. Garder **un seul replica** : les limites
-d'appels (60 par minute, dont 20 écritures) sont en mémoire, et deux processus les doubleraient. Ensuite, rejouer la preuve d'isolation
-d'Orilue (`access/agent-reader`).
+d'appels (60 par minute, dont 20 écritures) sont en mémoire, et deux processus les doubleraient.
 
 ### 2. Identités (`identites`)
 

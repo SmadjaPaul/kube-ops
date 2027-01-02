@@ -6,6 +6,7 @@ resources:
   - backup-r2.yaml
   - backup.yaml
   - backup-r2-retry.yaml
+  - shelf-cronjob.yaml
   - external-secret.yaml
   - app.yaml
   - networkpolicy.yaml
@@ -21,6 +22,9 @@ configMapGenerator:
       - assistant/provision.sql
       - assistant/provision.sh
       - assistant/traducteur.py
+  - name: bookorbit-shelf-script
+    files:
+      - rangement.py=shelf/rangement.py
   - name: bookorbit-plugin-gutenberg-fr-candide
     files:
       - index.mjs=plugins/gutenberg-fr-candide.mjs

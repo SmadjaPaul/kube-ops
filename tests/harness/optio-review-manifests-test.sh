@@ -262,7 +262,7 @@ has 'def dest: [.spec.egress[] | del(.toPorts) + {ports: [.toPorts[].ports[] | "
     [dns, {toEntities: ["kube-apiserver"], ports: ["6443/TCP", "443/TCP"]}, {toFQDNs: github, ports: ["443/TCP"]}],
     [dns, {toEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": "agentgateway", app: "agentgateway"}}], ports: ["4000/TCP"]}]]' control-destinations
 gate='.[] | select(.kind == "CronJob" and .metadata.name == "factory-review-gate") | .spec.jobTemplate.spec.template.spec'
-image='ghcr.io/smadjapaul/factory-optio-pi@sha256:8ff13cf65d71e4e94f3df80765052edca978495f2045c8642a54f4eb1417ab6a'
+image='ghcr.io/smadjapaul/factory-optio-pi@sha256:a81b268e8fdc1c266ab0c7f25b7f895647b5ecd37f747d3ade62f9fc3a8dcd7b'
 gate_commit='717c286c7e6a70b13fe672c6965013bd7ee68d08'
 has "[$gate | (.initContainers + .containers)[] | [.name, .image]] == [[\"fetch-scripts\", \"$image\"], [\"gate\", \"$image\"]]" gate-image
 has "[$gate | .initContainers[].env[] | select(.name == \"GATE_COMMIT\") | .value] == [\"$gate_commit\"]" gate-commit

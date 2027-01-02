@@ -116,6 +116,26 @@ spec:
         createrole: false
         inRoles: [orilue_runtime]
         passwordSecret: {name: pg-orilue--api}
+      # PLT-1185 : roles exiges par les migrations 0010 et 0011, puis les deux comptes des outils de l'agent, un role chacun.
+      # Mots de passe generes dans le cluster, lus par le seul serveur orilue-mcp (k8s/optional/orilue-mcp).
+      - {name: orilue_direction_writer, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
+      - {name: orilue_agent_reader, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
+      - name: orilue_mcp_reader
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        inRoles: [orilue_agent_reader]
+        passwordSecret: {name: pg-orilue--mcp-reader}
+      - name: orilue_mcp_writer
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        inRoles: [orilue_direction_writer]
+        passwordSecret: {name: pg-orilue--mcp-writer}
       # PLT-1075: Postmill et son Inngest (namespace postmill).
       - name: postmill
         ensure: present

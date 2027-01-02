@@ -163,7 +163,10 @@
 #     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 # spec:
 #   backoffLimit: 3
+#   activeDeadlineSeconds: 900
 #   template:
+#     metadata:
+#       labels: {app.kubernetes.io/name: pg-shared-homelab-APP-isolation}   # admitted by the policy of step 4
 #     spec:
 #       restartPolicy: Never
 #       automountServiceAccountToken: false
@@ -181,6 +184,7 @@
 #             - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
 #             - {name: PGDATABASE, value: APP}
 #             - {name: PGSSLMODE, value: require}
+#             - {name: PGCONNECT_TIMEOUT, value: "10"}
 #             - name: PGUSER
 #               valueFrom: {secretKeyRef: {name: pg-APP_NS, key: username}}
 #             - name: PGPASSWORD
@@ -197,9 +201,10 @@
 #    on the generated pg_hba.conf has not been verified on this cluster, so the
 #    inter-database control is step 3b. Network access is restricted by a
 #    CiliumNetworkPolicy in the databases namespace (ingress from the application
-#    namespace, port 5432) on the pg-shared-homelab selector, like
-#    vikunja-postgresql in vikunja/networkpolicy.yaml. This policy filters by
-#    source namespace only, so it does not isolate databases from each other.
+#    namespace and from the isolation Job of step 3b, port 5432) on the
+#    pg-shared-homelab selector. Without the Job in this rule, its packets are
+#    dropped and the database stays open to PUBLIC. This policy filters by
+#    source only, so it does not isolate databases from each other.
 #    The application namespace also needs its own egress rule to databases:5432.
 #
 # apiVersion: cilium.io/v2
@@ -211,6 +216,8 @@
 #     - fromEndpoints:
 #         - matchLabels:
 #             k8s:io.kubernetes.pod.namespace: APP_NS
+#         - matchLabels:
+#             app.kubernetes.io/name: pg-shared-homelab-APP-isolation
 #       toPorts:
 #         - ports:
 #             - {protocol: TCP, port: "5432"}

@@ -1,6 +1,6 @@
 # PLT-1185 : les cinq outils MCP, meme image que l'API de lecture, autre point d'entree.
-# Image du commit 9ae4909 : elle precede Orilue#30 et attend l'ancien role de lecture, donc elle refuse de demarrer ici.
-# A remplacer par l'image de la fusion de #30 ; le contrat refuse la mise en service avec celle-ci.
+# Image de la fusion d'Orilue#31 : son lecteur attend le role orilue_agent_reader, donc la migration 0011.
+# Les cles de l'emetteur ne sont lues qu'au premier appel : le pod est pret avant que le client Authentik existe.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -27,7 +27,7 @@ spec:
       imagePullSecrets: [{name: orilue-api-ghcr-pull}]  # celui de l'API (k8s/optional/orilue-api/externalsecret.yaml)
       containers:
         - name: mcp
-          image: ghcr.io/smadjapaul/orilue-api:9ae490950cb1675dd7c65104c5cf7388b93561fe@sha256:c0b3455ec791f06392e4afda022e8608ca84822d19e144914c2f360254bb505c
+          image: ghcr.io/smadjapaul/orilue-api:f1f3f4f9247c78ffdaea1ef9ce4c840090964827@sha256:d3e1cefa7d67c682d339c819bd8a469759545f387063b42709987990d148b8e5
           command: [python, -m, orilue.entrypoints.mcp_process]
           ports: [{name: http, containerPort: 8080, protocol: TCP}]
           # ORILUE_OIDC_AUTHORIZED_PARTIES doit rester absent : agents seulement.

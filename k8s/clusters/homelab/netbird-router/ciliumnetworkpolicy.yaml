@@ -81,7 +81,7 @@ spec:
         - matchExpressions:
             - key: k8s:io.kubernetes.pod.namespace
               operator: In
-              values: [argocd, auth, fleet, glance, grist, headwind-mdm,
+              values: [argocd, auth, fantomes, fleet, glance, grist, headwind-mdm,
                 highwater, immich, karakeep, keda, matrix,
                 mcp-gateway, media, miniflux, monitoring, music-assistant, ntfy, opencloud,
                 optio,
