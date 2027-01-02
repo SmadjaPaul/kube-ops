@@ -47,6 +47,7 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 | « Mes photos, édition » `/galerie/mcp` | `mcp-galerie` | `photos_edition` | Immich | favori, description, note, albums ; position des photos lue ; clé calculée | [photos](photos-assistant.md) |
 | Musique `/musique/mcp` | `mcp-musique` | `musique` | Polyfin | playlists ; fermé tant que Polyfin n'autorise pas les applications de musique | [musique](assistants-musique.md) |
 | Messagerie `/messagerie/mcp` | `mcp-messagerie` | aucune | Element | lecture ; clé collée par la personne | [Element et Postmill](assistants-element-postmill.md) |
+| « Mon cap » `/orilue/mcp` | `mcp-orilue` | `orilue` | Orilue | lecture ; écriture, avec une carte d'accord seulement si la personne met `modifier` et `annuler` sur « Demander » ; aucune clé, jeton échangé, espace ouvert au premier appel | [orilue-mcp](orilue-mcp.md) |
 | Brouillons `/brouillons/mcp` | `mcp-brouillons` | aucune | Postmill | brouillons seulement ; clé collée par la personne | [Element et Postmill](assistants-element-postmill.md) |
 
 « Mes recommandations » (`recos`) et « Chasse aux fantômes » (`fantomes`) n'ont **aucun** accès d'assistant pour les proches : l'assistant peut seulement guider.
@@ -55,8 +56,7 @@ Adresses sous `https://mcp.smadja.dev`. Toutes les portées incluent `openid` et
 
 Routes `/paul-agent`, `/paul-claude-code`, `/paul-agent-postmill`, `/plateforme/rakazo`, `/engineering`,
 `/maureen-agent`, et trois routes à clé fixe (`/optio`, `/claude-cloud`, `/claude-runner`). Elles tiennent des clés du propriétaire ou de la
-plateforme. Aucun proche n'y entre : un client et un groupe par route. `/orilue/mcp` (client `mcp-orilue`, portée `orilue`) n'admet que
-Paul et ne tient aucune clé : Authentik échange son jeton, Orilue relit la délégation à chaque appel ([orilue-mcp](orilue-mcp.md)). TREK ([voyages](voyages-assistant.md)) et
+plateforme. Aucun proche n'y entre : un client et un groupe par route. TREK ([voyages](voyages-assistant.md)) et
 Karakeep sur `paul-agent` : lectures et écritures ordinaires, sans suppression, avec la clé calculée du sujet signé comme la route `favoris` ([rakazo](rakazo-plt-985.md)).
 
 ### Un seul MCP pour les agents techniques

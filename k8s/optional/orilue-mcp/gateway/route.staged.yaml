@@ -64,8 +64,8 @@
             ["version_id", "version_attendue"].all(k, mcp.params.arguments[k].matches(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")) &&
             size(mcp.params.arguments.raison) <= 4000 && mcp.params.arguments.raison.matches(r"\S"))
           reject: "annuler takes type, code, ancien_texte, nouveau_texte (12000 bytes), version_id, version_attendue and raison, and nothing else"
-    localRateLimit:
-      - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
+    localRateLimit:  # par personne : un assistant en boucle ne bloque que le sien
+      - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests, key: jwt.sub}
     requestHeaderModifier:
       remove: [cookie, x-recettes-key, x-cle-personnelle]
     timeout: {requestTimeout: 20s}

@@ -328,7 +328,7 @@ parcours, noms = mot["parcours"], {f["id"]: f["nom"] for f in json.load(open(f"{
 if sorted((b["id"], b["nom"]) for b in parcours["besoins"]) != sorted((i, n) for i, n in noms.items() if i != "rakazo"):
     errors.append("parcours : un besoin sans fiche, ou une fiche sans besoin")
 lecture = json.load(open(f"{app}/accueil.json"))["lecture"]  # hors du mot d'accueil : rendue par application
-if sorted(lecture) != ["bookorbit", "grist", "immich", "karakeep", "mealie", "miniflux", "opencloud", "paperless", "romm", "sparkyfitness", "sure"] or "lecture" in parcours["acces"] \
+if sorted(lecture) != ["bookorbit", "grist", "immich", "karakeep", "mealie", "miniflux", "opencloud", "paperless", "rakazo", "romm", "sparkyfitness", "sure"] or "lecture" in parcours["acces"] \
         or "MiniMax" not in parcours["acces"]["avant"] or "pas encore disponible" not in parcours["acces"]["limites"] or parcours["fin"].count(".") != 1 \
         or parcours["acces"]["limites"].count("Carte bancaire : pas encore disponible ; jamais ton numéro dans la conversation.") != 1 \
         or len(json.dumps(mot, ensure_ascii=False)) > 10000:
@@ -370,6 +370,9 @@ for texte, voulus in (
         (lecture["opencloud"], ("En essai.", "après ton oui", "« Ajouter un serveur »", "« Connecter OAuth » et accepte", "supprime « Mes fichiers »")),
         # Connexions sans cle (D-2026-12-28-03) : consentement avant, aucune suppression, aucune cle, facon d'arreter.
         *((lecture[k], ("Après ton oui,", "https://mcp.smadja.dev/", "Aucune clé à créer", "Pour arrêter : retire")) for k in ("karakeep", "grist", "bookorbit", "romm", "sure")),
+        # Mon cap (Orilue) n'a pas de site : sa fiche est celle de l'assistant. Ce qui est lu, qui le recoit, comment couper.
+        (lecture["rakazo"], ("Après ton oui,", "https://mcp.smadja.dev/orilue/mcp", "rien de tes autres applications", "donc MiniMax", "Aucun autre proche ne le voit", "Paul, qui tient le serveur",
+                             "seulement si tu l'as réglé", "Avant ta première demande", "mets modifier et annuler sur « Demander »", "ni « Toujours autoriser », ni « Ne jamais demander »", "Aucune clé à créer", "Pour arrêter : retire « Mon cap »", "effacer ton cap")),
         (lecture["sure"], ("sans en supprimer", "aucun identifiant bancaire")),
         (parcours["changements"], ("après un oui, je transmets ta demande à Paul",))):
     errors += [f"parcours : consentement ou limite sans « {p} »" for p in voulus if p not in texte]
@@ -982,7 +985,7 @@ RAKAZO["paul-agent"][2]["contacts"] = ("list_addressbooks search_contacts get_co
 # PLT-1190 : essai de la question a choix, donnees inventees, seule cible de sa route, identite a part.
 RAKAZO["essai-cartes"] = ("essai-cartes", "mcp-essai-cartes", {
     "essai": ("proposer_creneau", "http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/essai-cartes/token")})
-# PLT-1185 : Orilue, Paul seul. Gardes, echange et refus joues par orilue-mcp-route-test.sh sur la copie de la route.
+# PLT-1185, PLT-1207 : Orilue, Paul et le groupe family. Gardes, echange et refus joues par orilue-mcp-route-test.sh sur la copie de la route.
 RAKAZO["orilue"] = ("orilue", "mcp-orilue", {
     "orilue": ("mon_cap mesure detail modifier annuler", "http://orilue-mcp.orilue.svc.cluster.local:8080/mcp", None)})
 ORILUE_GUARDS = [" ".join(g["condition"].split()) for g in
@@ -1803,7 +1806,7 @@ for route in routes:
         if set(claims) != {"exp", "sub", "aud", "iss"}:
             errors.append(f"{name}: claims exp, sub, aud et iss exiges sur chaque appel")
         if pol.get("localRateLimit") != (FAMILLE_LIMITS if name == "famille-demandes" else SANTE_LIMITS if name in ("sante", "voyages", "cuisine") else MODIFIER_LIMITS if name == "modifier" else [
-                {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
+                {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests", **({"key": "jwt.sub"} if name == "orilue" else {})}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
                 or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["fantomes"] if name == "fantomes" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers", "fichiers_ecriture"] if name == "fichiers" else ["orilue"] if name == "orilue" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["podcasts"] if name == "podcasts" else ["photos_edition"] if name == "galerie" else ["musique"] if name == "musique" else [])] \
@@ -1988,6 +1991,8 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
                       ["authentik_core.group", ["name", "family"]]
                       if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-voyages", "mcp-fantomes", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", *(f"mcp-{p}-agent" for p in COMMUNS)) else
                       next((f"mcp_owner_{p}" for p in PROCHES if client == f"mcp-{p}-agent"), "mcp_owner_paul"))
+    if client == "mcp-orilue":  # PLT-1207 : les proches entrent par une politique, jugee par orilue-mcp-route-test.sh.
+        bindings = [b for b in bindings if b["identifiers"].get("policy") != "orilue_agent_populations"]
     if len(bindings) != 1 or bindings[0]["identifiers"].get("group") != expected_owner:
         errors.append(f"{client}: lie au seul groupe attendu")
 
