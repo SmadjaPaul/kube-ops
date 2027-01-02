@@ -108,8 +108,6 @@ configMapGenerator:
       - ./blueprints/apps-postmill.yaml
       - ./blueprints/apps-resume.yaml
       - ./blueprints/apps-highwater.yaml
-      # PLT-805 : OIDC interne SilverBullet (secret client genere par Authentik).
-      - ./blueprints/apps-silverbullet.yaml
       # PLT-825 : OIDC prive Grist (Personal Data Capture) ; le secret client est genere
       # par Authentik, il n'est jamais pose en clair dans Git.
       - ./blueprints/apps-grist.yaml

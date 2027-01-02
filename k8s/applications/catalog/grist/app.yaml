@@ -42,7 +42,7 @@ spec:
     - filters: [{type: RequestRedirect, requestRedirect: {hostname: tableaux.smadja.dev, statusCode: 302}}]
 ---
 # Le pod execute les formules Python des utilisateurs : clusterwide-dns-kubeapi lui ouvre l'API
-# Kubernetes et 10.0.0.0/8, egressDeny les ferme (modele silverbullet). Sortie : DNS, OIDC et retour Gateway vers lui-meme.
+# Kubernetes et 10.0.0.0/8, egressDeny les ferme (meme modele que les autres applications du catalogue). Sortie : DNS, OIDC et retour Gateway vers lui-meme.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: grist-app, namespace: grist}

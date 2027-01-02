@@ -248,3 +248,9 @@ entries:
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers: {name: "k8s.smadja.dev/platform/orilue-proof-other"}
+  - model: authentik_core.application
+    state: absent
+    identifiers: {slug: silverbullet}
+  - model: authentik_providers_oauth2.oauth2provider
+    state: absent
+    identifiers: {name: "k8s.smadja.dev/catalog/silverbullet"}

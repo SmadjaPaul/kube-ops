@@ -22,8 +22,6 @@ configMapGenerator:
     files:
       - config.yaml
       - karakeep-openapi.json
-      - silverbullet-openapi.json
-      - silverbullet-perso-openapi.json
       - mealie-openapi.json
       - miniflux-openapi.json
       - actualites-openapi.json

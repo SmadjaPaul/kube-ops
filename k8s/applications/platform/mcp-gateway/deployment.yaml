@@ -54,15 +54,13 @@ spec:
           args: ["-f", "/config/config.yaml"]
           workingDir: /tmp
           env:
-            # Optional: without it the gateway starts and only the sure, grist, karakeep, notes, mealie, miniflux, web, fichiers or recettes (family) target fails.
+            # Optional: without it the gateway starts and only the sure, grist, karakeep, mealie, miniflux, web, fichiers or recettes (family) target fails.
             - name: SURE_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-sure, key: token, optional: true}}
             - name: GRIST_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-grist, key: token, optional: true}}
             - name: KARAKEEP_MCP_TOKEN
               valueFrom: {secretKeyRef: {name: mcp-gateway-karakeep, key: token, optional: true}}
-            - name: SILVERBULLET_MCP_TOKEN
-              valueFrom: {secretKeyRef: {name: mcp-gateway-silverbullet, key: token, optional: true}}
             # UniFi read-only API key of the admin IA (optional: absent or refused, the gateway still starts, only unifi calls fail).
             - name: UNIFI_MCP_API_KEY
               valueFrom: {secretKeyRef: {name: mcp-gateway-unifi, key: api-key, optional: true}}
