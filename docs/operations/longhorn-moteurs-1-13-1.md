@@ -1,6 +1,6 @@
 # Longhorn : moteurs des volumes de 1.12.1 vers 1.13.1 (PLT-1114)
 
-Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour **en ligne** du volume d'index Karakeep, accord de po du 01/01 à 22:48 UTC) a été exécutée le 02/01 à 06:04 UTC : `PASS` (section « Résultat de la phase 0 bis »). La phase 1 (accord de po du 02/01 à 12:27 UTC, sans `trivy`) a été exécutée le 02/01 de 13:26 à 13:34 UTC : `PASS`, 60 volumes sur 60 (section « Résultat de la phase 1 »). Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
+Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour **en ligne** du volume d'index Karakeep, accord de po du 01/01 à 22:48 UTC) a été exécutée le 02/01 à 06:04 UTC : `PASS` (section « Résultat de la phase 0 bis »). La phase 1 (accord de po du 02/01 à 12:27 UTC, sans `trivy`) a été exécutée le 02/01 de 13:26 à 13:34 UTC : `PASS`, 60 volumes sur 60 (section « Résultat de la phase 1 »). La phase 2 (accords de po du 02/01 à 13:43 et 13:46 UTC) a été exécutée le même jour de 14:03 à 14:08 UTC : `PASS`, 15 volumes sur 15. La phase 3 (accord de po du 02/01 à 14:16 UTC) a été exécutée de 14:27 à 14:29 UTC : `PASS`, 7 volumes sur 7, `media-share` compris (section « Résultat des phases 2 et 3 »). **Phases 0 à 3 faites. La phase 4 n'est pas accordée** : 31 volumes attachés restent en moteur 1.12.1. Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
 
 ## Conclusion
 
@@ -652,6 +652,58 @@ Durée totale 7 min 36 (estimation du document : 45 à 60 min). Aucun `degraded`
 | `refCount` de l'image 1.13.1 | 12 (01/01 22:30 UTC) | 204 |
 
 **Limites.** Aucune pause d'écriture n'a été mesurée en phase 1 (aucun écrivain d'essai) ; aucun Pod n'a redémarré. `NOT_PROVEN` : le comportement en ligne sous charge d'écriture réelle, pour les volumes de données, les gros volumes et les bases avec WAL (phases 2 à 4 non lancées). Il reste 53 volumes attachés en 1.12.1, dont `trivy`. Chaque phase suivante exige un accord nommé de po. L'instantané `avant-moteur-1-13-1-meili` était encore en purge à 13:34 UTC (7 h 30 après la demande de suppression) ; son finalizer n'a pas été touché.
+
+#### Résultat des phases 2 et 3 (2027-01-02, 14:03 à 14:29 UTC) : `PASS`, 22 volumes sur 22
+
+Accords nommés de po (cartes du 02/01) : phase 2 à 13:43 UTC (12 volumes d'applications), étendue à 13:46 UTC à 6 volumes de plus (Optio, atelier-video, SparkyFitness), soit 15 volumes attachés pour les 12 noms d'application du document ; phase 3 à 14:16 UTC (7 gros volumes). Mise à jour **en ligne**, identité opérateur (`just kubectl`), même `patch` de `spec.image` vers `docker.io/longhornio/longhorn-engine:v1.13.1` que la phase 1. Niveau de preuve `RUNTIME`. Noms relus sur l'état vivant juste avant chaque phase : seuls les volumes attachés `healthy` en 1.12.1 étaient admis. Porte avant chaque lot (phase 2) ou chaque volume (phase 3) : 0 runner, CPU 24 à 28 %, mémoire demandée 82 %, 0 Pod `Pending`, Argo sans opération, aucune sauvegarde ni maintenance Kopia. Le premier départ de la phase 3 (14:17) a attendu la porte jusqu'à 14:26 UTC (un runner ARC, puis jusqu'à 9 Pods `Pending` de courte durée) ; rien n'a été patché pendant ce temps. Un défaut du script de veille (comparaison de chaînes avec espaces) a retardé le départ de la phase 2 de quelques minutes après l'ouverture de la porte, sans effet sur le cluster.
+
+| Phase | Volume | Heure (UTC) | Durée jusqu'à l'état final |
+|---|---|---|---|
+| 2, groupe A (3 lots de 3) | `karakeep/data-web-0` | 14:03:57 | 11 s |
+| | `grist/grist-data` | 14:04:09 | 11 s |
+| | `agentgateway/agentgateway-state` | 14:04:22 | 11 s |
+| | `music-assistant/music-assistant-data` | 14:04:43 | 11 s |
+| | `fleet/data-fleet-mysql-fast-0` (MySQL, base de données) | 14:04:56 | 11 s |
+| | `home-assistant/home-assistant-home-assistant-0` | 14:05:08 | 10 s |
+| | `sure/sure-storage` | 14:05:30 | 11 s |
+| | `pinepods/pinepods-backups` | 14:05:42 | 10 s |
+| | `paperless/paperless-data` | 14:05:54 | 11 s |
+| 2, groupe B (2 lots de 3) | `optio/home-optio-repo-f6a5…-0` | 14:07:12 | 11 s |
+| | `optio/workspace-optio-repo-f6a5…-0` | 14:07:25 | 11 s |
+| | `atelier-video/atelier-video-donnees` | 14:07:37 | 10 s |
+| | `atelier-video/atelier-video-modeles` | 14:07:57 | 11 s |
+| | `wellness/sparkyfitness-server-backup` | 14:08:10 | 11 s |
+| | `wellness/sparkyfitness-server-uploads` | 14:08:22 | 10 s |
+| 3 (un volume par lot) | `pinepods/pinepods-downloads` | 14:27:00 | 11 s |
+| | `rakazo/rakazo-data` | 14:27:22 | 11 s |
+| | `media/aiostreams-data` | 14:27:43 | 10 s |
+| | `immich/library-immich-server-0` (8,4 Gio écrits) | 14:28:05 | 10 s |
+| | `media/polyfin-cache` (37 Gio écrits) | 14:28:27 | 11 s |
+| | `media/polyfin-data` (39 Gio écrits) | 14:28:49 | 12 s |
+| | `media/media-share` (38 Gio écrits, 2 Tio provisionnés) | 14:29:11 | 11 s |
+
+La durée ne dépend pas de la taille : `media-share` (2 Tio provisionnés) prend 11 s comme un volume de moins de 1 Gio écrit. La mise à jour change l'image du moteur sans recopier de données. Aucun `degraded`, aucun `faulted`, aucun volume sauté, aucun dépassement de 10 minutes.
+
+**Contrôle des Pods.** Pour chaque volume, nom et UID du Pod qui le monte, et nombre de redémarrages, relevés avant et après : identiques pour les 22 volumes, 0 redémarrage. Pour la phase 2, `optio-repo-f6a5…-0` (processus `sleep infinity`, aucun fichier écrit en 10 minutes sur `/home/agent` et `/workspace`) a été contrôlé au repos avant le groupe B. Restent antérieurs et hors sujet : `fleet-5cb85f…` (1 redémarrage du 31/12 à 00:35 UTC), deux Pods de jobs en `Init:Error` (`pg-shared-homelab-dump-29981000`, `factory-merge-29980800`) et d'anciens Pods `pinepods-assistant` en `Error`.
+
+| Compteur | Avant la phase 2 (13:34 UTC) | Après la phase 2 (14:08) | Après la phase 3 (14:30) |
+|---|---|---|---|
+| Volumes en 1.12.1 attachés `healthy` | 53 | 38 | 31 |
+| Volumes en 1.13.1 attachés `healthy` | 14 | 29 | 36 |
+| Volumes en 1.13.1 détachés | 54 | 54 | 54 |
+| `refCount` de l'image 1.12.1 | 159 | 114 | 93 |
+| `refCount` de l'image 1.13.1 | 204 | 249 | 270 |
+
+**Couverture de sauvegarde relevée avant les phases** (dernière sauvegarde Longhorn réussie) : `karakeep/data-web-0`, `grist-data`, `sure-storage`, `fleet` MySQL, `sparkyfitness-server-backup` et `-uploads`, `rakazo-data` : 02/01 entre 03:17 et 03:25 UTC ; `agentgateway`, `home-assistant`, `music-assistant`, `paperless-data`, `atelier-video-donnees`, `aiostreams-data`, `immich/library` : 30/12 entre 03:23 et 03:38 UTC ; `atelier-video-modeles`, `pinepods-backups`, `pinepods-downloads`, `polyfin-data`, `polyfin-cache`, `media-share` : 29/12 entre 10:18 et 10:39 UTC. Les deux volumes Optio ont une dernière sauvegarde du 08/12 (25 jours) : ce sont des clones Git de la Factory, reconstructibles (`NOT_PROVEN` : contenu non lu). Polyfin : aucune sauvegarde exigée, perte acceptée (D-2026-12-26-09). Aucun volume n'était sans aucune sauvegarde. Aucune sauvegarde à la demande n'a précédé ces phases (la mise à jour ne touche pas aux données ; kube-ops#3539 n'est pas fusionnée).
+
+**Exclus et non faits.** `opencloud-data` (retrait en cours dans un autre fil), `trivy`, `prometheus`, `loki`, les bases de données et leurs WAL (phase 4, non accordée) : 31 volumes attachés restent en 1.12.1.
+
+**Limites (`NOT_PROVEN`).**
+- La pause d'écriture n'a pas été mesurée (aucun écrivain d'essai intrusif ; la seule mesure reste celle de la phase 0 bis : 2 s au maximum).
+- L'état des applications n'a pas été sondé par requête : seul l'état des Pods (`Running`, prêts) a été relevé. L'usage réel (lecture et écriture dans chaque application) n'est pas prouvé.
+- Le contenu des volumes n'a pas été relu avant et après, sauf pour l'index Karakeep (phase 0 bis).
+- L'instantané `avant-moteur-1-13-1-meili` (volume Karakeep) restait en purge à 13:34 UTC (`markRemoved`, `readyToUse` faux), finalizer non touché : une purge manuelle demande une décision de po.
+- Aucun retour arrière 1.13.1 vers 1.12.1 n'est prouvé ; la récupération passe par un instantané ou une sauvegarde Longhorn.
 
 #### Charge du nœud : ce que « 94 % de CPU » et « mémoire pleine » signifient pour les phases 1 à 4
 
