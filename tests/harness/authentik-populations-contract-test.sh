@@ -147,10 +147,10 @@ for fname in sorted(os.listdir(bp)):
             local_only_apps.add(slug)
         if "professional" in groups_bound:
             professional_apps.add(slug)
-            assert slug in ("cloudflare", "vaultwarden", "simplelogin") or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
+            assert slug in ("cloudflare", "vaultwarden") or "friends" not in groups_bound, f"{slug}: friends must not be bound to a professional application"
 assert local_only_apps == {"home-assistant", "polyfin"}, f"local-only must only gate home services, got {sorted(local_only_apps)}"
 assert "polyfin" not in professional_apps and "home-assistant" not in professional_apps, "home services must not admit professional"
-documented_professional = {"cloudflare", "grist", "opencloud", "opencode", "rustical", "simplelogin", "vaultwarden", "vikunja"}
+documented_professional = {"cloudflare", "grist", "opencloud", "opencode", "rustical", "vaultwarden", "vikunja"}
 assert professional_apps == documented_professional, (
     f"professional bindings must match docs/operations/authentik-access-model.md exactly: "
     f"missing={sorted(documented_professional - professional_apps)} extra={sorted(professional_apps - documented_professional)}")
@@ -176,15 +176,13 @@ for fname in sorted(f for f in os.listdir(bp) if f.endswith(".yaml")):
         if e.get("model") == "authentik_core.user" and attrs.get("type") == "service_account":
             assert not vault & {group_ref(g) for g in attrs.get("groups", [])}, f"{fname}: a service account must not reach the vault"
 
-# PRD-236 (Paul, 2027-01-02): SimpleLogin admits the same four groups, never a service or agent account.
-alias_groups = {"family", "friends", "professional", "authentik-admins"}
-assert bindings("apps-simplelogin.yaml").get("simplelogin") == alias_groups, (
-    f"simplelogin must admit exactly {sorted(alias_groups)}, got {bindings('apps-simplelogin.yaml').get('simplelogin')}")
-for fname in sorted(f for f in os.listdir(bp) if f.endswith(".yaml")):
-    for e in entries(fname):
-        attrs = e.get("attrs") or {}
-        if e.get("model") == "authentik_core.user" and attrs.get("type") == "service_account":
-            assert not alias_groups - {"authentik-admins"} & {group_ref(g) for g in attrs.get("groups", [])}, f"{fname}: a service account must not reach SimpleLogin"
+# PRD-236 (Paul, 2027-01-02): SimpleLogin is reserved to its own group and the operator admins. The Migadu Micro plan
+# (20 sends a day) serves 3 or 4 people; Paul declined the Mini plan.
+alias_group = next((e for e in entries("apps-simplelogin.yaml") if e.get("id") == "alias_email_group"), {})
+assert alias_group.get("identifiers") == {"name": "alias-email"} and alias_group.get("attrs") == {"name": "alias-email", "is_superuser": False}, (
+    "alias-email group: no superuser, no parent, and no `users` list (members are managed in Authentik)")
+assert bindings("apps-simplelogin.yaml").get("simplelogin") == {"alias_email_group", "authentik-admins"}, (
+    f"simplelogin must admit only alias-email and authentik-admins, got {bindings('apps-simplelogin.yaml').get('simplelogin')}")
 
 # PLT-1087: Postmill is reserved to its own group and to the operator admins.
 postmill = entries("apps-postmill.yaml")

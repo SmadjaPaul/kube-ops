@@ -1,6 +1,6 @@
 # Alias e-mail (SimpleLogin)
 
-Statut au 2027-01-02 : déployé sur OKE ; interface web ouverte aux proches par le tunnel (décision de po du 02/01/2027) ; réception, rejet, restauration et réponse depuis l'alias prouvés (RUNTIME). Décision de po : SimpleLogin auto-hébergé sur OKE, envoi par
+Statut au 2027-01-02 : déployé sur OKE ; interface web ouverte par le tunnel à 3 ou 4 personnes du groupe `alias-email` (décision de po du 02/01/2027) ; réception, rejet, restauration et réponse depuis l'alias prouvés (RUNTIME). Décision de po : SimpleLogin auto-hébergé sur OKE, envoi par
 Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Conception : homelab-infra,
 `docs/architecture/alias-email-simplelogin.md`.
 
@@ -18,7 +18,7 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 - Secrets (Doppler `cluster/prd`) : `APP_SIMPLELOGIN_FLASK_SECRET`, `APP_SIMPLELOGIN_OIDC_CLIENT_SECRET`,
   `APP_SIMPLELOGIN_RELAIS_PASSWORD`, `R2_SIMPLELOGIN_WRITER_*`. Noms seulement ici.
 - Entrée : interface web seulement, par le tunnel Cloudflare d'OKE (`oke/networkpolicy.yaml`) ; nom public, refus de `/admin` à la bordure : homelab-infra, `terraform/cloudflare/oracle-a1.tf` (`enable_oracle_a1_simplelogin`). L'`email_handler` n'est jamais exposé. Le blocage par pays reste en place, sans exception.
-- Connexion : Authentik (`apps-simplelogin.yaml`) : `family`, `friends`, `professional` et `authentik-admins` (po, 02/01/2027). La première connexion crée le compte ; le Job de rapprochement pose les réglages. Inscription directe fermée. Fiche d'accueil : `accueil.json` et sa copie.
+- Connexion : Authentik (`apps-simplelogin.yaml`) : `alias-email` et `authentik-admins` (po, 02/01/2027) : le plan Micro de Migadu (20 envois par jour, budget de 14) ne sert que 3 ou 4 personnes, po a refusé le forfait Mini ; les membres s'ajoutent à la main dans Authentik, 4 au plus. La première connexion crée le compte ; le Job de rapprochement pose les réglages. Inscription directe fermée. Fiche d'accueil : `accueil.json` et sa copie.
 
 ## Règle d'usage des alias (po, 01/01/2027)
 
@@ -68,6 +68,7 @@ Le NSG des pods d'OKE admet TCP 993 (lecture IMAP) et 587 (envoi) vers Internet,
 - [x] Envoi réel : une réponse par l'alias part avec l'alias comme expéditeur (01/01, RUNTIME ; en-têtes lus par po dans Proton le 02/01).
 - [x] Accord de po sur l'entrée publique et l'ouverture aux proches (02/01/2027).
 - [ ] Accord de po sur le quota (100 alias par personne, proposé).
+- [x] Plafond d'envoi : Micro gardé, 3 ou 4 personnes (po, 02/01/2027). Au-delà du budget du jour, les courriers attendent dans la file du gouverneur jusqu'au lendemain.
 
 ## Restauration hors Oracle (PRD-236)
 
