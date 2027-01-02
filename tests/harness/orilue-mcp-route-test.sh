@@ -168,12 +168,15 @@ def analyze(root, opened):
     pod, box = server["template"]["spec"], server["template"]["spec"]["containers"][0]
     env = {e["name"]: e.get("value") for e in box["env"]}
     issuer = "https://auth.smadja.dev/application/o/orilue-agent/"
-    # PLT-1207 : TEMPORAIRE, 0 pendant la preuve d'isolation ; la PR de retrait remet 1.
-    need("one-process", server["replicas"] == 0 and server["strategy"] == {"type": "Recreate"} and len(pod["containers"]) == 1)
+    need("one-process", server["replicas"] == 1 and server["strategy"] == {"type": "Recreate"} and len(pod["containers"]) == 1)
     need("server-env", {k: v for k, v in env.items() if k.startswith("ORILUE_")} == {
         "ORILUE_OIDC_ISSUER": issuer, "ORILUE_OIDC_JWKS_URL": issuer + "jwks/", "ORILUE_OIDC_AUDIENCE": "orilue-agent",
         "ORILUE_OIDC_DELEGATED_PARTIES": "orilue-agent", "ORILUE_READ_SCOPE": "orilue.read"} and "PGPASSWORD" not in env
         and box["command"] == ["python", "-m", "orilue.entrypoints.mcp_process"])
+    # PLT-1207 : apres la preuve, aucun de ses reglages ne reste, meme si une fusion de main les a gardes sans conflit.
+    api, blueprints = (root / "k8s/optional/orilue-api/deployment.yaml").read_text(), root / "k8s/infrastructure/auth/authentik/extra/blueprints"
+    kept = [f for f in ("apps-orilue-proof.yaml", "apps-orilue-api.yaml") if (blueprints / f).exists() and "orilue_proof_" in (blueprints / f).read_text()]
+    need("reste-de-preuve", not kept and "name: ORILUE_OIDC_DELEGATED_PARTIES" not in api and server["replicas"] != 0)
     need("image", re.fullmatch(r"ghcr\.io/smadjapaul/orilue-api:[0-9a-f]{40}@sha256:[0-9a-f]{64}", box["image"]))
     need("old-image", not opened["serveur"] or BEFORE_30 not in box["image"])
     need("weak-pod", pod["securityContext"]["runAsNonRoot"] is True and pod["automountServiceAccountToken"] is False and box["securityContext"] == {
@@ -228,7 +231,11 @@ refused("verrou-serveur", "k8s/x/x.tmpl", "", "kind: Application\n{{ range }}\n 
 refused("ordre", argo, "", "x: 1", ACCOUNTS | {"identites": True})
 tag = re.search(r"orilue-api:[0-9a-f]{40}", open(f"{BASE}/deployment.yaml").read()).group()
 refused("old-image", f"{BASE}/deployment.yaml", tag, f"orilue-api:{BEFORE_30}", ACCOUNTS | {"serveur": True})
-refused("one-process", f"{BASE}/deployment.yaml", "replicas: 0", "replicas: 2")
+refused("one-process", f"{BASE}/deployment.yaml", "replicas: 1", "replicas: 2")
+refused("reste-de-preuve", f"{BASE}/deployment.yaml", "replicas: 1", "replicas: 0")
+refused("reste-de-preuve", "k8s/optional/orilue-api/deployment.yaml", "env:\n", "env:\n            - {name: ORILUE_OIDC_DELEGATED_PARTIES, value: x}\n")
+for name in ("proof", "api"):
+    refused("reste-de-preuve", f"k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-{name}.yaml", "", "orilue_proof_variant")
 refused("server-env", f"{BASE}/deployment.yaml", "DELEGATED_PARTIES", "AUTHORIZED_PARTIES")
 refused("agent-grant", blue, "client_id: orilue-agent", "client_id: orilue-agent\n      grant_types: [client_credentials]")
 refused("federation", blue, "[!KeyOf mcp_orilue_echange_provider]", "[!KeyOf mcp_orilue_echange_provider, !KeyOf mcp_orilue_provider]")

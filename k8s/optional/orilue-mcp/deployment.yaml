@@ -10,8 +10,7 @@ metadata:
   annotations: {secret.reloader.stakater.com/reload: orilue-mcp-db}
 spec:
   # Un seul processus : les limites d'appels sont en memoire. Recreate evite d'en avoir deux pendant une mise a jour.
-  # PLT-1207 : TEMPORAIRE, arrete pendant la mise a jour de la base et la preuve d'isolation. La PR de retrait remet 1.
-  replicas: 0
+  replicas: 1
   strategy: {type: Recreate}
   revisionHistoryLimit: 2
   selector: {matchLabels: {app.kubernetes.io/name: orilue-mcp}}
