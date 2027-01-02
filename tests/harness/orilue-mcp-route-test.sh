@@ -13,7 +13,7 @@ import base64, json, os, pathlib, posixpath, re, shutil, socket, subprocess, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # True = en service. Une etape du runbook = une PR = un verrou, dans cet ordre.
-OPEN = {"comptes": True, "serveur": True, "identites": True, "route": False}
+OPEN = {"comptes": True, "serveur": True, "identites": True, "route": True}
 BASE = "k8s/optional/orilue-mcp"
 BEFORE_30 = "9ae490950cb1675dd7c65104c5cf7388b93561fe"  # image sans le role orilue_agent_reader
 OWNER = "hermes-personal-t-6e91c2a8-owner"
@@ -363,6 +363,8 @@ admitted = [("mon_cap", {}), ("mon_cap", {"vue": "export"}), ("mon_cap", {"vue":
             ("modifier", create | {"type": "document", "code": "TELOS.md", "nouveau_texte": "é" * 25000}),
             ("modifier", create | {"type": "link", "code": "G1 delivers M1", "nouveau_texte": "G1 delivers M1"}),
             ("modifier", create | {"type": "feedback", "code": "refused", "nouveau_texte": '{"proposal": "p", "verdict": "refused", "correction": null}'}),
+            ("modifier", create | {"type": "measure", "code": "total.savings/2027-01-31", "nouveau_texte": "120.50 since 2027-01-01"}),
+            ("annuler", revert | {"type": "measure", "code": "score.health/2027-01-31", "nouveau_texte": "7"}),
             ("modifier", amend | {"version_attendue": UPPER}), ("annuler", revert | {"version_id": UPPER, "ancien_texte": "é" * 6000, "nouveau_texte": "é" * 6000}),
             ("mesure", {"code": "G1"}), ("detail", {"type": "element", "code": "G1"}), ("modifier", amend), ("annuler", revert),
             ("modifier", without(amend, "version_attendue") | {"ancien_texte": "", "code": "goal"}), ("modifier", amend | {"version_attendue": None}),

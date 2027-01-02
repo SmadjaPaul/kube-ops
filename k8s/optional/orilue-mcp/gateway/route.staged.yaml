@@ -1,5 +1,5 @@
-# PLT-1185 : route /orilue/mcp, NON CHARGEE. A recopier sous `routes:` de
-# k8s/applications/platform/mcp-gateway/config.yaml a la mise en service (docs/operations/orilue-mcp.md).
+# PLT-1185 : route /orilue/mcp, copie jugee et jouee par tests/harness/orilue-mcp-route-test.sh. La passerelle charge
+# k8s/applications/platform/mcp-gateway/config.yaml, meme contenu : changer les deux ensemble.
 # La personne se connecte par Authentik (aucune cle). La passerelle echange son jeton (RFC 8693) contre un jeton de
 # `orilue-agent` : sujet = la personne, `act` = l'agent, 10 minutes. Orilue relit la delegation a chaque appel.
 - name: orilue
@@ -40,7 +40,7 @@
             !(has(mcp.params.arguments) && type(mcp.params.arguments) == map &&
             mcp.params.arguments.all(k, k in ["type", "code", "ancien_texte", "nouveau_texte", "raison", "version_attendue"]) &&
             ["type", "code", "ancien_texte", "nouveau_texte", "raison"].all(k, k in mcp.params.arguments && type(mcp.params.arguments[k]) == string) &&
-            mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review", "link", "feedback", "document"] &&
+            mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review", "link", "feedback", "document", "measure"] &&
             size(mcp.params.arguments.code) >= 1 && size(mcp.params.arguments.code) <= 880 &&
             size(mcp.params.arguments.ancien_texte) <= 12000 &&
             size(mcp.params.arguments.nouveau_texte) <= (mcp.params.arguments.type == "document" ? 50000 : 12000) &&
@@ -57,7 +57,7 @@
             !(has(mcp.params.arguments) && type(mcp.params.arguments) == map && size(mcp.params.arguments) == 7 &&
             ["type", "code", "ancien_texte", "nouveau_texte", "version_id", "version_attendue", "raison"].all(k,
             k in mcp.params.arguments && type(mcp.params.arguments[k]) == string) &&
-            mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review", "link", "feedback", "document"] &&
+            mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review", "link", "feedback", "document", "measure"] &&
             size(mcp.params.arguments.code) >= 1 && size(mcp.params.arguments.code) <= 880 &&
             size(mcp.params.arguments.ancien_texte) <= 12000 && size(mcp.params.arguments.nouveau_texte) <= 12000 &&
             mcp.params.arguments.nouveau_texte.matches(r"\S") &&

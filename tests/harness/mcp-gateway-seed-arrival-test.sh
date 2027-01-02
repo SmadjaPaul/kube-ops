@@ -8,7 +8,7 @@ python3 - <<'PY'
 import glob, re, yaml
 base = "k8s/applications/platform/mcp-gateway"
 kust = yaml.safe_load(open(f"{base}/kustomization.yaml"))
-docs = [d for r in kust["resources"] for d in yaml.safe_load_all(open(f"{base}/{r}")) if d]
+docs = [d for r in kust["resources"] if r.endswith(".yaml") for d in yaml.safe_load_all(open(f"{base}/{r}")) if d]  # hors dossiers
 deployment = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "mcp-gateway")
 reloaded = deployment["metadata"]["annotations"]["secret.reloader.stakater.com/reload"].split(",")
 env = [e for c in deployment["spec"]["template"]["spec"]["containers"] for e in c.get("env", [])]

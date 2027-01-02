@@ -16,6 +16,8 @@ resources:
   - vie-courante-mcp.yaml
   - famille-demandes-secret.yaml
   - fichiers-secret.yaml
+  # PLT-1185 : secret d'echange et sortie reseau vers les outils d'Orilue.
+  - ../../../optional/orilue-mcp/gateway
 # The name hash restarts the pod on every config change.
 configMapGenerator:
   - name: mcp-gateway-config

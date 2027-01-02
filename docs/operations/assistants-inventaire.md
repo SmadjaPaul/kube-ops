@@ -24,6 +24,7 @@ Légende « Accès par personne » : **calculée** = la passerelle calcule la cl
 | Favoris (Karakeep) | Paul : quatre lectures | clé fixe de Paul | oui | non | module en brouillon (#3396) |
 | Tableaux (Grist) | Paul | clé de Paul | oui | oui (lignes) | module en brouillon (#3396) |
 | Voyages (TREK) | Paul (`paul-agent`) et proches (route `voyages`, kube-ops#3438, fusionnée 30/12) | calculée par compte (`trekoa_`, conteneur `cle-assistant`) | oui | oui, jours et notes, sans suppression | sans geste ; essai à deux comptes `NOT_TESTED` |
+| Cap (Orilue) | Paul seul (route `orilue`) | OIDC, jeton échangé, délégation de 90 jours | oui | cap seulement ; carte d'accord si les outils sont sur « Demander » | sans geste ; essai `NOT_TESTED` ([orilue-mcp](orilue-mcp.md)) |
 | Calendrier (RustiCal) | Paul (CalDAV) | à relire | oui | oui | geste : identifiant CalDAV par personne |
 | Tâches (Vikunja) | aucun | collée (jetons à droits fins natifs) | oui | oui | module en brouillon (#3396) ; règle réseau à ajouter |
 | Podcasts (PinePods) | aucun | collée | oui | oui | module en brouillon (#3396) ; règle réseau à ajouter |
