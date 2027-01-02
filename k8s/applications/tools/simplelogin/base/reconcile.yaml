@@ -1,12 +1,13 @@
-# Rapprochement des reglages des comptes SimpleLogin (PRD-236). Suspendu et en plan seul (RECONCILE_APPLY=0) : essai a blanc par
-# `kubectl create job --from=cronjob/simplelogin-reconcile ...` (n'ecrit rien). Appliquer = PR relue qui passe RECONCILE_APPLY a "1" et leve suspend.
+# Rapprochement des reglages des comptes SimpleLogin (PRD-236). Applique (RECONCILE_APPLY="1") toutes les heures : suffixe d'alias
+# aleatoire, generateur par mots, essai Premium sans echeance. Plan seul pour un essai : `kubectl create job --from=... ` avec
+# RECONCILE_APPLY=0 dans une copie du Job, ou `python reconcile.py` sans `--apply` dans un pod. Retour arriere : `suspend: true`.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: simplelogin-reconcile
   namespace: simplelogin
 spec:
-  suspend: true
+  suspend: false
   schedule: "17 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
@@ -45,8 +46,8 @@ spec:
                 - name: OIDC_CLIENT_SECRET
                   valueFrom: {secretKeyRef: {name: simplelogin-app, key: oidc-client-secret}}
                 - {name: TEMP_DIR, value: /tmp}
-                # Plan seul par defaut : un Job cree par `kubectl create job --from` n'ecrit rien. Passer a "1" par PR relue pour appliquer.
-                - {name: RECONCILE_APPLY, value: "0"}
+                # Applique (PR relue du 02/01/2027). "0" = plan seul, sans ecriture : retour arriere a cote de `suspend: true`.
+                - {name: RECONCILE_APPLY, value: "1"}
                 # Sans -I : /scripts est seul sur sys.path, PYTHONPATH rend `app` importable meme si le paquet n'est pas installe.
                 - {name: PYTHONPATH, value: /code}
               securityContext:
