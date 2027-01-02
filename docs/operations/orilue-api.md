@@ -5,8 +5,21 @@ Authentik et un pod. `RUNTIME` le 31/12/2026 : image tirée, base jointe, pod pr
 `NOT_TESTED` : un jeton réel d'Authentik. Aucune donnée réelle avant la preuve d'isolation et l'accord de Paul.
 La preuve d'isolation est le ticket PLT-1022.
 
-Sources, dans le dépôt Orilue au commit `81596a5` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
+Sources, dans le dépôt Orilue au commit `a061600` : `docs/architecture/api-image.md`, `settings.py` et `app.py` de
 `src/orilue/entrypoints/api/`, `db/migrations/`, ADR 0011 et 0012.
+
+## Réglages temporaires de la preuve (PLT-1207)
+
+En place le temps de la preuve d'isolation, retirés le jour même par la PR de retrait, quel que soit le verdict :
+
+- `apps-orilue-proof.yaml` : clients publics `orilue-proof-other` et `orilue-proof-agent`, réservés au groupe `test-users` ;
+- règle de la portée `orilue.read` : variantes écrites en dur pour les jetons à refuser ;
+- `ORILUE_OIDC_DELEGATED_PARTIES=orilue-proof-agent` ;
+- `orilue-mcp` à `replicas: 0` : rien ne doit écrire pendant la preuve, et son image attend la `0013`.
+
+Déroulé : dépôt Orilue, `docs/runbooks/isolation-proof-day.md`, commit `a061600dde9186dd5aa580a8ac8a6dfe8664a644` (Orilue#34).
+Ordre : migrations `0012` et `0013`, puis `prepare`, `prove`, `teardown`. La base doit être vide : à jouer avant d'ouvrir un espace. Ni
+`person_space.py open` ni `allow` entre `prepare` et `teardown` : `teardown` vide le schéma.
 
 ## Contenu
 
@@ -29,7 +42,7 @@ client Authentik.
 | `jwks_url` | `ORILUE_OIDC_JWKS_URL` | `https://auth.smadja.dev/application/o/orilue-api/jwks/` |
 | `authorized_parties` (`azp`) | `ORILUE_OIDC_AUTHORIZED_PARTIES` | `orilue-api` |
 | `read_scope` | `ORILUE_READ_SCOPE` | `orilue.read` |
-| `delegated_parties` | `ORILUE_OIDC_DELEGATED_PARTIES` | absente : tout jeton d'agent est refusé |
+| `delegated_parties` | `ORILUE_OIDC_DELEGATED_PARTIES` | absente, sauf pendant la preuve : tout jeton d'agent est refusé |
 | `database_conninfo` (vide) | `PGHOST`, `PGDATABASE`, `PGUSER`, `PGSSLMODE` ; `PGPORT`, `PGPASSWORD` | Secret `orilue-api-db` |
 
 Sauf `ORILUE_OIDC_DELEGATED_PARTIES`, `PGPORT` et `PGPASSWORD`, une variable absente ou vide arrête le processus (code 1).
@@ -144,6 +157,30 @@ Joué le 01/01/2027 sur PostgreSQL 18.7 local : aller, retour (schéma de la `00
 l'image `f54a3b6` ou `81596a5`, avant et après. Sur la base réelle, la
 preuve d'isolation qui les exige a passé le 02/01/2027 ; la refaire après toute nouvelle migration.
 
+### Migrations `0012` et `0013` (PLT-1207)
+
+La `0012` admet les mesures déclarées (une contrainte, aucun droit). La `0013` ajoute `orilue.open_agent_space` et la table vide
+`agent_opening` : un droit change, donc la preuve d'isolation se refait. Tant que la table est vide, rien ne s'ouvre seul (ADR 0017 d'Orilue).
+
+`scripts/orilue-sql-0013.sh` suit le modèle ci-dessus et exige la `0011`. Depuis le clone homelab-infra :
+
+```bash
+set -euo pipefail
+sql="$(bash <kube-ops>/scripts/orilue-sql-0013.sh passer <Orilue>)"
+just kubectl -n databases exec -i svc/pg-shared-homelab-rw -c postgres -- \
+  psql -U postgres -d orilue -X -v ON_ERROR_STOP=1 -qAt -f - <<<"$sql"
+```
+
+Attendu : `ORILUE_SQL_0013=PASS passer`. Après une erreur, relancer la même commande : une migration déjà passée est sautée.
+
+Retour arrière : `orilue-mcp` à `replicas: 0` dans Git, puis la même commande avec `retirer`. Les espaces ouverts restent. **Dès qu'une
+personne a déclaré une mesure**, le retour de la `0012` est refusé, sans perte, et l'ancienne image ne lit plus le cap de cette personne :
+corriger alors vers l'avant.
+
+Joué le 02/01/2027 sur PostgreSQL 18.7 local (STATIC) : aller, seconde fois, retour (schéma de la `0011` retrouvé), reprise après une erreur
+entre les deux. Le code `a061600` et `f1f3f4f9` démarre avec et sans la `0013`, pour l'API et pour le serveur des outils. Sur la base
+réelle : `NOT_TESTED`.
+
 ### 3. Seconde PR : client et API (faite dans PLT-1179)
 
 1. Ajouter `inRoles: [orilue_runtime]` à `orilue_api` dans `cluster.yaml`. Sans cette appartenance, l'API refuse de démarrer.
@@ -163,8 +200,8 @@ Il n'y a ni Service ni route. PLT-1022 joint le pod par `port-forward`.
   `orilue_api` avec son mot de passe, ainsi que le Secret `pg-orilue--api` (`Orphan`). Pour tout retirer, avant les migrations : passer les
   quatre rôles à `ensure: absent`, puis supprimer le Secret à la main.
 - Après, arrêt immédiat : `replicas: 0`, fusionné dans Git. Argo CD supprime le pod.
-- Après, image fautive : remettre dans Git la référence précédente, digest compris (`f54a3b6` avant `81596a5`).
-- Migrations `0010` et `0011` : voir plus haut. `0001` à `0009` : aucun script de retour. Les laisser en place : sans pod, rien ne les utilise. L'ADR 0012 décrit le retrait des
+- Après, image fautive : remettre dans Git la référence précédente, digest compris (`81596a5` avant `a061600`).
+- Migrations `0010` à `0013` : voir plus haut. `0001` à `0009` : aucun script de retour. Les laisser en place : sans pod, rien ne les utilise. L'ADR 0012 décrit le retrait des
   objets des `0007` à `0009`.
 - Après, retrait complet :
   1. Retirer l'import de l'API. Argo CD supprime le Deployment, l'ExternalSecret et la politique réseau.

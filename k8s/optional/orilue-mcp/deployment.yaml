@@ -1,5 +1,5 @@
 # PLT-1185 : les cinq outils MCP, meme image que l'API de lecture, autre point d'entree.
-# Image de la fusion d'Orilue#31 : son lecteur attend le role orilue_agent_reader, donc la migration 0011.
+# Image de la fusion d'Orilue#34 : un premier appel lit la migration 0013. Elle passe donc avant ce pod (docs/operations/orilue-api.md).
 # Les cles de l'emetteur ne sont lues qu'au premier appel : le pod est pret avant que le client Authentik existe.
 apiVersion: apps/v1
 kind: Deployment
@@ -10,7 +10,8 @@ metadata:
   annotations: {secret.reloader.stakater.com/reload: orilue-mcp-db}
 spec:
   # Un seul processus : les limites d'appels sont en memoire. Recreate evite d'en avoir deux pendant une mise a jour.
-  replicas: 1
+  # PLT-1207 : TEMPORAIRE, arrete pendant la mise a jour de la base et la preuve d'isolation. La PR de retrait remet 1.
+  replicas: 0
   strategy: {type: Recreate}
   revisionHistoryLimit: 2
   selector: {matchLabels: {app.kubernetes.io/name: orilue-mcp}}
@@ -27,7 +28,7 @@ spec:
       imagePullSecrets: [{name: orilue-api-ghcr-pull}]  # celui de l'API (k8s/optional/orilue-api/externalsecret.yaml)
       containers:
         - name: mcp
-          image: ghcr.io/smadjapaul/orilue-api:f1f3f4f9247c78ffdaea1ef9ce4c840090964827@sha256:d3e1cefa7d67c682d339c819bd8a469759545f387063b42709987990d148b8e5
+          image: ghcr.io/smadjapaul/orilue-api:a061600dde9186dd5aa580a8ac8a6dfe8664a644@sha256:d136220dc23f637407f4ecf2cdfcc3590bfb99a9c53f87d2bfdbe712635d080d
           command: [python, -m, orilue.entrypoints.mcp_process]
           ports: [{name: http, containerPort: 8080, protocol: TCP}]
           # ORILUE_OIDC_AUTHORIZED_PARTIES doit rester absent : agents seulement.
