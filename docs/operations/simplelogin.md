@@ -1,6 +1,6 @@
 # Alias e-mail (SimpleLogin)
 
-Statut au 2027-01-01 : déployé sur OKE sans route publique ; réception et rejet prouvés (RUNTIME, 01/01) ; restauration, réponse depuis l'alias et alias par l'API non prouvés. Décision de po : SimpleLogin auto-hébergé sur OKE, envoi par
+Statut au 2027-01-02 : déployé sur OKE ; interface web ouverte par le tunnel à 3 ou 4 personnes du groupe `alias-email` (décision de po du 02/01/2027) ; réception, rejet, restauration et réponse depuis l'alias prouvés (RUNTIME). Décision de po : SimpleLogin auto-hébergé sur OKE, envoi par
 Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Conception : homelab-infra,
 `docs/architecture/alias-email-simplelogin.md`.
 
@@ -17,8 +17,8 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
   remplace par configuration (`RELAY_HOST`, `RELAY_PORT`, `RELAY_USER`, `RELAY_PASSWORD`).
 - Secrets (Doppler `cluster/prd`) : `APP_SIMPLELOGIN_FLASK_SECRET`, `APP_SIMPLELOGIN_OIDC_CLIENT_SECRET`,
   `APP_SIMPLELOGIN_RELAIS_PASSWORD`, `R2_SIMPLELOGIN_WRITER_*`. Noms seulement ici.
-- Entrée : aucune route publique. Le nom `alias.smadja.dev`, son tunnel et l'exception de pays demandent l'accord nommé de po.
-- Connexion : Authentik (`apps-simplelogin.yaml`), administrateurs seulement pour l'instant. L'ouverture à `family`, `friends` et `professional` va avec la fiche du guide d'accueil (`accueil.json` et sa copie) et la route publique, après accord de po. Inscription fermée.
+- Entrée : interface web seulement, par le tunnel Cloudflare d'OKE (`oke/networkpolicy.yaml`) ; nom public, refus de `/admin` à la bordure : homelab-infra, `terraform/cloudflare/oracle-a1.tf` (`enable_oracle_a1_simplelogin`). L'`email_handler` n'est jamais exposé. Le blocage par pays reste en place, sans exception.
+- Connexion : Authentik (`apps-simplelogin.yaml`) : `alias-email` et `authentik-admins` (po, 02/01/2027) : le plan Micro de Migadu (20 envois par jour, budget de 14) ne sert que 3 ou 4 personnes, po a refusé le forfait Mini ; les membres s'ajoutent à la main dans Authentik, 4 au plus. La première connexion crée le compte. Tant que le CronJob `simplelogin-reconcile` reste suspendu (`RECONCILE_APPLY=0`), les réglages (suffixe aléatoire, nom du site) se posent à la main par le Mac. Inscription directe fermée. Fiche d'accueil : `accueil.json` et sa copie.
 
 ## Règle d'usage des alias (po, 01/01/2027)
 
@@ -36,7 +36,7 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 2. Clé d'API : une par personne, créée par la personne dans SimpleLogin, rangée dans son coffre (collection « Agent », PRD-231), jamais lue par un administrateur. Révocation : suppression dans SimpleLogin. La clé d'amorçage de po (`APP_SIMPLELOGIN_API_KEY_PO`, Doppler cluster/prd) se remplace par une clé de son coffre.
 3. Création d'un alias : par l'agent de la personne, par l'API (voie principale). Le générateur de Bitwarden (`POST {serveur}/api/alias/random/new?hostname=<site>`, en-tête `Authentication`) reste une option : son réglage (adresse, clé) est rangé par utilisateur dans l'état chiffré du client (`simpleLoginForwarder` : `token`, `baseUrl`, `domain`, clients Bitwarden `libs/tools/generator/core/src/integration/simple-login.ts`, lu le 01/01) ; aucun réglage d'organisation ni politique pour le préremplir. Le droit de création d'alias par l'agent d'un proche est un droit nouveau : accord nommé de po.
 4. Départ : compte et alias désactivés 30 jours (courrier refusé en 5xx), puis suppression avec l'accord nommé de po.
-5. Hors de la maison : route publique derrière Authentik, `email_handler` fermé ; accord nommé de po.
+5. Hors de la maison : route publique derrière Authentik, `email_handler` fermé (ouverte le 02/01/2027, accord de po).
 
 ## Réseau d'OKE pour la messagerie (homelab-infra#1393, accord de po du 01/01 à 21:53 UTC)
 
@@ -65,8 +65,10 @@ Le NSG des pods d'OKE admet TCP 993 (lecture IMAP) et 587 (envoi) vers Internet,
 
 - [x] `RESTORE_PROOF=PASS` : base restaurée hors Oracle (voir « Restauration hors Oracle »).
 - [x] Réception réelle : un message à `x@al.smadja.dev` arrive dans la boîte de la personne (01/01, RUNTIME).
-- [ ] Envoi réel : une réponse par l'alias part avec l'alias comme expéditeur.
-- [ ] Accord de po sur le quota (100 alias par personne, proposé) et sur l'entrée publique.
+- [x] Envoi réel : une réponse par l'alias part avec l'alias comme expéditeur (01/01, RUNTIME ; en-têtes lus par po dans Proton le 02/01).
+- [x] Accord de po sur l'entrée publique et l'ouverture aux proches (02/01/2027).
+- [ ] Accord de po sur le quota (100 alias par personne, proposé).
+- [x] Plafond d'envoi : Micro gardé, 3 ou 4 personnes (po, 02/01/2027). Au-delà du budget du jour, les courriers attendent dans la file du gouverneur jusqu'au lendemain.
 
 ## Restauration hors Oracle (PRD-236)
 

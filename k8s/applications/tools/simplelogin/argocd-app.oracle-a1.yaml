@@ -1,4 +1,4 @@
-# PRD-236. Aucune entree publique tant que po n'a pas donne son accord nomme pour l'exposition. `restoreProof` : restauration hors
+# PRD-236. Entree publique de l'interface web par le tunnel, ouverture decidee par po le 02/01/2027 (connexion Authentik). `restoreProof` : restauration hors
 # Oracle prouvee (docs/operations/simplelogin.md, ligne RESTORE_PROOF).
 name: simplelogin
 namespace: simplelogin
@@ -7,7 +7,7 @@ postMerge: notify
 placement:
   class: always-on
   state: replicated-offsite
-  exposure: none              # aucune route tant que po n'a pas donne son accord nomme
+  exposure: public            # tunnel, derriere la connexion Authentik ; email_handler jamais expose
   survivesHomelabOff: true    # connexion Authentik : le homelab doit etre joignable ; l'envoi des alias ne l'est pas
   arch: arm64
   requests: {cpu: 150m, memory: 992Mi, pods: 7}

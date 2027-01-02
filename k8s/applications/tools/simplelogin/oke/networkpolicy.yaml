@@ -1,0 +1,14 @@
+# Seule entree de l'interface web : le tunnel Cloudflare d'OKE (PRD-236, ouverture decidee par Paul le 02/01/2027). Le nom public et
+# son retrait sont dans homelab-infra (terraform/cloudflare/oracle-a1.tf, enable_oracle_a1_simplelogin). L'email_handler reste
+# ferme : aucune entree publique du courrier. S'ajoute a `default-deny`, qui reste ferme.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: simplelogin-tunnel, namespace: simplelogin}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: simplelogin, app.kubernetes.io/component: web}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": cloudflared, app.kubernetes.io/name: cloudflared}
+      toPorts:
+        - ports: [{port: "7777", protocol: TCP}]

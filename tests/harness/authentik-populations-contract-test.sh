@@ -176,6 +176,14 @@ for fname in sorted(f for f in os.listdir(bp) if f.endswith(".yaml")):
         if e.get("model") == "authentik_core.user" and attrs.get("type") == "service_account":
             assert not vault & {group_ref(g) for g in attrs.get("groups", [])}, f"{fname}: a service account must not reach the vault"
 
+# PRD-236 (Paul, 2027-01-02): SimpleLogin is reserved to its own group and the operator admins. The Migadu Micro plan
+# (20 sends a day) serves 3 or 4 people; Paul declined the Mini plan.
+alias_group = next((e for e in entries("apps-simplelogin.yaml") if e.get("id") == "alias_email_group"), {})
+assert alias_group.get("identifiers") == {"name": "alias-email"} and alias_group.get("attrs") == {"name": "alias-email", "is_superuser": False}, (
+    "alias-email group: no superuser, no parent, and no `users` list (members are managed in Authentik)")
+assert bindings("apps-simplelogin.yaml").get("simplelogin") == {"alias_email_group", "authentik-admins"}, (
+    f"simplelogin must admit only alias-email and authentik-admins, got {bindings('apps-simplelogin.yaml').get('simplelogin')}")
+
 # PLT-1087: Postmill is reserved to its own group and to the operator admins.
 postmill = entries("apps-postmill.yaml")
 postmill_group = next((e for e in postmill if e.get("id") == "postmill_group"), {})
