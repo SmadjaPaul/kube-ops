@@ -17,6 +17,7 @@ rules:
       - oidc-rustical-pilot
       - oidc-trek
       - oidc-mcp-gateway--fichiers
+      - oidc-mcp-gateway--orilue
       - oidc-recos
       - oidc-fantomes
       - oidc-resume

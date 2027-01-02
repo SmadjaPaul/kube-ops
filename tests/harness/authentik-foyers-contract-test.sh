@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 python3 - <<'PY'
-import glob, types, yaml
+import glob, re, types, yaml
 
 class Loader(yaml.SafeLoader):
     pass
@@ -19,12 +19,13 @@ Loader.add_multi_constructor("!", tag)
 load = lambda p: yaml.load(open(p, encoding="utf-8"), Loader=Loader)
 auth = "k8s/infrastructure/auth/authentik"
 
-# 1. La composition vient de Doppler ; le modèle impose le préfixe et refuse un identifiant hors format.
+# 1. La composition vient de Doppler ; le modèle impose le préfixe.
 es = load(f"{auth}/extra/foyers-externalsecret.yaml")
 assert [d["remoteRef"]["key"] for d in es["spec"]["data"]] == ["APP_AUTHENTIK_FOYERS"]
 modele = es["spec"]["target"]["template"]["data"]["foyers.yaml"]
-assert 'name: "foyer-{{ .id }}"' in modele and "is_superuser: false" in modele
-assert 'regexMatch "^[a-z0-9]+(-[a-z0-9]+)*$" .id' in modele and "fail " in modele
+assert 'name: {{ printf "foyer-%s" .id | toJson }}' in modele and "is_superuser: false" in modele
+# ESO 2.14.0 embarque un sprig réduit, sans `fail` : le modèle entier ne se charge plus (panne du 02/01/2027).
+assert not re.search(r"\bfail\b", modele), "fonction `fail` absente d'ESO"
 
 # 2. Seul le worker lit ce blueprint, et son absence ne bloque pas le démarrage.
 values = load(f"{auth}/values.yaml")
