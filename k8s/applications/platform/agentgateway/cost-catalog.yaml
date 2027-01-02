@@ -75,7 +75,7 @@ catalog:
     aliases:
       - code/standard
       - review/default
-      - personal/famille
+      - personal/famille-minimax
       - text/strong
       - text/research
       - personal/rakazo-minimax
@@ -105,3 +105,18 @@ catalog:
         Entree texte et sortie image. La page ne publie pas de prix de cache : compte au prix
         d'entree. L'entree image (1.50) n'est pas comptee : Postmill n'envoie que du texte ; une
         retouche de Rakazo envoie une photo, dont le cout reel est donc un peu different.
+  # PLT-1208: OpenCode Go trial. List price; Go debits it from the subscription allowance.
+  - model: deepseek-v4.1-flash
+    aliases:
+      - code/essai-opencode
+      - personal/famille-secours
+    usd_per_million_tokens:
+      input: "0.30"
+      output: "1.20"
+      cache_read: "0.006"
+    source:
+      url: https://opencode.ai/docs/console/models
+      retrieved: "2027-01-02"
+      tier: standard
+      note: >-
+        Prix public lu par un résumé de la page (ligne non citée mot pour mot). Une remise temporaire n'est pas comptée.

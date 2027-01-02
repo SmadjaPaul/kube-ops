@@ -24,8 +24,8 @@ observation of the platform and no personal service. The same test refuses an up
 ## Family share: personal/famille
 
 The key `rakazo-famille` (`llm-rakazo--famille`) admits `personal/famille` and `images/rakazo` (next section). `personal/famille` is `DeepSeek-Flash`, served
-by the MiniMax subscription (text and images; it weighs less than M4 on the weekly quota, see `minimax-quota.md`), no
-fallback, 10,000,000 tokens per 24 h. The `rolling` window of Agentgateway is fixed and restarts at 00:00 UTC; it does
+by the MiniMax subscription (text and images; it weighs less than M4 on the weekly quota, see `minimax-quota.md`). On
+an exhausted MiniMax quota (429, 402), DeepSeek V4.1 Flash of OpenCode Go answers (`agentgateway-opencode-essai.md`). 10,000,000 tokens per 24 h. The `rolling` window of Agentgateway is fixed and restarts at 00:00 UTC; it does
 not slide (this applies to every key). Cached tokens count in the cap. Reason (measured 25/12/2026): a call takes
 17,400 input tokens on average, so 2,000,000 tokens allowed only about 110 calls a day for the whole family. Known
 limit: the Factory shares the MiniMax plan. The namespace `rakazo` holds its copy (Secret `rakazo-llm-famille`).
