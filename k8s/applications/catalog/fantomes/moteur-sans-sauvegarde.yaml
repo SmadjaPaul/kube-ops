@@ -1,0 +1,21 @@
+# Le composant sqlite-copie s'applique à tous les Deployments du dossier. Le moteur n'a ni base ni volume :
+# son hook échouait à chaque sauvegarde (SQLITE_BASE absent) et classait la sauvegarde PartiallyFailed (PLT-1204).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fantomes-moteur
+spec:
+  template:
+    metadata:
+      annotations:
+        pre.hook.backup.velero.io/container: null
+        pre.hook.backup.velero.io/command: null
+        pre.hook.backup.velero.io/timeout: null
+        pre.hook.backup.velero.io/on-error: null
+    spec:
+      containers:
+        - name: sauvegarde
+          $patch: delete
+      volumes:
+        - name: sqlite-copie
+          $patch: delete
