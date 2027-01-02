@@ -18,7 +18,7 @@ Migadu, domaine des alias `al.smadja.dev` (31/12/2026). Suivi : PRD-236. Concept
 - Secrets (Doppler `cluster/prd`) : `APP_SIMPLELOGIN_FLASK_SECRET`, `APP_SIMPLELOGIN_OIDC_CLIENT_SECRET`,
   `APP_SIMPLELOGIN_RELAIS_PASSWORD`, `R2_SIMPLELOGIN_WRITER_*`. Noms seulement ici.
 - Entrée : interface web seulement, par le tunnel Cloudflare d'OKE (`oke/networkpolicy.yaml`) ; nom public, refus de `/admin` à la bordure : homelab-infra, `terraform/cloudflare/oracle-a1.tf` (`enable_oracle_a1_simplelogin`). L'`email_handler` n'est jamais exposé. Le blocage par pays reste en place, sans exception.
-- Connexion : Authentik (`apps-simplelogin.yaml`) : `alias-email` et `authentik-admins` (po, 02/01/2027) : le plan Micro de Migadu (20 envois par jour, budget de 14) ne sert que 3 ou 4 personnes, po a refusé le forfait Mini ; les membres s'ajoutent à la main dans Authentik, 4 au plus. La première connexion crée le compte ; le Job de rapprochement pose les réglages. Inscription directe fermée. Fiche d'accueil : `accueil.json` et sa copie.
+- Connexion : Authentik (`apps-simplelogin.yaml`) : `alias-email` et `authentik-admins` (po, 02/01/2027) : le plan Micro de Migadu (20 envois par jour, budget de 14) ne sert que 3 ou 4 personnes, po a refusé le forfait Mini ; les membres s'ajoutent à la main dans Authentik, 4 au plus. La première connexion crée le compte. Tant que le CronJob `simplelogin-reconcile` reste suspendu (`RECONCILE_APPLY=0`), les réglages (suffixe aléatoire, nom du site) se posent à la main par le Mac. Inscription directe fermée. Fiche d'accueil : `accueil.json` et sa copie.
 
 ## Règle d'usage des alias (po, 01/01/2027)
 
