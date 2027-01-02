@@ -1389,7 +1389,7 @@ FICHIERS_EXCHANGE = {
                    "method": "clientSecretBasic"},
     "audiences": ["opencloud"], "scopes": ["openid", "profile", "email", "groups"]}
 FICHIERS_METHOD = 'request.method == "PUT" ? "PUT" : request.path.endsWith("/") ? "PROPFIND" : "GET"'
-FICHIERS_PATH = 'request.method == "PUT" ? request.path.substring(0, size(request.path) - 3) + "-" + uuid() + request.path.substring(size(request.path) - 3) : null'
+FICHIERS_PATH = 'request.method == "PUT" ? (request.path.endsWith(".md") ? request.path.substring(0, size(request.path) - 3) + "-" + uuid() + ".md" : request.path.substring(0, size(request.path) - 4) + "-" + uuid() + ".txt") : null'
 fichiers = [t for r in routes if r["name"] == "fichiers" for b in r["backends"] for t in b["mcp"]["targets"]]
 if [t["policies"].get("backendAuth") for t in fichiers] != [{"oauthTokenExchange": FICHIERS_EXCHANGE}] \
         or occurrences(config, "oauthTokenExchange") != 1:
@@ -3934,7 +3934,7 @@ def play_fichiers(work):
         consent["fichiers_ecriture"] = True
         sessions.clear()
         # Creation : un nouveau nom sous Agent, jamais un remplacement, jamais hors du dossier ni hors .md / .txt.
-        unique = re.compile(r"^/webdav/Agent/(nouveau|note)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.md$")
+        unique = re.compile(r"^/webdav/Agent/(nouveau|note|liste)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(md|txt)$")
         initial = dict(disk["alice"])
         body = call("alice", "write_fichier", path={"fichier": "nouveau.md"}, body="# Titre\n\ntexte")
         made = sorted(set(disk["alice"]) - set(initial))
@@ -3947,8 +3947,11 @@ def play_fichiers(work):
         before_disk = dict(disk["alice"])
         call("alice", "write_fichier", path={"fichier": "note.md"}, body="ecrase")
         call("alice", "write_fichier", path={"fichier": "nouveau.md"}, body="ecrase")
+        call("alice", "write_fichier", path={"fichier": "liste.txt"}, body="texte brut")
+        call("alice", "write_fichier", path={"fichier": "liste.txt"}, body="texte brut 2")
         added = sorted(set(disk["alice"]) - set(before_disk))
-        if any(disk["alice"][k] != v for k, v in before_disk.items()) or len(added) != 2 or not all(unique.match(k) for k in added):
+        if any(disk["alice"][k] != v for k, v in before_disk.items()) or len(added) != 4 or not all(unique.match(k) for k in added) \
+                or sum(k.endswith(".txt") for k in added) != 2 or any(".-" in k for k in added):
             errors.append(f"fichiers: un fichier existant a ete remplace, ou un nom sans uuid : {added}")
         before_disk = dict(disk["alice"])
         for name in ("../Prive/nouveau.md", "..%2FPrive/nouveau.md", "%2e%2e/Prive/nouveau.md", "x/../../racine.md",
