@@ -168,7 +168,8 @@ def analyze(root, opened):
     pod, box = server["template"]["spec"], server["template"]["spec"]["containers"][0]
     env = {e["name"]: e.get("value") for e in box["env"]}
     issuer = "https://auth.smadja.dev/application/o/orilue-agent/"
-    need("one-process", server["replicas"] == 1 and server["strategy"] == {"type": "Recreate"} and len(pod["containers"]) == 1)
+    # PLT-1207 : TEMPORAIRE, 0 pendant la preuve d'isolation ; la PR de retrait remet 1.
+    need("one-process", server["replicas"] == 0 and server["strategy"] == {"type": "Recreate"} and len(pod["containers"]) == 1)
     need("server-env", {k: v for k, v in env.items() if k.startswith("ORILUE_")} == {
         "ORILUE_OIDC_ISSUER": issuer, "ORILUE_OIDC_JWKS_URL": issuer + "jwks/", "ORILUE_OIDC_AUDIENCE": "orilue-agent",
         "ORILUE_OIDC_DELEGATED_PARTIES": "orilue-agent", "ORILUE_READ_SCOPE": "orilue.read"} and "PGPASSWORD" not in env
@@ -227,7 +228,7 @@ refused("verrou-serveur", "k8s/x/x.tmpl", "", "kind: Application\n{{ range }}\n 
 refused("ordre", argo, "", "x: 1", ACCOUNTS | {"identites": True})
 tag = re.search(r"orilue-api:[0-9a-f]{40}", open(f"{BASE}/deployment.yaml").read()).group()
 refused("old-image", f"{BASE}/deployment.yaml", tag, f"orilue-api:{BEFORE_30}", ACCOUNTS | {"serveur": True})
-refused("one-process", f"{BASE}/deployment.yaml", "replicas: 1", "replicas: 2")
+refused("one-process", f"{BASE}/deployment.yaml", "replicas: 0", "replicas: 2")
 refused("server-env", f"{BASE}/deployment.yaml", "DELEGATED_PARTIES", "AUTHORIZED_PARTIES")
 refused("agent-grant", blue, "client_id: orilue-agent", "client_id: orilue-agent\n      grant_types: [client_credentials]")
 refused("federation", blue, "[!KeyOf mcp_orilue_echange_provider]", "[!KeyOf mcp_orilue_echange_provider, !KeyOf mcp_orilue_provider]")

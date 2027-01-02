@@ -170,7 +170,7 @@ de l'API et s'arrête en code 1. Il faut garder les propriétaires du dump.
    ```
 
    Attendu : cinq tables, toutes à `orilue_owner` ; `private_record`, `share_grant` et `agent_delegation` à `t`. Après la `0010`,
-   une sixième, `direction_version`, à `t` aussi.
+   une sixième, `direction_version`, à `t` aussi. Après la `0013`, une septième, `agent_opening`, à `f`.
    Les appartenances viennent aussi de `inRoles` sur un cluster rendu par Git.
 5. Remettre `replicas: 1` seulement si le contrôle de l'étape 4 est conforme. L'API ne le remplace pas : au démarrage,
    elle vérifie les appartenances de son rôle, pas les propriétaires des tables, ni la RLS, ni les droits.
