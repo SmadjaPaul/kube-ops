@@ -28,7 +28,7 @@ Les populations sont indépendantes : une personne peut appartenir à plusieurs 
 | Favoris (Karakeep) | `family`, `authentik-admins`, `Karakeep Users` (transition) | Ouvert à `family` le 28/12/2026 : chaque compte a ses propres favoris. Aucun accès d'assistant pour les proches. |
 | Voyages (TREK) | `family`, `authentik-admins` | Le premier compte créé est administrateur. Aucun accès d'assistant pour les proches. |
 | Connexions des assistants (`mcp-*`) | `family` pour les connexions des proches ; un groupe propriétaire par agent | Une application et un client par connexion, avec consentement explicite. Tableau : [assistants-acces.md](assistants-acces.md). |
-| Vikunja, RustiCal | `family`, `professional` | Outils partagés entre usages personnels et professionnels. |
+| Vikunja, RustiCal | `family`, `professional` | Outils partagés entre usages personnels et professionnels. Les groupes `foyer-<id>` n'ouvrent aucune application : ils deviennent des équipes Vikunja ([foyers.md](foyers.md)). |
 | Grist | `family`, `professional` | Partage personnel et usages professionnels. |
 | Fichiers (OpenCloud) | `family`, `professional`, `authentik-admins` | Populations dans la politique `opencloud-populations` ; `opencloud-pkce` exige PKCE S256 (`policy_engine_mode: all`). Pas `friends` : 150 Go par compte. |
 | OpenCode | `professional` + `OpenCode Users` (transition) | Ajout additif : aucun accès retiré. `OpenCode Users` est retiré par un ticket séparé après un nouvel inventaire. |
