@@ -92,6 +92,8 @@ pg-shared-oke-drill	pg-shared-offsite-1	DRILL	Restore proof copy
 orilue-restore-drill	orilue-restore-1	DRILL	Restore proof copy
 authentik-restore-drill	authentik-restore-1	DRILL	Restore proof copy
 authentik-restore-drill	authentik-restore-1-wal	DRILL	Restore proof copy
+simplelogin-restore-drill	simplelogin-restore-1	DRILL	Restore proof copy
+simplelogin-restore-drill	simplelogin-restore-1-wal	DRILL	Restore proof copy
 hindsight-oke-drill	hindsight-db-offsite-1	DRILL	Restore proof copy
 opencloud	opencloud-data	IRREPLACEABLE	Family files, shares and accounts; nightly restic with the service stopped, restore proof required before real data
 rustical	rustical-data	PLANNED	Not deployed: classify and select before go-live

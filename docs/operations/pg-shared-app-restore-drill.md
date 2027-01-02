@@ -135,6 +135,11 @@ de l'API et s'arrête en code 1. Il faut garder les propriétaires du dump.
    CREATE ROLE orilue_owner NOLOGIN;
    CREATE ROLE orilue_runtime NOLOGIN;
    CREATE ROLE orilue_ingestion NOLOGIN;
+   -- dump pris après les migrations 0010 et 0011 :
+   CREATE ROLE orilue_direction_writer NOLOGIN;
+   CREATE ROLE orilue_agent_reader NOLOGIN;
+   CREATE ROLE orilue_mcp_reader NOLOGIN;
+   CREATE ROLE orilue_mcp_writer NOLOGIN;
    CREATE ROLE orilue_api NOLOGIN;
    ```
 
@@ -156,12 +161,17 @@ de l'API et s'arrête en code 1. Il faut garder les propriétaires du dump.
    REVOKE CONNECT ON DATABASE orilue FROM PUBLIC;
    GRANT CONNECT ON DATABASE orilue TO orilue_api;
    GRANT orilue_runtime TO orilue_api;
+   -- dump pris après 0011 :
+   GRANT CONNECT ON DATABASE orilue TO orilue_mcp_reader, orilue_mcp_writer;
+   GRANT orilue_agent_reader TO orilue_mcp_reader;
+   GRANT orilue_direction_writer TO orilue_mcp_writer;
    SELECT relname, relowner::regrole, relforcerowsecurity FROM pg_class
    WHERE relnamespace = 'orilue'::regnamespace AND relkind = 'r' ORDER BY 1;
    ```
 
-   Attendu : cinq tables, toutes à `orilue_owner` ; `private_record`, `share_grant` et `agent_delegation` à `t`.
-   L'appartenance à `orilue_runtime` vient aussi de `inRoles` sur un cluster rendu par Git.
+   Attendu : cinq tables, toutes à `orilue_owner` ; `private_record`, `share_grant` et `agent_delegation` à `t`. Après la `0010`,
+   une sixième, `direction_version`, à `t` aussi.
+   Les appartenances viennent aussi de `inRoles` sur un cluster rendu par Git.
 5. Remettre `replicas: 1` seulement si le contrôle de l'étape 4 est conforme. L'API ne le remplace pas : au démarrage,
    elle vérifie les appartenances de son rôle, pas les propriétaires des tables, ni la RLS, ni les droits.
 

@@ -1,0 +1,108 @@
+# PRD-124, D-2027-01-01-02 : rangement quotidien des nouveaux livres dans les rayons.
+# Simulation par défaut (DRY_RUN=true) : aucune écriture tant que le passage à « false » n'est pas accordé par Paul.
+# Droits : une clé d'API BookOrbit dédiée (compte de service), éditer les métadonnées sur les trois bibliothèques ;
+# aucun droit de suppression, de déplacement de fichier ni d'administration. Clé dans Doppler (APP_BOOKORBIT_SHELF_API_KEY).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: bookorbit-shelf-key
+  namespace: media
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: doppler-cluster
+    kind: ClusterSecretStore
+  target:
+    name: bookorbit-shelf-key
+    creationPolicy: Owner
+  data:
+    - secretKey: BOOKORBIT_API_KEY
+      remoteRef:
+        key: APP_BOOKORBIT_SHELF_API_KEY
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bookorbit-shelf
+  namespace: media
+  labels:
+    app.kubernetes.io/name: bookorbit-shelf
+spec:
+  schedule: "45 5 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: bookorbit-shelf
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: rangement
+              image: python:3.14.5-alpine3.22@sha256:1a5f0303fd8941565b5bbda3fac2345148a9fd8245d575c2971ccefcd77c78f6
+              command: ["python3", "-I", "/app/rangement.py"]
+              env:
+                - name: DRY_RUN
+                  value: "true"
+                - name: BOOKORBIT_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: bookorbit-shelf-key
+                      key: BOOKORBIT_API_KEY
+              volumeMounts:
+                - name: script
+                  mountPath: /app
+                  readOnly: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { cpu: "1", memory: 128Mi }
+          volumes:
+            - name: script
+              configMap:
+                name: bookorbit-shelf-script
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: bookorbit-shelf
+  namespace: media
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: bookorbit-shelf
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+          rules:
+            dns:
+              - matchPattern: "*"

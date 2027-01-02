@@ -1,7 +1,6 @@
-# PLT-1185 : cote base des outils, NON IMPORTE (pg-shared-homelab a la mise en service).
+# PLT-1185 : mots de passe des deux comptes, importe par pg-shared-homelab (etape `comptes`). Aucun reseau ici.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: databases
 resources:
   - role-password.yaml
-  - networkpolicy.yaml

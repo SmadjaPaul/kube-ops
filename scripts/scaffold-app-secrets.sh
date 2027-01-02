@@ -387,7 +387,10 @@ metadata:
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 3
+  activeDeadlineSeconds: 900
   template:
+    metadata:
+      labels: {app.kubernetes.io/name: pg-shared-homelab-$app-isolation}   # admitted by the CiliumNetworkPolicy below
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
@@ -410,6 +413,7 @@ spec:
             - {name: PGHOST, value: pg-shared-homelab-rw.databases.svc.cluster.local}
             - {name: PGDATABASE, value: $app}
             - {name: PGSSLMODE, value: require}
+            - {name: PGCONNECT_TIMEOUT, value: "10"}
             - name: PGUSER
               valueFrom: {secretKeyRef: {name: $src, key: username}}
             - name: PGPASSWORD
@@ -422,7 +426,8 @@ spec:
             requests: {cpu: 10m, memory: 32Mi}
             limits: {cpu: 100m, memory: 64Mi}
 ---
-# Ingress from the application namespace only (filters by source namespace, not by database).
+# Ingress from the application namespace and from the isolation Job, which must reach the instance to
+# close the database (filters by source, not by database).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: pg-shared-homelab-$app, namespace: databases}
@@ -432,6 +437,8 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: $ns
+        - matchLabels:
+            app.kubernetes.io/name: pg-shared-homelab-$app-isolation
       toPorts:
         - ports:
             - {protocol: TCP, port: "5432"}
