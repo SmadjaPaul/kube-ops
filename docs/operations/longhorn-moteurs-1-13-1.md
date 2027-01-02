@@ -1,6 +1,6 @@
 # Longhorn : moteurs des volumes de 1.12.1 vers 1.13.1 (PLT-1114)
 
-Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour **en ligne** du volume d'index Karakeep, accord de po du 01/01 à 22:48 UTC) a été exécutée le 02/01 à 06:04 UTC : `PASS` (section « Résultat de la phase 0 bis »). Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
+Statut : **BROUILLON, la PR elle-même ne change aucun fichier de configuration du cluster.** Relevé du 2027-01-01, 17:50 UTC (`date -u` : 17:50:49 au début de la mesure des volumes, 17:50:51 à la fin ; niveau `RUNTIME`, lecture seule). Deux essais réels ont eu lieu le 01/01 avec l'accord de po (phase 0) : volumes jetables créés puis supprimés (18:05 et 22:28 UTC, moteur 1.13.1 imposé par Longhorn à la création : `BLOCKED`), et mise à jour **hors ligne** du volume reconstructible `pvc-aca051a0-7332-49c7-9167-212a10eaf362` (cache CI tf-plugin) à 22:29 UTC, `PASS` partiel (sections « Résultat »). Aucun autre volume n'a été modifié. La phase 0 bis (mise à jour **en ligne** du volume d'index Karakeep, accord de po du 01/01 à 22:48 UTC) a été exécutée le 02/01 à 06:04 UTC : `PASS` (section « Résultat de la phase 0 bis »). La phase 1 (accord de po du 02/01 à 12:27 UTC, sans `trivy`) a été exécutée le 02/01 de 13:26 à 13:34 UTC : `PASS`, 60 volumes sur 60 (section « Résultat de la phase 1 »). Chaque phase exige l'accord nommé de Paul avec le numéro de cette PR, **phase par phase** : l'accord de la phase 0 n'ouvre pas la phase 1.
 
 ## Conclusion
 
@@ -626,6 +626,32 @@ Volume : `pvc-ea952b64-42d9-42ac-b65d-585f2474e0f9` (PVC `meilisearch-data-meili
 **Nettoyage.** Écrivain arrêté, `/meili_data/pouls-essai.log` et `/tmp/pouls.pid` supprimés (`ls /meili_data` : `data.ms`, `dumps`, `lost+found`), flux de surveillance sur la Mac arrêté (0 processus). Instantané : suppression demandée par son nom à 06:16:08 après contrôle du volume et de l'étiquette ; Longhorn l'a marqué `markRemoved`, mais il est encore listé à 06:25 (`readyToUse` faux, 52 Mo, parent `system-backup-03bf303156f5431e`, volume-head comme enfant). **En purge** ; finalizer non touché. Recontrôles en lecture seule prévus 30 minutes et 2 heures après.
 
 **Ce que ce résultat prouve, et ce qu'il ne prouve pas.** Prouvé (1 réplica, 1 nœud, volume de 5 Gio avec 0,27 Gio écrits, 1 écrivain léger) : la mise à jour en ligne par `spec.image` réussit sans redémarrage du Pod, avec une pause d'écriture de 2 s au plus. `NOT_PROVEN` : le comportement sous charge d'écriture réelle ; les gros volumes (durée de la mise à jour, pause) ; les volumes de bases de données et leurs WAL (`fsync` et transactions en cours) ; le cas de plusieurs volumes en série ; le retour au moteur 1.12.1 ; l'attachement du cache tf-plugin sous 1.13.1 par un runner. Avant la phase 1 : accord nommé de po.
+
+#### Résultat de la phase 1 (2027-01-02, 13:26 à 13:34 UTC) : `PASS`, 60 volumes sur 60
+
+Accord nommé de po : carte du 02/01 à 12:27 UTC, « phase 1 complète » sans `trivy` (sorti du périmètre : 13,75 Gio écrits sur 5 Gio provisionnés). Périmètre exact : les 50 volumes détachés en moteur 1.12.1 (partie A, mise à jour hors ligne), puis 10 volumes attachés `healthy` (partie B, mise à jour en ligne), par lots de 5 au plus, noms explicites relus juste avant le départ. Exécution avec l'identité opérateur (`just kubectl`), méthode de la section « Identité et commandes d'exécution » : `patch` de `spec.image` vers `docker.io/longhornio/longhorn-engine:v1.13.1`, puis attente de l'état final. Niveau de preuve `RUNTIME`.
+
+**Porte d'entrée.** Départ à 13:26 UTC après 3 relevés ouverts (13:21, 13:23, 13:25 : 0 runner, CPU 29 à 43 %, mémoire demandée 82 %). Avant chaque lot de 5 : relevé des runners, du CPU, de la mémoire demandée et des Pods `Pending` (runners 0, CPU 24 à 40 %, mémoire demandée 82 %, 0 `Pending`). Argo sans synchro, aucune sauvegarde ni maintenance Kopia active. Les PR voisines kube-ops#3569, #3571 et #3576 étaient ouvertes, rien d'appliqué ; aucun volume Longhorn en suppression.
+
+| Partie | Volumes | Méthode | Durée |
+|---|---|---|---|
+| A | 50 détachés (56,8 Gio écrits, 503 Gio provisionnés) | hors ligne, 10 lots de 5 | 13:26:33 à 13:31:38 (5 min), 4 à 5 s par volume |
+| B | 10 attachés : `ntfy-data`, `recos-data`, `data-mosquitto-0`, `headwind-mdm-data`, `open-connector-data`, `changedetection-data`, `rustical-data-bulk` (`rustical-pilot`), `vikunja-files`, `trek-data`, `postmill-valkey` | en ligne, 2 lots de 5 | 13:32:01 à 13:34:09 (2 min 08), 10 à 12 s par volume |
+
+Durée totale 7 min 36 (estimation du document : 45 à 60 min). Aucun `degraded`, aucun `faulted`, aucun volume sauté, aucun dépassement de 10 minutes. État final de chaque volume : moteur 1.13.1, `healthy attached` (B) ou `unknown detached` (A).
+
+**Contrôle des Pods de la partie B.** Pour chaque volume, UID du Pod et nombre de redémarrages relevés avant et après : identiques pour les 10 (`vikunja` reste à 3 redémarrages, valeur d'avant).
+
+| Compteur | Avant (02/01 12:27 UTC) | Après (13:34 UTC) |
+|---|---|---|
+| Volumes en 1.12.1 attachés `healthy` | 63 | 53 |
+| Volumes en 1.12.1 détachés | 50 | 0 |
+| Volumes en 1.13.1 attachés `healthy` | 5 | 14 |
+| Volumes en 1.13.1 détachés | 3 | 54 |
+| `refCount` de l'image 1.12.1 | 342 (01/01 22:30 UTC) | 159 |
+| `refCount` de l'image 1.13.1 | 12 (01/01 22:30 UTC) | 204 |
+
+**Limites.** Aucune pause d'écriture n'a été mesurée en phase 1 (aucun écrivain d'essai) ; aucun Pod n'a redémarré. `NOT_PROVEN` : le comportement en ligne sous charge d'écriture réelle, pour les volumes de données, les gros volumes et les bases avec WAL (phases 2 à 4 non lancées). Il reste 53 volumes attachés en 1.12.1, dont `trivy`. Chaque phase suivante exige un accord nommé de po. L'instantané `avant-moteur-1-13-1-meili` était encore en purge à 13:34 UTC (7 h 30 après la demande de suppression) ; son finalizer n'a pas été touché.
 
 #### Charge du nœud : ce que « 94 % de CPU » et « mémoire pleine » signifient pour les phases 1 à 4
 
