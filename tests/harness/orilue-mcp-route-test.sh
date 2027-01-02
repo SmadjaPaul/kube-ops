@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PLT-1185 : route /orilue/mcp preparee, pas en service (docs/operations/orilue-mcp.md).
-# 1. Verrous : serveur, identites, route. Tant qu'un verrou est ferme, aucune source Argo CD ni kustomization n'atteint
+# 1. Verrous : comptes, serveur, identites, route. Tant qu'un verrou est ferme, aucune source Argo CD ni kustomization n'atteint
 #    ses fichiers et aucun autre fichier ne nomme ses objets. Chaque etape du runbook ouvre le sien.
 # 2. Chaine d'identites : Paul seul, aucune connexion directe au client que lit Orilue, 10 minutes, `act` fixe.
 # 3. Avec AGENTGATEWAY_BIN (version epinglee) : la route prete est jouee par la vraie passerelle, amonts factices.
@@ -13,10 +13,11 @@ import base64, json, os, pathlib, posixpath, re, shutil, socket, subprocess, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # True = en service. Une etape du runbook = une PR = un verrou, dans cet ordre.
-OPEN = {"serveur": False, "identites": False, "route": False}
+OPEN = {"comptes": True, "serveur": False, "identites": False, "route": False}
 BASE = "k8s/optional/orilue-mcp"
 BEFORE_30 = "9ae490950cb1675dd7c65104c5cf7388b93561fe"  # image sans le role orilue_agent_reader
 OWNER = "hermes-personal-t-6e91c2a8-owner"
+CLUSTER, RBAC = (f"k8s/infrastructure/database/pg-shared-homelab/{f}.yaml" for f in ("cluster", "eso-k8s-reader-rbac"))
 EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
 
 
@@ -28,10 +29,11 @@ Loader.add_multi_constructor("!", lambda l, s, n: [s, *l.construct_sequence(n, d
 
 
 # Noms qui trahissent une copie hors du dossier, par etape.
-WORDS = {"serveur": r"orilue-mcp(?!/(auth|gateway))|orilue--?_?mcp_?-?(reader|writer)",
+WORDS = {"comptes": r"orilue(--|_)mcp[-_](reader|writer)|orilue-mcp/database(?!-)",
+         "serveur": r"orilue-mcp(?!/(auth|gateway|database(?!-)))",
          "identites": r"mcp-orilue|orilue-agent|mcp-gateway--orilue|MCP_ORILUE|orilue-mcp/auth",
          "route": r"/orilue/mcp|mcp-gateway-orilue|orilue-mcp/gateway"}
-PARTS = {"auth": "identites", "gateway": "route"}
+PARTS = {"database": "comptes", "auth": "identites", "gateway": "route"}
 GONE = {"{{.path.path}}", "{{path}}"}  # le chemin vient du generateur, lu a part
 
 
@@ -103,6 +105,15 @@ def analyze(root, opened):
     for stage, is_open in opened.items():
         need(f"verrou-{stage}", is_open == (stage in wired))
     need("ordre", list(opened.values()) == sorted(opened.values(), reverse=True))
+    # Deux comptes, un role chacun, et personne d'autre dans ces roles. Leur mot de passe ne sort de `databases` qu'avec le serveur.
+    if opened["comptes"]:
+        roles = yaml.safe_load((root / CLUSTER).read_text())["spec"]["managed"]["roles"]
+        base_role = {"ensure": "present", "superuser": False, "createdb": False, "createrole": False}
+        need("comptes", [r for r in roles if re.search("orilue_(mcp|agent|direction)", str(r))] == [
+            *({"name": n, **base_role, "login": False} for n in ("orilue_direction_writer", "orilue_agent_reader")),
+            *({"name": f"orilue_mcp_{n}", **base_role, "login": True, "inRoles": [r], "passwordSecret": {"name": f"pg-orilue--mcp-{n}"}}
+              for n, r in (("reader", "orilue_agent_reader"), ("writer", "orilue_direction_writer")))])
+        need("mot-de-passe", ("pg-orilue--mcp-" in (root / RBAC).read_text()) == opened["serveur"])
     # Une copie en service reste celle que ce test juge.
     if opened["identites"]:
         copy = root / "k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml"
@@ -174,6 +185,9 @@ def refused(code, file, old, new, opened=dict.fromkeys(OPEN, False)):
         root = pathlib.Path(work)
         for folder in (BASE, "k8s/optional/orilue-api"):
             shutil.copytree(folder, root / folder)
+        (root / CLUSTER).parent.mkdir(parents=True)
+        for file_ in (CLUSTER, RBAC):
+            shutil.copy(file_, root / file_)
         path = root / file
         path.parent.mkdir(parents=True, exist_ok=True)
         text = path.read_text() if path.exists() else ""
@@ -190,7 +204,14 @@ if errors:
 blue, staged = f"{BASE}/auth/authentik-blueprint.staged.yaml", f"{BASE}/gateway/route.staged.yaml"
 argo = "k8s/bootstrap/argocd-root/x.yaml"
 refused("verrou-serveur", "k8s/applications/platform/orilue/kustomization.yaml", "", "resources: [../../../optional/orilue-mcp]")
-refused("verrou-serveur", "k8s/infrastructure/database/x/kustomization.yaml", "", "resources: [../../../optional/orilue-mcp/database]")
+refused("verrou-serveur", "k8s/infrastructure/database/x/kustomization.yaml", "", "resources: [../../../optional/orilue-mcp/database-network]")
+refused("verrou-comptes", "k8s/infrastructure/database/x/kustomization.yaml", "", "resources: [../../../optional/orilue-mcp/database]")
+ACCOUNTS = dict.fromkeys(OPEN, False) | {"comptes": True}
+refused("comptes", CLUSTER, "inRoles: [orilue_agent_reader]", "inRoles: [orilue_agent_reader, orilue_direction_writer]", ACCOUNTS)
+refused("comptes", CLUSTER, "inRoles: [orilue_direction_writer]", "inRoles: [orilue_runtime]", ACCOUNTS)
+refused("comptes", CLUSTER, "inRoles: [orilue_runtime]", "inRoles: [orilue_runtime, orilue_agent_reader]", ACCOUNTS)
+refused("comptes", CLUSTER, "passwordSecret: {name: pg-orilue--mcp-reader}", "passwordSecret: {name: pg-orilue}", ACCOUNTS)
+refused("mot-de-passe", RBAC, "- pg-orilue--api", "- pg-orilue--mcp-reader\n      - pg-orilue--api", ACCOUNTS)
 refused("verrou-identites", "k8s/infrastructure/auth/authentik/extra/kustomization.yml", "", "resources: [../../../../optional/orilue-mcp/auth]")
 refused("verrou-identites", "k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml", "", "client_id: orilue-agent")
 refused("verrou-route", "k8s/applications/platform/mcp-gateway/config.yaml", "", "path: {exact: /orilue/mcp}")
@@ -203,9 +224,9 @@ for pattern in ("k8s/optional/*", "k8s/optional/orilue-m*", "k8s/*/*", "k8s/**",
     refused("verrou-serveur", argo, "", f"kind: ApplicationSet\nspec: {{generators: [{{git: {{directories: [{{path: '{pattern}'}}]}}}}]}}")
 refused("verrou-serveur", "k8s/x/x.json", "", '{"kind": "Application", "spec": {"sources": [{"path": "k8s/optional/*"}]}}')
 refused("verrou-serveur", "k8s/x/x.tmpl", "", "kind: Application\n{{ range }}\n  path: k8s/optional/*\n")
-refused("ordre", argo, "", "x: 1", {"serveur": False, "identites": True, "route": False})
+refused("ordre", argo, "", "x: 1", ACCOUNTS | {"identites": True})
 tag = re.search(r"orilue-api:[0-9a-f]{40}", open(f"{BASE}/deployment.yaml").read()).group()
-refused("old-image", f"{BASE}/deployment.yaml", tag, f"orilue-api:{BEFORE_30}", {"serveur": True, "identites": False, "route": False})
+refused("old-image", f"{BASE}/deployment.yaml", tag, f"orilue-api:{BEFORE_30}", ACCOUNTS | {"serveur": True})
 refused("one-process", f"{BASE}/deployment.yaml", "replicas: 1", "replicas: 2")
 refused("server-env", f"{BASE}/deployment.yaml", "DELEGATED_PARTIES", "AUTHORIZED_PARTIES")
 refused("agent-grant", blue, "client_id: orilue-agent", "client_id: orilue-agent\n      grant_types: [client_credentials]")
