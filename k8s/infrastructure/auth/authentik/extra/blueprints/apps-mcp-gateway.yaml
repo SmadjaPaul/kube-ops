@@ -147,8 +147,7 @@ entries:
       description: >-
         Lire et modifier les recettes communes à toute la famille, et le plan de repas et les listes de courses de ton
         foyer (créer, ajouter, cocher), sans rien supprimer. Ce que ton
-        assistant lit est envoyé au modèle de ton assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce
-        modèle échoue, Claude (Anthropic).
+        assistant lit est envoyé au fournisseur de son modèle (MiniMax).
       expression: |
         try:
             from authentik.admin.utils import get_system_settings
@@ -198,10 +197,9 @@ entries:
       scope_name: photos_edition
       description: >-
         Chercher tes photos, leurs lieux et leurs albums, créer et modifier des albums, ajouter des photos à un album,
-        changer la description, la date, le lieu, la note ou le favori d'une photo, sans rien supprimer ni partager.
+        changer la description, la note ou le favori d'une photo, sans rien supprimer ni partager.
         Les photos d'un partenaire ou d'un album partagé que tu vois sont concernées. Ce que ton assistant lit et écrit
-        est envoyé au modèle de ton assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle
-        échoue, Claude (Anthropic).
+        est envoyé au fournisseur de son modèle (MiniMax).
       expression: |
         return {"photos_edition": True}
   # « Ma musique » (assistants-musique.md) : portée à part ; la page de consentement nomme l'envoi au fournisseur du modèle.
@@ -213,8 +211,7 @@ entries:
       scope_name: musique
       description: >-
         Lire ta bibliothèque de musique dans Polyfin et créer ou compléter tes playlists, sans rien supprimer ni
-        retirer. Les noms de titres, d'artistes et de playlists sont envoyés au modèle de ton assistant : d'abord
-        DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic).
+        retirer. Les noms de titres, d'artistes et de playlists sont envoyés au fournisseur de son modèle (MiniMax).
       expression: |
         return {"musique": True}
   - id: mcp_sante_scope
@@ -236,8 +233,7 @@ entries:
       scope_name: voyages
       description: >-
         Lire tes voyages dans TREK et les remplir jour par jour (lieux, réservations, budget, bagages, tâches), sans rien
-        supprimer ni partager. Les textes de tes voyages, y compris ceux de tes proches, sont envoyés au modèle de ton
-        assistant : d'abord DeepSeek-Flash, servi par l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic).
+        supprimer ni partager. Les textes de tes voyages, y compris ceux de tes proches, sont envoyés au fournisseur de son modèle (MiniMax).
       expression: |
         return {"voyages": True}
   - id: mcp_fantomes_scope
@@ -249,8 +245,7 @@ entries:
       description: >-
         Lire ta Chasse aux fantômes (sociétés, demandes, traces, protection, adresses que tu as déclarées) et préparer le
         travail : jamais confirmer ni envoyer une lettre, jamais ajouter une adresse à chercher. Les textes de tes lettres,
-        des réponses reçues et des traces sont envoyés au modèle de ton assistant : d'abord DeepSeek-Flash, servi par
-        l'abonnement MiniMax ; si ce modèle échoue, Claude (Anthropic). Une recherche lancée envoie l'adresse complète à un
+        des réponses reçues et des traces sont envoyés au fournisseur de son modèle (MiniMax). Une recherche lancée envoie l'adresse complète à un
         moteur qui interroge des sites tiers.
       expression: |
         return {"fantomes": True}

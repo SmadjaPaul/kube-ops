@@ -4,3 +4,4 @@ postMerge: notify
 preview: false
 extraPaths:
   - k8s/optional/orilue-api
+  - k8s/optional/orilue-mcp

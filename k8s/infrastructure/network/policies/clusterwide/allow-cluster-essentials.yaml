@@ -24,6 +24,8 @@ spec:
           - immich-mcp
           # PLT-1179: Orilue read API (k8s/optional/orilue-api/networkpolicy.yaml): its own DNS list, no API server, no LAN.
           - orilue-api
+          # PLT-1185: same for the Orilue agent tools (k8s/optional/orilue-mcp/networkpolicy.yaml).
+          - orilue-mcp
           # « Mes photos » : the key tasks hold the seed and database credentials. Their own policy (DNS to kube-dns and
           # the Immich database, nothing else) is their whole egress: no DNS "*", no Kubernetes API, no 10.0.0.0/8.
           # Guarded by tests/harness/immich-assistant-test.sh.
