@@ -489,7 +489,8 @@ done
 # and its contract test carry the detail.
 jq -e '
   [.panels[] | select(.title == "Estimated cost per model (estimation, not an invoice)") | .targets[].expr] as $exprs |
-  ($exprs | length == 18) and
+  ($exprs | length == 21) and
+  ($exprs | any(test("code/essai-opencode\\|deepseek-v4.1-flash"))) and
   ($exprs | any(test("\\* 4 / 1000000"))) and
   ($exprs | any(test("\\* 20 / 1000000"))) and
   ($exprs | any(test("\\* 0.20 / 1000000"))) and

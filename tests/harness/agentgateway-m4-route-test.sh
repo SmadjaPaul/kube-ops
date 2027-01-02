@@ -121,7 +121,7 @@ jq -rn \
   # 3. Le credential de l abonnement existant, par reference d environnement.
   [ check(([ $routed[] | select(.name == $alias) | .params.apiKey ] | unique) != ["$MINIMAX_API_KEY"];
           "the M4 aliases do not reuse the existing MiniMax subscription credential"),
-    check(([ $models[] | .params.apiKey | envvar ] | unique | sort) != ["ANTHROPIC_UPSTREAM_API_KEY", "MINIMAX_API_KEY"];
+    check(([ $models[] | .params.apiKey | envvar ] | unique | sort) != ["ANTHROPIC_UPSTREAM_API_KEY", "MINIMAX_API_KEY", "OPENCODE_GO_API_KEY"];
           "the models cite a credential variable other than the existing ones"),
     check(([ $models[] | .params.apiKey | select(test("^\\$") | not) ] | length) != 0;
           "a model carries a literal credential instead of an environment reference") ] +
