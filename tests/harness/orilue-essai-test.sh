@@ -58,4 +58,6 @@ deux "deux places de plus que les personnes connues" 0 '^OUTIL allow --spaces 3 
 ECHOUE=deux deux "une personne voit l'autre" 1 ORILUE_NETTOYAGE=PASS 1
 ECHOUE=reste deux "la coupure ne tient pas" 1 ORILUE_NETTOYAGE=PASS 1
 OUVERTS=1 deux "deja ouvert aux proches" 1 '^ARRET' 0
-echo "ORILUE_ESSAI_TEST=PASS cas=12"
+PATH="$work/bin:$PATH" ORILUE="$work/orilue" PYTHON=python3 bash scripts/orilue-essai.sh paul-lecture >"$work/sortie" 2>&1 || true
+grep -qx 'OUTIL open --rights context.read --days 1 --apply' "$work/sortie" || { echo "ORILUE_ESSAI_TEST=FAIL paul-lecture"; cat "$work/sortie"; exit 1; }
+echo "ORILUE_ESSAI_TEST=PASS cas=13"

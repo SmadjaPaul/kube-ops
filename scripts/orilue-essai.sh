@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PLT-1185, PLT-1207 : essais d'Orilue par l'agent, etapes 4 et 5 de docs/operations/orilue-mcp.md. Pour un agent admin sous mandat.
 #   cd homelab-infra && ORILUE=<clone d'Orilue> PYTHON=<python avec psycopg> bash ../kube-ops/scripts/orilue-essai.sh GESTE
-# GESTE : membres | fictive | deux [family] | nettoyer | paul-montrer | paul-ouvrir | paul-couper
+# GESTE : membres | fictive | deux [family] | nettoyer | paul-lecture | paul-montrer | paul-ouvrir | paul-couper
 #         proches-montrer N | proches-ouvrir N | proches-fermer | personne-couper COMPTE | personne-rouvrir COMPTE
 # Identites et jeton restent dans un dossier temporaire aux droits 700, supprime a la sortie ; rien n'en est affiche.
 set -euo pipefail
@@ -85,7 +85,7 @@ case "${1:-}" in
   deux)
     journaux
     ouverts="$(base <<<"SELECT count(*) FROM orilue.agent_opening;")"
-    [ "$ouverts" = 0 ] || { echo "ARRET : premiers appels deja permis, essai a jouer avant proches-ouvrir" >&2; exit 1; }
+    [ "$ouverts" = 0 ] || { echo "ARRET : premiers appels deja permis : jouer avant proches-ouvrir ; apres un essai interrompu, proches-fermer puis nettoyer" >&2; exit 1; }
     for rang in 2 1; do # l'espace de la personne 1 reste dans $WORK/space : c'est elle qui sera coupee
       identites "fictive $rang ${2:-}"
       mv "$WORK/jeton" "$WORK/jeton.$rang"
@@ -105,6 +105,8 @@ case "${1:-}" in
   proches-fermer) premiers_appels forbid --apply ;;
   personne-couper) identites "compte ${2:?compte Authentik}"; espace close --apply ;;
   personne-rouvrir) journaux; identites "compte ${2:?compte Authentik}"; espace open --rights "context.read direction.write" --days 90 --apply ;;
+  # Lecture seule, 24 heures : la carte d'accord se verifie ainsi sans qu'aucune ecriture soit possible.
+  paul-lecture) journaux; identites paul; espace open --rights "context.read" --days 1 --apply ;;
   paul-montrer) journaux; identites paul; espace open --rights "context.read direction.write" --days 90 ;;
   paul-ouvrir) journaux; identites paul; espace open --rights "context.read direction.write" --days 90 --apply ;;
   paul-couper) identites paul; espace close --apply ;;

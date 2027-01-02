@@ -19,7 +19,9 @@ entries:
       name: "MCP gateway: orilue"
       scope_name: orilue
       description: >-
-        Lire ton cap et tes mesures dans Orilue, et les modifier après ton accord ; ce que ton assistant lit est envoyé au fournisseur de son modèle
+        Lire ton cap et tes mesures dans Orilue, et les modifier quand tu le demandes ; l'ancien texte est gardé. Ton assistant
+        peut le faire sans te redemander : pour valider chaque changement, mets modifier et annuler sur « Demander » dans
+        Autorisations des outils, avant ta première demande. Ce que ton assistant lit est envoyé au fournisseur de son modèle.
       expression: 'return {"orilue": True}'
   - id: mcp_orilue_provider
     model: authentik_providers_oauth2.oauth2provider

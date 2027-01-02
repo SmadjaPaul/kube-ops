@@ -186,19 +186,21 @@ personne : `PASS`, et cet espace ne change pas. Sur la plateforme : `NOT_TESTED`
 | # | Qui | Geste | Attendu |
 |---|---|---|---|
 | 1 | agent | `curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://mcp.smadja.dev/orilue/mcp` | `401` |
-| 2 | agent | `bash $E paul-montrer` | `space: created`, `SHOWN nothing was written` |
-| 3 | agent | `bash $E paul-ouvrir` | les mêmes lignes, `APPLIED`. Délégation de 90 jours |
-| 4 | Paul | Rakazo, https://ai.smadja.dev/app?mcp, « Ajouter un serveur » : nom « Mon cap », « Moi uniquement », `https://mcp.smadja.dev/orilue/mcp`, puis « Connecter OAuth » et accepter | connecté, cinq outils. Aucune clé à coller |
-| 5 | Paul | « Autorisations des outils » du serveur : `modifier` et `annuler` sur **« Demander »** | réglage gardé |
-| 6 | Paul | « Lis mon cap. » | réponse, cap vide au premier essai |
-| 7 | Paul | « Crée un objectif : essai. » et **refuser** la carte | rien n'est écrit : « Lis mon cap » le montre |
-| 8 | Paul | la même demande, accepter ; puis faire changer le texte, puis « Annule » | une carte par écriture ; le premier texte revient |
-| 9 | agent | `just kubectl -n orilue logs deploy/orilue-mcp --since=15m \| grep orilue.access` | `operation=mon_cap`, `modifier`, `annuler`, avec `actor=agent:<délégation>` |
-| 10 | agent | `bash $E paul-couper`, conversation ouverte ; Paul redemande « Lis mon cap » | `delegations revoked: 1` ; l'outil refuse, `status=403` au journal |
-| 11 | agent | `bash $E paul-ouvrir` | `delegation: created`, l'outil répond de nouveau |
+| 2 | agent | `bash $E paul-lecture` | `space: created`, `delegation: context.read`, `APPLIED`. Lecture seule, 24 heures : aucune écriture n'est encore possible |
+| 3 | Paul | Rakazo, https://ai.smadja.dev/app?mcp, « Ajouter un serveur » : nom « Mon cap », « Moi uniquement », `https://mcp.smadja.dev/orilue/mcp`, puis « Connecter OAuth » et accepter | connecté, cinq outils. Aucune clé à coller |
+| 4 | Paul | « Autorisations des outils » du serveur : **mettre** `modifier` et `annuler` sur **« Demander »**, avant toute demande | réglage gardé après rechargement de la page |
+| 5 | Paul | « Lis mon cap. » | réponse, cap vide au premier essai |
+| 6 | Paul | « Crée un objectif : essai. » | **une carte s'affiche** ; la **refuser** |
+| 7 | agent | `just kubectl -n orilue logs deploy/orilue-mcp --since=15m \| grep -c 'operation=modifier'` | `0` : la carte a arrêté la demande. Autre nombre : l'appel est parti sans carte, Orilue l'a refusé (`status=403`). **Ne pas passer au geste 8** ; revoir le 4 |
+| 8 | agent | `bash $E paul-montrer`, puis `bash $E paul-ouvrir` | `delegation: previous one revoked`, `created`, `APPLIED`. Lecture et écriture, 90 jours |
+| 9 | Paul | la même demande, accepter ; puis faire changer le texte, puis « Annule » | une carte par écriture ; le premier texte revient |
+| 10 | agent | `just kubectl -n orilue logs deploy/orilue-mcp --since=15m \| grep orilue.access` | `operation=mon_cap`, `modifier`, `annuler`, avec `actor=agent:<délégation>` |
+| 11 | agent | `bash $E paul-couper`, conversation ouverte ; Paul redemande « Lis mon cap » | `delegations revoked: 1` ; l'outil refuse, `status=403` au journal |
+| 12 | agent | `bash $E paul-ouvrir` | `delegation: created`, l'outil répond de nouveau |
 
-« Demander » est la seule barrière avant une écriture, et elle est dans Rakazo : ni la passerelle ni Orilue ne peuvent l'imposer. Le mode
-d'approbation **« Ne jamais demander »** l'ignore : ne pas l'activer sur ce compte. Ne pas choisir « Toujours autoriser » sur une carte.
+**Sans le geste 4, rien ne promet une carte.** Rakazo v0.43.0 (code lu) : un outil sans règle suit le mode du compte, « Auto » par défaut, où un
+modèle peut laisser passer une écriture sans carte ([détail](modifier-assistant.md#demande-daccord-dans-lassistant)). Ni la passerelle ni Orilue
+ne peuvent l'imposer. Ne choisir ni « Toujours autoriser » sur une carte, ni le mode « Ne jamais demander » sur ce compte.
 
 L'objectif d'essai de Paul reste dans son historique : Orilue n'efface pas une ligne seule. Tout effacer, avec son accord écrit :
 [erase-person.md](https://github.com/SmadjaPaul/Orilue/blob/main/docs/runbooks/erase-person.md). Renouveler avant 90 jours : `bash $E paul-ouvrir`.
@@ -212,6 +214,9 @@ L'objectif d'essai de Paul reste dans son historique : Orilue n'efface pas une l
 | `orilue-essai.sh proches-fermer` | aucun nouvel espace ne s'ouvre et aucune délégation ne se renouvelle ; personne n'est coupé |
 | Sortir la personne du groupe du propriétaire | plus d'échange ; la passerelle réutilise le jeton gardé 5 minutes au plus, et il expire en 10. Coupe aussi ses autres routes |
 | Retirer la route de `config.yaml` | tout le monde, après synchronisation |
+
+**Couper d'abord, sortir du groupe ensuite.** `personne-couper` ne trouve qu'un membre d'un des deux groupes. Sortie avant la coupure, la personne
+n'obtient plus de jeton, mais sa délégation reste : remise dans le groupe avant l'échéance, elle retrouverait l'accès.
 
 Retour arrière des étapes : **la route d'abord, les identités ensuite**. Annuler les identités pendant que la route existe ne supprime rien dans
 Authentik (un blueprint retiré laisse ses objets), mais la passerelle dépendrait de clients que Git ne décrit plus. Pour les supprimer :
