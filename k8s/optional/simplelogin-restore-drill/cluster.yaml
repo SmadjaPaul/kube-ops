@@ -1,0 +1,36 @@
+# Restauration isolée de simplelogin/simplelogin-db (OKE) depuis R2 (dernier
+# point disponible : base backup + WAL). Pas d'archiveur WAL (spec.plugins absent) :
+# le drill n'écrit rien dans R2. Même image que la production (18.4).
+# Jamais la base vivante : aucune référence au namespace simplelogin d'OKE.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: simplelogin-restore
+  namespace: simplelogin-restore-drill
+  labels:
+    backup.smadja.dev/restore-drill: "true"
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+  bootstrap:
+    recovery:
+      source: simplelogin-live
+      database: simplelogin
+      owner: simplelogin
+      # Pas de secret : CNPG génère simplelogin-restore-app pour le drill.
+  externalClusters:
+    - name: simplelogin-live
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: simplelogin-r2-ro
+          serverName: simplelogin-db
+  storage: {size: 10Gi, storageClass: longhorn-fast}
+  walStorage: {size: 5Gi, storageClass: longhorn-fast}
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  monitoring:
+    enablePodMonitor: false
+  affinity:
+    enablePodAntiAffinity: false

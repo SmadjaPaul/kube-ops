@@ -47,13 +47,15 @@ Le NSG des pods d'OKE admet TCP 993 (lecture IMAP) et 587 (envoi) vers Internet,
 - Migrations `alembic upgrade head` jusqu'à `d4f7a1b9e620`, `/health` 200, cinq pods Running.
 - Réception : Migadu → `relais@` → relais → `email_handler` → boîte de po ; le gouverneur a envoyé 1 message sur un budget de 14.
 - Rejet : adresse inconnue `550 SL E515 Email not exist`, message déplacé vers `Rejetes`.
-- Sauvegarde : Backup `completed` (objets R2 NOT_PROVEN tant que la restauration n'a pas lu l'archive).
+- Sauvegarde : Backup `completed` ; son archive R2 a été lue par la restauration ci-dessous.
+- Création d'alias par l'API : `POST /api/alias/random/new` crée un alias. `GET /api/v5/alias/options` renvoyait 500 (cache `tldextract` en lecture seule).
+- Réponse depuis un alias : ÉCHEC le 01/01. Migadu n'écrit pas `Return-Path`, le relais passait `<>` et SimpleLogin jetait la réponse (`SL E206`). Correctif : repli sur `From` pour une vraie réponse seulement. À reprouver au runtime.
 - Champs relevés : `User.random_alias_suffix`, `alias_generator`, `sender_format`, `default_mailbox_id`, `disabled` ; `AliasSuffixEnum` word=0 random_string=1 ; `AliasGeneratorEnum` word=1 uuid=2.
 - Défauts corrigés au démarrage : `EMAIL_SERVERS_WITH_PRIORITY`, pilote `psycopg` v3, `GNUPGHOME`, `alembic`, NSG.
 
 ## Non prouvé (NOT_TESTED)
 
-- Réponse depuis l'alias, alias créé par l'API, en-têtes de la réponse (l'adresse de po ne doit pas y paraître), restauration (`RESTORE_PROOF`), passage du CronJob `simplelogin-reconcile` (champs `random_alias_suffix` et `alias_generator` relevés, jamais écrits).
+- Réponse depuis l'alias et ses en-têtes (l'adresse de po ne doit pas y paraître), passage du CronJob `simplelogin-reconcile` (champs `random_alias_suffix` et `alias_generator` relevés, jamais écrits).
 - Migadu : en-tête qui porte l'adresse d'origine après la règle `*` (le relais essaie `X-Original-To`, `Delivered-To`,
   `Envelope-To`, puis `To` et `Cc`) ; expéditeur d'enveloppe accepté (le gouverneur impose `relais@`, ce qui perd le routage des rebonds).
 - Plan Micro : 200 réceptions et 20 envois par jour sont étroits pour 50 personnes ; Mini probable.
@@ -61,10 +63,18 @@ Le NSG des pods d'OKE admet TCP 993 (lecture IMAP) et 587 (envoi) vers Internet,
 
 ## Avant de vraies données
 
-- [ ] `RESTORE_PROOF=PASS` : base restaurée hors Oracle, copie relue.
+- [x] `RESTORE_PROOF=PASS` : base restaurée hors Oracle (voir « Restauration hors Oracle »).
 - [x] Réception réelle : un message à `x@al.smadja.dev` arrive dans la boîte de la personne (01/01, RUNTIME).
 - [ ] Envoi réel : une réponse par l'alias part avec l'alias comme expéditeur.
 - [ ] Accord de po sur le quota (100 alias par personne, proposé) et sur l'entrée publique.
+
+## Restauration hors Oracle (PRD-236)
+
+L'espace gratuit d'Oracle est plein (200 Go sur 200) : une copie restaurée ne tient pas sur OKE à côté de la base vivante. L'essai se fait sur le homelab, avec `k8s/optional/simplelogin-restore-drill` (jeton R2 en lecture seule `R2_SIMPLELOGIN_RESTORE_RO_*`, image PostgreSQL identique à la production, sans archiveur WAL, règle réseau fermée). Rejeu : un agent mandaté applique ce dossier, attend `job/simplelogin-restore-verify` (ligne `SIMPLELOGIN_RESTORE=PASS`), compare les comptages avec la base vivante (lecture seule), puis supprime ce seul espace et ses volumes Longhorn avant la sauvegarde nocturne de Longhorn. Les PV `Retain` se relèvent par leur `claimRef` avant toute suppression.
+
+Essai du 01/01/2027, 23:02 à 23:03 UTC (RUNTIME, session Mac) : `users=1 alias=6 mailbox=1 email_log=3 gouverneur_file=0 alembic=d4f7a1b9e620`, identique à la base vivante d'OKE. Durée : environ 1 min 30 s pour quelques Mo. Limite : comptages et schéma, pas de comparaison ligne à ligne.
+
+RESTORE_PROOF=PASS cluster=simplelogin/simplelogin-db date=2027-01-01
 
 ## Retour arrière
 
