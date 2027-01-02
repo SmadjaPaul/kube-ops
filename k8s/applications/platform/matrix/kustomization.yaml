@@ -10,6 +10,7 @@ resources:
   - database-synapse-r2.yaml
   - database-mas-r2.yaml
   - database-scheduled-backups.yaml
+  - sauvegarde-avant-longhorn.yaml
   - media-pvc.yaml
   - externalsecret.yaml
   - httproutes.yaml
