@@ -460,9 +460,9 @@ data:
               # Longer than for personal/rakazo: a family request often passes 64 KiB and is then not replayed, so
               # each new try of an exhausted quota may show one error.
               duration: 300s
-        # PLT-1208: backup on an exhausted MiniMax quota only: Muse Ember 1.1 of the OpenCode Go subscription (no
-        # training, 30 days retention). Go translates chat completions to the model's own API; NOT_TESTED with images.
-        - name: personal/famille-muse
+        # PLT-1208: backup on an exhausted MiniMax quota only: DeepSeek V4.1 Flash of the OpenCode Go subscription
+        # (announced 0 days retention). Go asks the region "Global" for it (Settings > Privacy). Images NOT_TESTED.
+        - name: personal/famille-secours
           visibility: internal
           provider:
             custom:
@@ -470,7 +470,7 @@ data:
                 - type: completions
           params:
             baseUrl: https://opencode.ai/inference/go/openai/v1
-            model: muse-ember-1.1
+            model: deepseek-v4.1-flash
             apiKey: "${OPENCODE_GO_API_KEY:-}"
           requestHeaders:
             set:
@@ -550,7 +550,7 @@ data:
             failover:
               targets:
                 - {model: personal/famille-minimax, priority: 0}
-                - {model: personal/famille-muse, priority: 1}
+                - {model: personal/famille-secours, priority: 1}
     # PLT-985: replays the request refused by DeepSeek-Flash (429, 402) on Claude. Without it, only the next request is served.
     # Status codes only: this route serves every key, and an expression that reads the response body would hold
     # back their streams. An invalid request (400) is no longer replayed: it stays visible. The gateway replays bodies up to 64 KiB only.
@@ -630,7 +630,7 @@ spec:
       # Bump when the config or envFrom secret contract changes so the
       # process starts with the current runtime configuration.
       annotations:
-        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-1101-default-deepseek-v1-plt-978-sentinel-retired-librechat-hermes-retired-v1-review-gate-5m-v1-famille-deepseek-flash-v1-review-deepseek-v1-plt-985-rakazo-deepseek-first-v1-rakazo-images-v1-plt-1208-opencode-famille-v2
+        checksum/agentgateway-runtime: plt-775-personal-default-m4-v1-review-gate-key-v1-plt-768-review-default-v1-plt-746-engineering-default-v1-plt-909-code-strong-v1-plt-985-rakazo-sonnet-v4-plt-1075-postmill-key-v1-plt-1057-rakazo-famille-v1-plt-959-karakeep-v1-plt-1057-famille-10m-v1-plt-1084-images-v1-plt-1084-postmill-thinking-v2-plt-1101-research-m4-v1-plt-1101-default-deepseek-v1-plt-978-sentinel-retired-librechat-hermes-retired-v1-review-gate-5m-v1-famille-deepseek-flash-v1-review-deepseek-v1-plt-985-rakazo-deepseek-first-v1-rakazo-images-v1-plt-1208-opencode-famille-v3
         # PLT-1115: the persons and their daily cap, copied from the keys above. A changed level or a revoked key
         # restarts the gateway; the test refuses a difference.
         checksum/agentgateway-personnes: p-38a9e05a83a2=200000

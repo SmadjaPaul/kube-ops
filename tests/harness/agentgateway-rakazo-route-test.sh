@@ -6,7 +6,7 @@
 # Le contrat refuse :
 #   - une cle `rakazo` qui admet un autre alias, un alias admis par une autre cle, un budget absent ;
 #   - PLT-1057 : une cle `rakazo-famille` qui admet autre chose que `personal/famille`, un autre fournisseur que
-#     MiniMax puis Muse en secours (PLT-1208), un autre plafond que 10 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
+#     MiniMax puis OpenCode en secours (PLT-1208), un autre plafond que 10 M de jetons par 24 h, ou un modele par defaut de Rakazo autre que `personal/famille` ;
 #   - une cible du repli visible des clients, un ordre autre que DeepSeek-Flash puis Claude ;
 #   - une bascule sur une erreur d'authentification ou une requete invalide ;
 #   - une politique commune qui lit le corps des reponses : elle retiendrait le flux de toutes les cles ;
@@ -162,18 +162,18 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
     check([$c.policies[]?.policy.localRateLimit?.conditional[]? | select(.condition | contains("rakazo-famille")) | del(.condition)]
         == [{type: "requests", maxTokens: 40, tokensPerFill: 40, fillInterval: "24h"}];
       "the images of Rakazo must have one cap of 40 requests per 24 h"),
-    # PLT-1208: MiniMax first; Muse Ember of OpenCode Go only when the MiniMax quota is exhausted.
+    # PLT-1208: MiniMax first; DeepSeek V4.1 Flash of OpenCode Go only when the MiniMax quota is exhausted.
     check([$llm.virtualModels[]? | select(.name == "personal/famille") | .routing.failover.targets[] | [.model, .priority]]
-        == [["personal/famille-minimax", 0], ["personal/famille-muse", 1]];
-      "personal/famille must try DeepSeek-Flash first, then Muse, and nothing else"),
-    check([$llm.models[] | select(.name == "personal/famille-minimax" or .name == "personal/famille-muse")
+        == [["personal/famille-minimax", 0], ["personal/famille-secours", 1]];
+      "personal/famille must try DeepSeek-Flash first, then the OpenCode backup, and nothing else"),
+    check([$llm.models[] | select(.name == "personal/famille-minimax" or .name == "personal/famille-secours")
            | [.visibility, .params.baseUrl, .params.model, .params.apiKey]]
         == [["internal", "https://api.minimax.io/v1", "DeepSeek-Flash", "$MINIMAX_API_KEY"],
-            ["internal", "https://opencode.ai/inference/go/openai/v1", "muse-ember-1.1", "${OPENCODE_GO_API_KEY:-}"]];
-      "the targets of personal/famille must be internal: MiniMax DeepSeek-Flash, then Muse Ember 1.1 (not a Contributor model)"),
+            ["internal", "https://opencode.ai/inference/go/openai/v1", "deepseek-v4.1-flash", "${OPENCODE_GO_API_KEY:-}"]];
+      "the targets of personal/famille must be internal: MiniMax DeepSeek-Flash, then DeepSeek V4.1 Flash of OpenCode Go (not a Contributor model)"),
     check((([$llm.models[] | select(.name == "personal/famille-minimax") | .health.unhealthyExpression] | first // "")
         | gsub("\\s+"; " ") | sub(" $"; "")) == "response.code == 429 || response.code == 402";
-      "only 429 and 402 may send a family request to Muse"),
+      "only 429 and 402 may send a family request to the backup"),
     check($mcp[0] | has("mcp") | not; "MCP targets must be declared on a named route"),
     ( $mcp[0] | .. | objects | select(has("backends")) | . as $r | .name as $route
     | if ($others | index($route)) != null then
@@ -278,7 +278,7 @@ with open(f"{work}/gateway.log", "w") as log:
                                      ("rakazo-famille", "personal/rakazo-claude", False),
                                      ("rakazo-famille", "personal/rakazo-minimax", False),
                                      ("rakazo-famille", "personal/famille-minimax", False),
-                                     ("rakazo-famille", "personal/famille-muse", False),
+                                     ("rakazo-famille", "personal/famille-secours", False),
                                      ("rakazo", "personal/famille", False)):
             status = ask(name, alias)
             # A refused alias answers 4xx; a 5xx or a success would not be a refusal.
