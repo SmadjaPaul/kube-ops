@@ -16,29 +16,7 @@ entries:
       name: "Orilue API: orilue.read"
       scope_name: orilue.read
       description: Read your own Orilue records
-      # PLT-1182 : TEMPORAIRE, preuve d'isolation. Reservee au groupe test-users ; valeurs ecrites en dur.
-      # aud et iss valent orilue-api ou une valeur refusee partout : aucun de ces jetons n'ouvre une autre
-      # application. La PR de retrait remet `return {}`.
-      expression: |
-        from time import time
-
-        if not ak_is_group_member(request.user, name="test-users"):
-            return {}
-        variant = request.http_request.POST.get("orilue_proof_variant", "")
-        if provider.client_id == "orilue-api":
-            if variant == "wrong-audience":
-                return {"aud": "orilue-proof-wrong-audience"}
-            if variant == "wrong-issuer":
-                return {"iss": "https://orilue-proof.invalid/"}
-            return {}
-        if provider.client_id not in ("orilue-proof-other", "orilue-proof-agent"):
-            return {}
-        claims = {"aud": "orilue-api", "iss": "https://auth.smadja.dev/application/o/orilue-api/"}
-        if provider.client_id == "orilue-proof-agent" and variant != "without-act":
-            claims["act"] = {"sub": "orilue-proof-agent"}
-            if variant == "long-lived":
-                claims["exp"] = int(time()) + 660
-        return claims
+      expression: return {}
   - id: orilue_api_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/platform/orilue-api}
