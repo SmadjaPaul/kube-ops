@@ -63,8 +63,8 @@ def main(word):
     everyone = Group.objects.filter(pk=group.pk).with_descendants()
     members = list(User.objects.filter(groups__in=everyone).distinct())
     if word == "membres":
-        for person in members:
-            print(f"MEMBRE {person.username} type={person.type} actif={person.is_active}")
+        for name, kind, active in User.objects.filter(pk__in=[m.pk for m in members]).values_list("username", "type", "is_active"):
+            print(f"MEMBRE {name} type={kind} actif={active}")
         print(f"MEMBRES={len(members)}")
     elif word == "paul" and len(members) == 1:
         identity(members[0])

@@ -5,11 +5,10 @@ Lance dans le pod `orilue-mcp` ; le jeton arrive sur l'entree standard. Ni jeton
   coupure    lit `mon_cap` toutes les 1,2 s jusqu'au refus. Revoquer la delegation pendant ce temps.
 """
 
+import http.client
 import json
 import sys
 import time
-import urllib.error
-import urllib.request
 from datetime import UTC, datetime
 
 failures = []
@@ -26,11 +25,13 @@ def rpc(token, method, **params):
     if token:
         headers["Authorization"] = f"Bearer {token}"
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    server = http.client.HTTPConnection("127.0.0.1", 8080, timeout=20)  # dans le pod : rien ne sort
     try:
-        with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8080/mcp", body, headers), timeout=20) as answer:
-            return answer.status, json.load(answer).get("result", {})
-    except urllib.error.HTTPError as error:
-        return error.code, {}
+        server.request("POST", "/mcp", body, headers)
+        answer = server.getresponse()
+        return answer.status, json.load(answer).get("result", {}) if answer.status == 200 else {}
+    finally:
+        server.close()
 
 
 def tool(token, name, **arguments):
@@ -81,7 +82,7 @@ def cut(token):
         if accepted is None:
             print("PRET : revoquer maintenant", flush=True)
         accepted = now
-        time.sleep(1.2)  # sous la limite de 60 appels par minute
+        time.sleep(1.2)  # nosemgrep: arbitrary-sleep -- sous la limite de 60 appels par minute
     check("aucun refus en 90 secondes", False)
 
 
