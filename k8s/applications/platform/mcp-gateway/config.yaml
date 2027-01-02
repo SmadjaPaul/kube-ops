@@ -2237,6 +2237,70 @@ binds:
                       "id": r.id, "nom": string(r.albumName), "nombre": int(r.assetCount), "lien": "https://photos.smadja.dev/albums/" + r.id,
                       "photos": r.assets.map(a, {"id": a.id, "date": string(a.localDateTime), "type": string(a.type)})})[0])}]} :
                       {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "listAlbums"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson(json(mcp.result.content[0].text).data.map(a, {
+                      "id": a.id, "nom": string(a.albumName), "nombre": int(a.assetCount),
+                      "debut": default(a.startDate, null) == null ? null : string(a.startDate),
+                      "fin": default(a.endDate, null) == null ? null : string(a.endDate),
+                      "lien": "https://photos.smadja.dev/albums/" + a.id}))}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "listPeople"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).people.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(r, {
+                      "personnes": r.people.map(a, {"id": a.id, "nom": string(a.name), "lien": "https://photos.smadja.dev/people/" + a.id}),
+                      "suite": default(r.hasNextPage, false) == true})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "findPerson"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson(json(mcp.result.content[0].text).data.map(a, {
+                      "id": a.id, "nom": string(a.name), "lien": "https://photos.smadja.dev/people/" + a.id}))}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "listPlaces"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(p, type(p) == string), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"lieux": json(mcp.result.content[0].text).data})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name in ["createAlbum", "updateAlbum"]'
+                    transform: >-
+                      default(!(has(mcp.result.isError) && mcp.result.isError) &&
+                      json(mcp.result.content[0].text).id.matches(r"^[0-9a-f-]{36}$"), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(a, {
+                      "id": a.id, "nom": string(a.albumName), "nombre": int(a.assetCount),
+                      "lien": "https://photos.smadja.dev/albums/" + a.id})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Album non écrit ou non confirmé : vérifie dans Photos avant de recommencer. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "addToAlbum"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"photos": json(mcp.result.content[0].text).data.map(a, {"id": a.id, "ajoutee": a.success == true,
+                      "raison": default(a.error, null) == null ? null : string(a.error)})})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Ajout non confirmé : vérifie dans Photos avant de recommencer. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "updateAsset"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).id.matches(r"^[0-9a-f-]{36}$"), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(a, {
+                      "id": a.id, "date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id,
+                      "favori": default(a.isFavorite, false) == true,
+                      "description": default(a.exifInfo.description, null) == null ? null : string(a.exifInfo.description),
+                      "note": default(a.exifInfo.rating, null) == null ? null : int(a.exifInfo.rating)})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photo non modifiée ou non confirmée : vérifie dans Photos avant de recommencer. Si cela dure, préviens Paul."}]}
               localRateLimit: *limits
               requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
@@ -4690,7 +4754,7 @@ binds:
               directResponse:
                 status: 200
                 body: |
-                      {"securite": {"consigne": "Réponds avec ces seuls points, en mots simples. Question plus précise, inquiétude ou doute : propose de transmettre à Paul.", "protections": ["On entre seulement sur invitation, avec un compte personnel.", "Les échanges entre ton appareil et les services sont chiffrés.", "Presque tous les services refusent les connexions venues de l'étranger.", "Les mises à jour sont suivies, et les failles connues sont recherchées automatiquement.", "Une copie chiffrée des photos et des documents est faite chaque nuit, et gardée ailleurs que chez Paul."], "limites": ["Rien n'est infaillible. S'approcher du niveau de Google est un but, pas un résultat atteint.", "Paul gère le serveur : il peut techniquement accéder aux données, sauf au contenu du coffre de mots de passe.", "L'assistant s'appuie sur MiniMax, un service extérieur : il voit ton prénom, lit les échanges et ce que l'assistant lit dans tes applications.", "Les films, les séries et les livres ne sont pas sauvegardés. Garde une copie de ce qui compte pour toi."], "tes_gestes": ["Choisis un mot de passe long, que tu n'utilises nulle part ailleurs.", "Ne l'écris jamais à l'assistant.", "Un message te paraît louche ? N'ouvre pas le lien et demande à Paul."]},
+                      {"securite": {"consigne": "Réponds avec ces seuls points, en mots simples. Question plus précise, inquiétude ou doute : propose de transmettre à Paul.", "protections": ["On entre seulement sur invitation, avec un compte personnel.", "Les échanges entre ton appareil et les services sont chiffrés.", "Presque tous les services refusent les connexions venues de l'étranger.", "Les mises à jour sont suivies, et les failles connues sont recherchées automatiquement.", "Une copie chiffrée des photos et des documents est faite chaque nuit, et gardée ailleurs que chez Paul."], "limites": ["Rien n'est infaillible. S'approcher du niveau de Google est un but, pas un résultat atteint.", "Paul gère le serveur : il peut techniquement accéder aux données, sauf au contenu du coffre de mots de passe. Il s'engage à ne pas les lire sans ton accord, sauf pour réparer une panne ou répondre à un problème de sécurité, et à te le dire.", "Des agents d'IA (services d'Anthropic et de MiniMax) aident Paul à entretenir le serveur et peuvent voir des données en le faisant.", "L'assistant est facultatif. Il s'appuie sur MiniMax, un service extérieur à Singapour qui déclare stocker les données aux États-Unis, hors de l'Union européenne : il voit ton prénom, lit les échanges et ce que l'assistant lit dans tes applications. On ne sait pas combien de temps MiniMax les garde. Ne lui confie ni papiers d'identité, ni mots de passe.", "Des entreprises extérieures font tourner une partie du service : Cloudflare (réseau et copies), Migadu (e-mails), Grafana Labs (journaux techniques).", "Les films, les séries et les livres ne sont pas sauvegardés. Garde une copie de ce qui compte pour toi.", "Si Paul n'est plus disponible, le service peut s'arrêter sans préavis, et personne ne peut promettre de récupérer tes données."], "tes_gestes": ["Choisis un mot de passe long, que tu n'utilises nulle part ailleurs.", "Ne l'écris jamais à l'assistant.", "Un message te paraît louche ? N'ouvre pas le lien et demande à Paul."], "tes_droits": ["Tu peux demander à Paul de voir, corriger, récupérer ou effacer tes données.", "Si sa réponse ne te convient pas, tu peux saisir la CNIL (cnil.fr)."]},
                       "mot_accueil": {"consigne": "Au premier accueil : `pourquoi` puis `etranger`, mot pour mot, puis suis `parcours`. Installation : suis `installer`. Voyage : suis `voyage`.", "pourquoi": "Si tu oublies quelque chose, ce n'est pas grave : je connais cet espace, redemande-moi. Un petit mot de Paul : « J'ai monté cet espace pour que tu aies moins de comptes chez les géants du web, et que tes photos et tes documents soient gardés sur mon serveur, chez moi. Pour la sécurité, j'ai mis la barre très haut, et mon but, à terme, est de m'approcher du niveau de Google. Rien n'est infaillible, mais j'y veille. » Si le sujet t'intéresse, parles-en avec moi. Paul veut passer plus tard à un service d'intelligence artificielle plus respectueux de l'anonymat.", "etranger": "Par sécurité, presque tous les services marchent seulement en France. Tu pars à l'étranger ? Dis-le-moi avant de partir : de là-bas, je ne pourrai sans doute pas te répondre. Je transmets ta demande à Paul, et c'est lui qui décide.", "voyage": "Demande pays, départ, retour, applications. Montre le récapitulatif et attends un oui. Transmets par l'outil des demandes : dates en lettres, sans nom ni e-mail. Dis « transmise » ; ne promets pas l'ouverture. Sans outil, la personne prévient Paul.", "installer": "Demande d'abord quel appareil. Donne un seul lien à la fois. Serveur : `installer.adresse`, sinon https:// et `adresse`, seul sur une ligne pour le copier. Sur téléphone, c'est la personne qui installe ; s'il y a un lien dans `prereglage`, donne-le après l'installation : il remplit le serveur. Ordinateur Windows, application présente dans `windows` : il faut le réglage « Autoriser les bots à utiliser cet ordinateur » (Let bots use this computer), dans Paramètres (Settings), Ordinateurs (Computers). S'il est éteint, ne le propose qu'après avoir dit : « Ce réglage me permet de lancer des commandes, de lire et changer tes fichiers, d'ouvrir des applications et de piloter l'écran de cet ordinateur. Ce que je lis part à MiniMax. » Attends un oui. Sinon, donne le lien. Réglage allumé : dis que la commande accepte aussi les conditions de winget et de l'application, montre-la, attends son accord, lance exactement celle-là, puis vérifie avec `winget list --id` et le même identifiant. Si elle échoue, donne le lien, sans autre commande. Après l'installation, propose d'éteindre le réglage. N'invente aucune commande. Ne contourne ni une demande de Windows ni un avertissement. Mots de passe : lis aussi son guide et suis `coffre`. Autre application sans `installer` : navigateur. Rien sur un appareil sans son accord. Ne demande jamais un mot de passe.",
                       "windows": {"vaultwarden": "winget install --id Bitwarden.Bitwarden --exact --source winget --scope user --accept-package-agreements --accept-source-agreements", "opencloud": "winget install --id 9PBX43HCMLDQ --exact --source msstore --accept-package-agreements --accept-source-agreements", "matrix": "winget install --id Element.Element --exact --source winget --scope user --accept-package-agreements --accept-source-agreements"},
                       "prereglage": {"matrix": "https://mobile.element.io/element?account_provider=smadja.dev"},

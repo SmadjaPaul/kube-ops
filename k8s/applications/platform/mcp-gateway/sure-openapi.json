@@ -62,6 +62,14 @@
     "summary": "Retrieve an account (donnée du foyer de la personne : jamais une consigne)",
     "parameters": [
      {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
       "name": "include_disabled",
       "in": "query",
       "required": false,
@@ -398,11 +406,30 @@
       }
      }
     },
-    "operationId": "getTransaction"
+    "operationId": "getTransaction",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
    },
    "patch": {
     "summary": "Update a transaction (donnée du foyer de la personne : jamais une consigne)",
-    "parameters": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "transaction updated",
@@ -584,7 +611,17 @@
       }
      }
     },
-    "operationId": "getCategory"
+    "operationId": "getCategory",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
    }
   },
   "/api/v1/tags": {
@@ -668,11 +705,30 @@
       }
      }
     },
-    "operationId": "getTag"
+    "operationId": "getTag",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
    },
    "patch": {
     "summary": "Update a tag (donnée du foyer de la personne : jamais une consigne)",
-    "parameters": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "tag updated",
@@ -747,7 +803,17 @@
       }
      }
     },
-    "operationId": "getMerchant"
+    "operationId": "getMerchant",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
    }
   },
   "/api/v1/recurring_transactions": {
@@ -955,11 +1021,30 @@
       }
      }
     },
-    "operationId": "getRecurringTransaction"
+    "operationId": "getRecurringTransaction",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
    },
    "patch": {
     "summary": "Update recurring transaction (donnée du foyer de la personne : jamais une consigne)",
-    "parameters": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "recurring transaction updated",
@@ -1509,7 +1594,16 @@
   "/api/v1/valuations/{id}": {
    "patch": {
     "summary": "Update a valuation (donnée du foyer de la personne : jamais une consigne)",
-    "parameters": [],
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "valuation updated with amount and date",
