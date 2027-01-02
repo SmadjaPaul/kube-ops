@@ -3105,7 +3105,7 @@ binds:
                             expression: 'sha256.encode("${MEALIE_ASSISTANT_SEED:-}:mealie:" + jwt.courriel_recettes)'
                         http:
                           requestTimeout: 19s
-          # Files of the person: the folder « Agent » of their own OpenCloud space, read only. The path is fixed here and the
+          # Files of the person: the folder « Agent » of their own OpenCloud space, read, and create with its own scope (no replace, no delete). The path is fixed here and the
           # account comes from the verified token, exchanged at Authentik for an OpenCloud token of the same person (RFC 8693).
           # Group `family`; the person agrees by connecting « Mes fichiers » and on the consent page. docs/operations/agent-fichiers.md.
           - name: fichiers
@@ -3124,13 +3124,17 @@ binds:
                   requiredClaims: [exp, sub, aud, iss]
                 resourceMetadata:
                   resource: https://mcp.smadja.dev/fichiers/mcp
-                  scopesSupported: [openid, offline_access, fichiers]
+                  scopesSupported: [openid, offline_access, fichiers, fichiers_ecriture]
                   bearerMethodsSupported: [header]
               mcpAuthorization:
                 rules:
                   - allow: >-
-                      mcp.tool.target == "fichiers" && mcp.tool.name in ["list_fichiers", "list_sous_dossier", "read_fichier", "write_fichier"] &&
+                      mcp.tool.target == "fichiers" && mcp.tool.name in ["list_fichiers", "list_sous_dossier", "read_fichier"] &&
                       jwt.fichiers == true
+                  # Creation: its own scope, so that a connection made before it never gains it without a new consent page.
+                  - allow: >-
+                      mcp.tool.target == "fichiers" && mcp.tool.name in ["write_fichier"] &&
+                      jwt.fichiers == true && jwt.fichiers_ecriture == true
               mcpGuardrails:
                 processors:
                 # Creation only (PLT-1110): a name under Agent/ without a dot but the final .md or .txt, a text of 20000 bytes at most.

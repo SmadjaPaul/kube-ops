@@ -1505,9 +1505,11 @@ for route in routes:
                 errors.append(f"{name}: ouvert sans sujet signe ou graine")
             text = text.removesuffix(guard)
         if name == "fichiers":
-            if not text.endswith(" && jwt.fichiers == true"):
-                errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers")
-            text = text.removesuffix(" && jwt.fichiers == true")
+            suffix = " && jwt.fichiers == true && jwt.fichiers_ecriture == true" if '["write_fichier"]' in text else " && jwt.fichiers == true"
+            if not text.endswith(suffix) or ('["write_fichier"]' in text) != ("write_fichier" in text) \
+                    or (suffix.endswith("ecriture == true") and text.count("write_fichier") != 1):
+                errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers, ou ecriture sans sa portee")
+            text = text.removesuffix(suffix)
         if 'mcp.tool.target == "trek"' in text:
             if not text.endswith(TREK_GUARD):
                 errors.append(f"{name}: TREK ouvert sans sujet signe ou graine")
@@ -1808,7 +1810,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["fantomes"] if name == "fantomes" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["podcasts"] if name == "podcasts" else ["photos_edition"] if name == "galerie" else ["musique"] if name == "musique" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["fantomes"] if name == "fantomes" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers", "fichiers_ecriture"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["podcasts"] if name == "podcasts" else ["photos_edition"] if name == "galerie" else ["musique"] if name == "musique" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -2016,7 +2018,7 @@ for e in entries:
             wanted = wanted + ["mcp_photos_edition_scope"]
         if client == "mcp-musique":
             wanted = wanted + ["mcp_musique_scope"]
-        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope"] if client == "mcp-fichiers"
+        if e["attrs"]["property_mappings"] != (wanted if client in APPS_CLIENTS else default_openid + ["mcp_fichiers_scope", "mcp_fichiers_ecriture_scope"] if client == "mcp-fichiers"
                                                else default_openid + ["mcp_podcasts_scope"] if client == "mcp-podcasts" else default_openid) \
                 or e["attrs"].get("include_claims_in_id_token", True) is not True:
             errors.append(f"{client}: correspondances du jeton differentes de celles admises")
@@ -2070,6 +2072,12 @@ if len(FICHIERS_SCOPE) != 1 or FICHIERS_SCOPE[0].get("scope_name") != "fichiers"
         or "fournisseur de son modèle" not in FICHIERS_SCOPE[0].get("description", "") \
         or FICHIERS_SCOPE[0].get("expression", "").strip() != 'return {"fichiers": True}':
     errors.append("fichiers: portee distincte avec texte explicite exigee")
+FICHIERS_ECRITURE_SCOPE = [e["attrs"] for e in entries if e.get("id") == "mcp_fichiers_ecriture_scope"]
+if len(FICHIERS_ECRITURE_SCOPE) != 1 or FICHIERS_ECRITURE_SCOPE[0].get("scope_name") != "fichiers_ecriture" \
+        or "Créer de nouveaux fichiers" not in FICHIERS_ECRITURE_SCOPE[0].get("description", "") \
+        or "Rien n'est remplacé ni supprimé" not in " ".join(FICHIERS_ECRITURE_SCOPE[0].get("description", "").split()) \
+        or FICHIERS_ECRITURE_SCOPE[0].get("expression", "").strip() != 'return {"fichiers_ecriture": True}':
+    errors.append("fichiers: portee d'ecriture distincte avec texte explicite exigee")
 mapping = [e for e in entries if e.get("id") == "mcp_apps_scope"]
 if len(mapping) != 1 or mapping[0]["attrs"].get("scope_name") != "offline_access":
     errors.append("correspondance « applications » absente ou hors de la portee offline_access")
@@ -4031,7 +4039,7 @@ def play_fichiers(work):
             post(sub, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
         return post(sub, "tools/call", {"name": f"fichiers_{tool}", "arguments": arguments})
 
-    consent = {"fichiers": True}
+    consent = {"fichiers": True, "fichiers_ecriture": True}
 
     def post(sub, method, params):
         token =sign({"iss": route["policies"]["mcpAuthentication"]["issuer"], "aud": "mcp-fichiers",
@@ -4096,6 +4104,7 @@ def play_fichiers(work):
                 errors.append(f"fichiers: lecture sans la portee fichiers : {refused}")
         consent.clear()
         consent["fichiers"] = True
+        consent["fichiers_ecriture"] = True
         sessions.clear()
         before = len(seen)
         if "jamais une consigne" in call("carol", "list_fichiers") or any(s[0] != "echange" for s in seen[before:]):
@@ -4104,6 +4113,17 @@ def play_fichiers(work):
         for tool in ("delete_fichier", "put", "move_fichier"):
             if "jamais une consigne" in call("alice", tool) or len(seen) != before:
                 errors.append(f"fichiers: outil {tool} admis")
+        # Lecture seule : une connexion sans la portee fichiers_ecriture lit, mais ne cree rien et n'echange rien pour ecrire.
+        consent.pop("fichiers_ecriture")
+        sessions.clear()
+        before, before_disk = len(seen), dict(disk["alice"])
+        call("alice", "write_fichier", path={"fichier": "lecture-seule.md"}, body="x")
+        if len(seen) != before or disk["alice"] != before_disk:
+            errors.append("fichiers: creation sans la portee d'ecriture")
+        if "texte alice" not in call("alice", "read_fichier", path={"fichier": "note.md"}):
+            errors.append("fichiers: la lecture doit rester ouverte sans la portee d'ecriture")
+        consent["fichiers_ecriture"] = True
+        sessions.clear()
         # Creation : un nouveau nom sous Agent, jamais un remplacement, jamais hors du dossier ni hors .md / .txt.
         body = call("alice", "write_fichier", path={"fichier": "nouveau.md"}, body="# Titre\n\ntexte")
         if '"isError":true' in body or disk["alice"].get("/webdav/Agent/nouveau.md") != "# Titre\n\ntexte".encode():

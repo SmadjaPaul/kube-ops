@@ -8,12 +8,12 @@ outils, lister `Agent`, lister un sous-dossier, lire un fichier texte (200 Ko au
 `.md` ou `.txt` (au plus quatre niveaux, dossiers déjà existants). Le texte fait 20000 octets au plus et n'est pas vide.
 La passerelle envoie `PUT` avec `If-None-Match: *` : OpenCloud répond 412 pour un fichier existant, qui n'est jamais
 remplacé. Aucun outil ne supprime, ne renomme ni ne déplace. La description de l'outil demande à l'assistant de
-proposer d'abord le texte à la personne et d'écrire après son oui. Le droit reste celui de la portée `fichiers` : la page de
-consentement annonce maintenant la lecture et la création.
+proposer d'abord le texte à la personne et d'écrire après son oui. La création a sa propre portée,
+`fichiers_ecriture`, que la page de consentement nomme à part ; la route exige `fichiers` et `fichiers_ecriture`.
 
-**Connexion faite avant ce changement** : son jeton porte déjà `fichiers` et peut donc créer des fichiers sans avoir
-revu la page. Pour exiger un nouvel accord, retirer puis relier « Mes fichiers », ou ajouter une portée distincte
-`fichiers_ecriture` (décision de Paul ; non faite ici).
+**Connexion faite avant ce changement** : elle ne porte pas `fichiers_ecriture`. Elle continue de lire, mais l'assistant
+ne voit pas `write_fichier` (liste d'outils sans cet outil, sans erreur). Pour l'obtenir, la personne **retire** « Mes
+fichiers » des connecteurs, puis **l'ajoute** de nouveau et accepte la page.
 
 Chaîne : assistant → `https://mcp.smadja.dev/fichiers/mcp` → échange du jeton chez Authentik → OpenCloud. Le compte
 vient du jeton vérifié ; le chemin `/webdav/Agent/` est écrit dans la passerelle.
