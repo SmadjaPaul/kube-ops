@@ -1,7 +1,7 @@
 # Outils d'Orilue pour l'agent personnel (PLT-1185)
 
-Statut : **serveur et clients Authentik déclarés, sans route** : aucun assistant ne peut encore s'en servir. De
-`k8s/optional/orilue-mcp`, `gateway/` n'est pas importé. Décisions et conditions : ADR 0015 du dépôt Orilue.
+Statut : **serveur, clients Authentik et route déclarés**. Sans espace ouvert (étape 4), tout appel est refusé. Décisions et conditions :
+ADR 0015 du dépôt Orilue.
 
 Chaîne : Rakazo → `/orilue/mcp` (connexion Authentik, aucune clé) → échange du jeton chez Authentik → Orilue, qui relit la
 délégation à chaque appel.
@@ -10,7 +10,7 @@ délégation à chaque appel.
 |---|---|
 | Trois clients, Paul seul | `auth/authentik-blueprint.staged.yaml`, chargé par sa copie `apps-orilue-agent.yaml` |
 | Secret d'échange, créé dans le cluster | `auth/oidc-mcp-gateway--orilue.yaml`, `gateway/externalsecret.yaml` |
-| Route, outils et gardes | `gateway/route.staged.yaml` |
+| Route, outils et gardes | `gateway/route.staged.yaml`, chargée par sa copie dans `mcp-gateway/config.yaml` |
 | Serveur, un seul processus | `deployment.yaml`, `service.yaml`, `externalsecret.yaml` |
 | Mots de passe des deux comptes PostgreSQL | `database/` |
 | Réseau | `networkpolicy.yaml`, `gateway/networkpolicy.yaml`, `database-network/` |
@@ -109,16 +109,23 @@ done
 
 `200` trois fois. Un `404` : le blueprint n'est pas appliqué ; **ne pas fusionner l'étape 3**. Jouer ensuite 4a.
 
-### 3. Route (`route`)
+### 3. Route (`route`, verrou ouvert)
 
 **Jamais dans la même PR que l'étape 2.** La passerelle charge au démarrage les clés de toutes ses routes et s'arrête s'il en manque une :
 constaté en local avec agentgateway 1.8.1, la version déployée (`failed to load JWKS`, code 1, plus aucune route). Authentik et la passerelle
 sont deux Applications Argo CD, sans ordre entre elles. Le nouveau pod échouerait pendant que l'ancien sert, mais toute éviction ou tout
 redémarrage du nœud fermerait alors **toutes** les routes.
 
-Importer `k8s/optional/orilue-mcp/gateway` dans `mcp-gateway/kustomization.yaml`. Lire `MCP_ORILUE_CLIENT_SECRET` dans `deployment.yaml`
-(`optional: true`) et ajouter son Secret au rechargement. Copier la route telle quelle dans `config.yaml`, et l'ajouter à
-`mcp-gateway-contract-test.sh`.
+**Avant la fusion** : étape 2 synchronisée, les trois `jwks/` rendent `200`, et 4a est `PASS`.
+
+**Après la fusion** : le nouveau pod de la passerelle est prêt et l'ancien est parti, puis
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://mcp.smadja.dev/orilue/mcp       # 401 : jeton exigé
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://mcp.smadja.dev/paul-agent/mcp   # 401 : les autres routes servent encore
+```
+
+Pod en boucle avec `failed to load JWKS` : l'ancien sert encore ; annuler cette PR tout de suite, sans redémarrer la passerelle.
 
 ### 4. Ouvrir l'espace et prouver
 

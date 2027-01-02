@@ -220,6 +220,7 @@ REDIRECTS = {
         {"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"},
     ],
     "mcp-essai-cartes": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
+    "mcp-orilue": [{"matching_mode": "strict", "url": "https://ai.smadja.dev/mcp/oauth/callback"}],
     "mcp-engineering": [
         {"matching_mode": "strict", "url": "http://127.0.0.1:8458/callback"},
     ],
@@ -981,6 +982,11 @@ RAKAZO["paul-agent"][2]["contacts"] = ("list_addressbooks search_contacts get_co
 # PLT-1190 : essai de la question a choix, donnees inventees, seule cible de sa route, identite a part.
 RAKAZO["essai-cartes"] = ("essai-cartes", "mcp-essai-cartes", {
     "essai": ("proposer_creneau", "http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp", "/secrets/essai-cartes/token")})
+# PLT-1185 : Orilue, Paul seul. Gardes, echange et refus joues par orilue-mcp-route-test.sh sur la copie de la route.
+RAKAZO["orilue"] = ("orilue", "mcp-orilue", {
+    "orilue": ("mon_cap mesure detail modifier annuler", "http://orilue-mcp.orilue.svc.cluster.local:8080/mcp", None)})
+ORILUE_GUARDS = [" ".join(g["condition"].split()) for g in
+                 yaml.safe_load(open("k8s/optional/orilue-mcp/gateway/route.staged.yaml"))[0]["policies"]["mcpGuardrails"]["processors"]]
 if MAIL_ON:
     RAKAZO["paul-agent"][2]["mail"] = ("imap_list_mailboxes imap_search_messages imap_get_message",
                                     "http://mail-mcp.mcp-gateway.svc.cluster.local:8000/mcp", None)
@@ -1392,8 +1398,12 @@ FICHIERS_METHOD = 'request.method == "PUT" ? "PUT" : request.path.endsWith("/") 
 FICHIERS_PATH = 'request.method == "PUT" ? (request.path.endsWith(".md") ? request.path.substring(0, size(request.path) - 3) + "-" + uuid() + ".md" : request.path.substring(0, size(request.path) - 4) + "-" + uuid() + ".txt") : null'
 fichiers = [t for r in routes if r["name"] == "fichiers" for b in r["backends"] for t in b["mcp"]["targets"]]
 if [t["policies"].get("backendAuth") for t in fichiers] != [{"oauthTokenExchange": FICHIERS_EXCHANGE}] \
-        or occurrences(config, "oauthTokenExchange") != 1:
+        or occurrences(config, "oauthTokenExchange") != 2:
     errors.append("fichiers: echange de jeton absent, modifie ou present ailleurs")
+if [t["policies"].get("backendAuth") for r in routes if r["name"] == "orilue" for b in r["backends"] for t in b["mcp"]["targets"]] != [
+        {"oauthTokenExchange": {**FICHIERS_EXCHANGE, "audiences": ["orilue-agent"], "scopes": ["orilue.read"], "clientAuth": {
+            "clientId": "mcp-orilue-echange", "clientSecret": "${MCP_ORILUE_CLIENT_SECRET:-absent}", "method": "clientSecretBasic"}}}]:
+    errors.append("orilue: echange de jeton absent ou modifie")
 if [t["policies"]["transformations"]["request"]["set"].get(":method") for t in fichiers] != [FICHIERS_METHOD] \
         or [t["policies"]["transformations"]["request"]["set"].get("if-none-match") for t in fichiers] != ['request.method == "PUT" ? "*" : null'] \
         or [t["policies"]["transformations"]["request"]["set"].get(":path") for t in fichiers] != [FICHIERS_PATH]:
@@ -1496,6 +1506,10 @@ for route in routes:
                     or (suffix.endswith("ecriture == true") and text.count("write_fichier") != 1):
                 errors.append("fichiers: ouverts sans l'accord qui nomme les fichiers, ou ecriture sans sa portee")
             text = text.removesuffix(suffix)
+        if name == "orilue":
+            if not text.endswith(" && jwt.orilue == true"):
+                errors.append("orilue: ouvert sans la portee que la page de consentement nomme")
+            text = text.removesuffix(" && jwt.orilue == true")
         if 'mcp.tool.target == "trek"' in text:
             if not text.endswith(TREK_GUARD):
                 errors.append(f"{name}: TREK ouvert sans sujet signe ou graine")
@@ -1662,7 +1676,7 @@ for route in routes:
                        else BROUILLONS_GUARDS if name == "brouillons"
                        else [applications_guard] + POSTMILL_GUARDS + [ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-cloud"
                        else [applications_guard, ARGO_NAMES_GUARD, ARGO_BASE_URL_GUARD] if name == "claude-runner"
-                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "fantomes", "cuisine", "essai-cartes") else GUARDRAILS)
+                       else POSTMILL_GUARDS if name == "paul-agent-postmill" else TREK_GUARDS if name == "voyages" else [] if name in ("famille-demandes", "fichiers", "modifier", "photos", "photos-albums", "sante", "fantomes", "cuisine", "essai-cartes") else ORILUE_GUARDS if name == "orilue" else GUARDRAILS)
     if [" ".join(g.get("condition", "").split()) for g in processors] != expected_guards \
             or any(g.get("kind") != "expression" or g.get("methods") != {"tools/call": "request"} or not g.get("reject")
                    for g in processors):
@@ -1792,7 +1806,7 @@ for route in routes:
                 {"maxTokens": 120, "tokensPerFill": 120, "fillInterval": "60s", "type": "requests"}]):
             errors.append(f"{name}: limite de debit differente")
         if meta.get("resource") != f"https://mcp.smadja.dev/{path}/mcp" \
-                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["fantomes"] if name == "fantomes" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers", "fichiers_ecriture"] if name == "fichiers" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["podcasts"] if name == "podcasts" else ["photos_edition"] if name == "galerie" else ["musique"] if name == "musique" else [])] \
+                or meta.get("scopesSupported") != ["openid", "offline_access", *(["documents", "actualites", "recettes"] if name == "famille-demandes" else ["sante"] if name == "sante" else ["voyages"] if name == "voyages" else ["fantomes"] if name == "fantomes" else ["cuisine"] if name == "cuisine" else ["documents", "modifier_documents", "modifier_actualites"] if name == "modifier" else ["fichiers", "fichiers_ecriture"] if name == "fichiers" else ["orilue"] if name == "orilue" else ["photos"] if name == "photos" else ["photos_albums"] if name == "photos-albums" else ["podcasts"] if name == "podcasts" else ["photos_edition"] if name == "galerie" else ["musique"] if name == "musique" else [])] \
                 or meta.get("bearerMethodsSupported") != ["header"]:
             errors.append(f"{name}: metadonnees de ressource differentes")
         if route["matches"] != [{"path": p} for p in ({"exact": f"/{path}/mcp"},
@@ -1861,7 +1875,7 @@ for route in routes:
         errors.append(f"{name}: memoire de la plateforme reservee aux routes {sorted(MEMOIRE_ROUTES)}")
     for target in targets:
         value = target.get("policies", {}).get("backendAuth", {}).get("key", {}).get("value")
-        if name in ("paul-agent", "fichiers") and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
+        if name in ("paul-agent", "fichiers", "orilue") and RAKAZO[name][2].get(target["name"], ("", "", ""))[2] is None:
             continue  # aucun credential envoye : verifie exactement plus haut
         if name == "famille-demandes" and target["name"] == "documents" and value is None:
             continue  # jeton calcule pour la personne : compare a DOCUMENTS_TARGET
@@ -1947,9 +1961,11 @@ def apps_expression(source):
             found.append(f"expression « applications » : moteur appele avec {seen}")
     return found
 
+orilue_entries = yaml.load(open("k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml"), Loader)["entries"]
 for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
-    providers = [e for e in entries if e["model"].endswith("oauth2provider") and e["attrs"].get("client_id") == client]
-    apps = [e for e in entries if e["model"] == "authentik_core.application" and e["identifiers"].get("slug") == client]
+    declared_in = orilue_entries if client == "mcp-orilue" else entries
+    providers = [e for e in declared_in if e["model"].endswith("oauth2provider") and e["attrs"].get("client_id") == client]
+    apps = [e for e in declared_in if e["model"] == "authentik_core.application" and e["identifiers"].get("slug") == client]
     if len(providers) != 1 or len(apps) != 1:
         errors.append(f"{client}: provider ou application Authentik absent")
         continue
@@ -1963,10 +1979,11 @@ for client in dict.fromkeys(CLIENT.get(n, f"mcp-{n}") for n in oauth_names):
         errors.append(f"{client}: redirections differentes des callbacks stricts declares")
     if set(attrs.get("grant_types") or []) - {"authorization_code", "refresh_token"}:
         errors.append(f"{client}: grant non admis")
-    bindings = [e for e in entries if e["model"].endswith("policybinding") and e.get("state") != "absent"
+    bindings = [e for e in declared_in if e["model"].endswith("policybinding") and e.get("state") != "absent"
                 and e["identifiers"]["target"] == apps[0]["id"]]
     expected_owner = (["authentik_core.group", ["name", "hermes-engineering-owner"]]
                       if client == "mcp-engineering" else
+                      ["authentik_core.group", ["name", "hermes-personal-t-6e91c2a8-owner"]] if client == "mcp-orilue" else
                       # Demandes, fichiers, photos, recettes et sante : le groupe entier ; la personne est le sujet du jeton, ou sa cle.
                       ["authentik_core.group", ["name", "family"]]
                       if client in ("mcp-famille-demandes", "mcp-fichiers", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-sante", "mcp-voyages", "mcp-fantomes", "mcp-modifier", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", *(f"mcp-{p}-agent" for p in COMMUNS)) else
@@ -2318,6 +2335,9 @@ if {(p, m, op["operationId"], tuple(a["name"] for a in op.get("parameters", []))
 if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("MCP_FICHIERS_CLIENT_SECRET") != {
         "name": "mcp-gateway-fichiers", "key": "client-secret", "optional": True}:
     errors.append("fichiers: le secret d'echange doit etre facultatif")
+if secret_env(f"{app}/deployment.yaml", "mcp-gateway").get("MCP_ORILUE_CLIENT_SECRET") != {
+        "name": "mcp-gateway-orilue", "key": "client-secret", "optional": True}:
+    errors.append("orilue: le secret d'echange doit etre facultatif")
 if "immich-openapi.json" not in load(f"{app}/kustomization.yaml")[0]["configMapGenerator"][0]["files"]:
     errors.append("photos: fichier OpenAPI absent de la configuration montee")
 if [r for r in gateway_egress if "'server'" in str(r) and "immich" in str(r)] != [{"toEndpoints": [{"matchLabels": {

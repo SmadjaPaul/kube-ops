@@ -1,4 +1,4 @@
-# PLT-1185 : cote passerelle, NON IMPORTE. route.staged.yaml est un fragment a recopier dans mcp-gateway/config.yaml.
+# PLT-1185 : cote passerelle, importe par mcp-gateway. route.staged.yaml est recopie dans mcp-gateway/config.yaml.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: mcp-gateway

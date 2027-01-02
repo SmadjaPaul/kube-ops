@@ -2,3 +2,5 @@ name: mcp-gateway
 namespace: mcp-gateway
 postMerge: notify
 preview: false
+extraPaths:
+  - k8s/optional/orilue-mcp/gateway

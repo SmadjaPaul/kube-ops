@@ -916,6 +916,98 @@ binds:
                             value: {file: /secrets/postmill/api-key}
                         http:
                           requestTimeout: 170s
+          # PLT-1185 : outils d'Orilue, Paul seul, sans cle collee (docs/operations/orilue-mcp.md). Copie de
+          # k8s/optional/orilue-mcp/gateway/route.staged.yaml : changer les deux ensemble.
+          - name: orilue
+            matches:
+              - path: {exact: /orilue/mcp}
+              - path: {exact: /.well-known/oauth-protected-resource/orilue/mcp}
+              - path: {pathPrefix: /.well-known/oauth-authorization-server/orilue/mcp}
+            policies:
+              mcpAuthentication:
+                mode: strict
+                provider: {authentik: {}}
+                issuer: https://auth.smadja.dev/application/o/mcp-orilue/
+                audiences: [mcp-orilue]
+                clientId: mcp-orilue
+                jwtValidationOptions:
+                  requiredClaims: [exp, sub, aud, iss]
+                resourceMetadata:
+                  resource: https://mcp.smadja.dev/orilue/mcp
+                  scopesSupported: [openid, offline_access, orilue]
+                  bearerMethodsSupported: [header]
+              mcpAuthorization:
+                rules:
+                  # `orilue` : la portee que la page de consentement nomme.
+                  - allow: >-
+                      mcp.tool.target == "orilue" && mcp.tool.name in ["mon_cap", "mesure", "detail"] && jwt.orilue == true
+                  # Ecritures : chacune a sa garde ci-dessous. Orilue les annonce sans readOnlyHint ; l'accord se donne dans Rakazo.
+                  - allow: >-
+                      mcp.tool.target == "orilue" && mcp.tool.name in ["modifier", "annuler"] && jwt.orilue == true
+              mcpGuardrails:
+                processors:
+                  # Un seul objet, tous les champs de la carte d'accord, rien d'autre : un champ en plus pourrait nommer une personne.
+                  # size() compte ici des octets UTF-8, comme Orilue pour les textes ; `code` et `raison` s'y comptent en caracteres,
+                  # donc quatre fois leur limite. Un fichier importe (`document`) est le seul texte de plus de 12 000 octets.
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("modifier") &&
+                      !(has(mcp.params.arguments) && type(mcp.params.arguments) == map &&
+                      mcp.params.arguments.all(k, k in ["type", "code", "ancien_texte", "nouveau_texte", "raison", "version_attendue"]) &&
+                      ["type", "code", "ancien_texte", "nouveau_texte", "raison"].all(k, k in mcp.params.arguments && type(mcp.params.arguments[k]) == string) &&
+                      mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review", "link", "feedback", "document", "measure"] &&
+                      size(mcp.params.arguments.code) >= 1 && size(mcp.params.arguments.code) <= 880 &&
+                      size(mcp.params.arguments.ancien_texte) <= 12000 &&
+                      size(mcp.params.arguments.nouveau_texte) <= (mcp.params.arguments.type == "document" ? 50000 : 12000) &&
+                      mcp.params.arguments.nouveau_texte.matches(r"\S") &&
+                      size(mcp.params.arguments.raison) <= 4000 && mcp.params.arguments.raison.matches(r"\S") &&
+                      (!("version_attendue" in mcp.params.arguments) || mcp.params.arguments.version_attendue == null ||
+                      (type(mcp.params.arguments.version_attendue) == string &&
+                      mcp.params.arguments.version_attendue.matches(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"))))
+                    reject: "modifier takes one object: type, code, ancien_texte, nouveau_texte (12000 bytes, 50000 for a document), raison, and version_attendue unless you create"
+                  - kind: expression
+                    methods: {"tools/call": request}
+                    condition: >-
+                      mcp.params.name.endsWith("annuler") &&
+                      !(has(mcp.params.arguments) && type(mcp.params.arguments) == map && size(mcp.params.arguments) == 7 &&
+                      ["type", "code", "ancien_texte", "nouveau_texte", "version_id", "version_attendue", "raison"].all(k,
+                      k in mcp.params.arguments && type(mcp.params.arguments[k]) == string) &&
+                      mcp.params.arguments.type in ["element", "state", "ideal", "target", "setting", "review", "link", "feedback", "document", "measure"] &&
+                      size(mcp.params.arguments.code) >= 1 && size(mcp.params.arguments.code) <= 880 &&
+                      size(mcp.params.arguments.ancien_texte) <= 12000 && size(mcp.params.arguments.nouveau_texte) <= 12000 &&
+                      mcp.params.arguments.nouveau_texte.matches(r"\S") &&
+                      ["version_id", "version_attendue"].all(k, mcp.params.arguments[k].matches(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")) &&
+                      size(mcp.params.arguments.raison) <= 4000 && mcp.params.arguments.raison.matches(r"\S"))
+                    reject: "annuler takes type, code, ancien_texte, nouveau_texte (12000 bytes), version_id, version_attendue and raison, and nothing else"
+              localRateLimit:
+                - {maxTokens: 120, tokensPerFill: 120, fillInterval: 60s, type: requests}
+              requestHeaderModifier:
+                remove: [cookie, x-recettes-key, x-cle-personnelle]
+              timeout: {requestTimeout: 20s}
+            backends:
+              - mcp:
+                  statefulMode: stateless
+                  prefixMode: always
+                  targets:
+                    - name: orilue
+                      mcp:
+                        host: http://orilue-mcp.orilue.svc.cluster.local:8080/mcp
+                      policies:
+                        backendAuth:
+                          oauthTokenExchange:
+                            host: auth.smadja.dev:443
+                            policies: {backendTLS: {}}
+                            path: /application/o/token/
+                            subjectToken: {source: {expression: jwt.rawToken.unredacted()}}
+                            clientAuth:
+                              clientId: mcp-orilue-echange
+                              clientSecret: "${MCP_ORILUE_CLIENT_SECRET:-absent}"
+                              method: clientSecretBasic
+                            audiences: [orilue-agent]
+                            scopes: [orilue.read]
+                        http:
+                          requestTimeout: 15s
           # PLT-1190 : essai d'une question a choix (elicitation MCP), donnees inventees. Une seule cible : avec plusieurs
           # cibles, la passerelle n'annonce pas la version 2026-07-28 et la question devient du texte. Identite a part, pour Paul seul.
           - name: essai-cartes

@@ -56,6 +56,8 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
        ["accueil", "http://127.0.0.1:3001"], ["etat", "http://kube-prometheus-stack-prometheus.monitoring.svc:9090"]]},
      # PLT-1190: choice question on invented data, single target, its own client.
      "essai-cartes": {client: "mcp-essai-cartes", targets: [["essai", "http://essai-cartes-mcp.mcp-gateway.svc.cluster.local:3000/mcp"]]},
+     # PLT-1185: five tools of Orilue for Paul, its own client; guards and refusals in orilue-mcp-route-test.sh.
+     "orilue": {client: "mcp-orilue", targets: [["orilue", "http://orilue-mcp.orilue.svc.cluster.local:8080/mcp"]]},
      # Agents of the relatives (D-2026-12-25-02): Home Assistant only.
      "maureen-agent": {client: "mcp-maureen-agent", targets: [$ha]},
      "maison-agent": {client: "mcp-maison-agent", targets: [$ha]},
