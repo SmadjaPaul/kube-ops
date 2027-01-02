@@ -3201,7 +3201,7 @@ binds:
                       jwt.fichiers == true && jwt.fichiers_ecriture == true
               mcpGuardrails:
                 processors:
-                # Creation only (PLT-1110): a name under Agent/ without a dot but the final .md or .txt, a text of 20000 bytes at most.
+                # Creation only (PLT-1110): a name under Agent/ without a dot but the final .md or .txt, a text of 20000 characters at most.
                 - kind: expression
                   methods: {"tools/call": request}
                   condition: >-
@@ -3212,7 +3212,7 @@ binds:
                     mcp.params.arguments.path.fichier.matches(r"^([A-Za-z0-9][A-Za-z0-9_-]{0,59}/){0,3}[A-Za-z0-9][A-Za-z0-9_-]{0,59}\.(md|txt)$") &&
                     has(mcp.params.arguments.body) && type(mcp.params.arguments.body) == string &&
                     mcp.params.arguments.body.matches(r"\S") && size(mcp.params.arguments.body) <= 20000)
-                  reject: only a new name under Agent/ ending in .md or .txt and a text of 20000 bytes at most
+                  reject: only a new name under Agent/ ending in .md or .txt and a text of 20000 characters at most
                 - kind: expression
                   methods: {"tools/call": response}
                   condition: 'mcp.tool.name in ["list_fichiers", "list_sous_dossier"]'
