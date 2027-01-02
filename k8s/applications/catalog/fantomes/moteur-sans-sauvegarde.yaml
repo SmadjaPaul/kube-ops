@@ -13,6 +13,8 @@ spec:
         pre.hook.backup.velero.io/timeout: null
         pre.hook.backup.velero.io/on-error: null
     spec:
+      securityContext:
+        runAsNonRoot: true  # déjà posé par moteur.yaml ; répété pour la règle semgrep sur ce fichier
       containers:
         - name: sauvegarde
           $patch: delete
