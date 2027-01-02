@@ -22,3 +22,7 @@ patches:
     target:
       kind: Deployment
       name: fantomes
+  - path: moteur-sans-copie.yaml
+    target:
+      kind: Deployment
+      name: fantomes-moteur
