@@ -1366,11 +1366,14 @@ if {(p, m, op["operationId"]) for p, item in photos_api["paths"].items() for m, 
     errors.append("photos: le fichier OpenAPI doit porter les cinq lectures revues, et rien d'autre")
 # Un `{x}` du chemin non declare n'est pas annonce a l'assistant : il ne peut pas designer l'objet a lire ou a corriger.
 for schema_file in sorted(glob.glob(f"{app}/*openapi.json")):
-    for route_path, item in json.load(open(schema_file))["paths"].items():
+    api = json.load(open(schema_file))
+    for route_path, item in api["paths"].items():
         for method, op in item.items():
             if method not in ("get", "post", "put", "patch", "delete"):
                 continue
-            declared = {p.get("name") for p in op.get("parameters", []) + item.get("parameters", []) if p.get("in") == "path"}
+            params = [api["components"]["parameters"][p["$ref"].rsplit("/", 1)[1]] if "$ref" in p else p
+                      for p in op.get("parameters", []) + item.get("parameters", [])]
+            declared = {p.get("name") for p in params if p.get("in") == "path"}
             if set(re.findall(r"\{(\w+)\}", route_path)) - declared:
                 errors.append(f"{schema_file}: parametre de chemin non declare sur {method} {route_path}")
 # L'accueil nomme MiniMax (modele de personal/famille, sans repli) : une page de consentement ne nomme pas d'autre fournisseur.

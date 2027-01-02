@@ -197,7 +197,7 @@ entries:
       scope_name: photos_edition
       description: >-
         Chercher tes photos, leurs lieux et leurs albums, créer et modifier des albums, ajouter des photos à un album,
-        changer la description, la date, le lieu, la note ou le favori d'une photo, sans rien supprimer ni partager.
+        changer la description, la note ou le favori d'une photo, sans rien supprimer ni partager.
         Les photos d'un partenaire ou d'un album partagé que tu vois sont concernées. Ce que ton assistant lit et écrit
         est envoyé au fournisseur de son modèle (MiniMax).
       expression: |
