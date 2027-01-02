@@ -34,6 +34,15 @@ spec:
         - ports:
             - port: "3000"
               protocol: TCP
+    # Rangement quotidien des nouveaux livres (shelf-cronjob.yaml, PRD-124).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            app.kubernetes.io/name: bookorbit-shelf
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:

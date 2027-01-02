@@ -61,6 +61,22 @@ def of(kind, namespace=None):
     return [d for d in docs if d.get("kind") == kind and (namespace is None or ns(d) == namespace)]
 
 
+def admits(policy, labels):
+    """La regle ouvre 5432 de TARGET a un pod du namespace databases qui porte ces etiquettes."""
+    spec = policy.get("spec") or {}
+    if (spec.get("endpointSelector") or {}).get("matchLabels") != {"cnpg.io/cluster": TARGET}:
+        return False
+    for rule in spec.get("ingress") or []:
+        ports = [str(p.get("port")) for t in rule.get("toPorts") or [] for p in t.get("ports") or []]
+        for source in rule.get("fromEndpoints") or []:
+            wanted = dict(source.get("matchLabels") or {})
+            space = wanted.pop("k8s:io.kubernetes.pod.namespace", "databases")
+            if "5432" in ports and set(source) == {"matchLabels"} and wanted and space == "databases" \
+                    and all(labels.get(k) == v for k, v in wanted.items()):
+                return True
+    return False
+
+
 roles = {}
 for cluster in of("Cluster"):
     if (cluster.get("metadata") or {}).get("name") == TARGET:
@@ -128,6 +144,10 @@ for database in of("Database"):
     for key in ("username", "password"):
         if (secret, key) not in read:
             bad("isolation-job-secret-mismatch", job, "the Job must read the key %s of the Secret %s" % (key, secret))
+    # Le default deny du cluster jette les paquets d'un Job non admis : la base resterait ouverte a PUBLIC.
+    labels = ((((job.get("spec") or {}).get("template") or {}).get("metadata") or {}).get("labels")) or {}
+    if not any(admits(policy, labels) for policy in of("CiliumNetworkPolicy", "databases")):
+        bad("isolation-job-not-admitted", job, "no CiliumNetworkPolicy admits the pod labels of this Job on port 5432 of %s" % TARGET)
 
 with open(sys.argv[2], "w", encoding="utf-8") as fh:
     for app in sorted(set(apps)):
@@ -231,12 +251,25 @@ kind: Job
 metadata: {name: pg-shared-homelab-probe-isolation, namespace: databases, annotations: {argocd.argoproj.io/hook: PostSync}}
 spec:
   template:
+    metadata: {labels: {app.kubernetes.io/name: pg-shared-homelab-probe-isolation}}
     spec:
       containers:
         - name: isolate
           env:
             - {name: PGUSER, valueFrom: {secretKeyRef: {name: pg-probe, key: username}}}
             - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: pg-probe, key: password}}}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: pg-shared-homelab-probe, namespace: databases}
+spec:
+  endpointSelector: {matchLabels: {cnpg.io/cluster: pg-shared-homelab}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: probe}
+        - matchLabels: {app.kubernetes.io/name: pg-shared-homelab-probe-isolation}
+      toPorts:
+        - ports: [{protocol: TCP, port: "5432"}]
 YAMLEOF
 
 # Le bundle conforme est accepte.
@@ -251,6 +284,7 @@ expect_refused "source-missing" 's/passwordSecret: {name: pg-probe}/passwordSecr
 expect_refused "reader-name-missing" 's/resourceNames: \[eso-k8s-sentinel-none, pg-probe\]/resourceNames: [eso-k8s-sentinel-none]/'
 expect_refused "source-without-class" 's/, annotations: {kube-ops.io\/secret-class: T1}//'
 expect_refused "isolation-job-secret-mismatch" 's/{name: pg-probe, key: username}/{name: pg-other, key: username}/'
+expect_refused "isolation-job-not-admitted" '/- matchLabels: {app.kubernetes.io\/name: pg-shared-homelab-probe-isolation}/d'
 
 # ---------------------------------------------------------------------------------------------
 # Arbre reel : le bundle de pg-shared-homelab.
