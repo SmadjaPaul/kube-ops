@@ -13,7 +13,7 @@ import base64, json, os, pathlib, posixpath, re, shutil, socket, subprocess, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # True = en service. Une etape du runbook = une PR = un verrou, dans cet ordre.
-OPEN = {"comptes": True, "serveur": False, "identites": False, "route": False}
+OPEN = {"comptes": True, "serveur": True, "identites": False, "route": False}
 BASE = "k8s/optional/orilue-mcp"
 BEFORE_30 = "9ae490950cb1675dd7c65104c5cf7388b93561fe"  # image sans le role orilue_agent_reader
 OWNER = "hermes-personal-t-6e91c2a8-owner"
