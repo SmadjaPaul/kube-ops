@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PLT-1185 : route /orilue/mcp preparee, pas en service (docs/operations/orilue-mcp.md).
+# PLT-1185 : outils d'Orilue pour l'agent personnel, mis en service par etapes (docs/operations/orilue-mcp.md).
 # 1. Verrous : comptes, serveur, identites, route. Tant qu'un verrou est ferme, aucune source Argo CD ni kustomization n'atteint
 #    ses fichiers et aucun autre fichier ne nomme ses objets. Chaque etape du runbook ouvre le sien.
 # 2. Chaine d'identites : Paul seul, aucune connexion directe au client que lit Orilue, 10 minutes, `act` fixe.
@@ -13,7 +13,7 @@ import base64, json, os, pathlib, posixpath, re, shutil, socket, subprocess, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # True = en service. Une etape du runbook = une PR = un verrou, dans cet ordre.
-OPEN = {"comptes": True, "serveur": True, "identites": False, "route": False}
+OPEN = {"comptes": True, "serveur": True, "identites": True, "route": False}
 BASE = "k8s/optional/orilue-mcp"
 BEFORE_30 = "9ae490950cb1675dd7c65104c5cf7388b93561fe"  # image sans le role orilue_agent_reader
 OWNER = "hermes-personal-t-6e91c2a8-owner"

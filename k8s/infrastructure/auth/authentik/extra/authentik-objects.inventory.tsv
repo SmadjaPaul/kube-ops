@@ -230,3 +230,9 @@ application	orilue-proof-agent
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-proof-agent
 application	orilue-proof-other
 provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-proof-other
+application	mcp-orilue
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/orilue
+application	mcp-orilue-echange
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/mcp/orilue-echange
+application	orilue-agent
+provider	authentik_providers_oauth2.oauth2provider	k8s.smadja.dev/platform/orilue-agent
