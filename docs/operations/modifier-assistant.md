@@ -69,6 +69,9 @@ La passerelle annonce `readOnlyHint: false` sur chaque écriture. Vérifié dans
 | « Auto » (mode par défaut) | un modèle d'approbation décide ; il peut laisser passer sans carte. S'il échoue : carte |
 | « Ne jamais demander » | exécuté sans carte |
 
+À partir de v0.50.0, une lecture **avec arguments** compte aussi comme une action : carte en « Demander », modèle d'approbation
+en « Auto ». Détail : [montée vers v0.50.0](rakazo-plt-985.md#ce-qui-change-pour-lusage).
+
 La personne peut choisir « Toujours autoriser » sur une carte. **L'annotation n'impose donc pas l'accord en mode Auto.**
 Rien, côté passerelle, ne peut l'imposer. La page de consentement le dit, pour les documents et pour les articles.
 
