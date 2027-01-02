@@ -71,7 +71,7 @@ Limite : la page 2026.8 a été lue sur 100 000 de ses 242 040 caractères, et l
 
 Risques existants, indépendants de la montée (audit statique) :
 
-- **R1** : quatre mappings partagent `scope_name: email` (`oauth-scopes.yaml`, Grist, RomM, SilverBullet) et environ 30 providers les résolvent par `!Find` sur ce scope. Résultat potentiellement non déterministe. NOT_PROVEN.
+- **R1** : quatre mappings partagent `scope_name: email` (`oauth-scopes.yaml`, Grist, RomM, SilverBullet, retiré depuis, PLT-1110) et environ 30 providers les résolvent par `!Find` sur ce scope. Résultat potentiellement non déterministe. NOT_PROVEN.
 - **R2** : le flux d'invitation opérateur crée des superusers (`authentik-admins`). Voulu ; à ne jamais associer à une invitation de population.
 - **R9** (runtime) : deux groupes superuser existent : `authentik-admins` (membre `paul`) et un groupe hérité `authentik Admins` (membre `akadmin`, compte d'amorçage). Le groupe canonique est `authentik-admins`. Le compte `akadmin` reste superuser et les variables `AUTHENTIK_BOOTSTRAP_*` sont encore injectées dans le pod (noms vus, valeurs non lues). À traiter séparément, pas dans cette migration : critère « aucun compte admin bootstrap exposé » de PLT-59 non satisfait. Aucun compte de service (`agent-e2e`, `agent-maison`, compte d'outpost) n'est superuser.
 - **R3** : MFA non imposée (`not_configured_action: skip`, `authentication.yaml`). Voir « MFA ».

@@ -85,13 +85,6 @@ spec:
             app.kubernetes.io/name: fantomes
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
-    # SilverBullet file API, notes of the personal agent (PLT-806).
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: silverbullet
-            app.kubernetes.io/name: silverbullet
-      toPorts:
-        - ports: [{port: "8080", protocol: TCP}]
     # UniFi Network API (UCG Fiber, 10.0.20.1:443), read-only target `unifi` of the admin IA route (PLT-705).
     - toCIDR:
         - 10.0.20.1/32
