@@ -117,7 +117,7 @@ spec:
         inRoles: [orilue_runtime]
         passwordSecret: {name: pg-orilue--api}
       # PLT-1185 : roles exiges par les migrations 0010 et 0011, puis les deux comptes des outils de l'agent, un role chacun.
-      # Aucun serveur ne s'en sert encore : mots de passe generes dans le cluster, jamais copies hors de ce namespace.
+      # Mots de passe generes dans le cluster, lus par le seul serveur orilue-mcp (k8s/optional/orilue-mcp).
       - {name: orilue_direction_writer, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
       - {name: orilue_agent_reader, ensure: present, login: false, superuser: false, createdb: false, createrole: false}
       - name: orilue_mcp_reader

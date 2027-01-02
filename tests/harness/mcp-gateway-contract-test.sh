@@ -267,8 +267,8 @@ if fiches != [(3001, None, ["directResponse"], False)] or [json.loads(r["policie
         for b in config["binds"] if b["port"] == 3001 for l in b["listeners"] for r in l["routes"]] != [json.load(open(f"{app}/accueil.json"))]:
     errors.append("fiches : ecoute locale differente, ou copie differente de accueil.json")
 # « Application sans fiche » (PLT-1112) : toute application liee a `family` dans un blueprint a une fiche, ou
-# figure ici. vikunja : Access abandonne, application proposee a l'assistant par le module `taches` (assistants-modules.md). ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul.
-SANS_FICHE = {"cloudflare", "vikunja", "mcp-maison-agent", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-voyages", "mcp-fantomes", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", "ntfy", "invoice-ninja"}
+# figure ici. vikunja : Access abandonne, application proposee a l'assistant par le module `taches` (assistants-modules.md). ntfy et invoice-ninja : liees a family sans fiche, a trancher par Paul. resume : editeur de CV ouvert a family le 02/01/2027 (PR 3576), fiche avec la liaison a l agent personnel (lot suivant, PRD-176).
+SANS_FICHE = {"cloudflare", "vikunja", "mcp-maison-agent", "mcp-famille-demandes", "mcp-fichiers", "mcp-fichiers-echange", "mcp-modifier", "mcp-sante", "mcp-voyages", "mcp-fantomes", "mcp-photos", "mcp-photos-albums", "mcp-recettes", "mcp-budget", "mcp-favoris", "mcp-tableaux", "mcp-taches", "mcp-podcasts", "mcp-livres", "mcp-jeux", "mcp-cuisine", "mcp-galerie", "mcp-musique", "mcp-messagerie", "mcp-brouillons", "ntfy", "invoice-ninja", "resume"}
 family, tiles = [], {}
 for file in sorted(glob.glob("k8s/infrastructure/auth/authentik/extra/blueprints/apps-*.yaml")):
     items = yaml.load(open(file), Loader)["entries"]
@@ -1236,6 +1236,13 @@ MODULE_EXTRAS = {
         ("response", ['"searchPhotos", "searchPhotosByText"', '"ville"', 'a.exifInfo.city', 'a.exifInfo.latitude']),
         ("response", ['"getPhoto"', '"ville"', 'a.exifInfo.city']),
         ("response", ['"getAlbum"', 'assets.map(a']),
+        ("response", ['"listAlbums"', '"nom": string(a.albumName)']),
+        ("response", ['"listPeople"', '"personnes"']),
+        ("response", ['"findPerson"', '"nom": string(a.name)']),
+        ("response", ['"listPlaces"', '"lieux"']),
+        ("response", ['"createAlbum", "updateAlbum"', '"nom": string(a.albumName)']),
+        ("response", ['"addToAlbum"', '"ajoutee"']),
+        ("response", ['"updateAsset"', '"favori"']),
     ],
 }
 MODULES = {}
@@ -1329,6 +1336,23 @@ if {(p, m, op["operationId"]) for p, item in photos_api["paths"].items() for m, 
         ("/albums", "get", "listAlbums"), ("/search/person", "get", "findPerson"),
         ("/search/suggestions", "get", "listPlaces")} or photos_api["servers"] != [{"url": "/api"}]:
     errors.append("photos: le fichier OpenAPI doit porter les cinq lectures revues, et rien d'autre")
+# Un `{x}` du chemin non declare n'est pas annonce a l'assistant : il ne peut pas designer l'objet a lire ou a corriger.
+for schema_file in sorted(glob.glob(f"{app}/*openapi.json")):
+    api = json.load(open(schema_file))
+    for route_path, item in api["paths"].items():
+        for method, op in item.items():
+            if method not in ("get", "post", "put", "patch", "delete"):
+                continue
+            params = [api["components"]["parameters"][p["$ref"].rsplit("/", 1)[1]] if "$ref" in p else p
+                      for p in op.get("parameters", []) + item.get("parameters", [])]
+            declared = {p.get("name") for p in params if p.get("in") == "path"}
+            if set(re.findall(r"\{(\w+)\}", route_path)) - declared:
+                errors.append(f"{schema_file}: parametre de chemin non declare sur {method} {route_path}")
+# L'accueil nomme MiniMax (modele de personal/famille, sans repli) : une page de consentement ne nomme pas d'autre fournisseur.
+for entry in blueprint["entries"]:
+    if str(entry.get("attrs", {}).get("scope_name", "")) and re.search(
+            r"DeepSeek|Claude|Anthropic|OpenAI", str(entry["attrs"].get("description", ""))):
+        errors.append(f"{entry['attrs']['scope_name']}: la page de consentement nomme un autre fournisseur que l'accueil")
 budget_api = json.load(open(f"{app}/sure-openapi.json"))
 if {op["operationId"] for item in budget_api["paths"].values() for op in item.values()} != set((BUDGET_READS + " " + BUDGET_WRITES).split()) \
         or {m for item in budget_api["paths"].values() for m in item} - {"get", "post", "patch"} or budget_api["servers"] != [{"url": "/"}]:
@@ -4922,6 +4946,120 @@ def play_albums(work):
     return errors
 
 
+def play_galerie(work):
+    """« Mes photos, edition » : chaque outil rend les seules valeurs revues, jamais un nom de fichier, un chemin ou une adresse."""
+    jwks, sign = signer(work)
+    errors, port, seen, status, NOM = Echecs(), free_port(), [], [200], "galerie"
+    sujet = hashlib.sha256(b"alice").hexdigest()
+    ident = QUI["alice"]
+    membres = [{"user": {"email": FUITE, "name": FUITE}}]
+    photo = {"id": ident, "localDateTime": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "ownerId": FUITE, "owner": {"email": FUITE},
+             "originalPath": FUITE, "originalFileName": FUITE, "checksum": FUITE, "thumbhash": FUITE, "isFavorite": True,
+             "exifInfo": {"city": "Lisbon", "country": "Portugal", "description": "Plage", "rating": 3, "latitude": 1.5, "longitude": 2.5}}
+    album = {"id": ident, "albumName": "Week-end", "assetCount": 1, "ownerId": FUITE, "owner": {"email": FUITE},
+             "albumUsers": membres, "description": FUITE, "assets": [photo]}
+    personne = {"id": ident, "name": "Zoé", "birthDate": FUITE, "thumbnailPath": FUITE}
+
+    def reponse(command, path):
+        if path.startswith("/api/search/suggestions"):
+            return ["Lisbon"]
+        if path.startswith("/api/search/person"):
+            return [personne]
+        if path.startswith("/api/search/"):
+            return {"assets": {"nextPage": None, "items": [photo]}}
+        if path.startswith("/api/people"):
+            return {"total": 1, "hidden": 0, "hasNextPage": False, "people": [personne]}
+        if "/assets" in path and "/albums/" in path:
+            return [{"id": ident, "success": True, "filename": FUITE}]
+        if path.startswith("/api/albums"):
+            return [album] if command == "GET" and path.split("?")[0] == "/api/albums" else album
+        return photo
+
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def answer(self):
+            self.rfile.read(int(self.headers.get("content-length") or 0))
+            seen.append((self.command, self.path))
+            data = json.dumps(reponse(self.command, self.path) if status[0] == 200 else {"message": FUITE}).encode()
+            self.send_response(status[0])
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    route = json.loads(json.dumps(routes[NOM]))
+    route["policies"]["mcpAuthentication"]["jwks"] = jwks
+    route["matches"].append({"path": {"exact": "/mcp"}})
+    route["backends"][0]["mcp"]["targets"][0]["openapi"].update(
+        host=f"http://127.0.0.1:{upstream.server_address[1]}", schema={"file": os.path.abspath(f"{app}/immich-edition-openapi.json")})
+    path = os.path.join(work, f"{NOM}.json")
+    with open(path, "w") as f:
+        json.dump({"config": {**config["config"], "adminAddr": f"127.0.0.1:{free_port()}", "statsAddr": f"127.0.0.1:{free_port()}",
+                              "readinessAddr": f"127.0.0.1:{free_port()}"},
+                   "frontendPolicies": config["frontendPolicies"], "binds": [{"port": port, "listeners": [{"routes": [route]}]}]}, f)
+    auth = routes[NOM]["policies"]["mcpAuthentication"]
+    token = sign({"iss": auth["issuer"], "aud": auth["audiences"][0], "exp": int(time.time()) + 600,
+                  "sub": sujet, "apps": ["immich"], "photos_edition": True})
+    lien = "https://photos.smadja.dev"
+    fiche = {"id": ident, "nom": "Zoé", "lien": f"{lien}/people/{ident}"}
+    ecrit = {"id": ident, "nom": "Week-end", "nombre": 1, "lien": f"{lien}/albums/{ident}"}
+    # Outil -> (arguments, reponse attendue ; None : les champs sont verifies ailleurs, seule la fuite compte).
+    appels = {
+        "searchPhotos": ({"body": {"size": 1}}, None),
+        "searchPhotosByText": ({"body": {"query": "plage"}}, None),
+        "getPhoto": ({"path": {"id": ident}}, None),
+        "getAlbum": ({"path": {"id": ident}}, None),
+        "listAlbums": ({}, [{**ecrit, "debut": None, "fin": None}]),
+        "listPeople": ({}, {"personnes": [fiche], "suite": False}),
+        "findPerson": ({"query": {"name": "Zoé"}}, [fiche]),
+        "listPlaces": ({"query": {"type": "city"}}, {"lieux": ["Lisbon"]}),
+        "createAlbum": ({"body": {"albumName": "Week-end"}}, ecrit),
+        "updateAlbum": ({"path": {"id": ident}, "body": {"albumName": "Week-end"}}, ecrit),
+        "addToAlbum": ({"path": {"id": ident}, "body": {"ids": [ident]}}, {"photos": [{"id": ident, "ajoutee": True, "raison": None}]}),
+        "updateAsset": ({"path": {"id": ident}, "body": {"isFavorite": True}},
+                        {"id": ident, "date": "2026-07-02T10:00:00.000Z", "type": "IMAGE", "lien": f"{lien}/photos/{ident}",
+                         "favori": True, "description": "Plage", "note": 3}),
+    }
+
+    def ask(tool, arguments):
+        return json.dumps(rpc(port, "tools/call", {"name": f"{NOM}_{tool}", "arguments": arguments},
+                              headers={"Authorization": f"Bearer {token}"}), ensure_ascii=False)
+
+    log = open(os.path.join(work, f"{NOM}.log"), "w+")
+    gateway = subprocess.Popen([binary, "-f", path], stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "IMMICH_ASSISTANT_SEED": GRAINE_PHOTOS})
+    try:
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                rpc(port, "tools/list", {})
+                break
+            except OSError:
+                pass
+        for status[0] in (200, 400):
+            for tool, (arguments, attendu) in appels.items():
+                before = len(seen)
+                answer = ask(tool, arguments)
+                if len(seen) != before + 1:
+                    errors.append(f"{NOM}: {tool} {status[0]} : appel non recu par l'application : {answer[:200]}")
+                if FUITE in answer:
+                    errors.append(f"{NOM}: {tool} {status[0]} : champ non revu dans la reponse")
+                result = json.loads(answer).get("result", {})
+                if bool(result.get("isError")) != (status[0] != 200):
+                    errors.append(f"{NOM}: {tool} {status[0]} : statut d'erreur inattendu : {answer[:200]}")
+                elif status[0] == 200 and attendu is not None and json.loads(result["content"][0]["text"]) != attendu:
+                    errors.append(f"{NOM}: {tool} : reponse differente de la forme revue : {answer[:200]}")
+    finally:
+        gateway.terminate()
+        gateway.wait(timeout=20)
+        upstream.shutdown()
+    return errors
+
+
 def play_recettes_foyer(work):
     """Route famille : la passerelle calcule la cle de la personne, le traducteur de Mealie en fait le jeton de son compte.
     Amont factice qui cloisonne par foyer comme Mealie (preuve sur Mealie reel : recettes-assistant.md)."""
@@ -6010,6 +6148,7 @@ with tempfile.TemporaryDirectory() as work:
         errors += play_cle(name, work)
     errors += play_recettes_foyer(work)
     errors += play_albums(work)
+    errors += play_galerie(work)
     errors += play_documents(work)
     errors += play_actualites(work)
     errors += play_mutations(work, fake.server_address[1])

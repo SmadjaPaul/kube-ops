@@ -1,4 +1,4 @@
-# PLT-1185 : serveur des cinq outils d'Orilue, NON IMPORTE. Mise en service : docs/operations/orilue-mcp.md.
+# PLT-1185 : serveur des cinq outils d'Orilue, importe par k8s/applications/platform/orilue. Aucune route n'y mene. Suite : docs/operations/orilue-mcp.md.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

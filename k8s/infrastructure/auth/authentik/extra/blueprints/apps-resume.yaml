@@ -41,13 +41,21 @@ entries:
     identifiers: {slug: resume}
     attrs:
       name: Éditeur de CV
-      group: Professionnel
+      group: Personnel
       meta_launch_url: https://cv.smadja.dev
       provider: !KeyOf resume_provider
       policy_engine_mode: any
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf resume_application, group: !KeyOf resume_group}
     attrs: {order: 10}
+  # Ouvert à la famille et aux amis (po, 02/01/2027 : service gratuit, quelques Mo par CV) (décision de po du 02/01/2027) : chaque compte Reactive Resume est séparé,
+  # chacun ne voit que ses CV.
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf resume_application, group: !Find [authentik_core.group, [name, "family"]]}
+    attrs: {order: 20}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf resume_application, group: !Find [authentik_core.group, [name, "friends"]]}
+    attrs: {order: 30}
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf resume_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 100}

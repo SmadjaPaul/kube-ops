@@ -52,9 +52,9 @@ for name, body in (("html", html), ("txt", text)):
                    "Il connaît tes applications et leur état, me transmet tes demandes et te guide pour tout",
                    "Ne lui donne aucun mot de passe", "Dis-le-moi"):
         assert needle in sent, f"{name}: missing {needle}"
-    # Short on purpose: 140 words at most. Devices, travel, security and approach are told by the assistant.
+    # Short on purpose: 200 words at most. Devices, travel, security and approach are told by the assistant.
     words = re.sub(r"{%.*?%}", "", text, flags=re.S).split()
-    assert len([w for w in words if re.search(r"\w", w)]) <= 140, f"{name}: {len(words)} words"
+    assert len([w for w in words if re.search(r"\w", w)]) <= 200, f"{name}: {len(words)} words"
     # D-2026-12-25-02: the person knows and accepts the outside AI service before anything reaches it. Opening Rakazo already
     # sends the first name, so the notice comes before that address, and before the message to copy.
     notice = sent.index("Il s'appuie sur MiniMax, un service extérieur qui lit ce que tu lui écris et connaît ton prénom : l'utiliser, c'est l'accepter.")

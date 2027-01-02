@@ -1,6 +1,6 @@
 {% load i18n %}{% language 'fr' %}{% autoescape off %}Bonjour{% if user.name %} {{ user.name }}{% endif %},
 
-C'est Paul. Je t'ouvre smadja.dev, mon espace privé pour mes proches, avec un assistant personnel. Il s'appuie sur MiniMax, un service extérieur qui lit ce que tu lui écris et connaît ton prénom : l'utiliser, c'est l'accepter.
+C'est Paul. Je t'ouvre smadja.dev, mon espace privé pour mes proches, avec un assistant personnel, facultatif. Il s'appuie sur MiniMax, un service extérieur qui lit ce que tu lui écris et connaît ton prénom : l'utiliser, c'est l'accepter. MiniMax est à Singapour et déclare stocker les données aux États-Unis, hors de l'Union européenne. Pour le refuser, ne fais pas les étapes 2 à 4 : le reste marche sans lui. Demande-moi la charte, avant de commencer : une minute de lecture, elle dit tes droits.
 
 1. Choisis ton mot de passe (lien valable {{ expires|timeuntil }}) :
 {{ url }}
@@ -13,7 +13,7 @@ C'est Paul. Je t'ouvre smadja.dev, mon espace privé pour mes proches, avec un a
 
 Il connaît tes applications et leur état, me transmet tes demandes et te guide pour tout. Ne lui donne aucun mot de passe.
 
-Un souci ? Dis-le-moi.
+Un souci, ou pour voir, corriger ou effacer tes données ? Dis-le-moi.
 
 À très vite,
 Paul
