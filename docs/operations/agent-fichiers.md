@@ -7,7 +7,8 @@ outils, lister `Agent`, lister un sous-dossier, lire un fichier texte (200 Ko au
 `write_fichier` ne fait que créer. Le nom reste sous `Agent`, en lettres sans accent, chiffres, `-` et `_`, et finit par
 `.md` ou `.txt` (au plus quatre niveaux, dossiers déjà existants). Le texte fait 20000 caractères au plus et n'est pas vide.
 La passerelle envoie `PUT` avec `If-None-Match: *` : OpenCloud répond 412 pour un fichier existant, qui n'est jamais
-remplacé. Aucun outil ne supprime, ne renomme ni ne déplace. La description de l'outil demande à l'assistant de
+remplacé. Cette réponse 412 est attendue mais `NOT_PROVEN` : elle n'a pas été jouée en RUNTIME avant la fusion.
+Preuve à faire après la synchro : un compte de test crée un fichier (201), puis le même nom (412), sans rien hors de `Agent/`. Aucun outil ne supprime, ne renomme ni ne déplace. La description de l'outil demande à l'assistant de
 proposer d'abord le texte à la personne et d'écrire après son oui. La création a sa propre portée,
 `fichiers_ecriture`, que la page de consentement nomme à part ; la route exige `fichiers` et `fichiers_ecriture`.
 
