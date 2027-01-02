@@ -5,6 +5,22 @@ version: 1
 metadata:
   name: Apps - Vikunja
 entries:
+  # Un foyer (groupe `foyer-<id>`, docs/operations/foyers.md) devient une équipe Vikunja. Les autres
+  # groupes Authentik ne sortent pas. L'équipe ne voit aucun projet tant qu'un membre n'en partage pas un.
+  - id: vikunja_foyers
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "Vikunja : foyers"}
+    attrs:
+      scope_name: vikunja_foyers
+      description: Reconnaître tes foyers
+      expression: |
+        return {
+          "vikunja_groups": [
+            {"name": group.attributes["foyer"]["nom"], "oidcID": group.name}
+            for group in request.user.all_groups()
+            if group.name.startswith("foyer-") and "foyer" in group.attributes
+          ],
+        }
   - id: vikunja_provider
     model: authentik_providers_oauth2.oauth2provider
     identifiers: {name: k8s.smadja.dev/catalog/vikunja}
@@ -22,6 +38,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "profile"]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "email"]]
+        - !KeyOf vikunja_foyers
   - id: vikunja_application
     model: authentik_core.application
     identifiers: {slug: vikunja}

@@ -63,6 +63,7 @@ tests/harness/authentik-accueil-email-contract-test.sh
 tests/harness/authentik-accueil-parcours-contract-test.sh
 tests/harness/authentik-friends-contract-test.sh
 tests/harness/authentik-populations-contract-test.sh
+tests/harness/authentik-foyers-contract-test.sh
 tests/harness/d-recovery-contract-test.sh
 tests/harness/authentik-log-level-contract-test.sh
 tests/agent-guard/agent-operator-identity-test.sh

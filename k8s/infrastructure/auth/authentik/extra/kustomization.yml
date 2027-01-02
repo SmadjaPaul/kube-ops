@@ -18,6 +18,8 @@ resources:
   - backstage-oidc-externalsecret.yaml
   # PRD-231 : client OIDC du coffre (Secret optionnel).
   - vaultwarden-oidc-externalsecret.yaml
+  # Foyers communs aux applications : blueprint rendu depuis une définition privée (Secret optionnel).
+  - foyers-externalsecret.yaml
   # PRD-236 : client OIDC des alias e-mail (Secret optionnel).
   - simplelogin-oidc-externalsecret.yaml
   # PRD-151 : client OIDC Miniflux (secret genere dans le cluster).

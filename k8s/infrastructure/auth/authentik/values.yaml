@@ -332,11 +332,19 @@ worker:
   volumeMounts:
     - name: media
       mountPath: /media
+    # Foyers (docs/operations/foyers.md) : blueprint privé, relu par Authentik sans redémarrage.
+    - name: foyers
+      mountPath: /blueprints/mounted/foyers
+      readOnly: true
 
   volumes:
     - name: media
       emptyDir:
         sizeLimit: 2Gi
+    - name: foyers
+      secret:
+        secretName: authentik-foyers
+        optional: true
 
   resources:
     requests:

@@ -49,6 +49,8 @@ spec:
             - { name: VIKUNJA_AUTH_OPENID_ENABLED, value: "1" }
             - { name: VIKUNJA_AUTH_OPENID_PROVIDERS_AUTHENTIK_NAME, value: "Authentik" }
             - { name: VIKUNJA_AUTH_OPENID_PROVIDERS_AUTHENTIK_AUTHURL, value: "https://auth.smadja.dev/application/o/vikunja/" }
+            # vikunja_foyers : équipes des foyers de la personne (docs/operations/foyers.md).
+            - { name: VIKUNJA_AUTH_OPENID_PROVIDERS_AUTHENTIK_SCOPE, value: "openid profile email vikunja_foyers" }
             - { name: VIKUNJA_AUTH_OPENID_PROVIDERS_AUTHENTIK_CLIENTID, value: "vikunja" }
             - name: VIKUNJA_AUTH_OPENID_PROVIDERS_AUTHENTIK_CLIENTSECRET
               valueFrom: { secretKeyRef: { name: vikunja-runtime, key: OIDC_CLIENT_SECRET } }
