@@ -407,6 +407,14 @@
     "summary": "Get a single bookmark",
     "parameters": [
      {
+      "name": "bookmarkId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
       "$ref": "#/components/parameters/BookmarkId"
      },
      {
@@ -460,6 +468,14 @@
     "description": "Partially update a bookmark. Only the fields provided in the request body will be updated. Supports updating common fields (title, note, archived, favourited) as well as type-specific fields.",
     "summary": "Update a bookmark",
     "parameters": [
+     {
+      "name": "bookmarkId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
      {
       "$ref": "#/components/parameters/BookmarkId"
      }
@@ -671,6 +687,14 @@
     "summary": "Get readable bookmark content",
     "parameters": [
      {
+      "name": "bookmarkId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
       "$ref": "#/components/parameters/BookmarkId"
      },
      {
@@ -773,6 +797,14 @@
     "summary": "Attach tags to a bookmark",
     "parameters": [
      {
+      "name": "bookmarkId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
       "$ref": "#/components/parameters/BookmarkId"
      }
     ],
@@ -865,6 +897,14 @@
     "description": "Retrieve all lists that contain the specified bookmark.",
     "summary": "Get lists of a bookmark",
     "parameters": [
+     {
+      "name": "bookmarkId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
      {
       "$ref": "#/components/parameters/BookmarkId"
      }
@@ -1046,6 +1086,14 @@
     "summary": "Get a single list",
     "parameters": [
      {
+      "name": "listId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
       "$ref": "#/components/parameters/ListId"
      }
     ],
@@ -1088,6 +1136,14 @@
     "description": "Partially update a list. Only the fields provided in the request body will be updated.",
     "summary": "Update a list",
     "parameters": [
+     {
+      "name": "listId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
      {
       "$ref": "#/components/parameters/ListId"
      }
@@ -1167,6 +1223,14 @@
     "description": "Retrieve a paginated list of bookmarks within the specified list. For smart lists, bookmarks are computed from the list's query.",
     "summary": "Get bookmarks in a list",
     "parameters": [
+     {
+      "name": "listId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
      {
       "$ref": "#/components/parameters/ListId"
      },
@@ -1257,6 +1321,22 @@
     "description": "Add a bookmark to a manual list. This operation is idempotent — adding an already-present bookmark has no effect.",
     "summary": "Add a bookmark to a list",
     "parameters": [
+     {
+      "name": "listId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "bookmarkId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
      {
       "$ref": "#/components/parameters/ListId"
      },
@@ -1400,6 +1480,14 @@
     "summary": "Get a single tag",
     "parameters": [
      {
+      "name": "tagId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
       "$ref": "#/components/parameters/TagId"
      }
     ],
@@ -1444,6 +1532,14 @@
     "description": "Retrieve a paginated list of all bookmarks that have the specified tag attached.",
     "summary": "Get bookmarks with a tag",
     "parameters": [
+     {
+      "name": "tagId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
      {
       "$ref": "#/components/parameters/TagId"
      },

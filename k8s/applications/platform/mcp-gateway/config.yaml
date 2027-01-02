@@ -2237,6 +2237,70 @@ binds:
                       "id": r.id, "nom": string(r.albumName), "nombre": int(r.assetCount), "lien": "https://photos.smadja.dev/albums/" + r.id,
                       "photos": r.assets.map(a, {"id": a.id, "date": string(a.localDateTime), "type": string(a.type)})})[0])}]} :
                       {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "listAlbums"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson(json(mcp.result.content[0].text).data.map(a, {
+                      "id": a.id, "nom": string(a.albumName), "nombre": int(a.assetCount),
+                      "debut": default(a.startDate, null) == null ? null : string(a.startDate),
+                      "fin": default(a.endDate, null) == null ? null : string(a.endDate),
+                      "lien": "https://photos.smadja.dev/albums/" + a.id}))}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "listPeople"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).people.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(r, {
+                      "personnes": r.people.map(a, {"id": a.id, "nom": string(a.name), "lien": "https://photos.smadja.dev/people/" + a.id}),
+                      "suite": default(r.hasNextPage, false) == true})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "findPerson"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson(json(mcp.result.content[0].text).data.map(a, {
+                      "id": a.id, "nom": string(a.name), "lien": "https://photos.smadja.dev/people/" + a.id}))}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "listPlaces"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(p, type(p) == string), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"lieux": json(mcp.result.content[0].text).data})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photos indisponibles : redemande dans quelques minutes. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name in ["createAlbum", "updateAlbum"]'
+                    transform: >-
+                      default(!(has(mcp.result.isError) && mcp.result.isError) &&
+                      json(mcp.result.content[0].text).id.matches(r"^[0-9a-f-]{36}$"), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(a, {
+                      "id": a.id, "nom": string(a.albumName), "nombre": int(a.assetCount),
+                      "lien": "https://photos.smadja.dev/albums/" + a.id})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Album non écrit ou non confirmé : vérifie dans Photos avant de recommencer. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "addToAlbum"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).data.all(a, a.id.matches(r"^[0-9a-f-]{36}$")), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson({"photos": json(mcp.result.content[0].text).data.map(a, {"id": a.id, "ajoutee": a.success == true,
+                      "raison": default(a.error, null) == null ? null : string(a.error)})})}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Ajout non confirmé : vérifie dans Photos avant de recommencer. Si cela dure, préviens Paul."}]}
+                  - kind: expression
+                    methods: {"tools/call": response}
+                    condition: 'mcp.tool.name == "updateAsset"'
+                    transform: >-
+                      default(json(mcp.result.content[0].text).id.matches(r"^[0-9a-f-]{36}$"), false) ?
+                      {"isError": false, "content": [{"type": "text", "text": toJson([json(mcp.result.content[0].text)].map(a, {
+                      "id": a.id, "date": string(a.localDateTime), "type": string(a.type), "lien": "https://photos.smadja.dev/photos/" + a.id,
+                      "favori": default(a.isFavorite, false) == true,
+                      "description": default(a.exifInfo.description, null) == null ? null : string(a.exifInfo.description),
+                      "note": default(a.exifInfo.rating, null) == null ? null : int(a.exifInfo.rating)})[0])}]} :
+                      {"isError": true, "content": [{"type": "text", "text": "Photo non modifiée ou non confirmée : vérifie dans Photos avant de recommencer. Si cela dure, préviens Paul."}]}
               localRateLimit: *limits
               requestHeaderModifier: {remove: [cookie, traceparent, tracestate, baggage, x-recettes-key, x-cle-personnelle]}
               timeout: *timeouts
