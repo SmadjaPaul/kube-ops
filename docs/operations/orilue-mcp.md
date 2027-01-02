@@ -122,7 +122,7 @@ Importer `k8s/optional/orilue-mcp/gateway` dans `mcp-gateway/kustomization.yaml`
 
 ### 4. Ouvrir l'espace et prouver
 
-Par un agent admin sous mandat, sur le Mac, depuis homelab-infra. `ORILUE` est le chemin d'un clone d'Orilue à jour, `PYTHON` celui d'un
+Par un agent admin sous mandat, sur le Mac, depuis homelab-infra. `ORILUE` est le chemin d'un clone d'Orilue au commit `a061600` ou après, `PYTHON` celui d'un
 Python avec son paquet installé ([préparation](https://github.com/SmadjaPaul/Orilue/blob/main/docs/runbooks/isolation-proof-day.md)).
 
 ```bash
@@ -159,24 +159,48 @@ transaction annulée. Le jeton sert ensuite dans le pod `orilue-mcp`, contre la 
 Répété en entier le 02/01/2027, en local : code d'Authentik 2026.11.1, `orilue-mcp` et PostgreSQL 18 réels, `PASS`. Sur la plateforme : `NOT_TESTED`.
 Non couverts : la connexion de Paul, la passerelle entre Rakazo et Orilue. C'est l'objet de 4b.
 
+#### 4a bis. Deux personnes fictives (PLT-1207)
+
+Après la migration `0013` et sa preuve d'isolation ([orilue-api](orilue-api.md)), serveur à l'image `a061600`. Même principe que 4a : deux
+personnes dans une transaction annulée, deux vrais jetons, la vraie base. Sans route, aucun proche ne peut s'en servir pendant l'essai.
+
+| # | Commande | Attendu |
+|---|---|---|
+| 1 | `bash $E deux` (deux minutes environ) | les lignes ci-dessous, `ORILUE_DEUX=PASS`, `first calls: forbidden`, `ORILUE_NETTOYAGE=PASS`, code 0 |
+| 2 | `bash $E proches-fermer`, puis `bash $E nettoyer`, seulement après une coupure ou un `ORILUE_NETTOYAGE=FAIL` | `first calls: forbidden`, `ORILUE_NETTOYAGE=PASS` |
+
+1. Deux `PASS` : chacune est refusée tant que rien n'est permis. Puis `first calls: allowed, N people of N+2` : deux places, pas plus.
+2. Quinze `PASS` : le premier appel ouvre un espace vide à chacune ; chacune écrit sous le même code et ne voit que son texte (cap, export,
+   détail) ; modifier ou annuler avec la version de l'autre est refusé.
+3. `delegations revoked: 1`, puis trois `PASS` : la personne 1 reçoit 403 et rien ne se rouvre, la personne 2 lit et écrit toujours.
+
+L'essai permet les premiers appels une minute environ, puis les referme, même après une erreur. Il refuse de démarrer
+(`ARRET`) s'ils sont déjà permis. `bash $E deux family` joue le même essai avec deux membres de `family` : sans la liaison de ce groupe,
+Authentik refuse l'échange.
+
+Répété en entier le 02/01/2027, en local : code d'Authentik 2026.11.1, serveur d'Orilue `a061600`, PostgreSQL 18, à côté de l'espace d'une autre
+personne : `PASS`, et cet espace ne change pas. Sur la plateforme : `NOT_TESTED`.
+
 #### 4b. Paul, après l'étape 3
 
 | # | Qui | Geste | Attendu |
 |---|---|---|---|
 | 1 | agent | `curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://mcp.smadja.dev/orilue/mcp` | `401` |
-| 2 | agent | `bash $E paul-montrer` | `space: created`, `SHOWN nothing was written` |
-| 3 | agent | `bash $E paul-ouvrir` | les mêmes lignes, `APPLIED`. Délégation de 90 jours |
-| 4 | Paul | Rakazo, https://ai.smadja.dev/app?mcp, « Ajouter un serveur » : nom « Mon cap », « Moi uniquement », `https://mcp.smadja.dev/orilue/mcp`, puis « Connecter OAuth » et accepter | connecté, cinq outils. Aucune clé à coller |
-| 5 | Paul | « Autorisations des outils » du serveur : `modifier` et `annuler` sur **« Demander »** | réglage gardé |
-| 6 | Paul | « Lis mon cap. » | réponse, cap vide au premier essai |
-| 7 | Paul | « Crée un objectif : essai. » et **refuser** la carte | rien n'est écrit : « Lis mon cap » le montre |
-| 8 | Paul | la même demande, accepter ; puis faire changer le texte, puis « Annule » | une carte par écriture ; le premier texte revient |
-| 9 | agent | `just kubectl -n orilue logs deploy/orilue-mcp --since=15m \| grep orilue.access` | `operation=mon_cap`, `modifier`, `annuler`, avec `actor=agent:<délégation>` |
-| 10 | agent | `bash $E paul-couper`, conversation ouverte ; Paul redemande « Lis mon cap » | `delegations revoked: 1` ; l'outil refuse, `status=403` au journal |
-| 11 | agent | `bash $E paul-ouvrir` | `delegation: created`, l'outil répond de nouveau |
+| 2 | agent | `bash $E paul-lecture` | `space: created`, `delegation: context.read`, `APPLIED`. Lecture seule, 24 heures : aucune écriture n'est encore possible |
+| 3 | Paul | Rakazo, https://ai.smadja.dev/app?mcp, « Ajouter un serveur » : nom « Mon cap », « Moi uniquement », `https://mcp.smadja.dev/orilue/mcp`, puis « Connecter OAuth » et accepter | connecté, cinq outils. Aucune clé à coller |
+| 4 | Paul | « Autorisations des outils » du serveur : **mettre** `modifier` et `annuler` sur **« Demander »**, avant toute demande | réglage gardé après rechargement de la page |
+| 5 | Paul | « Lis mon cap. » | réponse, cap vide au premier essai |
+| 6 | Paul | « Crée un objectif : essai. » | **une carte s'affiche** ; la **refuser** |
+| 7 | agent | `just kubectl -n orilue logs deploy/orilue-mcp --since=15m \| grep -c 'operation=modifier'` | `0` : la carte a arrêté la demande. Autre nombre : l'appel est parti sans carte, Orilue l'a refusé (`status=403`). **Ne pas passer au geste 8** ; revoir le 4 |
+| 8 | agent | `bash $E paul-montrer`, puis `bash $E paul-ouvrir` | `delegation: previous one revoked`, `created`, `APPLIED`. Lecture et écriture, 90 jours |
+| 9 | Paul | la même demande, accepter ; puis faire changer le texte, puis « Annule » | une carte par écriture ; le premier texte revient |
+| 10 | agent | `just kubectl -n orilue logs deploy/orilue-mcp --since=15m \| grep orilue.access` | `operation=mon_cap`, `modifier`, `annuler`, avec `actor=agent:<délégation>` |
+| 11 | agent | `bash $E paul-couper`, conversation ouverte ; Paul redemande « Lis mon cap » | `delegations revoked: 1` ; l'outil refuse, `status=403` au journal |
+| 12 | agent | `bash $E paul-ouvrir` | `delegation: created`, l'outil répond de nouveau |
 
-« Demander » est la seule barrière avant une écriture, et elle est dans Rakazo : ni la passerelle ni Orilue ne peuvent l'imposer. Le mode
-d'approbation **« Ne jamais demander »** l'ignore : ne pas l'activer sur ce compte. Ne pas choisir « Toujours autoriser » sur une carte.
+**Sans le geste 4, rien ne promet une carte.** Rakazo v0.43.0 (code lu) : un outil sans règle suit le mode du compte, « Auto » par défaut, où un
+modèle peut laisser passer une écriture sans carte ([détail](modifier-assistant.md#demande-daccord-dans-lassistant)). Ni la passerelle ni Orilue
+ne peuvent l'imposer. Ne choisir ni « Toujours autoriser » sur une carte, ni le mode « Ne jamais demander » sur ce compte.
 
 L'objectif d'essai de Paul reste dans son historique : Orilue n'efface pas une ligne seule. Tout effacer, avec son accord écrit :
 [erase-person.md](https://github.com/SmadjaPaul/Orilue/blob/main/docs/runbooks/erase-person.md). Renouveler avant 90 jours : `bash $E paul-ouvrir`.
@@ -186,8 +210,13 @@ L'objectif d'essai de Paul reste dans son historique : Orilue n'efface pas une l
 | Geste | Effet |
 |---|---|
 | `orilue-essai.sh paul-couper` : révoquer la délégation dans Orilue | prochain appel refusé ; un appel déjà admis vit 5 secondes au plus. Coupe tous les assistants de la route |
+| `orilue-essai.sh personne-couper COMPTE` (compte Authentik) | la même chose pour une autre personne, elle seule. `personne-rouvrir COMPTE` rend l'accès, avec son accord |
+| `orilue-essai.sh proches-fermer` | aucun nouvel espace ne s'ouvre et aucune délégation ne se renouvelle ; personne n'est coupé |
 | Sortir la personne du groupe du propriétaire | plus d'échange ; la passerelle réutilise le jeton gardé 5 minutes au plus, et il expire en 10. Coupe aussi ses autres routes |
 | Retirer la route de `config.yaml` | tout le monde, après synchronisation |
+
+**Couper d'abord, sortir du groupe ensuite.** `personne-couper` ne trouve qu'un membre d'un des deux groupes. Sortie avant la coupure, la personne
+n'obtient plus de jeton, mais sa délégation reste : remise dans le groupe avant l'échéance, elle retrouverait l'accès.
 
 Retour arrière des étapes : **la route d'abord, les identités ensuite**. Annuler les identités pendant que la route existe ne supprime rien dans
 Authentik (un blueprint retiré laisse ses objets), mais la passerelle dépendrait de clients que Git ne décrit plus. Pour les supprimer :

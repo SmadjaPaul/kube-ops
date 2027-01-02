@@ -1,10 +1,12 @@
-"""PLT-1185 : membres et identites pour l'essai d'Orilue (docs/operations/orilue-mcp.md, etape 4), dans Authentik.
+"""PLT-1185, PLT-1207 : membres et identites pour l'essai d'Orilue (docs/operations/orilue-mcp.md, etape 4), dans Authentik.
 
 Lance par `ak shell -c`, avec un mot sur l'entree standard :
   membres   qui peut se servir de la route, groupes enfants compris. Lecture seule.
   paul      les variables de person_space.py pour le seul membre du groupe. Lecture seule.
-  fictive   les memes pour une personne fictive, et son vrai jeton `orilue-agent` (10 minutes). La personne n'existe que
-            dans une transaction annulee : aucun compte, aucun membre de plus. Son identifiant fixe garde le meme sujet.
+  fictive [1|2 [family]]   les memes pour une personne fictive, et son vrai jeton `orilue-agent` (10 minutes). La personne
+            n'existe que dans une transaction annulee : aucun compte, aucun membre de plus. Son identifiant fixe garde le
+            meme sujet. Groupe du proprietaire, sauf si `family` est demande.
+  compte NOM   les variables pour un compte du groupe du proprietaire ou de `family`. Lecture seule.
 Les lignes ORILUE_ vont dans un fichier aux droits 600, jamais a l'ecran : voir la fiche.
 """
 
@@ -49,16 +51,23 @@ def agent_token(person):
     return answer.json()["access_token"]
 
 
-def main(word):
+def main(word, *rest):
     group = Group.objects.get(name=OWNER)
     if word == "fictive":
-        if User.objects.filter(pk=FICTIVE).exists():
-            sys.exit("ECHEC l'identifiant fictif est pris")
+        rank = int(rest[0]) if rest else 1
+        if rank not in (1, 2) or rest[1:] not in ((), ("family",)) or User.objects.filter(pk=FICTIVE + rank - 1).exists():
+            sys.exit("ECHEC mots inconnus, ou identifiant fictif deja pris")
         with transaction_rollback():
-            person = User.objects.create(pk=FICTIVE, username="essai-orilue-fictif", name="Essai")
-            person.groups.add(group)
+            person = User.objects.create(pk=FICTIVE + rank - 1, username=f"essai-orilue-fictif-{rank}", name="Essai")
+            person.groups.add(Group.objects.get(name=rest[1]) if rest[1:] else group)
             identity(person)
             print(f"ORILUE_JETON={agent_token(person)}")
+        return
+    if word == "compte":
+        found = list(User.objects.filter(username=" ".join(rest), groups__name__in=(OWNER, "family")).distinct())
+        if len(found) != 1:
+            sys.exit("ECHEC aucun compte de ce nom dans les deux groupes")
+        identity(found[0])
         return
     everyone = Group.objects.filter(pk=group.pk).with_descendants()
     members = list(User.objects.filter(groups__in=everyone).distinct())
@@ -72,4 +81,4 @@ def main(word):
         sys.exit("ECHEC mot inconnu, ou groupe de plusieurs personnes")
 
 
-main(sys.stdin.read().strip())
+main(*sys.stdin.read().split())

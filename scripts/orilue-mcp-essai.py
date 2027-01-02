@@ -1,8 +1,10 @@
-"""PLT-1185 : essai des outils d'Orilue avec un vrai jeton (docs/operations/orilue-mcp.md, etape 4).
+"""PLT-1185, PLT-1207 : essai des outils d'Orilue avec un vrai jeton (docs/operations/orilue-mcp.md, etape 4).
 
 Lance dans le pod `orilue-mcp` ; le jeton arrive sur l'entree standard. Ni jeton ni texte de la personne n'est affiche.
   parcours   PERSONNE FICTIVE SEULEMENT, il ecrit : cinq outils, creation, modification, annulation, refus.
   coupure    lit `mon_cap` toutes les 1,2 s jusqu'au refus. Revoquer la delegation pendant ce temps.
+  ferme, deux, reste   DEUX PERSONNES FICTIVES, un jeton par ligne : refus tant que rien n'est permis ; chacune ouvre son espace,
+             ecrit, et ne voit que le sien ; puis la premiere est coupee et la seconde continue.
   verdict    hors du pod : lit sur l'entree standard les heures de la coupure et REVOQUE, et juge le delai.
 """
 
@@ -90,6 +92,50 @@ def cut(token):
     check("aucun refus en 90 secondes", False)
 
 
+TEXTS = ("Essai fictif de la personne 1", "Essai fictif de la personne 2")
+
+
+def closed(tokens):
+    for rank, token in enumerate(tokens.split(), 1):
+        check(f"personne {rank} : refusee tant que rien n'est permis", tool(token, "mon_cap")[0] == 403)
+
+
+def both(tokens):
+    people = tokens.split()
+    for rank, token in enumerate(people, 1):
+        status, refused, cap = tool(token, "mon_cap")
+        check(f"personne {rank} : premier appel, espace ouvert et vide", (status, refused, cap.get("elements")) == (200, None, []))
+    if failures or len(people) != 2:
+        check("deux espaces vides", False)
+        return  # jamais d'ecriture dans un espace qui n'est pas vide
+    made = []
+    for rank, (token, text) in enumerate(zip(people, TEXTS), 1):
+        created = tool(token, "modifier", type="element", code="goal", ancien_texte="", nouveau_texte=text, raison="Essai")
+        check(f"personne {rank} : ecrit", created[:2] == (200, None))
+        made.append(created[2].get("item", {}))
+    check("le meme code chez les deux", made[0].get("code") == made[1].get("code"))
+    for rank, token in enumerate(people):
+        own, other, theirs = TEXTS[rank], TEXTS[1 - rank], made[1 - rank].get("version_id", "")
+        item = {"type": "element", "code": made[rank].get("code", "")}
+        for name, given in (("mon_cap", {}), ("mon_cap", {"vue": "export"}), ("detail", item)):
+            seen = json.dumps(tool(token, name, **given)[2], ensure_ascii=False)
+            check(f"personne {rank + 1} : {name} {given.get('vue', '')} montre le sien, pas l'autre", own in seen and other not in seen and theirs not in seen)
+        check(f"personne {rank + 1} : modifier avec la version de l'autre est refuse", tool(
+            token, "modifier", **item, ancien_texte=other, nouveau_texte="Autre", raison="Essai", version_attendue=theirs)[1] is not None)
+        check(f"personne {rank + 1} : annuler vers la version de l'autre est refuse", tool(
+            token, "annuler", **item, ancien_texte=own, nouveau_texte=other, version_id=theirs,
+            version_attendue=made[rank].get("version_id", ""), raison="Essai")[1] is not None)
+
+
+def one_cut(tokens):
+    first, second = tokens.split()
+    check("personne 1 coupee : 403, et rien ne se rouvre", [tool(first, "mon_cap")[0] for _ in range(2)] == [403, 403])
+    status, refused, cap = tool(second, "mon_cap")
+    check("personne 2 : lit toujours le sien", (status, refused) == (200, None) and TEXTS[1] in json.dumps(cap, ensure_ascii=False))
+    check("personne 2 : ecrit toujours", tool(
+        second, "modifier", type="element", code="goal", ancien_texte="", nouveau_texte="Suite", raison="Essai")[:2] == (200, None))
+
+
 def verdict(lines):
     """La coupure a eu lieu entre l'envoi du dernier appel accepte et la reponse du premier refus."""
     given = dict(line.split("=", 1) for line in lines.splitlines() if "=" in line)
@@ -100,6 +146,6 @@ def verdict(lines):
     check("coupure dans le delai", least <= LIMIT and most <= LIMIT + PERIOD)
 
 
-{"parcours": path, "coupure": cut, "verdict": verdict}[sys.argv[1]](sys.stdin.read().strip())
+{"parcours": path, "coupure": cut, "ferme": closed, "deux": both, "reste": one_cut, "verdict": verdict}[sys.argv[1]](sys.stdin.read().strip())
 print(("ORILUE_COUPURE=" if sys.argv[1] == "verdict" else "ORILUE_MCP_ESSAI=") + ("FAIL" if failures else "PASS"))
 sys.exit(1 if failures else 0)
