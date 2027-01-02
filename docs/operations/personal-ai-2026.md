@@ -239,12 +239,7 @@ that single project and imports the LibreChat subtree together. The former
 dormant duplicate AppProject `k8s/optional/personal-ai-2026/project.yaml` was
 removed (PLT-397); do not recreate it.
 
-The active Velero schedules now include a daily `librechat` namespace schedule
-at `05:50 UTC`, with filesystem volume backup enabled and a 14-day retention.
-The required MongoDB isolated-restore, MongoDB restart/reconciliation
-stability and two-identity deny journeys remain unexecuted until credentials
-and the application are admitted. See
-`docs/operations/librechat-activation-2026.md` for the exact activation order.
+LibreChat and Hermes were retired on 2026-12-26; their activation and restore documents are removed and stay in Git history. The state of their data and backups is tracked in PLT-776 and OP-134, not here.
 
 ## Rollback and storage
 
