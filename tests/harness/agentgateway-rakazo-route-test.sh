@@ -98,11 +98,10 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
      # PLT-1075 (D-2026-12-22-09): Postmill drafts for the personal agent, its own client.
      "paul-agent-postmill": {client: "mcp-paul-agent-postmill", targets: [
        ["postmill", "http://postmill.postmill.svc.cluster.local/api/mcp"]]},
-     # PLT-1112: folder « Agent » of the person: three reads (GET, PROPFIND) and one creation (PUT, never a replacement).
+     # PLT-1112: folder « Agent » of the person, read only: three tools, GET and PROPFIND.
      "fichiers": {client: "mcp-fichiers", targets: [["fichiers", "http://opencloud.opencloud.svc.cluster.local"]],
-       tools: ["mcp.tool.target == \"fichiers\" && mcp.tool.name in [\"list_fichiers\", \"list_sous_dossier\", \"read_fichier\"] && jwt.fichiers == true",
-               "mcp.tool.target == \"fichiers\" && mcp.tool.name in [\"write_fichier\"] && jwt.fichiers == true && jwt.fichiers_ecriture == true"],
-       method: "request.method == \"PUT\" ? \"PUT\" : request.path.endsWith(\"/\") ? \"PROPFIND\" : \"GET\""},
+       tools: "mcp.tool.target == \"fichiers\" && mcp.tool.name in [\"list_fichiers\", \"list_sous_dossier\", \"read_fichier\"] && jwt.fichiers == true",
+       method: "request.path.endsWith(\"/\") ? \"PROPFIND\" : \"GET\""},
      "sante": {client: "mcp-sante", targets: [["sante", "http://sparkyfitness-server.wellness.svc.cluster.local:3010/mcp"]]},
      "voyages": {client: "mcp-voyages", targets: [["trek", "https://voyages.smadja.dev/mcp"]]},
      "fantomes": {client: "mcp-fantomes", targets: [["fantomes", "http://fantomes.fantomes.svc.cluster.local:80/mcp"]]},
@@ -176,7 +175,7 @@ jq -rn --slurpfile config "$work/config.json" --slurpfile mcp "$work/mcp.json" '
         check($r.policies.mcpAuthentication.audiences == [$mine[$route].client];
           "the MCP route \($route) must admit the client \($mine[$route].client) only"),
         check(($mine[$route] | has("tools") | not) or ($r.policies | .mcpAuthentication.mode == "strict"
-            and [.mcpAuthorization.rules[].allow] == ([$mine[$route].tools] | flatten))
+            and [.mcpAuthorization.rules[].allow] == [$mine[$route].tools])
             and [$r.backends[].mcp.targets[].policies.transformations.request.set[":method"]] == [$mine[$route].method];
           "the MCP route \($route) must keep its declared tools and methods"),
         ( .backends[] | if .mcp.targets then .mcp.targets[] else . end
