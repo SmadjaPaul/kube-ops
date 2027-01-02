@@ -276,6 +276,20 @@ entries:
         Lire les fichiers de ton dossier « Agent » ; ce que ton assistant lit est envoyé au fournisseur de son modèle
       expression: |
         return {"fichiers": True}
+  # « Mes fichiers », création (PLT-1110) : portée à elle seule. Une connexion faite avant ne l'a pas ; l'assistant ne voit
+  # pas l'outil tant que la personne n'a pas relié de nouveau et accepté la page.
+  - id: mcp_fichiers_ecriture_scope
+    model: authentik_providers_oauth2.scopemapping
+    identifiers: {name: "MCP gateway: files creation"}
+    attrs:
+      name: "MCP gateway: files creation"
+      scope_name: fichiers_ecriture
+      description: >-
+        Créer de nouveaux fichiers texte (Markdown ou texte) dans ton dossier « Agent », quand tu le demandes. Rien n'est
+        remplacé ni supprimé. Un texte caché dans un document ou une page peut pousser ton assistant à écrire : pour
+        valider chaque fichier, choisis « Demander » dans Paramètres, Approbations.
+      expression: |
+        return {"fichiers_ecriture": True}
   # « Modifier mes applications » (docs/operations/modifier-assistant.md) : une portée par lot d'écriture, à elle seule.
   # La page de consentement les nomme ; un lot ajouté plus tard demande un nouveau consentement.
   - id: mcp_modifier_documents_scope
@@ -1351,6 +1365,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "openid"]]
         - !KeyOf mcp_offline_access_scope
         - !KeyOf mcp_fichiers_scope
+        - !KeyOf mcp_fichiers_ecriture_scope
   - id: mcp_fichiers_application
     model: authentik_core.application
     identifiers: {slug: mcp-fichiers}
