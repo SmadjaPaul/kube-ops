@@ -48,11 +48,14 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf resume_application, group: !KeyOf resume_group}
     attrs: {order: 10}
-  # Ouvert à la famille (`friends` exclu : garde de coût, authentik-friends-contract-test) (décision de po du 02/01/2027) : chaque compte Reactive Resume est séparé,
+  # Ouvert à la famille et aux amis (po, 02/01/2027 : service gratuit, quelques Mo par CV) (décision de po du 02/01/2027) : chaque compte Reactive Resume est séparé,
   # chacun ne voit que ses CV.
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf resume_application, group: !Find [authentik_core.group, [name, "family"]]}
     attrs: {order: 20}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf resume_application, group: !Find [authentik_core.group, [name, "friends"]]}
+    attrs: {order: 30}
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf resume_application, group: !Find [authentik_core.group, [name, "authentik-admins"]]}
     attrs: {order: 100}
