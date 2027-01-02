@@ -29,6 +29,8 @@ resources:
   - highwater-oidc-externalsecret.yaml
   - oidc-trek.yaml
   - oidc-mcp-gateway--fichiers.yaml
+  # PLT-1185 : secret du client d'echange d'Orilue (genere dans le cluster).
+  - ../../../../optional/orilue-mcp/auth
   - oidc-recos.yaml
   - oidc-fantomes.yaml
   - oidc-immich--accueil.yaml
@@ -105,6 +107,7 @@ configMapGenerator:
       # PLT-988 : OIDC prive Rakazo (secret client genere dans le cluster, envFrom oidc-rakazo).
       - ./blueprints/apps-rakazo.yaml
       - ./blueprints/apps-orilue-api.yaml
+      - ./blueprints/apps-orilue-agent.yaml
       - ./blueprints/apps-postmill.yaml
       - ./blueprints/apps-resume.yaml
       - ./blueprints/apps-highwater.yaml

@@ -1,15 +1,14 @@
 # Outils d'Orilue pour l'agent personnel (PLT-1185)
 
-Statut : **serveur déclaré, sans route ni client Authentik** : personne ne peut encore s'en servir. De `k8s/optional/orilue-mcp`, `auth/`
-et `gateway/` ne sont pas importés. Décisions et conditions : ADR 0015 du
-dépôt Orilue.
+Statut : **serveur et clients Authentik déclarés, sans route** : aucun assistant ne peut encore s'en servir. De
+`k8s/optional/orilue-mcp`, `gateway/` n'est pas importé. Décisions et conditions : ADR 0015 du dépôt Orilue.
 
 Chaîne : Rakazo → `/orilue/mcp` (connexion Authentik, aucune clé) → échange du jeton chez Authentik → Orilue, qui relit la
 délégation à chaque appel.
 
 | Élément | Fichier de `k8s/optional/orilue-mcp` |
 |---|---|
-| Trois clients, Paul seul | `auth/authentik-blueprint.staged.yaml` |
+| Trois clients, Paul seul | `auth/authentik-blueprint.staged.yaml`, chargé par sa copie `apps-orilue-agent.yaml` |
 | Secret d'échange, créé dans le cluster | `auth/oidc-mcp-gateway--orilue.yaml`, `gateway/externalsecret.yaml` |
 | Route, outils et gardes | `gateway/route.staged.yaml` |
 | Serveur, un seul processus | `deployment.yaml`, `service.yaml`, `externalsecret.yaml` |
@@ -26,13 +25,13 @@ délégation à chaque appel.
   comme type, et celui d'Authentik n'en est pas une.
 - Voie retenue : le client `orilue-agent` écrit lui-même `act`, une constante. Elle veut dire « venu par cette route », pas
   « tel assistant ».
-- Joué le 01/01/2027 sur le code d'Authentik 2026.11.1, en local : `PASS`. Sur la plateforme : `NOT_TESTED`.
+- Joué sur la plateforme le 02/01/2027 vers 11:00 UTC (Authentik 2026.11.1, kube-ops `c31d3162`) : `ORILUE_AGENT_ESSAI=PASS`, RUNTIME.
 
 ## Essai sur la plateforme
 
-À lancer par un agent admin sous mandat, **avant** l'étape 2, depuis un clone de homelab-infra voisin de kube-ops.
-L'essai charge le blueprint, crée deux personnes fictives et joue l'échange et les refus, dans une transaction toujours annulée :
-rien ne reste, même après une coupure. Il dure quelques secondes et n'affiche ni jeton ni secret.
+Fait le 02/01/2027 : `PASS`. À refaire après une montée d'Authentik ou un changement du blueprint, par un agent admin sous mandat, depuis un
+clone de homelab-infra voisin de kube-ops. L'essai charge le blueprint, crée deux personnes fictives et joue l'échange et les refus, dans une
+transaction toujours annulée : rien ne reste, même après une coupure. Il dure quelques secondes et n'affiche ni jeton ni secret.
 
 ```bash
 cd homelab-infra
@@ -79,15 +78,35 @@ dbt n'est pas nécessaire ici : sans `health_summary` ni `tasks`, l'outil répon
 passe. Au démarrage, le processus refuse un compte qui a une autre appartenance que la sienne. Garder **un seul replica** : les limites
 d'appels (60 par minute, dont 20 écritures) sont en mémoire, et deux processus les doubleraient.
 
-### 2. Identités (`identites`)
+### 2. Identités (`identites`, verrou ouvert)
 
-Copier le blueprint vers `k8s/infrastructure/auth/authentik/extra/blueprints/apps-orilue-agent.yaml` (le contrat exige la même
-donnée dans les deux), le lister dans `extra/kustomization.yml`, et y importer `k8s/optional/orilue-mcp/auth`. Ajouter
-`oidc-mcp-gateway--orilue` à `extra/eso-k8s-reader-rbac.yaml` et à `values.yaml` (`envFrom` et rechargement), et les trois clients à
-l'inventaire. Attendre que `https://auth.smadja.dev/application/o/mcp-orilue/jwks/` réponde 200 : sinon la passerelle entière ne
-démarre plus.
+Trois clients, leur secret d'échange (créé dans le cluster, aucune clé à coller) et sa lecture par Authentik et par la passerelle.
+
+**Avant la fusion**, vérifier que le groupe du propriétaire ne contient que Paul. Ses membres sont gérés dans Authentik, pas dans Git :
+
+```bash
+cd homelab-infra && bash ../kube-ops/scripts/orilue-essai.sh membres
+```
+
+Attendu : une seule ligne `MEMBRE`, le compte de Paul, puis `MEMBRES=1`. Autre résultat : ne pas fusionner. La commande lit seulement ;
+elle compte aussi les groupes enfants.
+
+**Après la fusion** : Authentik redémarre (serveur et worker), comme à chaque changement de blueprint. Attendu, sans connexion :
+
+```bash
+for c in mcp-orilue mcp-orilue-echange orilue-agent; do
+  curl -sS -o /dev/null -w "$c %{http_code}\n" "https://auth.smadja.dev/application/o/$c/jwks/"
+done
+```
+
+`200` trois fois. Un `404` : le blueprint n'est pas appliqué ; **ne pas fusionner l'étape 3**. Jouer ensuite 4a.
 
 ### 3. Route (`route`)
+
+**Jamais dans la même PR que l'étape 2.** La passerelle charge au démarrage les clés de toutes ses routes et s'arrête s'il en manque une :
+constaté en local avec agentgateway 1.8.1, la version déployée (`failed to load JWKS`, code 1, plus aucune route). Authentik et la passerelle
+sont deux Applications Argo CD, sans ordre entre elles. Le nouveau pod échouerait pendant que l'ancien sert, mais toute éviction ou tout
+redémarrage du nœud fermerait alors **toutes** les routes.
 
 Importer `k8s/optional/orilue-mcp/gateway` dans `mcp-gateway/kustomization.yaml`. Lire `MCP_ORILUE_CLIENT_SECRET` dans `deployment.yaml`
 (`optional: true`) et ajouter son Secret au rechargement. Copier la route telle quelle dans `config.yaml`, et l'ajouter à
@@ -95,15 +114,70 @@ Importer `k8s/optional/orilue-mcp/gateway` dans `mcp-gateway/kustomization.yaml`
 
 ### 4. Ouvrir l'espace et prouver
 
-1. `scripts/person_space.py` d'Orilue relie les deux sujets au même compte (`orilue-api` et `orilue-agent` ont deux émetteurs) et crée la
-   délégation de l'agent `mcp-orilue`. D'abord pour une personne fictive.
-2. Cette personne se connecte : `mon_cap` répond, et le journal montre `actor=agent:<délégation>`. `modifier` demande l'accord dans Rakazo.
-3. Révoquer la délégation pendant la session, et mesurer le délai jusqu'au 403.
+Par un agent admin sous mandat, sur le Mac, depuis homelab-infra. `ORILUE` est le chemin d'un clone d'Orilue à jour, `PYTHON` celui d'un
+Python avec son paquet installé ([préparation](https://github.com/SmadjaPaul/Orilue/blob/main/docs/runbooks/isolation-proof-day.md)).
+
+```bash
+cd homelab-infra && export ORILUE=<clone Orilue> PYTHON=<python>
+E=../kube-ops/scripts/orilue-essai.sh
+```
+
+#### 4a. Personne fictive, avant l'étape 3
+
+**Une personne fictive ne peut pas aller jusqu'au bout dans Rakazo.** Un compte de test du groupe `family` entre dans Rakazo, mais
+`/orilue/mcp` n'admet que le groupe de Paul. L'y ajouter lui ouvrirait aussi les autres routes de ce groupe (courriels, maison) : interdit.
+
+Preuve équivalente, sans navigateur ni donnée réelle : Authentik échange un vrai jeton pour une personne qui n'existe que dans une
+transaction annulée. Le jeton sert ensuite dans le pod `orilue-mcp`, contre la vraie base. Aucun compte n'est créé, aucun membre ajouté.
+
+| # | Commande | Attendu |
+|---|---|---|
+| 1 | `bash $E fictive` (une minute environ) | les lignes ci-dessous, dans cet ordre, code 0 |
+| 2 | `bash $E nettoyer`, seulement si `ORILUE_NETTOYAGE=FAIL` ou après une coupure | `ORILUE_NETTOYAGE=PASS` |
+
+1. `space: created`, deux `linked`, `delegation: created`, puis `SHOWN nothing was written` ; les mêmes, puis `APPLIED`.
+2. Dix `PASS` : 401 sans jeton et avec un jeton modifié, cinq outils dont deux écritures, création, modification, version dépassée, annulation.
+   Puis `ORILUE_MCP_ESSAI=PASS`.
+3. `delegations revoked: 1`, `PASS la delegation coupe la session : 403`, `DERNIER_ACCEPTE=… PREMIER_REFUS=…` et `REVOQUE=…` (UTC).
+   **Délai de révocation = `PREMIER_REFUS` − `REVOQUE`**, à 1,2 seconde près (un appel toutes les 1,2 s). Plus de 5 secondes : échec.
+4. Nettoyage, joué aussi après une erreur : `DRY_RUN nothing was erased`, `ERASED`, `ORILUE_NETTOYAGE=PASS`. Espace, identités, délégation et
+   versions sont effacés. Restent les lignes du journal d'accès (identifiant sans contenu) et les sauvegardes, jusqu'à leur rotation.
+
+`ARRET : … est actif` : une extension garde le texte SQL ; rien n'est écrit, régler d'abord qui la lit.
+
+Répété en entier le 02/01/2027, en local : code d'Authentik 2026.11.1, `orilue-mcp` et PostgreSQL 18 réels, `PASS`. Sur la plateforme : `NOT_TESTED`.
+Non couverts : la connexion de Paul, la passerelle entre Rakazo et Orilue. C'est l'objet de 4b.
+
+#### 4b. Paul, après l'étape 3
+
+| # | Qui | Geste | Attendu |
+|---|---|---|---|
+| 1 | agent | `curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://mcp.smadja.dev/orilue/mcp` | `401` |
+| 2 | agent | `bash $E paul-montrer` | `space: created`, `SHOWN nothing was written` |
+| 3 | agent | `bash $E paul-ouvrir` | les mêmes lignes, `APPLIED`. Délégation de 90 jours |
+| 4 | Paul | Rakazo, https://ai.smadja.dev/app?mcp, « Ajouter un serveur » : nom « Mon cap », « Moi uniquement », `https://mcp.smadja.dev/orilue/mcp`, puis « Connecter OAuth » et accepter | connecté, cinq outils. Aucune clé à coller |
+| 5 | Paul | « Autorisations des outils » du serveur : `modifier` et `annuler` sur **« Demander »** | réglage gardé |
+| 6 | Paul | « Lis mon cap. » | réponse, cap vide au premier essai |
+| 7 | Paul | « Crée un objectif : essai. » et **refuser** la carte | rien n'est écrit : « Lis mon cap » le montre |
+| 8 | Paul | la même demande, accepter ; puis faire changer le texte, puis « Annule » | une carte par écriture ; le premier texte revient |
+| 9 | agent | `just kubectl -n orilue logs deploy/orilue-mcp --since=15m \| grep orilue.access` | `operation=mon_cap`, `modifier`, `annuler`, avec `actor=agent:<délégation>` |
+| 10 | agent | `bash $E paul-couper`, conversation ouverte ; Paul redemande « Lis mon cap » | `delegations revoked: 1` ; l'outil refuse, `status=403` au journal |
+| 11 | agent | `bash $E paul-ouvrir` | `delegation: created`, l'outil répond de nouveau |
+
+« Demander » est la seule barrière avant une écriture, et elle est dans Rakazo : ni la passerelle ni Orilue ne peuvent l'imposer. Le mode
+d'approbation **« Ne jamais demander »** l'ignore : ne pas l'activer sur ce compte. Ne pas choisir « Toujours autoriser » sur une carte.
+
+L'objectif d'essai de Paul reste dans son historique : Orilue n'efface pas une ligne seule. Tout effacer, avec son accord écrit :
+[erase-person.md](https://github.com/SmadjaPaul/Orilue/blob/main/docs/runbooks/erase-person.md). Renouveler avant 90 jours : `bash $E paul-ouvrir`.
 
 ## Couper
 
 | Geste | Effet |
 |---|---|
-| Révoquer la délégation dans Orilue | prochain appel refusé ; un appel déjà admis vit 5 secondes au plus. Coupe tous les assistants de la route |
+| `orilue-essai.sh paul-couper` : révoquer la délégation dans Orilue | prochain appel refusé ; un appel déjà admis vit 5 secondes au plus. Coupe tous les assistants de la route |
 | Sortir la personne du groupe du propriétaire | plus d'échange ; la passerelle réutilise le jeton gardé 5 minutes au plus, et il expire en 10. Coupe aussi ses autres routes |
 | Retirer la route de `config.yaml` | tout le monde, après synchronisation |
+
+Retour arrière des étapes : **la route d'abord, les identités ensuite**. Annuler les identités pendant que la route existe ne supprime rien dans
+Authentik (un blueprint retiré laisse ses objets), mais la passerelle dépendrait de clients que Git ne décrit plus. Pour les supprimer :
+`state: absent` dans `apps-retired.yaml`, une fois la route partie.
