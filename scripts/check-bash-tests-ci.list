@@ -255,6 +255,7 @@ tests/harness/argo-orphan-contract-test.sh
 tests/harness/argo-terminate-stuck-sync-test.sh
 tests/harness/argocd-notifications-contract-test.sh
 tests/harness/bookorbit-staged-contract-test.sh
+tests/harness/bookorbit-rangement-test.sh
 tests/harness/cluster-reality-test.sh
 tests/harness/dns-exact-resolver-contract-test.sh
 tests/harness/egress-why-test.sh
